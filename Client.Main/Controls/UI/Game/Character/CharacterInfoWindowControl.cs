@@ -14,6 +14,7 @@ using Microsoft.Xna.Framework.Input;
 using MUnique.OpenMU.Network.Packets;
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Client.Main.Helpers;
 
@@ -167,6 +168,8 @@ namespace Client.Main.Controls.UI.Game.Character
 
         private int _hoveredButtonIndex = -1;
         private int _pressedButtonIndex = -1;
+        private int _s6HoveredStep = -1;
+        private int _statBatchInFlight;
         private bool _closeHovered;
 
         private CharacterState _characterState;
@@ -183,9 +186,9 @@ namespace Client.Main.Controls.UI.Game.Character
             ControlSize = new Point(WINDOW_WIDTH, WINDOW_HEIGHT);
             ViewSize = ControlSize;
             AutoViewSize = false;
-            // Drawn at this fraction of the layout: the Season 6 layout scales its own rects by Scale, the ornate
-            // one is drawn under UiScaler.PushLocalScale and hit-tests in layout units (OrnateToLayout).
-            Scale = 0.85f;
+            // Full 1.0x scale in Modern/Ornate theme so stat cards and "+N" buttons stay spacious and easy to tap on mobile;
+            // Season 6 panel (640px tall) uses 0.96x so it fits cleanly inside the 720px virtual canvas.
+            Scale = IsSeason6 ? 0.96f : 1.0f;
             Interactive = true;
             Visible = false;
 
@@ -332,16 +335,14 @@ namespace Client.Main.Controls.UI.Game.Character
             for (int i = 0; i < BTN_STAT_COUNT; i++)
             {
                 int statIndex = i;
-                var bounds = new Rectangle(
-                    WINDOW_WIDTH - 70,
-                    (int)(s_statRowY[i] - 2f),
-                    16,
-                    15);
+                var bounds = IsSeason6
+                    ? new Rectangle(WINDOW_WIDTH - 80, (int)(s_statRowY[i] - 8f), 54, 28)
+                    : new Rectangle(WINDOW_WIDTH - 70, (int)(s_statRowY[i] - 2f), 16, 15);
 
                 Rectangle? normal = null;
                 Rectangle? hover = null;
                 Rectangle? pressed = null;
-                if (_statIncreaseButtonTexture != null)
+                if (!IsSeason6 && _statIncreaseButtonTexture != null)
                 {
                     int frameCount = DetermineFrameCount(_statIncreaseButtonTexture);
                     int frameHeight = Math.Max(1, _statIncreaseButtonTexture.Height / frameCount);
@@ -362,7 +363,7 @@ namespace Client.Main.Controls.UI.Game.Character
                     bounds.Height = frameHeight;
                 }
 
-                _statButtons[i] = CreateButton(bounds, _statIncreaseButtonTexture, normal, hover, pressed, () => OnStatButtonClicked(statIndex));
+                _statButtons[i] = CreateButton(bounds, IsSeason6 ? null : _statIncreaseButtonTexture, normal, hover, pressed, () => OnStatButtonClicked(statIndex, _statAddStep));
             }
 
             // Bottom buttons
@@ -686,15 +687,31 @@ namespace Client.Main.Controls.UI.Game.Character
 
             base.Update(gameTime);
 
-            HandleButtonInput();
+            HandleButtonInput(gameTime);
             UpdateDisplayData();
         }
 
-        private void HandleButtonInput()
+        private Rectangle GetSeason6StepRect(int stepIndex, float controlScale)
+        {
+            const int stepWidth = 68;
+            const int stepHeight = 26;
+            const int gap = 6;
+            int totalW = StatAddSteps.Length * stepWidth + (StatAddSteps.Length - 1) * gap;
+            int startX = CharacterLayout.CardX + (CharacterLayout.CardW - totalW) / 2;
+            int baseX = startX + stepIndex * (stepWidth + gap);
+            int baseY = CharacterLayout.PointsY + CharacterLayout.PointsH - stepHeight - 6;
+            return new Rectangle(
+                DisplayRectangle.X + (int)MathF.Round(baseX * controlScale),
+                DisplayRectangle.Y + (int)MathF.Round(baseY * controlScale),
+                Math.Max(1, (int)MathF.Round(stepWidth * controlScale)),
+                Math.Max(1, (int)MathF.Round(stepHeight * controlScale)));
+        }
+
+        private void HandleButtonInput(GameTime gameTime)
         {
             if (!IsSeason6)
             {
-                HandleOrnateInput();
+                HandleOrnateInput(gameTime);
                 return;
             }
 
@@ -715,6 +732,26 @@ namespace Client.Main.Controls.UI.Game.Character
                 return;
             }
 
+            // Season 6 batch step selector (+1 / +10 / +50 / +100)
+            _s6HoveredStep = -1;
+            if (_characterState?.LevelUpPoints > 0)
+            {
+                for (int s = 0; s < StatAddSteps.Length; s++)
+                {
+                    if (GetSeason6StepRect(s, controlScale).Contains(mousePosition))
+                    {
+                        _s6HoveredStep = s;
+                        if (leftJustPressed)
+                        {
+                            _statAddStep = StatAddSteps[s];
+                            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                            return;
+                        }
+                        break;
+                    }
+                }
+            }
+
             _hoveredButtonIndex = -1;
 
             for (int i = 0; i < _buttons.Count; i++)
@@ -726,7 +763,7 @@ namespace Client.Main.Controls.UI.Game.Character
                 }
 
                 Rectangle destRect = GetButtonRectangle(button, controlScale);
-                bool hovered = destRect.Contains(mousePosition);
+                bool hovered = InflateHitRect(destRect, 4).Contains(mousePosition);
 
                 if (hovered)
                 {
@@ -838,6 +875,31 @@ namespace Client.Main.Controls.UI.Game.Character
             float controlScale = Scale;
             if (IsSeason6)
             {
+                if (_characterState?.LevelUpPoints > 0)
+                {
+                    for (int s = 0; s < StatAddSteps.Length; s++)
+                    {
+                        Rectangle stepRect = GetSeason6StepRect(s, controlScale);
+                        bool selected = _statAddStep == StatAddSteps[s];
+                        bool hovered = _s6HoveredStep == s;
+                        UiDrawHelper.DrawPanel(spriteBatch, stepRect,
+                            selected ? ModernHudTheme.AccentDim : (hovered ? ModernHudTheme.BgLighter : ModernHudTheme.BgDark),
+                            selected ? ModernHudTheme.Accent : (hovered ? ModernHudTheme.BorderHighlight : ModernHudTheme.BorderInner),
+                            ModernHudTheme.BorderOuter);
+                        if (GraphicsManager.Instance.Font != null)
+                        {
+                            string stepLabel = $"+{StatAddSteps[s]}";
+                            float scale = 0.36f * controlScale;
+                            Vector2 size = GraphicsManager.Instance.Font.MeasureString(stepLabel) * scale;
+                            Vector2 pos = new(stepRect.Center.X - size.X / 2f, stepRect.Center.Y - size.Y / 2f);
+                            spriteBatch.DrawString(GraphicsManager.Instance.Font, stepLabel, pos,
+                                selected ? ModernHudTheme.TextWhite : ModernHudTheme.TextGold,
+                                0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                        }
+                    }
+                }
+
+                string plusLabel = $"+{_statAddStep}";
                 for (int i = 0; i < BTN_STAT_COUNT; i++)
                 {
                     var button = _buttons[i];
@@ -852,11 +914,11 @@ namespace Client.Main.Controls.UI.Game.Character
                         ModernHudTheme.BorderOuter);
                     if (GraphicsManager.Instance.Font != null)
                     {
-                        const string plus = "+";
-                        float scale = 0.42f * controlScale;
-                        Vector2 size = GraphicsManager.Instance.Font.MeasureString(plus) * scale;
+                        float scale = 0.38f * controlScale;
+                        Vector2 size = GraphicsManager.Instance.Font.MeasureString(plusLabel) * scale;
                         Vector2 pos = new(rect.Center.X - size.X / 2f, rect.Center.Y - size.Y / 2f);
-                        spriteBatch.DrawString(GraphicsManager.Instance.Font, plus, pos, ModernHudTheme.TextWhite,
+                        spriteBatch.DrawString(GraphicsManager.Instance.Font, plusLabel, pos,
+                            highlighted ? ModernHudTheme.TextWhite : ModernHudTheme.TextGold,
                             0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
                     }
                 }
@@ -1156,7 +1218,9 @@ namespace Client.Main.Controls.UI.Game.Character
             _petButton.Enabled = true;
         }
 
-        private void OnStatButtonClicked(int statIndex)
+        private void OnStatButtonClicked(int statIndex) => OnStatButtonClicked(statIndex, _statAddStep);
+
+        private void OnStatButtonClicked(int statIndex, int count)
         {
             SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
 
@@ -1191,16 +1255,65 @@ namespace Client.Main.Controls.UI.Game.Character
             }
 
             var service = _networkManager.GetCharacterService();
-            if (service != null)
-            {
-                _ = service.SendIncreaseCharacterStatPointRequestAsync(attributeToSend);
-                _logger.LogInformation("Sent request to add point to {Attribute}.", attributeToSend);
-            }
-            else
+            if (service == null)
             {
                 _logger.LogError("CharacterService is null. Cannot send stat increase request.");
                 MessageWindow.Show("内部错误：无法增加属性点。");
+                return;
             }
+
+            int requested = Math.Clamp(count, 1, 100);
+            int toSend = Math.Min(requested, _characterState.LevelUpPoints);
+            if (toSend <= 0)
+            {
+                return;
+            }
+
+            if (toSend == 1)
+            {
+                if (Volatile.Read(ref _statBatchInFlight) != 0)
+                    return;
+                _ = service.SendIncreaseCharacterStatPointRequestAsync(attributeToSend);
+                _logger.LogInformation("Sent request to add point to {Attribute}.", attributeToSend);
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _statBatchInFlight, 1, 0) != 0)
+            {
+                return;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    for (int i = 0; i < toSend; i++)
+                    {
+                        if (!Visible || _networkManager == null || !_networkManager.IsConnected ||
+                            _networkManager.CurrentState < ClientConnectionState.InGame ||
+                            _characterState == null || _characterState.LevelUpPoints == 0)
+                        {
+                            break;
+                        }
+
+                        await service.SendIncreaseCharacterStatPointRequestAsync(attributeToSend).ConfigureAwait(false);
+                        if (i + 1 < toSend)
+                            await Task.Delay(12).ConfigureAwait(false);
+                    }
+
+                    // Brief settle delay so server replies update LevelUpPoints before the next batch starts.
+                    await Task.Delay(60).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Batch stat increase aborted for {Attribute}.", attributeToSend);
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _statBatchInFlight, 0);
+                }
+            });
+            _logger.LogInformation("Started batch stat add ({Count}) for {Attribute}.", toSend, attributeToSend);
         }
 
         private CharacterInfoTextEntry CreateText(Vector2 basePosition, float fontSize, Color color)
@@ -1208,13 +1321,32 @@ namespace Client.Main.Controls.UI.Game.Character
 
         public void ShowWindow()
         {
-            if (!IsSeason6 && !_ornateMoved && Y < OrnateMinTop)
-                Y = OrnateMinTop;
             Visible = true;
             _pressedButtonIndex = -1;
             _hoveredButtonIndex = -1;
+            _ornatePressedPlus = -1;
+            _ornateHoldElapsed = 0f;
+            _ornateHoldRepeatTimer = 0f;
             _hasCachedSnapshot = false;
             UpdateDisplayData();
+
+            if (!IsSeason6 && !_ornateMoved)
+            {
+                Point screen = UiScaler.VirtualSize;
+                int w = (int)MathF.Round(ViewSize.X * Scale);
+                int h = (int)MathF.Round(ViewSize.Y * Scale);
+                X = Math.Max(12, (screen.X - w) / 2);
+                Y = Math.Clamp((screen.Y - h - 70) / 2, OrnateMinTop, Math.Max(OrnateMinTop, screen.Y - h - 16));
+            }
+            else if (IsSeason6 && (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) && X <= 24)
+            {
+                Point screen = UiScaler.VirtualSize;
+                int w = (int)MathF.Round(ViewSize.X * Scale);
+                int h = (int)MathF.Round(ViewSize.Y * Scale);
+                X = Math.Max(12, (screen.X - w) / 2);
+                Y = Math.Clamp((screen.Y - h) / 2, 24, Math.Max(24, screen.Y - h - 12));
+            }
+
             InvalidateStaticSurface();
             BringToFront();
             SoundController.Instance.PlayBuffer("Sound/iCreateWindow.wav");
@@ -1259,6 +1391,7 @@ namespace Client.Main.Controls.UI.Game.Character
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
         {
             base.OnThemeChanged(e);
+            Scale = IsSeason6 ? 0.96f : 1.0f;
             ControlSize = new Point(WINDOW_WIDTH, WINDOW_HEIGHT);
             ViewSize = ControlSize;
             InitializeLayout();

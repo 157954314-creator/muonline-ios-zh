@@ -437,8 +437,8 @@ namespace Client.Main.Scenes
             if (_networkManager.CurrentState == ClientConnectionState.ConnectedToGameServer ||
                 _networkManager.CurrentState == ClientConnectionState.Authenticating)
             {
-                string username = _loginDialog.Username;
-                string password = _loginDialog.Password;
+                string username = (_loginDialog.Username ?? string.Empty).Trim();
+                string password = _loginDialog.Password ?? string.Empty;
                 if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
                 {
                     MessageWindow.Show("Please enter Username and Password.");
@@ -578,7 +578,7 @@ namespace Client.Main.Scenes
                 if (_statusLabel != null) _statusLabel.Text = Localization.Loc.IsChinese ? "状态：登录失败！" : "Status: Login Failed!";
 
                 string messageToShow = reason == LoginResponse.LoginResult.AccountAlreadyConnected
-                    ? (Localization.Loc.IsChinese ? "该账号已在线，请勿重复登录。" : "Account is already connected.")
+                    ? (Localization.Loc.IsChinese ? "该账号已在线，刚更新或闪退请等待约 30~60 秒后再试。" : "Account is already connected. Please wait 30-60s after updating or crashing.")
                     : (Localization.Loc.IsChinese ? "登录失败，请检查账号密码或服务器状态。" : "Login Failed. Check credentials or server status.");
                 MessageWindow.Show(messageToShow);
                 // Visibility of login dialog, etc., is handled by HandleConnectionStateChange after state update

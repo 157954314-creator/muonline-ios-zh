@@ -146,7 +146,9 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (!controls[i].Visible)
                     continue;
                 if (controls[i] is DialogControl ||
-                    controls[i] is Client.Main.Controls.UI.Ornate.OrnateWindowControl)
+                    controls[i] is Client.Main.Controls.UI.Ornate.OrnateWindowControl ||
+                    controls[i] is Character.CharacterInfoWindowControl ||
+                    controls[i] is Skills.SkillSelectionPanel)
                     return true;
             }
 
