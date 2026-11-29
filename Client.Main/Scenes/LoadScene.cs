@@ -244,14 +244,21 @@ namespace Client.Main.Scenes
                 {
                     UpdateProgress(p =>
                     {
-                        p.StatusText = "Assets found – skipping download.";
+                        p.StatusText = Localization.Loc.IsChinese ? "正在检查零件增量更新..." : "Checking modular updates...";
+                        p.Progress = 0.9f;
+                    });
+                    await ApplyModularPartsPatchesAsync(extractPath, ct);
+                    UpdateProgress(p =>
+                    {
+                        p.StatusText = Localization.Loc.IsChinese ? "资源校验完成，正在进入游戏..." : "Assets ready.";
                         p.Progress = 1f;
                     });
-                    await Task.Delay(500, ct);
+                    await Task.Delay(250, ct);
                 }
                 else
                 {
                     await DownloadAndExtractAssetsAsync(localZip, extractPath, ct);
+                    await ApplyModularPartsPatchesAsync(extractPath, ct);
                 }
 
                 await GateDataManager.Instance.LoadData();
@@ -271,6 +278,124 @@ namespace Client.Main.Scenes
                 await TransitionToNextSceneAsync(CancellationToken.None);
             }
         }
+
+        #region Modular Parts Hot-Patcher
+
+        private sealed class ModularPatchManifest
+        {
+            public int schemaVersion { get; set; }
+            public ModularPatchPart[] parts { get; set; }
+        }
+
+        private sealed class ModularPatchPart
+        {
+            public string id { get; set; }
+            public string path { get; set; }
+            public string sha256 { get; set; }
+            public string url { get; set; }
+            public long size { get; set; }
+        }
+
+        /// <summary>
+        /// Downloads ONLY changed individual data/localization/UI files listed in patches.json,
+        /// verified by SHA-256. Never touches unmodified files and never re-downloads Data.zip.
+        /// </summary>
+        private async Task ApplyModularPartsPatchesAsync(string dataRoot, CancellationToken ct)
+        {
+            string manifestUrl = MuGame.AppSettings?.MobilePatchManifestUrl;
+            if (string.IsNullOrWhiteSpace(manifestUrl))
+                return;
+
+            try
+            {
+                using var metaHttp = CreateMetadataClient();
+                metaHttp.Timeout = TimeSpan.FromSeconds(6);
+                string sep = manifestUrl.Contains('?') ? "&" : "?";
+                string json = await metaHttp.GetStringAsync($"{manifestUrl}{sep}t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}", ct).ConfigureAwait(false);
+                var manifest = System.Text.Json.JsonSerializer.Deserialize<ModularPatchManifest>(json);
+                if (manifest?.parts == null || manifest.parts.Length == 0)
+                    return;
+
+                var pending = new System.Collections.Generic.List<ModularPatchPart>();
+                foreach (var part in manifest.parts)
+                {
+                    if (part == null || string.IsNullOrWhiteSpace(part.path) || string.IsNullOrWhiteSpace(part.url))
+                        continue;
+
+                    string rel = part.path.Replace('\\', '/').TrimStart('/');
+                    if (rel.Contains("..", StringComparison.Ordinal))
+                        continue;
+
+                    string localPath = Path.Combine(dataRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+                    if (File.Exists(localPath) && !string.IsNullOrWhiteSpace(part.sha256))
+                    {
+                        string localHash = ComputeFileSha256(localPath);
+                        if (string.Equals(localHash, part.sha256, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                    }
+                    pending.Add(part);
+                }
+
+                if (pending.Count == 0)
+                    return;
+
+                using var dlHttp = CreateDownloadClient();
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    var part = pending[i];
+                    string rel = part.path.Replace('\\', '/').TrimStart('/');
+                    string localPath = Path.Combine(dataRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+                    string dir = Path.GetDirectoryName(localPath);
+                    if (!string.IsNullOrEmpty(dir))
+                        Directory.CreateDirectory(dir);
+
+                    int idx = i + 1;
+                    int total = pending.Count;
+                    UpdateProgress(p =>
+                    {
+                        p.StatusText = Localization.Loc.IsChinese
+                            ? $"正在增量更新零件 ({idx}/{total}): {Path.GetFileName(rel)}"
+                            : $"Updating part ({idx}/{total}): {Path.GetFileName(rel)}";
+                        p.Progress = (float)i / total;
+                    });
+
+                    string tmpPath = localPath + ".part";
+                    using var resp = await dlHttp.GetAsync(part.url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                    resp.EnsureSuccessStatusCode();
+                    await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+                    await using (var dst = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 32768, true))
+                    {
+                        await src.CopyToAsync(dst, ct).ConfigureAwait(false);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(part.sha256))
+                    {
+                        string gotHash = ComputeFileSha256(tmpPath);
+                        if (!string.Equals(gotHash, part.sha256, StringComparison.OrdinalIgnoreCase))
+                        {
+                            try { File.Delete(tmpPath); } catch { }
+                            continue;
+                        }
+                    }
+
+                    File.Move(tmpPath, localPath, overwrite: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[LoadScene] Modular patch check skipped: {ex.Message}");
+            }
+        }
+
+        private static string ComputeFileSha256(string path)
+        {
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            using var fs = File.OpenRead(path);
+            byte[] hash = sha.ComputeHash(fs);
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
+        #endregion
 
         private async Task DownloadAndExtractAssetsAsync(string localZip, string extractPath, CancellationToken ct)
         {

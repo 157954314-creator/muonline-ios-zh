@@ -157,6 +157,7 @@ namespace Client.Main.Configuration
         // Mobile public release distribution settings (OSS/COS CDN + player login mode)
         public string MobileDataZipUrl { get; set; } = string.Empty;
         public string MobileUpdateManifestUrl { get; set; } = string.Empty;
+        public string MobilePatchManifestUrl { get; set; } = string.Empty;
         public bool MobilePublicReleaseMode { get; set; } = false;
 
         public UiSettings Ui { get; set; } = new();

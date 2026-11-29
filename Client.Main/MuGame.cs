@@ -618,6 +618,11 @@ namespace Client.Main
                     AppSettings.MobileUpdateManifestUrl = "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/version.json";
                 }
 
+                if (string.IsNullOrWhiteSpace(AppSettings.MobilePatchManifestUrl))
+                {
+                    AppSettings.MobilePatchManifestUrl = "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/patches.json";
+                }
+
                 AppSettings.QuickLogin ??= new QuickLoginSettings();
                 if (AppSettings.MobilePublicReleaseMode)
                 {

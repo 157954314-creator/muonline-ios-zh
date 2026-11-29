@@ -24,8 +24,10 @@ namespace MuAndroid
     public static class AndroidAutoUpdater
     {
         private const string Tag = "MuAndroidUpdater";
+        // Direct domestic Aliyun OSS manifest (never depends on AppSettings initialization order
+        // and avoids GitHub timeout in China).
         private const string VersionManifestUrl =
-            "https://github.com/157954314-creator/muonline-ios-zh/releases/download/android-latest/version.json";
+            "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/version.json";
 
         private static int _checkedOnce;
 
@@ -84,7 +86,9 @@ namespace MuAndroid
                     if (activity.IsFinishing || activity.IsDestroyed)
                         return;
 
-                    ShowUpdatePrompt(activity, currentName, currentCode, remote);
+                    // Auto-start downloading the new version immediately on launch so players
+                    // never have to manually open a browser or click through extra prompts.
+                    StartDownloadAndInstall(activity, remote);
                 });
             }
             catch (Exception ex)
@@ -160,7 +164,9 @@ namespace MuAndroid
 
             var statusText = new TextView(activity)
             {
-                Text = "正在连接服务器..."
+                Text = string.IsNullOrWhiteSpace(remote.Notes)
+                    ? "发现新版本，正在自动更新..."
+                    : $"{remote.Notes.Trim()}\n\n正在高速下载更新包（不会清除游戏资源）..."
             };
             container.AddView(statusText);
 
@@ -177,10 +183,10 @@ namespace MuAndroid
             container.AddView(progressBar, barParams);
 
             var dialog = new AlertDialog.Builder(activity)
-                .SetTitle($"正在下载 v{remote.VersionName}")
+                .SetTitle($"自动更新至 v{remote.VersionName}")
                 .SetView(container)
                 .SetCancelable(false)
-                .SetNegativeButton("取消", (_, _) => cts.Cancel())
+                .SetNegativeButton("稍后更新", (_, _) => cts.Cancel())
                 .Create()!;
 
             dialog.Show();
@@ -190,14 +196,30 @@ namespace MuAndroid
                 string updateDir = Path.Combine(activity.CacheDir!.AbsolutePath, "updates");
                 Directory.CreateDirectory(updateDir);
                 string apkPath = Path.Combine(updateDir, "MuMono-update.apk");
+                string markerPath = Path.Combine(updateDir, "MuMono-update.ver");
                 string tempPath = apkPath + ".part";
+
+                // If this exact versionCode was already downloaded, launch installer immediately without re-downloading!
+                if (File.Exists(apkPath) && File.Exists(markerPath) &&
+                    File.ReadAllText(markerPath).Trim() == remote.VersionCode.ToString() &&
+                    new FileInfo(apkPath).Length > 1024 * 1024)
+                {
+                    activity.RunOnUiThread(() =>
+                    {
+                        try { dialog.Dismiss(); } catch { }
+                        LaunchPackageInstaller(activity);
+                    });
+                    return;
+                }
 
                 try
                 {
                     using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
                     http.DefaultRequestHeaders.UserAgent.ParseAdd("MuMono-Android-Updater/1.0");
 
-                    using var resp = await http.GetAsync(remote.ApkUrl, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
+                    string sep = remote.ApkUrl!.Contains('?') ? "&" : "?";
+                    string downloadUrl = $"{remote.ApkUrl}{sep}v={remote.VersionCode}";
+                    using var resp = await http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
                     resp.EnsureSuccessStatusCode();
 
                     long totalBytes = resp.Content.Headers.ContentLength ?? -1;
@@ -240,6 +262,7 @@ namespace MuAndroid
                     if (File.Exists(apkPath))
                         File.Delete(apkPath);
                     File.Move(tempPath, apkPath);
+                    File.WriteAllText(markerPath, remote.VersionCode.ToString());
 
                     activity.RunOnUiThread(() =>
                     {
