@@ -108,8 +108,8 @@ jobs:
           Write-Host "Building Android APK version $verName (code $verCode) with keystore: $keystorePath"
           keytool -list -keystore $keystorePath -storetype PKCS12 -storepass mumono123
           dotnet restore MuAndroid/MuAndroid.csproj `
-            -r android-arm64 `
             --disable-parallel `
+            -p:RuntimeIdentifiers="android-arm64;android-x64" `
             -p:AndroidPerformanceRelease=false `
             -p:AndroidPackageFormats=apk `
             -p:RestoreMonoGameTools=false `
@@ -117,11 +117,12 @@ jobs:
           dotnet publish MuAndroid/MuAndroid.csproj `
             -c Release `
             -f net10.0-android `
-            -r android-arm64 `
             -o $outDir `
             --no-restore `
             --disable-build-servers `
             -m:1 `
+            -p:RuntimeIdentifiers="android-arm64;android-x64" `
+            -p:AndroidCreatePackagePerAbi=false `
             -p:ApplicationVersion=$verCode `
             -p:ApplicationDisplayVersion=$verName `
             -p:AndroidKeyStore=true `

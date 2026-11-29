@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="MuMono.MuMono">
-  <!-- The HiDef rendering path requires OpenGL ES 3.0 class hardware. -->
-  <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+  <!-- Prefer OpenGL ES 3.0 at runtime without blocking install on PC Android emulators. -->
+  <uses-feature android:glEsVersion="0x00030000" android:required="false" />
 
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
