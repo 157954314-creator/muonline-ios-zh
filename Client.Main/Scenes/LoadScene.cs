@@ -980,8 +980,20 @@ namespace Client.Main.Scenes
         {
             try
             {
-                return Directory.EnumerateFileSystemEntries(dataPath)
-                    .Any(e => !e.EndsWith("Data.zip", StringComparison.OrdinalIgnoreCase));
+                // Verify core game asset folders & files actually exist (prevents a leftover
+                // .part/.tmp file or an interrupted half-extraction from skipping download and
+                // causing a permanent black screen in LoginScene).
+                string world1 = Path.Combine(dataPath, "World1");
+                string iface = Path.Combine(dataPath, "Interface");
+                string local = Path.Combine(dataPath, "Local");
+                string player = Path.Combine(dataPath, "Player");
+
+                if (!Directory.Exists(world1) || !Directory.Exists(iface) ||
+                    !Directory.Exists(local) || !Directory.Exists(player))
+                    return false;
+
+                return Directory.EnumerateFiles(world1).Any() &&
+                       Directory.EnumerateFiles(iface).Any();
             }
             catch { return false; }
         }
