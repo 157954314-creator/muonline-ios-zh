@@ -36,7 +36,8 @@ namespace Client.Main.Controls.UI.Login
             Controls.Add(_label = new LabelControl
             {
                 Align = ControlAlign.HorizontalCenter,
-                Y = 4
+                FontSize = 10.5f,
+                Y = 1
             });
 
             Controls.Add(_status = new SpriteControl

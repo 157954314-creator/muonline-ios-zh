@@ -232,6 +232,9 @@ namespace Client.Main
 
             Content.RootDirectory = "Content";
 
+            if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
+                IsMouseVisible = true;
+
             // Register handler for game exit (X button, Alt+F4, etc.)
             // This ensures proper cleanup and process termination.
             this.Exiting += OnGameExiting;

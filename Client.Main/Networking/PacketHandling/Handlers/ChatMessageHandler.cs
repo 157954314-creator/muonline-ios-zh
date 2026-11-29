@@ -42,6 +42,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             var serverMsg = new ServerMessage(packet);
             string original = serverMsg.Message;
             string cleaned = Localization.ServerMessageTranslator.Translate(_leadingZerosRegex.Replace(original, ""));
+            cleaned = Localization.Loc.TranslateServerMessage(cleaned);
 
             var scene = MuGame.Instance?.ActiveScene as GameScene;
             if (scene == null)

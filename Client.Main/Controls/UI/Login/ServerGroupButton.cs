@@ -22,7 +22,8 @@ namespace Client.Main.Controls.UI.Login
             Controls.Add(_label = new LabelControl
             {
                 Align = ControlAlign.HorizontalCenter,
-                Y = 6
+                FontSize = 10.5f,
+                Y = 2
             });
 
             Interactive = true;

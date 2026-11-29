@@ -342,12 +342,31 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             {
                 // Defaults
                 byte x = 0, y = 0, mapNumber = 0, direction = 0;
-                ushort currentHp = 0, currentMana = 0, currentAbility = 0;
-                uint experience = 0, money = 0;
+                uint currentHp = 0, currentMana = 0, currentShield = _characterState.MaximumShield, currentAbility = 0;
+                ulong experience = 0;
+                uint money = 0;
                 ushort mapId = 0;
 
                 // Parse based on version
-                if ((_targetVersion == TargetProtocolVersion.Season6 || _targetVersion == TargetProtocolVersion.Version097)
+                if (_targetVersion == TargetProtocolVersion.Season6
+                    && packet.Length >= RespawnAfterDeathExtended.Length)
+                {
+                    var respawn = new RespawnAfterDeathExtended(packet);
+                    x = respawn.PositionX;
+                    y = respawn.PositionY;
+                    mapNumber = respawn.MapNumber;
+                    direction = respawn.Direction;
+                    currentHp = respawn.CurrentHealth;
+                    currentMana = respawn.CurrentMana;
+                    currentShield = respawn.CurrentShield;
+                    currentAbility = respawn.CurrentAbility;
+                    experience = respawn.Experience;
+                    money = respawn.Money;
+                    _logger.LogInformation(
+                        "🔄 Respawn (Extended): Pos=({X},{Y}), Map={Map}, HP={HP}, MP={MP}, SD={SD}, AG={AG}, Zen={Zen}",
+                        x, y, mapNumber, currentHp, currentMana, currentShield, currentAbility, money);
+                }
+                else if ((_targetVersion == TargetProtocolVersion.Season6 || _targetVersion == TargetProtocolVersion.Version097)
                     && packet.Length >= RespawnAfterDeath095.Length)
                 {
                     var respawn = new RespawnAfterDeath095(packet);
@@ -394,7 +413,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _characterState.UpdatePosition(x, y);
                 _characterState.UpdateMap(mapId);
                 _characterState.UpdateDirection(direction);
-                _characterState.UpdateCurrentHealthShield(currentHp, _characterState.MaximumShield);
+                _characterState.UpdateCurrentHealthShield(currentHp, currentShield);
                 _characterState.UpdateCurrentManaAbility(currentMana, currentAbility);
                 _characterState.Experience = experience;
                 _characterState.UpdateInventoryZen(money);

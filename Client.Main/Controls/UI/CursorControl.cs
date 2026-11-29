@@ -265,5 +265,13 @@ public class CursorControl : SpriteControl
         }
 
         base.Update(gameTime);
+
+        if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS() && MuGame.Instance != null)
+        {
+            bool customCursorReady = Visible &&
+                                     Status == Client.Main.Models.GameControlStatus.Ready &&
+                                     Texture != null;
+            MuGame.Instance.IsMouseVisible = !customCursorReady;
+        }
     }
 }
