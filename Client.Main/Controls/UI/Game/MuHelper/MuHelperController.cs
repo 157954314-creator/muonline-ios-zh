@@ -460,6 +460,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (now - _lastBuffCycleTime < Config.BuffIntervalSec)
                 return false;
 
+            var hero = _scene.Hero;
+            if (hero == null || hero.IsAttackOrSkillAnimationPlaying())
+                return false;
+
             ushort[] buffSlots = { Config.BuffSkill0Id, Config.BuffSkill1Id, Config.BuffSkill2Id };
             bool anyConfigured = false;
             bool castedAny = false;
@@ -468,7 +472,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                                 && Config.PartySupportEnabled && Config.PartyBuffEnabled;
             var partyMembers = canPartyBuff ? MuGame.Network?.GetPartyManager()?.GetPartyMembers() : null;
             var svc = canPartyBuff ? MuGame.Network?.GetCharacterService() : null;
-            var hero = _scene.Hero;
 
             for (int i = 0; i < buffSlots.Length; i++)
             {
@@ -505,7 +508,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 }
             }
 
-            if (anyConfigured)
+            if (castedAny || !anyConfigured)
                 _lastBuffCycleTime = now;
 
             return castedAny;
@@ -663,7 +666,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private void TryAttackMonster(double now, Objects.Player.PlayerObject hero, MonsterObject target)
         {
-            if (now - _lastAttackTime < 0.35)
+            // Never interrupt an active skill/attack animation or fall through to melee while casting!
+            if (hero.IsAttackOrSkillAnimationPlaying())
+                return;
+
+            if (now - _lastAttackTime < 0.20)
                 return;
 
             float dist = Vector2.Distance(hero.Location, target.Location);
@@ -769,7 +776,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (Config.UseActiveSkill && _scene.SkillController != null)
             {
                 var primary = GetPreferredActiveSkill();
-                if (TryCastAttackSkill(now, hero, target, dist, primary))
+                if (TryCastAttackSkill(now, hero, target, dist, primary, waitOnCooldown: true))
                     return;
             }
 
@@ -822,7 +829,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             return false;
         }
 
-        private bool TryCastAttackSkill(double now, Objects.Player.PlayerObject hero, MonsterObject target, float dist, SkillEntryState? skill)
+        private bool TryCastAttackSkill(double now, Objects.Player.PlayerObject hero, MonsterObject target, float dist, SkillEntryState? skill, bool waitOnCooldown = false)
         {
             if (skill == null || _scene.SkillController == null || !SkillManager.MeetsDemandConditions(skill.SkillId))
                 return false;
@@ -854,35 +861,50 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return true;
             }
 
-            return false;
+            // Skill is learned, in range, and resources/demands are met; if CastSkillFromHotbar
+            // returned false only because of a short cooldown/animation gate, wait instead of
+            // falling back to melee basic attack and walking into the monster.
+            return waitOnCooldown;
         }
 
         private static float ResolveHelperSkillRange(ushort skillId, Client.Data.BMD.SkillBMD? skillDef)
         {
             if (skillDef != null && skillDef.Distance > 0)
-                return Math.Clamp((float)skillDef.Distance, 2.2f, 8.0f);
+                return Math.Clamp(skillDef.Distance - 0.15f, 1.8f, 7.5f);
 
             // Melee / self-centered spin skills (e.g. Twisting Slash 41, Rageful Blow 42, Death Stab 43)
             // have Distance == 0 in Skill.bmd; keep them in melee range instead of casting at 5 tiles.
             return skillId switch
             {
-                9 or 10 or 14 or 38 or 39 or 40 => 6.0f, // Evil Spirit, Hellfire, Inferno, Decay, Ice Storm, Nova
-                _ => 2.4f
+                9 or 10 or 14 or 38 or 39 or 40 => 5.8f, // Evil Spirit, Hellfire, Inferno, Decay, Ice Storm, Nova
+                _ => 2.2f
             };
         }
+
+        internal static bool IsBuffOrSupportSkill(ushort skillId) =>
+            SkillDatabase.IsSelfSkill(skillId) ||
+            skillId is 16 or 26 or 27 or 28 or 234; // Soul Barrier, Heal, Greater Defense, Greater Damage, Recovery
+
+        internal static bool IsNonAttackUtilitySkill(ushort skillId) =>
+            skillId is 6 or 15 or 30 or 31 or 32 or 33 or 34 or 35 or 36 or 58 or 120 or 121 or 122 or 123;
 
         private SkillEntryState? GetPreferredActiveSkill()
         {
             if (Config.BasicSkillId > 0)
             {
                 var configured = FindLearnedSkill(Config.BasicSkillId);
-                if (configured != null)
+                if (configured != null && SkillManager.MeetsDemandConditions(configured.SkillId))
                     return configured;
             }
 
             var hud = _scene.ModernHud;
-            if (hud?.SelectedSkill != null)
+            if (hud?.SelectedSkill != null &&
+                !IsBuffOrSupportSkill(hud.SelectedSkill.SkillId) &&
+                !IsNonAttackUtilitySkill(hud.SelectedSkill.SkillId) &&
+                SkillManager.MeetsDemandConditions(hud.SelectedSkill.SkillId))
+            {
                 return hud.SelectedSkill;
+            }
 
             var skills = _state.GetSkills();
             if (skills == null)
@@ -890,8 +912,13 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             foreach (var s in skills)
             {
-                if (s != null && !SkillDatabase.IsSelfSkill(s.SkillId))
+                if (s != null &&
+                    !IsBuffOrSupportSkill(s.SkillId) &&
+                    !IsNonAttackUtilitySkill(s.SkillId) &&
+                    SkillManager.MeetsDemandConditions(s.SkillId))
+                {
                     return s;
+                }
             }
             return null;
         }

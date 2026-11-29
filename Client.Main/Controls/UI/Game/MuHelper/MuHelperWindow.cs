@@ -451,8 +451,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 foreach (var s in skills)
                 {
                     if (s == null) continue;
-                    bool isSelf = SkillDatabase.IsSelfSkill(s.SkillId);
-                    if (isSelf == wantBuff && !_pickerSkills.Contains(s.SkillId))
+                    bool isBuff = MuHelperController.IsBuffOrSupportSkill(s.SkillId);
+                    if (!wantBuff && MuHelperController.IsNonAttackUtilitySkill(s.SkillId))
+                        continue;
+                    if (isBuff == wantBuff && !_pickerSkills.Contains(s.SkillId))
                         _pickerSkills.Add(s.SkillId);
                 }
             }
