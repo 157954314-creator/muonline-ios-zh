@@ -519,12 +519,12 @@ namespace Client.Main.Scenes
                 if (outOfRange)
                 {
                     _logger.LogDebug("Space pressed - nearest item is too far away");
-                    _chatLog?.AddMessage("System", "Item is too far away.", MessageType.System);
+                    _chatLog?.AddMessage("System", Localization.Loc.IsChinese ? "物品距离太远，请走近后拾取。" : "Item is too far away.", MessageType.System);
                 }
                 else
                 {
                     _logger.LogDebug("Space pressed - no items in pickup range");
-                    _chatLog?.AddMessage("System", "No items in pickup range.", MessageType.System);
+                    _chatLog?.AddMessage("System", Localization.Loc.IsChinese ? "附近没有可拾取的物品。" : "No items in pickup range.", MessageType.System);
                 }
             }
         }

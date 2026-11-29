@@ -358,9 +358,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle AutoPickupMasterRect => At(PadX + 12, BodyY + 100, 280, 24);
 
         // Footer
-        private Rectangle ResetButtonRect => At(PadX, WindowHeight - 48, 92, 30);
-        private Rectangle SaveButtonRect => At(PadX + 100, WindowHeight - 48, 134, 30);
-        private Rectangle StartStopButtonRect => At(PadX + 242, WindowHeight - 48, 138, 30);
+        private Rectangle ResetButtonRect => At(PadX, WindowHeight - 52, 92, 36);
+        private Rectangle SaveButtonRect => At(PadX + 100, WindowHeight - 52, 134, 36);
+        private Rectangle StartStopButtonRect => At(PadX + 242, WindowHeight - 52, 138, 36);
 
         // Sub-panel overlay bounds
         private Rectangle SubBoxRect => _subPanel switch

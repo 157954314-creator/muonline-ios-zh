@@ -85,9 +85,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             var prevMouse = MuGame.Instance.PrevUiMouseState;
             Point pos = mouse.Position;
 
-            bool isTopmostHover = IsMouseOver && DisplayRectangle.Contains(pos);
-            _hoverSettings = isTopmostHover && _settingsBtnRect.Contains(pos);
-            _hoverToggle = isTopmostHover && _toggleBtnRect.Contains(pos);
+            bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            int hitPad = mobile ? 4 : 0;
+            Rectangle settingsHit = new(_settingsBtnRect.X - hitPad, _settingsBtnRect.Y - hitPad, _settingsBtnRect.Width + hitPad * 2, _settingsBtnRect.Height + hitPad * 2);
+            Rectangle toggleHit = new(_toggleBtnRect.X - hitPad, _toggleBtnRect.Y - hitPad, _toggleBtnRect.Width + hitPad * 2, _toggleBtnRect.Height + hitPad * 2);
+
+            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos));
+            _hoverSettings = isTopmostHover && settingsHit.Contains(pos);
+            _hoverToggle = isTopmostHover && toggleHit.Contains(pos);
             bool down = mouse.LeftButton == ButtonState.Pressed;
             _pressSettings = _hoverSettings && down;
             _pressToggle = _hoverToggle && down;
@@ -118,26 +123,27 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Rectangle loc = _locationBar.DisplayRectangle;
             bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
             int baseLocHeight = loc.Height > 0 ? loc.Height : 28;
-            int barHeight = mobile ? Math.Max(36, (int)MathF.Round(baseLocHeight * 1.28f)) : baseLocHeight;
-            float scale = barHeight / 28f;
+            int barHeight = mobile ? 46 : Math.Max(30, baseLocHeight);
 
-            int pad = Math.Max(3, (int)MathF.Round(4f * scale));
-            int gap = Math.Max(3, (int)MathF.Round(4f * scale));
-            int btnH = Math.Max(16, barHeight - pad * 2);
-            // Match native 18:13 MacroUI button aspect ratio (~1.38)
-            int btnW = Math.Max(20, (int)MathF.Round(btnH * (18f / 13f)));
-            int width = pad * 2 + btnW * 2 + gap;
+            int pad = mobile ? 5 : 3;
+            int gap = mobile ? 8 : 4;
+            int btnH = Math.Max(20, barHeight - pad * 2);
+            int settingsW = mobile ? 82 : Math.Max(34, (int)MathF.Round(btnH * (18f / 13f)));
+            int toggleW = mobile ? 88 : settingsW;
+            int width = pad * 2 + settingsW + toggleW + gap;
 
-            X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 4 : GapFromLocation);
-            Y = loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 10;
+            X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 6 : GapFromLocation);
+            Y = mobile
+                ? Math.Max(4, loc.Y > 0 ? loc.Y - 4 : 8)
+                : (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 10);
             ControlSize = new Point(width, barHeight);
             ViewSize = ControlSize;
 
-            _locationBar.ExtraRightOffset = width + (mobile ? 4 : GapFromLocation);
+            _locationBar.ExtraRightOffset = width + (mobile ? 8 : GapFromLocation);
 
             Rectangle rect = DisplayRectangle;
-            _settingsBtnRect = new Rectangle(rect.X + pad, rect.Y + pad, btnW, btnH);
-            _toggleBtnRect = new Rectangle(_settingsBtnRect.Right + gap, rect.Y + pad, btnW, btnH);
+            _settingsBtnRect = new Rectangle(rect.X + pad, rect.Y + pad, settingsW, btnH);
+            _toggleBtnRect = new Rectangle(_settingsBtnRect.Right + gap, rect.Y + pad, toggleW, btnH);
         }
 
         private Texture2D? EnsureButtonTexture(ref Texture2D? field, string path)
@@ -191,23 +197,50 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 // Subtle inner vertical divider separating coordinates from helper icons
                 spriteBatch.Draw(pixel, new Rectangle(rect.X, inner.Y + 3, 1, Math.Max(1, inner.Height - 6)), ModernHudTheme.BorderInner * 0.45f * Alpha);
 
-                // Left button: Settings (Wrench)
-                DrawSpriteButton(spriteBatch, pixel, setupTex, _settingsBtnRect, _hoverSettings, _pressSettings, new Color(75, 75, 78));
-
-                // Right button: Start (Orange Play) / Stop
+                bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
                 bool running = _controller.IsRunning;
-                Texture2D? playTex = running ? stopTex : startTex;
-                Color fallbackColor = running ? new Color(40, 140, 75) : new Color(185, 96, 18);
-                DrawSpriteButton(spriteBatch, pixel, playTex, _toggleBtnRect, _hoverToggle, _pressToggle, fallbackColor);
 
-                // Subtle green active rim when running
-                if (running)
+                if (mobile)
                 {
-                    UiDrawHelper.DrawBorder(spriteBatch, _toggleBtnRect, new Color(90, 240, 140) * 0.9f);
+                    DrawLabeledButton(
+                        spriteBatch, pixel, setupTex, _settingsBtnRect,
+                        Localization.Loc.IsChinese ? "设置" : "Set",
+                        _hoverSettings, _pressSettings,
+                        topColor: new Color(64, 52, 34),
+                        botColor: new Color(30, 24, 16),
+                        borderColor: new Color(176, 140, 74),
+                        textColor: new Color(246, 218, 148));
+
+                    DrawLabeledButton(
+                        spriteBatch, pixel, running ? stopTex : startTex, _toggleBtnRect,
+                        running
+                            ? (Localization.Loc.IsChinese ? "停止" : "Stop")
+                            : (Localization.Loc.IsChinese ? "挂机" : "Auto"),
+                        _hoverToggle, _pressToggle,
+                        topColor: running ? new Color(36, 132, 74) : new Color(172, 92, 24),
+                        botColor: running ? new Color(18, 72, 40) : new Color(96, 46, 12),
+                        borderColor: running ? new Color(98, 242, 148) : new Color(242, 182, 86),
+                        textColor: Color.White);
+                }
+                else
+                {
+                    // Left button: Settings (Wrench)
+                    DrawSpriteButton(spriteBatch, pixel, setupTex, _settingsBtnRect, _hoverSettings, _pressSettings, new Color(75, 75, 78));
+
+                    // Right button: Start (Orange Play) / Stop
+                    Texture2D? playTex = running ? stopTex : startTex;
+                    Color fallbackColor = running ? new Color(40, 140, 75) : new Color(185, 96, 18);
+                    DrawSpriteButton(spriteBatch, pixel, playTex, _toggleBtnRect, _hoverToggle, _pressToggle, fallbackColor);
+
+                    // Subtle green active rim when running
+                    if (running)
+                    {
+                        UiDrawHelper.DrawBorder(spriteBatch, _toggleBtnRect, new Color(90, 240, 140) * 0.9f);
+                    }
                 }
 
-                // Compact hover tooltip directly below the hovered icon
-                if (_hoverSettings || _hoverToggle)
+                // Compact hover tooltip directly below the hovered icon (desktop)
+                if (!mobile && (_hoverSettings || _hoverToggle))
                 {
                     string tip = _hoverSettings
                         ? "游戏助手设置 (Z)"
@@ -218,6 +251,40 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             finally
             {
                 scope?.Dispose();
+            }
+        }
+
+        private void DrawLabeledButton(
+            SpriteBatch sb, Texture2D pixel, Texture2D? tex, Rectangle dest, string label,
+            bool hover, bool pressed, Color topColor, Color botColor, Color borderColor, Color textColor)
+        {
+            if (pressed)
+                dest.Y += 1;
+
+            Color top = hover ? Color.Lerp(topColor, Color.White, 0.16f) : topColor;
+            Color bot = hover ? Color.Lerp(botColor, Color.White, 0.12f) : botColor;
+            UiDrawHelper.DrawVerticalGradient(sb, dest, top * Alpha, bot * Alpha, 8);
+            UiDrawHelper.DrawBorder(sb, dest, (hover ? Color.White : borderColor) * Alpha);
+
+            int textX = dest.X + 6;
+            if (tex != null && tex.Width >= 18 && tex.Height >= 39)
+            {
+                int frame = pressed ? 2 : (hover ? 1 : 0);
+                var src = new Rectangle(1, frame * 13 + 1, 16, 11);
+                var iconRect = new Rectangle(dest.X + 7, dest.Center.Y - 9, 24, 18);
+                sb.Draw(tex, iconRect, src, Color.White * Alpha);
+                textX = iconRect.Right + 5;
+            }
+
+            _font ??= GraphicsManager.Instance.Font;
+            if (_font != null)
+            {
+                const float scale = 0.56f;
+                Vector2 sz = _font.MeasureString(label) * scale;
+                int availW = Math.Max(10, dest.Right - textX - 4);
+                var pos = new Vector2(textX + Math.Max(0, (availW - sz.X) * 0.5f), dest.Center.Y - sz.Y * 0.5f);
+                sb.DrawString(_font, label, pos + Vector2.One, Color.Black * (0.85f * Alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                sb.DrawString(_font, label, pos, textColor * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
             }
         }
 

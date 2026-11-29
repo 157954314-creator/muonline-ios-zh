@@ -5,6 +5,7 @@ using Client.Main.Content;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI;
 using Client.Main.Core.Client;
+using Client.Main.Core.Models;
 using Client.Main.Objects;
 using Client.Main.Objects.Player;
 using Client.Main.Scenes;
@@ -95,17 +96,23 @@ namespace Client.Main.Controls.UI.Game.Hud
         private Rectangle _attackRect;
         private Rectangle _resetRect;
         private Rectangle _pkModeRect;
+        private Rectangle _pickupRect;
         private readonly Rectangle[] _skillRects = new Rectangle[SkillArc.Length];
         private readonly int[] _modernArcHotbarIndices = new int[4];
         private bool _attackPressed;
         private double _lastBasicAttackSec;
         private bool _pkPressed;
         private bool _lockPressed;
+        private bool _pickupPressed;
         private int _pressedSkill = -1;
         private bool _prevAttackPressed;
         private bool _prevPkPressed;
         private bool _prevLockPressed;
+        private bool _prevPickupPressed;
         private int _prevPressedSkill = -1;
+        private ushort _pendingManualPickupRawId;
+        private Vector2 _pendingManualPickupTile;
+        private double _pendingManualPickupExpireSec;
 
         /// <summary>
         /// Alpha global do cluster (0..1), animado pelo TouchMenuControl pra fazer o
@@ -188,9 +195,10 @@ namespace Client.Main.Controls.UI.Game.Hud
                 _skillRects[2] = CenteredRect(new Vector2(cornerX - 172f, cornerY - 130f), ModernSkillSize / 2f);
                 _skillRects[3] = CenteredRect(new Vector2(cornerX - 182f, cornerY - 60f), ModernSkillSize / 2f);
 
-                // [锁人] & [和平/PK] cleanly outside-left of the skill arc
+                // [拾取], [和平/PK], [锁人] cleanly stacked outside-left of the skill arc
                 _resetRect = CenteredRect(new Vector2(cornerX - 246f, cornerY - 42f), ModernTacticalSize / 2f);
                 _pkModeRect = CenteredRect(new Vector2(cornerX - 246f, cornerY - 104f), ModernTacticalSize / 2f);
+                _pickupRect = CenteredRect(new Vector2(cornerX - 246f, cornerY - 166f), (ModernTacticalSize + 2) / 2f);
                 return;
             }
 
@@ -199,6 +207,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             var resetCenter = new Vector2(cornerX + ResetCenter.X, cornerY - ResetCenter.Y);
             _resetRect = CenteredRect(resetCenter, ResetSize / 2f);
+            _pickupRect = CenteredRect(new Vector2(cornerX + ResetCenter.X, cornerY - ResetCenter.Y - 66f), ResetSize / 2f);
             _pkModeRect = Rectangle.Empty;
 
             BuildFan();
@@ -226,16 +235,20 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
 
             if (gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
-                gs.InventoryControl?.Visible == true || VaultControl.Instance?.Visible == true ||
+                gs.InventoryControl?.Visible == true || gs.CharacterInfoWindow?.Visible == true ||
+                VaultControl.Instance?.Visible == true ||
                 NpcShopControl.IsOpen || ChaosMixControl.Instance?.Visible == true ||
                 Trade.TradeControl.Instance?.Visible == true)
             {
                 _attackPressed = false;
                 _pkPressed = false;
                 _lockPressed = false;
+                _pickupPressed = false;
                 _pressedSkill = -1;
                 return;
             }
+
+            UpdatePendingManualPickup(gs, gameTime.TotalGameTime.TotalSeconds);
 
             LayoutButtons();
             bool modernOverlay = IsModernOverlay;
@@ -249,6 +262,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 _attackPressed = false;
                 _pkPressed = false;
                 _lockPressed = false;
+                _pickupPressed = false;
                 _pressedSkill = -1;
                 return;
             }
@@ -262,6 +276,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             bool hitAttack = false;
             bool hitPk = false;
             bool hitLock = false;
+            bool hitPickup = false;
 
             if (touches.Count > 0)
             {
@@ -278,6 +293,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                         if (_skillRects[i].Contains(tp)) { skillIdx = i; break; }
                     }
                     if (skillIdx >= 0) { hitSkill = skillIdx; down = true; continue; }
+                    if (_pickupRect != Rectangle.Empty && _pickupRect.Contains(tp)) { hitPickup = true; down = true; continue; }
                     if (modernOverlay && _pkModeRect.Contains(tp)) { hitPk = true; down = true; continue; }
                     if (_resetRect.Contains(tp)) { hitLock = true; down = true; continue; }
                     if (_attackRect.Contains(tp)) { hitAttack = true; down = true; }
@@ -296,9 +312,10 @@ namespace Client.Main.Controls.UI.Game.Hud
                     }
                     if (hitSkill < 0)
                     {
-                        hitPk = modernOverlay && _pkModeRect.Contains(p);
-                        hitLock = !hitPk && _resetRect.Contains(p);
-                        hitAttack = !hitPk && !hitLock && _attackRect.Contains(p);
+                        hitPickup = _pickupRect != Rectangle.Empty && _pickupRect.Contains(p);
+                        hitPk = !hitPickup && modernOverlay && _pkModeRect.Contains(p);
+                        hitLock = !hitPickup && !hitPk && _resetRect.Contains(p);
+                        hitAttack = !hitPickup && !hitPk && !hitLock && _attackRect.Contains(p);
                     }
                 }
             }
@@ -307,20 +324,24 @@ namespace Client.Main.Controls.UI.Game.Hud
             bool attackJustPressed = hitAttack && !_prevAttackPressed;
             bool pkJustPressed = hitPk && !_prevPkPressed;
             bool lockJustPressed = hitLock && !_prevLockPressed;
+            bool pickupJustPressed = hitPickup && !_prevPickupPressed;
 
             _pressedSkill = hitSkill;
             _attackPressed = hitAttack;
             _pkPressed = hitPk;
             _lockPressed = hitLock;
+            _pickupPressed = hitPickup;
 
             _prevPressedSkill = hitSkill;
             _prevAttackPressed = hitAttack;
             _prevPkPressed = hitPk;
             _prevLockPressed = hitLock;
+            _prevPickupPressed = hitPickup;
 
             if (hitSkill >= 0 && down)
             {
                 Scene.SetMouseInputConsumed();
+                _pendingManualPickupRawId = 0;
                 int hotbarIndex = modernOverlay ? _modernArcHotbarIndices[hitSkill] : hitSkill;
                 SkillEntryState skill = hotbarIndex < skills.Count ? skills[hotbarIndex] : null;
                 if (skill != null)
@@ -331,6 +352,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                 {
                     gs.ModernHud?.BeginSkillAssignment(hotbarIndex);
                 }
+            }
+            else if (pickupJustPressed)
+            {
+                Scene.SetMouseInputConsumed();
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                DoManualPickup(gs, gameTime.TotalGameTime.TotalSeconds);
             }
             else if (modernOverlay && pkJustPressed)
             {
@@ -348,6 +375,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             else if (hitAttack && down)
             {
                 Scene.SetMouseInputConsumed();
+                _pendingManualPickupRawId = 0;
                 double nowSec = gameTime.TotalGameTime.TotalSeconds;
                 if (attackJustPressed || (nowSec - _lastBasicAttackSec >= 0.25))
                 {
@@ -355,10 +383,107 @@ namespace Client.Main.Controls.UI.Game.Hud
                     DoAttack(gs);
                 }
             }
-            else if (down && (hitPk || hitLock))
+            else if (down && (hitPk || hitLock || hitPickup))
             {
                 Scene.SetMouseInputConsumed();
             }
+        }
+
+        private void DoManualPickup(GameScene gs, double nowSec)
+        {
+            var hero = gs.Hero;
+            var scope = MuGame.Network?.GetScopeManager();
+            if (hero == null || hero.IsDead || scope == null)
+            {
+                gs.PickupNearestItem();
+                return;
+            }
+
+            ScopeObject nearest = FindNearestGroundDrop(hero.Location, scope, maxDistTiles: 9f, out float bestDistSq, out _);
+            if (nearest == null)
+            {
+                _pendingManualPickupRawId = 0;
+                gs.PickupNearestItem();
+                return;
+            }
+
+            // Within immediate server pickup radius: pick up right now!
+            if (bestDistSq <= 3.2f * 3.2f)
+            {
+                _pendingManualPickupRawId = 0;
+                gs.PickupNearestItem();
+                return;
+            }
+
+            // Slightly further away (3.2 ~ 9 tiles): walk over and auto-pick on arrival.
+            _pendingManualPickupRawId = nearest.RawId;
+            _pendingManualPickupTile = new Vector2(nearest.PositionX, nearest.PositionY);
+            _pendingManualPickupExpireSec = nowSec + 3.5;
+            hero.MoveTo(_pendingManualPickupTile, sendToServer: true, usePathfinding: true);
+        }
+
+        private void UpdatePendingManualPickup(GameScene gs, double nowSec)
+        {
+            if (_pendingManualPickupRawId == 0)
+                return;
+
+            var hero = gs.Hero;
+            var scope = MuGame.Network?.GetScopeManager();
+            if (hero == null || hero.IsDead || scope == null || nowSec > _pendingManualPickupExpireSec)
+            {
+                _pendingManualPickupRawId = 0;
+                return;
+            }
+
+            // Cancel if item already vanished from scope
+            ushort maskedId = (ushort)(_pendingManualPickupRawId & 0x7FFF);
+            if (scope.GetScopeObjectByMaskedId(maskedId) == null)
+            {
+                _pendingManualPickupRawId = 0;
+                return;
+            }
+
+            if (Vector2.DistanceSquared(hero.Location, _pendingManualPickupTile) <= 3.2f * 3.2f)
+            {
+                _pendingManualPickupRawId = 0;
+                hero.StopMovement();
+                gs.PickupNearestItem();
+            }
+        }
+
+        private static ScopeObject FindNearestGroundDrop(Vector2 heroLoc, ScopeManager scope, float maxDistTiles, out float bestDistSq, out int nearbyCount)
+        {
+            float maxDistSq = maxDistTiles * maxDistTiles;
+            float best = maxDistSq;
+            int count = 0;
+            ScopeObject nearest = null;
+
+            void Scan(IEnumerable<ScopeObject> list)
+            {
+                foreach (var obj in list)
+                {
+                    if (obj == null || (obj.PositionX == 0 && obj.PositionY == 0))
+                        continue;
+                    float dx = obj.PositionX - heroLoc.X;
+                    float dy = obj.PositionY - heroLoc.Y;
+                    float dSq = dx * dx + dy * dy;
+                    if (dSq <= maxDistSq)
+                    {
+                        count++;
+                        if (dSq < best)
+                        {
+                            best = dSq;
+                            nearest = obj;
+                        }
+                    }
+                }
+            }
+
+            Scan(scope.GetScopeItems(ScopeObjectType.Item));
+            Scan(scope.GetScopeItems(ScopeObjectType.Money));
+            bestDistSq = best;
+            nearbyCount = count;
+            return nearest;
         }
 
         private void DoAttack(GameScene gs)
@@ -398,7 +523,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         {
             if (!Visible || Scene is not GameScene gs) return;
             if (gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
-                gs.InventoryControl?.Visible == true || VaultControl.Instance?.Visible == true ||
+                gs.InventoryControl?.Visible == true || gs.CharacterInfoWindow?.Visible == true ||
+                VaultControl.Instance?.Visible == true ||
                 NpcShopControl.IsOpen || ChaosMixControl.Instance?.Visible == true ||
                 Trade.TradeControl.Instance?.Visible == true)
                 return;
@@ -484,6 +610,56 @@ namespace Client.Main.Controls.UI.Game.Hud
                 else if (drewIcon && _texHoleGlow == null && pixel != null)
                 {
                     DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, 2.5f, new Color(225, 185, 105) * (0.92f * a));
+                }
+            }
+
+            // Dedicated Manual Pickup button: [拾取] (works in both Modern and Classic mobile HUD)
+            if (_pickupRect != Rectangle.Empty)
+            {
+                int nearbyDrops = 0;
+                var scope = MuGame.Network?.GetScopeManager();
+                if (gs.Hero != null && scope != null)
+                    FindNearestGroundDrop(gs.Hero.Location, scope, maxDistTiles: 9f, out _, out nearbyDrops);
+
+                bool hasLoot = nearbyDrops > 0;
+                float a = (_pickupPressed ? 0.74f : 1f) * MasterAlpha;
+                var rect = _pickupPressed ? Shrink(_pickupRect, 2) : _pickupRect;
+
+                if (modernOverlay && Tex(_medallionGold))
+                {
+                    sb.Draw(_medallionGold, ScaledRect(rect, 1.08f), (hasLoot ? Color.White : new Color(215, 215, 215)) * a);
+                    if (hasLoot && pixel != null)
+                        DrawRing(sb, pixel, Mid(rect), rect.Width / 2f + 1.5f, 2.2f, new Color(255, 224, 112) * (0.95f * a));
+                }
+                else if (pixel != null)
+                {
+                    Color ringTint = hasLoot ? new Color(255, 216, 102) : new Color(185, 158, 108);
+                    Color fill = hasLoot ? new Color(62, 44, 16) : new Color(18, 20, 26);
+                    DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 1f, fill * (0.86f * a));
+                    DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, hasLoot ? 3.0f : 2.2f, ringTint * (0.95f * a));
+                }
+
+                if (font != null)
+                {
+                    const float textScale = 0.56f;
+                    string text = Localization.Loc.IsChinese ? "拾取" : "LOOT";
+                    var size = font.MeasureString(text) * textScale;
+                    var pos = new Vector2(rect.X + (rect.Width - size.X) / 2f, rect.Y + (rect.Height - size.Y) / 2f);
+                    Color textCol = hasLoot ? new Color(255, 236, 148) : new Color(220, 204, 165);
+                    sb.DrawString(font, text, pos + Vector2.One, Color.Black * 0.92f * a, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
+                    sb.DrawString(font, text, pos, textCol * a, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
+
+                    if (hasLoot && pixel != null)
+                    {
+                        string badge = nearbyDrops > 9 ? "9+" : nearbyDrops.ToString();
+                        const float bScale = 0.44f;
+                        var bsz = font.MeasureString(badge) * bScale;
+                        var badgeCenter = new Vector2(rect.Right - 6f, rect.Y + 6f);
+                        DrawDisc(sb, pixel, badgeCenter, 9.5f, new Color(195, 118, 22) * (0.95f * a));
+                        DrawRing(sb, pixel, badgeCenter, 10f, 1.5f, new Color(255, 236, 160) * a);
+                        var bpos = new Vector2(badgeCenter.X - bsz.X / 2f, badgeCenter.Y - bsz.Y / 2f);
+                        sb.DrawString(font, badge, bpos, Color.White * a, 0f, Vector2.Zero, bScale, SpriteEffects.None, 0f);
+                    }
                 }
             }
 
