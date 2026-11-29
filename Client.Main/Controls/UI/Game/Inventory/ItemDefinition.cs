@@ -109,7 +109,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         /// </summary>
         public bool IsConsumable()
         {
-            return IsQuickSlotConsumable() || IsSkillLearningConsumable();
+            return IsQuickSlotConsumable() || IsSkillLearningConsumable() || (Group == 13 && Id == 15);
         }
 
         /// <summary>

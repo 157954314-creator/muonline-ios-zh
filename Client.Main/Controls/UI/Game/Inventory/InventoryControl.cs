@@ -244,9 +244,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
         // double-tap sells (when NPC shop is open) or uses consumables/skill books.
         private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
         private const double MobileLongPressSeconds = 0.28;
-        private const double MobileDoubleTapSeconds = 0.45;
+        private const double MobileDoubleTapSeconds = 0.65;
         private InventoryItem _mobilePreviewItem;
         private int _mobilePreviewEquipSlot = -1;
+        private Rectangle _mobileActionBarRect;
+        private Rectangle _mobileUseBtnRect;
+        private Rectangle _mobileSellBtnRect;
+        private Rectangle _mobileCloseBtnRect;
         private InventoryItem _mobilePressItem;
         private int _mobilePressEquipSlot = -1;
         private Point _mobilePressStartPos;
@@ -657,6 +661,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 Y = screenMousePos.Y - _dragOffset.Y;
             }
 
+            if (IsMobileTouch && leftJustPressed && !_isDragging && HandleMobileActionBarClick(screenMousePos))
+            {
+                Scene?.SetMouseInputConsumed();
+                return;
+            }
+
             if (IsMouseOver && !_isDragging)
             {
                 HandleInventoryInteraction(mousePos, leftJustPressed, leftJustReleased);
@@ -812,6 +822,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                        GraphicsManager.GetQualityLinearSamplerState(),
                        transform: UiScaler.SpriteTransform))
             {
+                DrawMobileActionBar(spriteBatch);
                 DrawTooltip(spriteBatch);
             }
         }
@@ -1938,39 +1949,205 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         var npcShop = NpcShopControl.Instance;
                         if (npcShop != null && npcShop.Visible && !npcShop.IsRepairMode)
                         {
-                            Point origGrid = tappedItem.GridPosition;
-                            byte slotIndex = (byte)(InventorySlotOffsetConstant + (origGrid.Y * Columns) + origGrid.X);
-                            RemoveItemFromGrid(tappedItem);
-                            _items.Remove(tappedItem);
-                            ClearMobilePreview();
-                            ShowSellConfirmation(tappedItem, slotIndex, origGrid, -1);
+                            StartMobileSell(tappedItem);
                         }
-                        else if (TryUseEventTicket(tappedItem))
+                        else
                         {
-                            ClearMobilePreview();
-                        }
-                        else if (tappedItem.Definition?.IsConsumable() == true && !tappedItem.Definition.IsUpgradeJewel())
-                        {
-                            string itemName = tappedItem.Definition?.Name?.ToLowerInvariant() ?? string.Empty;
-                            SoundController.Instance.PlayBuffer(itemName.Contains("apple") ? "Sound/pEatApple.wav" : "Sound/pDrink.wav");
-                            byte itemSlot = (byte)(InventorySlotOffsetConstant + (tappedItem.GridPosition.Y * Columns) + tappedItem.GridPosition.X);
-                            ClearMobilePreview();
-                            if (_networkManager != null)
-                            {
-                                var svc = _networkManager.GetCharacterService();
-                                _ = Task.Run(async () =>
-                                {
-                                    await svc.SendConsumeItemRequestAsync(itemSlot);
-                                    await Task.Delay(300);
-                                    var state = _networkManager.GetCharacterState();
-                                    MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
-                                });
-                            }
+                            TryMobileUseOrLearnItem(tappedItem);
                         }
                     }
                 }
                 _mobileLongPressTriggered = false;
             }
+        }
+
+        private static bool CanMobileConsumeItem(InventoryItem item)
+        {
+            if (item?.Definition == null)
+                return false;
+            if (item.Definition.IsUpgradeJewel())
+                return false;
+            if (item.Definition.IsConsumable())
+                return true;
+            // Blood Castle / Devil Square / Illusion Temple tickets
+            int g = item.Definition.Group;
+            int id = item.Definition.Id;
+            return (g == 13 && (id == 18 || id == 51)) || (g == 14 && id == 19);
+        }
+
+        private bool TryMobileUseOrLearnItem(InventoryItem item)
+        {
+            if (item == null || !_items.Contains(item))
+                return false;
+
+            if (TryUseEventTicket(item))
+            {
+                ClearMobilePreview();
+                return true;
+            }
+
+            if (item.Definition?.IsConsumable() == true && !item.Definition.IsUpgradeJewel())
+            {
+                string itemName = item.Definition?.Name?.ToLowerInvariant() ?? string.Empty;
+                SoundController.Instance.PlayBuffer(itemName.Contains("apple") ? "Sound/pEatApple.wav" : "Sound/pDrink.wav");
+                byte itemSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+                ClearMobilePreview();
+                if (_networkManager != null)
+                {
+                    var svc = _networkManager.GetCharacterService();
+                    _ = Task.Run(async () =>
+                    {
+                        await svc.SendConsumeItemRequestAsync(itemSlot);
+                        await Task.Delay(300);
+                        var state = _networkManager.GetCharacterState();
+                        MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+                    });
+                }
+                return true;
+            }
+
+            return false;
+        }
+
+        private void StartMobileSell(InventoryItem item)
+        {
+            if (item == null || !_items.Contains(item))
+                return;
+
+            Point origGrid = item.GridPosition;
+            byte slotIndex = (byte)(InventorySlotOffsetConstant + (origGrid.Y * Columns) + origGrid.X);
+            RemoveItemFromGrid(item);
+            _items.Remove(item);
+            ClearMobilePreview();
+            ShowSellConfirmation(item, slotIndex, origGrid, -1);
+        }
+
+        private void ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSell)
+        {
+            showUse = false;
+            useLabel = "使用";
+            showSell = false;
+            _mobileActionBarRect = Rectangle.Empty;
+            _mobileUseBtnRect = Rectangle.Empty;
+            _mobileSellBtnRect = Rectangle.Empty;
+            _mobileCloseBtnRect = Rectangle.Empty;
+
+            if (!IsMobileTouch || _pickedItemRenderer.Item != null || _mobilePreviewItem == null || _mobilePreviewEquipSlot >= 0)
+                return;
+            if (!_items.Contains(_mobilePreviewItem))
+                return;
+
+            showUse = CanMobileConsumeItem(_mobilePreviewItem);
+            if (_mobilePreviewItem.Definition?.IsSkillLearningConsumable() == true)
+                useLabel = "学习技能";
+            showSell = NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairMode != true;
+
+            if (!showUse && !showSell)
+                return;
+
+            const int barH = 40;
+            const int pad = 6;
+            const int gap = 6;
+            int barW = Math.Max(220, DisplayRectangle.Width);
+            int barX = Math.Clamp(DisplayRectangle.X, 8, UiScaler.VirtualSize.X - barW - 8);
+            int barY = DisplayRectangle.Bottom + 6;
+            if (barY + barH > UiScaler.VirtualSize.Y - 8)
+                barY = Math.Max(8, DisplayRectangle.Y - barH - 6);
+
+            _mobileActionBarRect = new Rectangle(barX, barY, barW, barH);
+
+            int btnCount = (showUse ? 1 : 0) + (showSell ? 1 : 0) + 1; // + Close
+            int innerW = barW - pad * 2 - gap * (btnCount - 1);
+            int closeW = 54;
+            int mainCount = btnCount - 1;
+            int mainW = Math.Max(68, (innerW - closeW) / Math.Max(1, mainCount));
+            int btnY = barY + 5;
+            int btnH = barH - 10;
+            int curX = barX + pad;
+
+            if (showUse)
+            {
+                _mobileUseBtnRect = new Rectangle(curX, btnY, mainW, btnH);
+                curX += mainW + gap;
+            }
+            if (showSell)
+            {
+                _mobileSellBtnRect = new Rectangle(curX, btnY, mainW, btnH);
+                curX += mainW + gap;
+            }
+            _mobileCloseBtnRect = new Rectangle(barX + barW - pad - closeW, btnY, closeW, btnH);
+        }
+
+        private bool HandleMobileActionBarClick(Point screenPos)
+        {
+            ComputeMobileActionBarRects(out bool showUse, out _, out bool showSell);
+            if (_mobileActionBarRect.IsEmpty || !_mobileActionBarRect.Contains(screenPos))
+                return false;
+
+            var target = _mobilePreviewItem;
+            if (showUse && _mobileUseBtnRect.Contains(screenPos))
+            {
+                TryMobileUseOrLearnItem(target);
+                return true;
+            }
+            if (showSell && _mobileSellBtnRect.Contains(screenPos))
+            {
+                StartMobileSell(target);
+                return true;
+            }
+            if (_mobileCloseBtnRect.Contains(screenPos))
+            {
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                ClearMobilePreview();
+                return true;
+            }
+            return true;
+        }
+
+        private void DrawMobileActionBar(SpriteBatch spriteBatch)
+        {
+            if (!IsMobileTouch)
+                return;
+
+            ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSell);
+            if (_mobileActionBarRect.IsEmpty)
+                return;
+
+            var pixel = GraphicsManager.Instance?.Pixel;
+            var font = _font ?? GraphicsManager.Instance?.Font;
+            if (pixel == null || font == null)
+                return;
+
+            UiDrawHelper.DrawVerticalGradient(spriteBatch, _mobileActionBarRect,
+                new Color(22, 26, 36, 245), new Color(12, 14, 20, 250), 8);
+            UiDrawHelper.DrawBorder(spriteBatch, _mobileActionBarRect, OrnateStyle.Gold * 0.85f);
+
+            static void DrawBtn(SpriteBatch sb, Texture2D px, SpriteFont f, Rectangle r, string label, Color top, Color bot, Color border, Color textCol)
+            {
+                UiDrawHelper.DrawVerticalGradient(sb, r, top, bot, 6);
+                UiDrawHelper.DrawBorder(sb, r, border);
+                const float scale = 0.42f;
+                Vector2 sz = f.MeasureString(label) * scale;
+                Vector2 pos = new(r.X + (r.Width - sz.X) * 0.5f, r.Y + (r.Height - sz.Y) * 0.5f);
+                sb.DrawString(f, label, pos + Vector2.One, Color.Black * 0.85f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                sb.DrawString(f, label, pos, textCol, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            }
+
+            if (showUse)
+            {
+                DrawBtn(spriteBatch, pixel, font, _mobileUseBtnRect, useLabel,
+                    new Color(28, 118, 68, 245), new Color(16, 72, 42, 250),
+                    new Color(120, 235, 165), Color.White);
+            }
+            if (showSell)
+            {
+                DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, "出售",
+                    new Color(138, 86, 26, 245), new Color(86, 48, 12, 250),
+                    OrnateStyle.Gold, new Color(255, 240, 195));
+            }
+            DrawBtn(spriteBatch, pixel, font, _mobileCloseBtnRect, "关闭",
+                new Color(44, 48, 60, 235), new Color(26, 28, 36, 245),
+                new Color(120, 128, 148), new Color(210, 215, 225));
         }
 
         private bool TryPlacePickedItemIntoGridSlot(Point gridSlot)
@@ -3220,14 +3397,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
             if (IsMobileTouch && !_isRepairMode)
             {
-                bool isConsumable = _hoveredEquipSlot < 0 &&
-                                    _hoveredItem.Definition?.IsConsumable() == true &&
-                                    !_hoveredItem.Definition.IsUpgradeJewel();
-                string mobileHint = (NpcShopControl.IsOpen && _hoveredEquipSlot < 0)
-                    ? "长按拖动 / 双击出售"
-                    : isConsumable
-                        ? "长按拖动 / 双击使用"
-                        : "长按拿起拖动";
+                bool isSkillBook = _hoveredEquipSlot < 0 && _hoveredItem.Definition?.IsSkillLearningConsumable() == true;
+                bool canUse = _hoveredEquipSlot < 0 && CanMobileConsumeItem(_hoveredItem);
+                string mobileHint = isSkillBook
+                    ? "点下方「学习技能」或双击学习"
+                    : (NpcShopControl.IsOpen && _hoveredEquipSlot < 0)
+                        ? "点下方「出售」或长按拖动"
+                        : canUse
+                            ? "点下方「使用」或双击使用"
+                            : "长按拿起拖动";
                 lines.Add((mobileHint, Theme.TextGold));
             }
             const float scale = 0.37f;
