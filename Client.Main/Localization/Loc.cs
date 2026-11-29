@@ -249,5 +249,134 @@ namespace Client.Main.Localization
                 _ => cls.ToString()
             };
         }
+
+        private static readonly System.Text.RegularExpressions.Regex _rxStartsIn =
+            new(@"^(.+?)\s+(?:will\s+)?(?:start|begin)s?\s+in\s+(\d+)\s+minute(?:\(s\)|s)?\.?!?$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+        private static readonly System.Text.RegularExpressions.Regex _rxOpensIn =
+            new(@"^(.+?)\s+(?:will\s+)?open(?:s)?\s+in\s+(\d+)\s+minute(?:\(s\)|s)?\.?!?$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+        private static readonly System.Text.RegularExpressions.Regex _rxClosesIn =
+            new(@"^(.+?)\s+(?:will\s+)?close(?:s)?\s+in\s+(\d+)\s+minute(?:\(s\)|s)?\.?!?$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+        private static readonly System.Text.RegularExpressions.Regex _rxEnteredGame =
+            new(@"^(.+?)\s+entered the game\.?$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private static string TranslateEventName(string raw)
+        {
+            string s = (raw ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(s)) return s;
+            string mapped = MapName(s);
+            if (!string.Equals(mapped, s, StringComparison.Ordinal)) return mapped;
+
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Blood Castle", "血色城堡", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Devil Square", "恶魔广场", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Chaos Castle", "赤色要塞", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Illusion Temple", "幻影寺院", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Golden\s+(?:Invasion|Monsters|Dragon)", "黄金部队入侵", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Red Dragon", "火龙王", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"White Wizard", "白色魔法师", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Skeleton King", "骷髅王", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Castle Siege", "罗兰攻城战", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Crywolf", "狼魂要塞", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"The Kanturu (?:Refinery )?Tower", "坎特鲁提炼之塔", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Kanturu Event", "坎特鲁遗址活动", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Happy Hour(?:\s+event)?", "欢乐时光双倍活动", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Lorencia", "勇者大陆", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Noria", "仙踪林", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Devias", "冰风谷", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Atlans", "亚特兰蒂斯", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Tarkan", "死亡沙漠", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Lost\s*Tower", "失落之塔", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            s = System.Text.RegularExpressions.Regex.Replace(s, @"Elbeland|Elvenland", "幻术园", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return s;
+        }
+
+        /// <summary>Translates OpenMU global event &amp; system notices into Chinese when Chinese UI is active.</summary>
+        public static string TranslateServerMessage(string message)
+        {
+            if (!IsChinese || string.IsNullOrWhiteSpace(message))
+                return message;
+
+            string trimmed = message.Trim();
+
+            var m = _rxStartsIn.Match(trimmed);
+            if (m.Success)
+                return $"【活动】{TranslateEventName(m.Groups[1].Value)} 将在 {m.Groups[2].Value} 分钟后开始！";
+
+            m = _rxOpensIn.Match(trimmed);
+            if (m.Success)
+                return $"【活动】{TranslateEventName(m.Groups[1].Value)} 将在 {m.Groups[2].Value} 分钟后开放入场！";
+
+            m = _rxClosesIn.Match(trimmed);
+            if (m.Success)
+                return $"【活动】{TranslateEventName(m.Groups[1].Value)} 将在 {m.Groups[2].Value} 分钟后关闭入口！";
+
+            m = _rxEnteredGame.Match(trimmed);
+            if (m.Success)
+                return $"{m.Groups[1].Value} 进入了游戏。";
+
+            if (trimmed.Contains("Happy Hour", StringComparison.OrdinalIgnoreCase))
+            {
+                if (trimmed.Contains("end", StringComparison.OrdinalIgnoreCase))
+                    return "【活动】欢乐时光双倍活动已结束。";
+                return "【活动】欢乐时光双倍活动已开启！";
+            }
+            if (trimmed.Contains("Golden", StringComparison.OrdinalIgnoreCase) &&
+                (trimmed.Contains("invad", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("appear", StringComparison.OrdinalIgnoreCase)))
+                return $"【黄金入侵】{TranslateEventName(trimmed)}";
+            if (trimmed.Contains("White Wizard", StringComparison.OrdinalIgnoreCase) &&
+                (trimmed.Contains("invad", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("appear", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("attack", StringComparison.OrdinalIgnoreCase)))
+                return "【白魔法师入侵】白色魔法师率领兽人军团入侵了勇者大陆/仙踪林/冰风谷！";
+            if (trimmed.Contains("Red Dragon", StringComparison.OrdinalIgnoreCase) &&
+                (trimmed.Contains("invad", StringComparison.OrdinalIgnoreCase) || trimmed.Contains("appear", StringComparison.OrdinalIgnoreCase)))
+                return "【火龙王入侵】火龙王已降临奇迹大陆！";
+            if (trimmed.Contains("Nightmare has been defeated", StringComparison.OrdinalIgnoreCase))
+                return "【坎特鲁】梦魇已被击败！提炼之塔现已归你们所有！";
+            if (trimmed.Contains("Kanturu Refinery Tower is conquered", StringComparison.OrdinalIgnoreCase))
+                return "【坎特鲁】提炼之塔已被征服，现已对外开放！";
+            if (trimmed.Contains("Kanturu Tower has closed", StringComparison.OrdinalIgnoreCase))
+                return "【坎特鲁】提炼之塔已关闭。";
+            if (trimmed.Contains("Kanturu Event has ended", StringComparison.OrdinalIgnoreCase))
+                return "【坎特鲁】坎特鲁活动已结束，期待下次挑战！";
+            if (trimmed.StartsWith("Phase 1 cleared", StringComparison.OrdinalIgnoreCase))
+                return "【坎特鲁】第 1 阶段通关！第 2 阶段将在 2 分钟后开始...";
+            if (trimmed.StartsWith("Phase 2 cleared", StringComparison.OrdinalIgnoreCase))
+                return "【坎特鲁】第 2 阶段通关！第 3 阶段将在 2 分钟后开始...";
+            if (trimmed.StartsWith("Welcome to", StringComparison.OrdinalIgnoreCase))
+                return "欢迎来到奇迹 MU 公网服！";
+
+            if (trimmed.EndsWith("has started!", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("has started.", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("has been started!", StringComparison.OrdinalIgnoreCase))
+            {
+                string evt = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\s+has\s+(?:been\s+)?started[.!]*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return $"【活动】{TranslateEventName(evt)} 已正式开始！";
+            }
+            if (trimmed.EndsWith("is now open.", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("is now open!", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("has opened.", StringComparison.OrdinalIgnoreCase))
+            {
+                string evt = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\s+(?:is\s+now\s+open|has\s+opened)[.!]*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return $"【活动】{TranslateEventName(evt)} 现已开放入场！";
+            }
+            if (trimmed.EndsWith("has closed.", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("is closed.", StringComparison.OrdinalIgnoreCase))
+            {
+                string evt = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\s+(?:has|is)\s+closed[.!]*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return $"【活动】{TranslateEventName(evt)} 入口已关闭。";
+            }
+            if (trimmed.EndsWith("has ended.", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("has ended!", StringComparison.OrdinalIgnoreCase))
+            {
+                string evt = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\s+has\s+ended[.!]*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return $"【活动】{TranslateEventName(evt)} 已结束。";
+            }
+
+            // Fallback: translate any known event/map names embedded in the notice
+            string replaced = TranslateEventName(trimmed);
+            return replaced;
+        }
     }
 }

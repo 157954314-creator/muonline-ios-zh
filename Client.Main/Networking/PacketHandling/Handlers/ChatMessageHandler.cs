@@ -96,6 +96,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     }
                 }
 
+                // Translate OpenMU global event & system notices to Chinese when Chinese UI is active
+                cleaned = Localization.Loc.TranslateServerMessage(cleaned);
+
                 // Queue for UI-thread processing in GameScene
                 if (serverMsg.Type != ServerMessage.MessageType.BlueNormal)
                 {
