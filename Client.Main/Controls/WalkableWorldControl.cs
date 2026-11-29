@@ -184,6 +184,15 @@ namespace Client.Main.Controls
                 if (!Walker.IsAlive())
                     return;
 
+                // Lock character movement while Vault / Shop / Chaos / Trade (or Inventory on mobile) is open
+                if (Client.Main.Controls.UI.Game.VaultControl.Instance?.Visible == true ||
+                    Client.Main.Controls.UI.Game.NpcShopControl.IsOpen ||
+                    Client.Main.Controls.UI.Game.ChaosMixControl.Instance?.Visible == true ||
+                    Client.Main.Controls.UI.Game.Trade.TradeControl.Instance?.Visible == true ||
+                    ((OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) &&
+                     Client.Main.Controls.UI.Game.Inventory.InventoryControl.Instance?.Visible == true))
+                    return;
+
                 float worldX = newTile.X * Constants.TERRAIN_SCALE;
                 float worldY = newTile.Y * Constants.TERRAIN_SCALE;
                 float height = Terrain.RequestTerrainHeight(worldX, worldY) + ExtraHeight;

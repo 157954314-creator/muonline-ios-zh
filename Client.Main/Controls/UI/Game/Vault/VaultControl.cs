@@ -171,9 +171,12 @@ namespace Client.Main.Controls.UI.Game
         private bool _depositHovered;
         private bool _withdrawHovered;
         private bool _isZenInputActive;
+        private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+        private TextFieldControl _mobileZenField;
+        private bool _mobileZenPromptActive;
 
         /// <summary>The amount field reads digits itself while it is active.</summary>
-        public bool IsCapturingKeyboard => Visible && _isZenInputActive;
+        public bool IsCapturingKeyboard => Visible && (_isZenInputActive || _mobileZenPromptActive);
         private string _zenInputText = string.Empty;
         private double _zenInputBlinkTimer;
         private bool _zenInputShowCursor;
@@ -380,6 +383,28 @@ namespace Client.Main.Controls.UI.Game
                 {
                     CloseWindow();
                     return;
+                }
+
+                if (_mobileZenPromptActive && _mobileZenField != null && !_mobileZenField.IsFocused)
+                {
+                    _mobileZenPromptActive = false;
+                    string raw = _mobileZenField.Value ?? string.Empty;
+                    var digits = new System.Text.StringBuilder(ZenInputMaxDigits);
+                    for (int i = 0; i < raw.Length && digits.Length < ZenInputMaxDigits; i++)
+                    {
+                        if (char.IsDigit(raw[i]))
+                            digits.Append(raw[i]);
+                    }
+
+                    if (digits.Length > 0)
+                    {
+                        _zenInputText = digits.ToString();
+                        CommitZenMove();
+                    }
+                    else
+                    {
+                        CancelZenInput();
+                    }
                 }
 
                 HandleZenInputKeyboard();
@@ -1876,11 +1901,28 @@ namespace Client.Main.Controls.UI.Game
             }
 
             _isZenInputActive = true;
+
+            if (IsMobileTouch)
+            {
+                _mobileZenField ??= TextFieldControl.Create();
+                uint invZen = _characterState?.InventoryZen ?? 0;
+                long vaultZen = Math.Max(0, _vaultZen);
+                _mobileZenField.Label = direction == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault
+                    ? "存入金币到仓库"
+                    : "从仓库取出金币";
+                _mobileZenField.Placeholder = direction == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault
+                    ? $"输入金额（背包共有 {invZen:N0}）"
+                    : $"输入金额（仓库共有 {vaultZen:N0}）";
+                _mobileZenField.Value = string.Empty;
+                _mobileZenPromptActive = true;
+                _mobileZenField.OnFocus();
+            }
         }
 
         private void CancelZenInput()
         {
             _isZenInputActive = false;
+            _mobileZenPromptActive = false;
             _zenInputText = string.Empty;
             _zenInputBlinkTimer = 0;
             _zenInputShowCursor = false;

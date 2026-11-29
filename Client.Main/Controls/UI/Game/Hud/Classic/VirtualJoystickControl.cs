@@ -128,6 +128,33 @@ namespace Client.Main.Controls.UI.Game.Hud
             hero?.ClearQueuedSteps();
         }
 
+        private bool ShouldSuppressForOpenUi()
+        {
+            if (Scene == null)
+                return true;
+
+            if (Scene.IsTextInputActive)
+                return true;
+
+            if (VaultControl.Instance?.Visible == true ||
+                Inventory.InventoryControl.Instance?.Visible == true ||
+                NpcShopControl.IsOpen ||
+                ChaosMixControl.Instance?.Visible == true ||
+                Trade.TradeControl.Instance?.Visible == true)
+            {
+                return true;
+            }
+
+            var controls = Scene.Controls.GetSnapshotArray();
+            for (int i = controls.Length - 1; i >= 0; i--)
+            {
+                if (controls[i] is DialogControl dlg && dlg.Visible)
+                    return true;
+            }
+
+            return false;
+        }
+
         public override void Update(GameTime gameTime)
         {
             base.Update(gameTime);
@@ -136,6 +163,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
 
             var hero = (Scene as GameScene)?.Hero;
+            if (ShouldSuppressForOpenUi())
+            {
+                if (_active)
+                    ReleaseJoystick(hero);
+                return;
+            }
             var touches = MuGame.Instance.Touch;
             bool pointerDown = false;
             Vector2 p = Vector2.Zero;
@@ -372,7 +405,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         public override void Draw(GameTime gameTime)
         {
-            if (!Visible) return;
+            if (!Visible || ShouldSuppressForOpenUi()) return;
 
             var pixel = GraphicsManager.Instance?.Pixel;
             var sb = GraphicsManager.Instance?.Sprite;
