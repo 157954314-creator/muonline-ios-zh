@@ -123,13 +123,33 @@ namespace Client.Main.Controls
                         this)
                     : null;
 
-                // If an NPC is under the cursor, consume click and don't trigger move
-                if (Scene.MouseHoverObject is NPCObject && hoveredMonster == null)
+                // If an NPC is under the cursor (or standing on the clicked tile), interact instead of walking past it
+                if (hoveredMonster == null)
                 {
-                    if (Scene is Client.Main.Scenes.BaseScene bs)
-                        bs.SetMouseInputConsumed();
-                    _cursorNextMoveTime = 250f;
-                    return;
+                    NPCObject clickedNpc = Scene.MouseHoverObject as NPCObject;
+                    if (clickedNpc == null)
+                    {
+                        var objs = Objects;
+                        for (int i = 0; i < objs.Count; i++)
+                        {
+                            if (objs[i] is NPCObject npcCandidate &&
+                                (int)npcCandidate.Location.X == MouseTileX &&
+                                (int)npcCandidate.Location.Y == MouseTileY)
+                            {
+                                clickedNpc = npcCandidate;
+                                break;
+                            }
+                        }
+                    }
+                    if (clickedNpc != null)
+                    {
+                        if (Scene.MouseHoverObject != clickedNpc)
+                            clickedNpc.OnClick();
+                        if (Scene is Client.Main.Scenes.BaseScene bs)
+                            bs.SetMouseInputConsumed();
+                        _cursorNextMoveTime = 250f;
+                        return;
+                    }
                 }
                 if (Walker is PlayerObject player)
                 {

@@ -8,6 +8,8 @@ if (System.Environment.GetEnvironmentVariable("MU_DATA_PATH") is { Length: > 0 }
     Constants.DataPath = dataPath;
 
 Application.SetHighDpiMode(HighDpiMode.SystemAware);
+if (MuWinDX.WindowsAutoUpdater.TryRunAutoUpdate(args))
+    return;
 PerformanceRuntimeTuning.Apply();
 
 using var game = new MuGame();

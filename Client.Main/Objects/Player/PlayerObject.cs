@@ -3680,8 +3680,11 @@ namespace Client.Main.Objects.Player
             float distance = Vector2.Distance(Location, npc.Location);
             bool isMoving = IsMoving || (_currentPath?.Count ?? 0) > 0 || MovementIntent;
 
-            if (distance <= NpcInteractionRangeTiles && !isMoving)
+            if (distance <= NpcInteractionRangeTiles)
             {
+                if (isMoving)
+                    StopMovement();
+                FaceTowardsObject(npc, immediate: true);
                 ClearPendingNpcInteraction();
                 npc.ExecuteInteraction();
                 return;
@@ -3754,25 +3757,34 @@ namespace Client.Main.Objects.Player
             WalkableWorldControl world,
             CancellationToken cancellationToken)
         {
+            // Collect walkable tiles around the NPC and try the ones CLOSEST to the player first
+            // so clicking an NPC never sends the player detouring around to the far side.
+            var candidates = new List<(Vector2 Tile, float DistSq)>();
             for (int radius = 1; radius <= NpcApproachSearchRadius; radius++)
             {
                 if (cancellationToken.IsCancellationRequested)
                     return null;
-                // Top/bottom edges of the square ring
+
+                candidates.Clear();
                 for (int dx = -radius; dx <= radius; dx++)
                 {
-                    if (TryFindPathToCandidate(start, new Vector2(npcTile.X + dx, npcTile.Y + radius), world, cancellationToken, out var path))
-                        return path;
-                    if (TryFindPathToCandidate(start, new Vector2(npcTile.X + dx, npcTile.Y - radius), world, cancellationToken, out path))
-                        return path;
+                    var top = new Vector2(npcTile.X + dx, npcTile.Y + radius);
+                    var bot = new Vector2(npcTile.X + dx, npcTile.Y - radius);
+                    if (world.IsWalkable(top)) candidates.Add((top, Vector2.DistanceSquared(start, top)));
+                    if (world.IsWalkable(bot)) candidates.Add((bot, Vector2.DistanceSquared(start, bot)));
                 }
-
-                // Left/right edges (excluding corners already checked)
                 for (int dy = -radius + 1; dy <= radius - 1; dy++)
                 {
-                    if (TryFindPathToCandidate(start, new Vector2(npcTile.X + radius, npcTile.Y + dy), world, cancellationToken, out var path))
-                        return path;
-                    if (TryFindPathToCandidate(start, new Vector2(npcTile.X - radius, npcTile.Y + dy), world, cancellationToken, out path))
+                    var right = new Vector2(npcTile.X + radius, npcTile.Y + dy);
+                    var left = new Vector2(npcTile.X - radius, npcTile.Y + dy);
+                    if (world.IsWalkable(right)) candidates.Add((right, Vector2.DistanceSquared(start, right)));
+                    if (world.IsWalkable(left)) candidates.Add((left, Vector2.DistanceSquared(start, left)));
+                }
+
+                candidates.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    if (TryFindPathToCandidate(start, candidates[i].Tile, world, cancellationToken, out var path))
                         return path;
                 }
             }
