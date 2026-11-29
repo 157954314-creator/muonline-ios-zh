@@ -320,6 +320,24 @@ namespace Client.Main.Controls.UI.Login
         {
             MuGame.ScheduleOnMainThread(() =>
             {
+                // If saved credentials are already pre-filled, never auto-focus the username box
+                // (avoids popping up the Android soft keyboard every time the player re-logs in).
+                bool hasSavedCredentials =
+                    !string.IsNullOrWhiteSpace(_userInput?.Value) &&
+                    !string.IsNullOrWhiteSpace(_passwordInput?.Value);
+                if (hasSavedCredentials)
+                {
+                    _userInput?.OnBlur();
+                    _passwordInput?.OnBlur();
+                    if (Scene != null && (Scene.FocusControl == _userInput || Scene.FocusControl == _passwordInput))
+                        Scene.FocusControl = null;
+                    return;
+                }
+
+                // On mobile, only pop up the keyboard when the player explicitly taps an input box.
+                if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+                    return;
+
                 Scene?.FocusControlIfInteractive(_userInput);
                 _userInput?.OnFocus();
                 _passwordInput?.OnBlur();
@@ -341,6 +359,17 @@ namespace Client.Main.Controls.UI.Login
                     _passwordInput.OnBlur();
                     _userInput.OnFocus();
                 }
+            }
+            // Allow pressing Enter directly when credentials are already pre-filled
+            else if (Visible &&
+                     !_userInput.IsFocused &&
+                     !_passwordInput.IsFocused &&
+                     !string.IsNullOrWhiteSpace(_userInput.Value) &&
+                     !string.IsNullOrWhiteSpace(_passwordInput.Value) &&
+                     MuGame.Instance.Keyboard.IsKeyDown(Keys.Enter) &&
+                     MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Enter))
+            {
+                AttemptLogin();
             }
             base.Update(gameTime);
         }
@@ -458,8 +487,7 @@ namespace Client.Main.Controls.UI.Login
                 Scene.FocusControl = null; // keep focus cleared so keyboard stays hidden
             }
 
-            if ((OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) &&
-                !string.IsNullOrWhiteSpace(_userInput.Value))
+            if (!string.IsNullOrWhiteSpace(_userInput.Value))
             {
                 MuGame.PersistQuickLoginCredentials(_userInput.Value, _passwordInput.Value);
             }
