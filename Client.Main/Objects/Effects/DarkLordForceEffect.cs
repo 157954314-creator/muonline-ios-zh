@@ -58,8 +58,9 @@ namespace Client.Main.Objects.Effects
             public SourceTrail Trail;
         }
 
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
         private readonly Wave[] _castWaves = new Wave[CastWaveCount];
-        private readonly Wave[] _trailWaves = new Wave[32];
+        private readonly Wave[] _trailWaves = new Wave[IsMobile ? 6 : 12];
         private readonly Beam[] _beams = new Beam[BeamCount];
 
         private SourceModelRenderer? _wavesRenderer;
@@ -79,7 +80,7 @@ namespace Client.Main.Objects.Effects
 
         public DarkLordForceEffect(WalkerObject caster)
             : base(caster, triggerFrame: 3f, triggerTimeoutSeconds: 14f * 0.04f,
-                maxQuads: BeamCount * 200 * 2 + 8)
+                maxQuads: BeamCount * (BeamMaxTails + 4) * 2 + 8)
         {
         }
 
@@ -191,7 +192,7 @@ namespace Client.Main.Objects.Effects
                 if (_piercingLife > 5f)
                 {
                     _piercingLight *= MathF.Pow(1f / 1.6f, factor);
-                    if (FpsCheck(1, factor))
+                    if (FpsCheck(IsMobile ? 2 : 1, factor))
                         SpawnTrailWave(_piercingPosition, (int)_piercingLife);
                 }
 
@@ -298,20 +299,42 @@ namespace Client.Main.Objects.Effects
             }
 
             if (_wavesRenderer != null)
+            {
+                bool updated = false;
                 for (int i = 0; i < _trailWaves.Length; i++)
-                    DrawWave(_wavesRenderer, in _trailWaves[i]);
+                {
+                    ref Wave w = ref _trailWaves[i];
+                    if (!w.Live) continue;
+                    if (!updated)
+                    {
+                        _wavesRenderer.SetAnimationTime(w.Frame);
+                        _wavesRenderer.Update(LastGameTime);
+                        updated = true;
+                    }
+                    DrawWaveNoReskin(_wavesRenderer, in w);
+                }
+            }
 
             if (_wavesNoDepthRenderer != null)
+            {
+                bool updated = false;
                 for (int i = 0; i < _castWaves.Length; i++)
-                    DrawWave(_wavesNoDepthRenderer, in _castWaves[i]);
+                {
+                    ref Wave w = ref _castWaves[i];
+                    if (!w.Live) continue;
+                    if (!updated)
+                    {
+                        _wavesNoDepthRenderer.SetAnimationTime(w.Frame);
+                        _wavesNoDepthRenderer.Update(LastGameTime);
+                        updated = true;
+                    }
+                    DrawWaveNoReskin(_wavesNoDepthRenderer, in w);
+                }
+            }
         }
 
-        private void DrawWave(SourceModelRenderer renderer, in Wave w)
+        private void DrawWaveNoReskin(SourceModelRenderer renderer, in Wave w)
         {
-            if (!w.Live)
-                return;
-            renderer.SetAnimationTime(w.Frame);
-            renderer.Update(LastGameTime);
             renderer.DrawInstance(w.Position,
                 new Vector3(MathHelper.ToRadians(w.Angle.X), MathHelper.ToRadians(w.Angle.Y), MathHelper.ToRadians(w.Angle.Z)),
                 w.Scale, BodyLight(w.Position), Quantize(w.BlendMeshLight));

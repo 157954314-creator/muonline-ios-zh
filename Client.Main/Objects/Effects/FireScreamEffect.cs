@@ -76,10 +76,12 @@ namespace Client.Main.Objects.Effects
             public float LifeTime;
         }
 
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+        private static int FlameCapacity => IsMobile ? 48 : 128;
         private readonly ScreamModel[] _models = new ScreamModel[PairCount * 2];
         private readonly ForceJoint[] _joints = new ForceJoint[PairCount];
         private readonly Particle[] _blurs = new Particle[PairCount];
-        private readonly Particle[] _flames = new Particle[192];
+        private readonly Particle[] _flames = new Particle[FlameCapacity];
         private SourceModelRenderer? _darkRenderer;
         private SourceModelRenderer? _fireRenderer;
         private Texture2D? _flameTexture;
@@ -91,7 +93,7 @@ namespace Client.Main.Objects.Effects
         private float _lightAge;
 
         public FireScreamEffect(WalkerObject caster)
-            : base(caster, triggerFrame: 5f, triggerTimeoutSeconds: 14f * 0.04f, maxQuads: 192 + PairCount * 200 * 2 + 8)
+            : base(caster, triggerFrame: 5f, triggerTimeoutSeconds: 14f * 0.04f, maxQuads: FlameCapacity + PairCount * (JointMaxTails + 4) * 2 + 12)
         {
         }
 
@@ -309,14 +311,29 @@ namespace Client.Main.Objects.Effects
             }
 
             var terrain = World?.Terrain;
+            bool darkUpdated = false;
+            bool fireUpdated = false;
             for (int i = 0; i < _models.Length; i++)
             {
                 ref ScreamModel m = ref _models[i];
                 SourceModelRenderer? renderer = m.Fire ? _fireRenderer : _darkRenderer;
                 if (!m.Live || renderer == null || m.Scale <= 0f)
                     continue;
-                renderer.SetAnimationTime(m.Frame);
-                renderer.Update(LastGameTime);
+                if (m.Fire)
+                {
+                    if (!fireUpdated)
+                    {
+                        renderer.SetAnimationTime(m.Frame);
+                        renderer.Update(LastGameTime);
+                        fireUpdated = true;
+                    }
+                }
+                else if (!darkUpdated)
+                {
+                    renderer.SetAnimationTime(m.Frame);
+                    renderer.Update(LastGameTime);
+                    darkUpdated = true;
+                }
                 // BodyLight = RequestTerrainLight + o->Light (1,1,1)
                 Vector3 light = (terrain?.EvaluateTerrainLight(m.Position.X, m.Position.Y) ?? Vector3.Zero) + Vector3.One;
                 renderer.DrawInstance(m.Position, new Vector3(0f, 0f, MathHelper.ToRadians(m.Yaw)), m.Scale, light, 1f);

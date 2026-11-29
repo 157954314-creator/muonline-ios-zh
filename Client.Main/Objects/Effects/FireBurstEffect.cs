@@ -70,11 +70,13 @@ namespace Client.Main.Objects.Effects
             public float LifeTime;
         }
 
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
         private readonly ushort _targetId;
         private readonly Head[] _heads = new Head[3];
-        private readonly Segment[] _segments = new Segment[256];
-        private readonly Fire[] _fires = new Fire[256];
+        private readonly Segment[] _segments = new Segment[IsMobile ? 36 : 72];
+        private readonly Fire[] _fires = new Fire[IsMobile ? 48 : 96];
         private readonly Flash[] _flashes = new Flash[2];
+        private int _explosionSoundTick;
         private WalkerObject? _target;
         private SourceModelRenderer? _headRenderer;
         private SourceModelRenderer? _segmentRenderer;
@@ -87,7 +89,7 @@ namespace Client.Main.Objects.Effects
         private float _lightAge;
 
         public FireBurstEffect(WalkerObject caster, ushort targetId)
-            : base(caster, triggerFrame: 3f, triggerTimeoutSeconds: 14f * 0.04f, maxQuads: 256)
+            : base(caster, triggerFrame: 3f, triggerTimeoutSeconds: 14f * 0.04f, maxQuads: IsMobile ? 64 : 128)
         {
             _targetId = targetId;
         }
@@ -168,11 +170,12 @@ namespace Client.Main.Objects.Effects
 
                         head.Position += SourceJointMath.Rotate(new Vector3(0f, -26f, 0f), head.Angle) * factor;
 
-                        if (FpsCheck(1, factor))
+                        if (FpsCheck(IsMobile ? 2 : 1, factor))
                             SpawnSegment(head.Position, head.Angle, head.LifeTime);
                     }
                     head.Gravity += 0.1f * factor;
-                    SoundController.Instance.PlayBufferSingleChannel(ExplosionSoundPath);
+                    if (h == 0 && (++_explosionSoundTick % 4 == 1))
+                        SoundController.Instance.PlayBufferSingleChannel(ExplosionSoundPath);
                 }
 
                 head.LifeTime -= factor;

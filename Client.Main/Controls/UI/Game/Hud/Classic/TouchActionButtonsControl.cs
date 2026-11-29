@@ -95,8 +95,9 @@ namespace Client.Main.Controls.UI.Game.Hud
         private Rectangle _resetRect;
         private Rectangle _pkModeRect;
         private readonly Rectangle[] _skillRects = new Rectangle[SkillArc.Length];
-        private readonly int[] _modernArcHotbarIndices = new int[3];
+        private readonly int[] _modernArcHotbarIndices = new int[4];
         private bool _attackPressed;
+        private double _lastBasicAttackSec;
         private bool _pkPressed;
         private bool _lockPressed;
         private int _pressedSkill = -1;
@@ -154,22 +155,9 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private void RebuildModernArcMapping(GameScene gs, IReadOnlyList<SkillEntryState> skills)
         {
-            var mainSkill = ResolveModernMainSkill(gs, skills);
-            int filled = 0;
-            for (int slot = 0; slot < 6 && filled < _modernArcHotbarIndices.Length; slot++)
-            {
-                var candidate = slot < skills.Count ? skills[slot] : null;
-                if (mainSkill != null && candidate != null && candidate.SkillId == mainSkill.SkillId && slot == 0)
-                    continue;
-                if (mainSkill == null && slot == 0)
-                    continue;
-                _modernArcHotbarIndices[filled++] = slot;
-            }
-            while (filled < _modernArcHotbarIndices.Length)
-            {
-                _modernArcHotbarIndices[filled] = filled + 1;
-                filled++;
-            }
+            // Direct 1..4 mapping around the dedicated Basic Attack corner button
+            for (int i = 0; i < _modernArcHotbarIndices.Length; i++)
+                _modernArcHotbarIndices[i] = i;
         }
 
         private void LayoutButtons()
@@ -185,20 +173,19 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             if (modernOverlay)
             {
-                // Clean, zero-overlap dark-fantasy PK 5-button ergonomics:
-                // 1 big Main Skill + 3 evenly spaced arc slots (2/3/4) + 2 tactical buttons (和平/PK, 锁人)
-                // positioned clear of both the skill arc and the bottom-right MP orb wings.
-                var ac = new Vector2(cornerX - 74f, cornerY - 96f);
+                // Ergonomic Modern layout: 1 big Basic Attack button in the corner +
+                // 4 skill slots (1/2/3/4) on the arc + 2 tactical buttons ([和平/PK], [锁人]).
+                var ac = new Vector2(cornerX - 72f, cornerY - 88f);
                 _attackRect = CenteredRect(ac, ModernMainSize / 2f);
 
-                _skillRects[0] = CenteredRect(new Vector2(cornerX - 56f, cornerY - 198f), ModernSkillSize / 2f);
-                _skillRects[1] = CenteredRect(new Vector2(cornerX - 134f, cornerY - 181f), ModernSkillSize / 2f);
-                _skillRects[2] = CenteredRect(new Vector2(cornerX - 176f, cornerY - 114f), ModernSkillSize / 2f);
+                _skillRects[0] = CenteredRect(new Vector2(cornerX - 48f, cornerY - 196f), ModernSkillSize / 2f);
+                _skillRects[1] = CenteredRect(new Vector2(cornerX - 122f, cornerY - 184f), ModernSkillSize / 2f);
+                _skillRects[2] = CenteredRect(new Vector2(cornerX - 172f, cornerY - 130f), ModernSkillSize / 2f);
+                _skillRects[3] = CenteredRect(new Vector2(cornerX - 182f, cornerY - 60f), ModernSkillSize / 2f);
 
-                // [锁人] tucked neatly left of Main Skill & below Slot 4 (clear of MP orb)
-                _resetRect = CenteredRect(new Vector2(cornerX - 172f, cornerY - 34f), ModernTacticalSize / 2f);
-                // [和平 / PK] cleanly outside-left of Slot 4 & above MP orb wing
-                _pkModeRect = CenteredRect(new Vector2(cornerX - 244f, cornerY - 78f), ModernTacticalSize / 2f);
+                // [锁人] & [和平/PK] cleanly outside-left of the skill arc
+                _resetRect = CenteredRect(new Vector2(cornerX - 246f, cornerY - 42f), ModernTacticalSize / 2f);
+                _pkModeRect = CenteredRect(new Vector2(cornerX - 246f, cornerY - 104f), ModernTacticalSize / 2f);
                 return;
             }
 
@@ -224,7 +211,7 @@ namespace Client.Main.Controls.UI.Game.Hud
         // around 1 Main Skill button so players never feel overwhelmed during PK.
         private int VisibleCount =>
             IsModernOverlay
-                ? 3
+                ? 4
                 : System.Math.Min(SkillArc.Length, (Scene as GameScene)?.ModernHud?.VisibleSkillCount ?? SkillCount);
 
         public override void Update(GameTime gameTime)
@@ -233,7 +220,10 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (!Visible || Scene is not GameScene gs)
                 return;
 
-            if (gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true || gs.InventoryControl?.Visible == true)
+            if (gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
+                gs.InventoryControl?.Visible == true || VaultControl.Instance?.Visible == true ||
+                NpcShopControl.IsOpen || ChaosMixControl.Instance?.Visible == true ||
+                Trade.TradeControl.Instance?.Visible == true)
             {
                 _attackPressed = false;
                 _pkPressed = false;
@@ -311,16 +301,10 @@ namespace Client.Main.Controls.UI.Game.Hud
             else if (_attackRect.Contains(p) && down)
             {
                 Scene.SetMouseInputConsumed();
-                if (modernOverlay)
+                double nowSec = gameTime.TotalGameTime.TotalSeconds;
+                if (justPressed || (nowSec - _lastBasicAttackSec >= 0.25))
                 {
-                    var mainSkill = ResolveModernMainSkill(gs, skills);
-                    if (mainSkill != null)
-                        gs.SkillController?.CastSkillFromTouch(mainSkill, gs.JoystickWorldDirection, justPressed);
-                    else if (justPressed)
-                        DoAttack(gs);
-                }
-                else if (justPressed)
-                {
+                    _lastBasicAttackSec = nowSec;
                     DoAttack(gs);
                 }
             }
@@ -366,7 +350,10 @@ namespace Client.Main.Controls.UI.Game.Hud
         public override void Draw(GameTime gameTime)
         {
             if (!Visible || Scene is not GameScene gs) return;
-            if (gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true || gs.InventoryControl?.Visible == true)
+            if (gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
+                gs.InventoryControl?.Visible == true || VaultControl.Instance?.Visible == true ||
+                NpcShopControl.IsOpen || ChaosMixControl.Instance?.Visible == true ||
+                Trade.TradeControl.Instance?.Visible == true)
                 return;
             var sb = GraphicsManager.Instance?.Sprite;
             if (sb == null) return;
@@ -556,40 +543,29 @@ namespace Client.Main.Controls.UI.Game.Hud
                     }
                 }
 
-                bool drewMainSkill = false;
-                if (modernOverlay)
+                bool drewAttackIcon = false;
+                if (Tex(_texAttackIcon))
                 {
-                    var mainSkill = ResolveModernMainSkill(gs, skills);
-                    if (mainSkill != null)
-                    {
-                        var iconRect = ScaledRect(rect, 0.74f);
-                        drewMainSkill = DrawSkillIcon(sb, iconRect, mainSkill, a);
-                        if (drewMainSkill && Tex(_texHoleGlow))
-                            sb.Draw(_texHoleGlow, ScaledRect(iconRect, 0.92f), Color.White * a);
-                    }
+                    var mid2 = Mid(rect);
+                    const float IconScale = 0.78f;
+                    int iw = (int)MathF.Round(rect.Width * 84f / 142f * IconScale);
+                    int ih = (int)MathF.Round(rect.Height * 94f / 133f * IconScale);
+                    sb.Draw(_texAttackIcon, new Rectangle((int)(mid2.X - iw / 2f), (int)(mid2.Y - ih / 2f) - (modernOverlay ? 4 : 0), iw, ih), Color.White * a);
+                    drewAttackIcon = true;
                 }
-
-                if (!drewMainSkill && !modernOverlay)
+                else if (_texAttack != null && !_texAttack.IsDisposed)
                 {
-                    if (Tex(_texAttackIcon))
-                    {
-                        var mid2 = Mid(rect);
-                        const float IconScale = 0.85f;
-                        int iw = (int)MathF.Round(rect.Width * 84f / 142f * IconScale);
-                        int ih = (int)MathF.Round(rect.Height * 94f / 133f * IconScale);
-                        sb.Draw(_texAttackIcon, new Rectangle((int)(mid2.X - iw / 2f), (int)(mid2.Y - ih / 2f), iw, ih), Color.White * a);
-                    }
-                    else if (_texAttack != null && !_texAttack.IsDisposed)
-                        sb.Draw(_texAttack, rect, Color.White * a);
+                    sb.Draw(_texAttack, rect, Color.White * a);
+                    drewAttackIcon = true;
                 }
 
                 if (modernOverlay && font != null)
                 {
-                    string mainTag = Localization.Loc.IsChinese ? "主" : "1";
-                    float tagScale = drewMainSkill ? 0.56f : 0.82f;
+                    string mainTag = Localization.Loc.IsChinese ? "普攻" : "ATK";
+                    float tagScale = drewAttackIcon ? 0.52f : 0.78f;
                     var tsz = font.MeasureString(mainTag) * tagScale;
-                    var tpos = drewMainSkill
-                        ? new Vector2(rect.X + (rect.Width - tsz.X) / 2f, rect.Bottom - tsz.Y - 6f)
+                    var tpos = drewAttackIcon
+                        ? new Vector2(rect.X + (rect.Width - tsz.X) / 2f, rect.Bottom - tsz.Y - 8f)
                         : new Vector2(rect.X + (rect.Width - tsz.X) / 2f, rect.Y + (rect.Height - tsz.Y) / 2f);
                     Color tagCol = gs.IsPkModeEnabled ? new Color(255, 195, 170) : new Color(248, 218, 140);
                     sb.DrawString(font, mainTag, tpos + Vector2.One, Color.Black * 0.92f * a, 0f, Vector2.Zero, tagScale, SpriteEffects.None, 0f);

@@ -22,10 +22,10 @@ namespace Client.Main.Controls.UI.Game.Hud
     /// </summary>
     public sealed class VirtualJoystickControl : UIControl
     {
-        // Base and knob radii, based on the MU Immortal proportions (174 and 78).
-        private const float BaseRadius = 87f;
-        private const float KnobRadius = 33.345f; // Reduced from the original 39px knob.
-        // Tight dead zone (~9px) for instant mobile ARPG responsiveness.
+        // Compact, ergonomic lower-left joystick (prevents blocking half the screen or stealing UI/NPC taps).
+        private const float BaseRadius = 62f;
+        private const float KnobRadius = 24f;
+        // Tight dead zone for instant mobile ARPG responsiveness.
         private const float DeadZone = 0.10f;
 
         // Joystick artwork extracted from MU Immortal (atlas_main: stick_bg/stick_main).
@@ -55,8 +55,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         private void ApplyPosition()
         {
             bool modernOverlay = UiThemeManager.CurrentId == UiThemeId.Modern;
-            int marginX = modernOverlay ? 32 : 40;
-            int marginBottom = modernOverlay ? 132 : 56; // Sit cleanly above Modern HP orb & bottom tray
+            int marginX = modernOverlay ? 28 : 34;
+            int marginBottom = modernOverlay ? 124 : 44; // Sit cleanly above Modern HP orb & bottom tray
             int size = (int)(BaseRadius * 2f);
             ControlSize = new Point(size, size);
             ViewSize = new Point(size, size);
@@ -92,26 +92,21 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private bool CanActivateAt(Vector2 p, out bool floatingOrigin)
         {
-            Vector2 restCenter = Center;
-            float startR = BaseRadius * 1.40f;
-            if (Vector2.Distance(p, restCenter) <= startR)
-            {
-                floatingOrigin = false;
-                return true;
-            }
-
-            if (p.X >= 10f && p.X <= UiScaler.VirtualSize.X * 0.44f &&
-                p.Y >= 96f && p.Y <= UiScaler.VirtualSize.Y - 118f &&
-                (Scene.MouseHoverControl == null ||
-                 Scene.MouseHoverControl == Scene.World ||
-                 Scene.MouseHoverControl == this))
-            {
-                floatingOrigin = true;
-                return true;
-            }
-
             floatingOrigin = false;
-            return false;
+
+            // Never steal touches from another UI control sitting above the world
+            if (Scene.MouseHoverControl != null &&
+                Scene.MouseHoverControl != Scene.World &&
+                Scene.MouseHoverControl != this)
+            {
+                return false;
+            }
+
+            // Only activate inside/near the fixed lower-left joystick disc so the left half
+            // of the screen remains completely free for tapping NPCs, monsters, loot, and UI.
+            Vector2 restCenter = Center;
+            float startR = BaseRadius * 1.15f;
+            return Vector2.Distance(p, restCenter) <= startR;
         }
 
         private void ReleaseJoystick(HeroObject hero)
@@ -148,7 +143,10 @@ namespace Client.Main.Controls.UI.Game.Hud
             var controls = Scene.Controls.GetSnapshotArray();
             for (int i = controls.Length - 1; i >= 0; i--)
             {
-                if (controls[i] is DialogControl dlg && dlg.Visible)
+                if (!controls[i].Visible)
+                    continue;
+                if (controls[i] is DialogControl ||
+                    controls[i] is Client.Main.Controls.UI.Ornate.OrnateWindowControl)
                     return true;
             }
 
