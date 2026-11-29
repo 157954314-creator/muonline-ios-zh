@@ -6,6 +6,11 @@ using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using System;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace Client.Main.Controls.UI.Login
 {
@@ -21,8 +26,12 @@ namespace Client.Main.Controls.UI.Login
         private readonly LabelControl _serverNameLabel;
         private readonly TextFieldControl _passwordInput;
         private readonly OkButton _okButton;
+        private readonly ButtonControl _registerButton;
         private readonly ButtonControl _classicOkButton;
         private readonly ButtonControl _classicCancelButton;
+        private bool _registering;
+        private static readonly HttpClient _registerHttp = new() { Timeout = TimeSpan.FromSeconds(10) };
+        private static readonly Regex _usernameRegex = new("^[a-zA-Z0-9]{4,10}$", RegexOptions.Compiled);
 
         // Properties
         public string ServerName
@@ -141,11 +150,21 @@ namespace Client.Main.Controls.UI.Login
 
             _okButton = new OkButton
             {
-                Y = 160,
-                Align = ControlAlign.HorizontalCenter
+                X = 72,
+                Y = 160
             };
             _okButton.Click += OkButton_Click; // Use dedicated method
             Controls.Add(_okButton);
+
+            _registerButton = CreateClassicButton(
+                Localization.Loc.IsChinese ? "注册账号" : "Register",
+                new Color(175, 128, 38, 240));
+            _registerButton.X = 148;
+            _registerButton.Y = 160;
+            _registerButton.ViewSize = new Point(86, 26);
+            _registerButton.BorderColor = new Color(241, 188, 37);
+            _registerButton.Click += RegisterButton_Click;
+            Controls.Add(_registerButton);
 
             _classicOkButton = CreateClassicButton(Localization.Loc.IsChinese ? "登录" : "OK", ModernHudTheme.Success);
             _classicOkButton.Click += OkButton_Click;
@@ -248,6 +267,8 @@ namespace Client.Main.Controls.UI.Login
 
             _okButton.Visible = !classic;
             _okButton.Interactive = !classic;
+            _registerButton.Visible = !classic;
+            _registerButton.Interactive = !classic;
             _classicOkButton.Visible = classic;
             _classicOkButton.Interactive = classic;
             _classicCancelButton.Visible = classic;
@@ -336,6 +357,73 @@ namespace Client.Main.Controls.UI.Login
         private void OkButton_Click(object sender, EventArgs e)
         {
             AttemptLogin();
+        }
+
+        private void RegisterButton_Click(object sender, EventArgs e)
+        {
+            if (_registering)
+                return;
+
+            _userInput.OnBlur();
+            _passwordInput.OnBlur();
+            if (Scene != null && (Scene.FocusControl == _userInput || Scene.FocusControl == _passwordInput))
+                Scene.FocusControl = null;
+
+            string username = (_userInput.Value ?? string.Empty).Trim();
+            string password = (_passwordInput.Value ?? string.Empty).Trim();
+
+            if (!_usernameRegex.IsMatch(username) || password.Length < 4 || password.Length > 20)
+            {
+                MessageWindow.Show(Localization.Loc.IsChinese
+                    ? "请先在上方输入想注册的账号（4~10位字母或数字）和密码（4~20位），再点「注册账号」。"
+                    : "Enter a username (4-10 letters/digits) and password (4-20 chars) first, then tap Register.");
+                return;
+            }
+
+            _registering = true;
+            _registerButton.Text = Localization.Loc.IsChinese ? "注册中..." : "...";
+            _ = RegisterAccountAsync(username, password);
+        }
+
+        private async Task RegisterAccountAsync(string username, string password)
+        {
+            string resultMsg;
+            bool success = false;
+            try
+            {
+                string host = MuGame.AppSettings?.ConnectServerHost;
+                if (string.IsNullOrWhiteSpace(host) || host == "127.0.0.1")
+                    host = "47.107.70.67";
+
+                string url = $"http://{host}:5018/api/register";
+                string payload = JsonSerializer.Serialize(new { username, password });
+                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+                using var resp = await _registerHttp.PostAsync(url, content).ConfigureAwait(false);
+                string body = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                using var doc = JsonDocument.Parse(body);
+                success = doc.RootElement.TryGetProperty("ok", out var okProp) && okProp.GetBoolean();
+                resultMsg = doc.RootElement.TryGetProperty("message", out var msgProp)
+                    ? (msgProp.GetString() ?? (success ? "注册成功！" : "注册失败"))
+                    : (success ? "注册成功！" : "注册失败");
+            }
+            catch
+            {
+                resultMsg = Localization.Loc.IsChinese
+                    ? "无法连接注册服务器，请检查网络或访问 http://47.107.70.67:5018 注册。"
+                    : "Could not reach registration server.";
+            }
+
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                _registering = false;
+                _registerButton.Text = Localization.Loc.IsChinese ? "注册账号" : "Register";
+                if (success && (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()))
+                {
+                    MuGame.PersistQuickLoginCredentials(username, password);
+                }
+                MessageWindow.Show(resultMsg);
+            });
         }
 
         private void CancelButton_Click(object sender, EventArgs e)
