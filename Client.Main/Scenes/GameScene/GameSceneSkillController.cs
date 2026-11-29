@@ -531,6 +531,14 @@ namespace Client.Main.Scenes
                 }
             }
 
+            // Fallback: snap to a live monster standing on the hovered terrain tile (matches left-click targeting)
+            if (_scene.World is WalkableWorldControl walkable)
+            {
+                MonsterObject tileMonster = walkable.FindMonsterAtTile(walkable.MouseTileX, walkable.MouseTileY);
+                if (tileMonster != null && !tileMonster.IsDead && !tileMonster.IsSummoned)
+                    return tileMonster;
+            }
+
             return null;
         }
 
@@ -721,6 +729,7 @@ namespace Client.Main.Scenes
             if (!TryBeginSkillCast(skill, hero))
                 return false;
 
+            hero.StopMovement();
             hero.FaceTowardsObject(target, immediate: true);
 
             _logger?.LogInformation("Using targeted skill {SkillId} (Level {Level}) on target {TargetId}",
@@ -949,6 +958,7 @@ namespace Client.Main.Scenes
             if (!TryBeginSkillCast(skill, hero))
                 return false;
 
+            hero.StopMovement();
             hero.FaceTowardsObject(target, immediate: true);
 
             _logger?.LogInformation("Using targeted skill {SkillId} (Level {Level}) on player {TargetId}",
@@ -1020,9 +1030,16 @@ namespace Client.Main.Scenes
             if (!TryBeginSkillCast(skill, hero))
                 return false;
 
+            WalkerObject? resolvedTarget = null;
             if (extraTargetId != 0 && _scene.World is WalkableWorldControl faceWorld &&
                 faceWorld.TryGetWalkerById(extraTargetId, out var faceTarget))
-                hero.FaceTowardsObject(faceTarget, immediate: true);
+            {
+                resolvedTarget = faceTarget;
+            }
+
+            hero.StopMovement();
+            if (resolvedTarget != null)
+                hero.FaceTowardsObject(resolvedTarget, immediate: true);
             else
                 hero.FaceTowards(new Vector2(targetX, targetY), immediate: true);
 
@@ -1091,10 +1108,18 @@ namespace Client.Main.Scenes
             StartLocalCastAnimation(skill.SkillId, hero);
             if (_scene.World is WalkableWorldControl areaWorld)
             {
-                float worldX = (requestTargetX + 0.5f) * Constants.TERRAIN_SCALE;
-                float worldY = (requestTargetY + 0.5f) * Constants.TERRAIN_SCALE;
-                var areaPoint = new Vector3(worldX, worldY, areaWorld.Terrain.RequestTerrainHeight(worldX, worldY));
-                SpawnLocalSkillVisual(skill.SkillId, hero, IsDrainLife(skill.SkillId) ? extraTargetId : (ushort)0, areaPoint);
+                Vector3 areaPoint;
+                if (resolvedTarget != null && !resolvedTarget.IsDead)
+                {
+                    areaPoint = resolvedTarget.WorldPosition.Translation;
+                }
+                else
+                {
+                    float worldX = (targetX + 0.5f) * Constants.TERRAIN_SCALE;
+                    float worldY = (targetY + 0.5f) * Constants.TERRAIN_SCALE;
+                    areaPoint = new Vector3(worldX, worldY, areaWorld.Terrain.RequestTerrainHeight(worldX, worldY));
+                }
+                SpawnLocalSkillVisual(skill.SkillId, hero, extraTargetId, areaPoint);
             }
 
             return true;
