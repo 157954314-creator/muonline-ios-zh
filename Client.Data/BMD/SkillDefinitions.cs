@@ -76,7 +76,7 @@ namespace Client.Data.BMD
             { 55, SkillType.Area },    // Fire Slash
             { 56, SkillType.Target },  // Power Slash
             { 57, SkillType.Target },  // Spiral Slash
-            { 60, SkillType.Self },    // Force
+            { 60, SkillType.Target },  // Force (圣导冲击波)
             { 61, SkillType.Target },  // Fire Burst
             { 508, SkillType.Target }, // Fire Burst Strength
             { 514, SkillType.Target }, // Fire Burst Mastery
