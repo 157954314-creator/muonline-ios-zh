@@ -34,7 +34,7 @@ namespace Client.Main.Controls.UI.Login
                 Index = index,
                 Name = name,
                 X = season6 ? 16 : 0,
-                Y = season6 ? 36 + _serverButtons.Count * 38 : index * 26,
+                Y = season6 ? 36 + _serverButtons.Count * 38 : _serverButtons.Count * 34,
                 Gauge = gauge
             };
             button.Click += (s, e) => ServerClick?.Invoke(this, new ServerSelectEventArgs { Index = index, Name = name });
@@ -75,7 +75,7 @@ namespace Client.Main.Controls.UI.Login
         private void ApplyThemeLayout()
         {
             bool season6 = !LoginUiTheme.UseModernLayout;
-            AutoViewSize = !season6;
+            AutoViewSize = false;
 
             if (season6)
             {
@@ -83,13 +83,19 @@ namespace Client.Main.Controls.UI.Login
                 BackgroundColor = Color.Transparent;
                 BorderThickness = 0;
             }
+            else
+            {
+                ViewSize = new Point(236, Math.Max(34, _serverButtons.Count * 34));
+                ControlSize = ViewSize;
+            }
 
             for (int i = 0; i < _serverButtons.Count; i++)
             {
                 ServerButton button = _serverButtons[i];
                 button.X = season6 ? 16 : 0;
-                button.Y = season6 ? 36 + i * 38 : button.Index * 26;
-                button.ViewSize = season6 ? new Point(288, 32) : new Point(192, 26);
+                button.Y = season6 ? 36 + i * 38 : i * 34;
+                button.ViewSize = season6 ? new Point(288, 32) : new Point(236, 30);
+                button.ControlSize = button.ViewSize;
             }
 
             MarkLayoutDirty();

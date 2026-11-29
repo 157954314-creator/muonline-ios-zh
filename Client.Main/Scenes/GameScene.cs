@@ -554,6 +554,7 @@ namespace Client.Main.Scenes
             Controls.Add(_classicBottomBar);
             Controls.Add(_classicTouchActions);
             Controls.Add(_classicJoystick);
+            Controls.Add(new NearbyNpcPromptControl());
             Controls.Add(_classicSkillImprint);
             Controls.Add(_classicPotionImprint);
             Controls.Add(_classicTouchMenu);

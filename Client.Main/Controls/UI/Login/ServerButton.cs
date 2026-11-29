@@ -61,7 +61,7 @@ namespace Client.Main.Controls.UI.Login
             base.Update(gameTime);
 
             Interactive = Available;
-            _status.TileWidth = 167 * Gauge;
+            _status.TileWidth = Math.Clamp(167 * Gauge / 100, 0, 167);
             _status.Visible = LoginUiTheme.UseModernLayout && Gauge > 0;
 
             if (!Available)

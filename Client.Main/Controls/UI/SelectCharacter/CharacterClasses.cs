@@ -50,20 +50,27 @@ namespace Client.Main.Controls.UI.SelectCharacter
             _ => "class_knight"
         };
 
-        /// <summary>Name rules of character creation: 3-10 letters or digits.</summary>
-        public const int MinNameLength = 3;
+        /// <summary>Name rules of character creation: 2-10 chars, UTF-8 byte length &lt;= 10 (MU packet limit).</summary>
+        public const int MinNameLength = 2;
         public const int MaxNameLength = 10;
+        public const int MaxNameUtf8Bytes = 10;
 
-        /// <summary>Keeps only letters and digits, cut to <see cref="MaxNameLength"/>.</summary>
+        /// <summary>Keeps letters (including Chinese) and digits within the 10-byte MU packet limit.</summary>
         public static string SanitizeName(string value)
         {
             var result = new System.Text.StringBuilder(MaxNameLength);
+            int byteCount = 0;
             foreach (char c in value ?? string.Empty)
             {
-                if (result.Length >= MaxNameLength)
+                if (!char.IsLetterOrDigit(c))
+                    continue;
+
+                int charBytes = System.Text.Encoding.UTF8.GetByteCount(new[] { c });
+                if (result.Length >= MaxNameLength || byteCount + charBytes > MaxNameUtf8Bytes)
                     break;
-                if (char.IsLetterOrDigit(c))
-                    result.Append(c);
+
+                result.Append(c);
+                byteCount += charBytes;
             }
             return result.ToString();
         }
@@ -75,8 +82,9 @@ namespace Client.Main.Controls.UI.SelectCharacter
                 return Localization.Loc.IsChinese ? "请输入角色名称。" : "Enter a character name.";
             if (name.Length < MinNameLength)
                 return Localization.Loc.IsChinese ? $"角色名称至少需要 {MinNameLength} 个字符。" : $"The name needs at least {MinNameLength} characters.";
-            if (name.Length > MaxNameLength)
-                return Localization.Loc.IsChinese ? $"角色名称最多 {MaxNameLength} 个字符。" : $"The name can have at most {MaxNameLength} characters.";
+            int bytes = System.Text.Encoding.UTF8.GetByteCount(name);
+            if (name.Length > MaxNameLength || bytes > MaxNameUtf8Bytes)
+                return Localization.Loc.IsChinese ? "中文最多3个字（或中英文合计不超过10字节）。" : $"The name can have at most {MaxNameLength} bytes.";
             return null;
         }
     }

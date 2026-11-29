@@ -210,15 +210,15 @@ namespace Client.Main.Scenes
                 Margin = new Margin { Left = -220 },
                 Visible = true // Initial visibility handled by HandleConnectionStateChange
             };
-            for (byte i = 0; i < 1; i++) _nonEventGroup.AddServer(i, $"Servers");
+            for (byte i = 0; i < 1; i++) _nonEventGroup.AddServer(i, Localization.Loc.IsChinese ? "公网服" : "Servers");
 
             _eventGroup = new ServerGroupSelector(true)
             {
                 Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter,
-                Margin = new Margin { Right = -220 },
+                Margin = new Margin { Right = -250 },
                 Visible = true // Initial visibility handled by HandleConnectionStateChange
             };
-            for (byte i = 0; i < 1; i++) _eventGroup.AddServer(i, $"Events");
+            for (byte i = 0; i < 1; i++) _eventGroup.AddServer(i, Localization.Loc.IsChinese ? "活动区" : "Events");
 
             _serverList = new ServerList
             {
@@ -241,7 +241,7 @@ namespace Client.Main.Scenes
 
         private void ApplyServerSelectionLayout()
         {
-            const int groupOffset = 220;
+            const int groupOffset = 250;
 
             if (_nonEventGroup != null)
             {
