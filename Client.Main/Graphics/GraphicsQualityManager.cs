@@ -189,15 +189,22 @@ namespace Client.Main.Graphics
             }
 
             // On mobile OpenGL ES, keep crisp high-quality textures, dynamic lights, item/monster
-            // material shaders, weapon trails, and 3D grass, while using 0.85x render scale and
-            // disabling desktop-heavy MSAA/SSAO/per-pixel terrain GPU lighting for smooth FPS in Noria.
+            // material shaders, weapon trails, and 3D grass, while enabling the mobile/iGPU shader
+            // & light-budget path (4 lights/model vs 12, 12 global vs 32), tighter far-horizon fog
+            // culling, and fast material shaders to dramatically cut GPU load and heat without
+            // sacrificing visual craft.
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
             {
-                Constants.RENDER_SCALE = 0.85f;
+                Constants.RENDER_SCALE = preset == GraphicsQualityPreset.Low ? 0.75f : 0.85f;
+                Constants.OPTIMIZE_FOR_INTEGRATED_GPU = true;
+                Constants.ENABLE_FAST_MATERIAL_SHADERS = true;
                 Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;
                 Constants.MSAA_SAMPLES = 0;
                 Constants.ENABLE_SSAO = false;
                 Constants.ENABLE_WORLD_BLOOM = false;
+                Constants.DYNAMIC_LIGHT_VERTEX_DISTANCE = 1000f;
+                Constants.DISTANCE_FOG_START = 2100f;
+                Constants.DISTANCE_FOG_END = 2850f;
             }
         }
 

@@ -203,9 +203,9 @@ namespace Client.Main
                 _graphics.IsFullScreen = true;
                 _graphics.SupportedOrientations = DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;
                 _graphics.SynchronizeWithVerticalRetrace = true;
-                // Screen size will be configured in Initialize() using GraphicsAdapter
-                IsFixedTimeStep = false;
-                TargetElapsedTime = TimeSpan.FromMilliseconds(16.67);
+                // Cap at steady 60 FPS on 120Hz/144Hz phones to prevent unnecessary GPU burn & heat.
+                IsFixedTimeStep = true;
+                TargetElapsedTime = TimeSpan.FromSeconds(1.0 / 60.0);
             }
             else if (OperatingSystem.IsIOS())
             {
@@ -415,6 +415,17 @@ namespace Client.Main
             {
                 Constants.ENABLE_GPU_SKINNING = false;
                 Constants.ENABLE_ANIMATED_MAP_CROWD_INSTANCING = false;
+                Constants.OPTIMIZE_FOR_INTEGRATED_GPU = true;
+                Constants.DYNAMIC_LIGHT_UPDATE_FPS = Math.Min(Constants.DYNAMIC_LIGHT_UPDATE_FPS, 18);
+                Constants.ANIMATION_UPDATE_FPS = Math.Min(Constants.ANIMATION_UPDATE_FPS, 20);
+                // Halve full-screen alpha-blended leaf/snow particles on mobile to cut fill-rate load
+                // while preserving the exact same atmospheric look.
+                if (AppSettings?.Environment?.LorenciaLeaf != null)
+                    AppSettings.Environment.LorenciaLeaf.MaxParticles = Math.Min(AppSettings.Environment.LorenciaLeaf.MaxParticles, 60);
+                if (AppSettings?.Environment?.NoriaLeaf != null)
+                    AppSettings.Environment.NoriaLeaf.MaxParticles = Math.Min(AppSettings.Environment.NoriaLeaf.MaxParticles, 45);
+                if (AppSettings?.Environment?.DeviasSnow != null)
+                    AppSettings.Environment.DeviasSnow.MaxParticles = Math.Min(AppSettings.Environment.DeviasSnow.MaxParticles, 100);
             }
             Constants.ENABLE_ANIMATION_THROTTLING = graphics.EnableAnimationThrottling;
             Constants.ENABLE_SHARED_ANIMATION_PALETTES = graphics.EnableSharedAnimationPalettes;
