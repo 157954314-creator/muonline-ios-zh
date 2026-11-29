@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.Network.Packets;
 using MUnique.OpenMU.Network.Packets.ServerToClient;
@@ -641,11 +643,35 @@ namespace Client.Main.Core.Client
             _logger.LogDebug("Transient session state reset after disconnect.");
         }
 
+        private TaskCompletionSource<bool> _pendingInventoryMoveTcs;
+
         public void StashPendingInventoryMove(byte fromSlot, byte toSlot)
         {
             _pendingMoveFromSlot = fromSlot;
             _pendingMoveToSlot = toSlot;
             _logger.LogTrace("Stashed pending inventory move: {From} -> {To}", fromSlot, toSlot);
+        }
+
+        /// <summary>
+        /// Stashes a pending inventory move and returns a Task that completes when the server replies
+        /// with ItemMoved (true) or ItemMoveRequestFailed (false).
+        /// </summary>
+        public Task<bool> BeginPendingInventoryMove(byte fromSlot, byte toSlot)
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var prev = Interlocked.Exchange(ref _pendingInventoryMoveTcs, tcs);
+            prev?.TrySetResult(false);
+            StashPendingInventoryMove(fromSlot, toSlot);
+            return tcs.Task;
+        }
+
+        /// <summary>
+        /// Completes the awaiting pending inventory move (if any).
+        /// </summary>
+        public void CompletePendingInventoryMove(bool success)
+        {
+            var tcs = Interlocked.Exchange(ref _pendingInventoryMoveTcs, null);
+            tcs?.TrySetResult(success);
         }
 
         /// <summary>
@@ -686,6 +712,7 @@ namespace Client.Main.Core.Client
                 _pendingMoveToSlot = null;
                 _logger.LogTrace("Cleared pending inventory move state.");
             }
+            CompletePendingInventoryMove(false);
         }
 
         /// <summary>

@@ -1652,6 +1652,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 if (it?.Definition == null) continue;
                 int w = Math.Max(1, it.Definition.Width);
                 int h = Math.Max(1, it.Definition.Height);
+                if (it.GridPosition.X < 0 || it.GridPosition.Y < 0 ||
+                    it.GridPosition.X + w > Columns || it.GridPosition.Y + h > Rows)
+                {
+                    continue;
+                }
                 int cat = it.Definition.IsQuickSlotConsumable() ? 0
                         : it.Definition.IsJewel() ? 1
                         : it.Definition.IsSkillLearningConsumable() ? 2
@@ -1755,6 +1760,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             _isSortingInventory = true;
             ClearMobilePreview();
+            state.ClearPendingInventoryMove();
             var svc = _networkManager.GetCharacterService();
             var version = _networkManager.TargetVersion;
 
@@ -1764,12 +1770,34 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 {
                     foreach (var m in moves)
                     {
-                        await svc.SendItemMoveRequestAsync(m.FromSlot, m.ToSlot, version, m.Raw);
-                        await Task.Delay(75);
+                        if (_networkManager == null || !_networkManager.IsConnected)
+                            break;
+
+                        // Read the latest raw item bytes from CharacterState before each move
+                        var currentItems = state.GetInventoryItems();
+                        if (!currentItems.TryGetValue(m.FromSlot, out var freshRaw) || freshRaw == null || freshRaw.Length == 0)
+                        {
+                            // Source slot no longer exists on client (e.g. consumed/changed externally) — stop safely
+                            break;
+                        }
+
+                        var ackTask = state.BeginPendingInventoryMove(m.FromSlot, m.ToSlot);
+                        await svc.SendItemMoveRequestAsync(m.FromSlot, m.ToSlot, version, freshRaw).ConfigureAwait(false);
+
+                        // Wait strictly for server 0x24 ACK before issuing the next move so FromSlot is removed cleanly
+                        var completed = await Task.WhenAny(ackTask, Task.Delay(2000)).ConfigureAwait(false);
+                        bool ok = completed == ackTask && ackTask.Result;
+                        if (!ok)
+                        {
+                            state.ClearPendingInventoryMove();
+                            break;
+                        }
                     }
-                    await Task.Delay(250);
                 }
-                catch { }
+                catch
+                {
+                    state.ClearPendingInventoryMove();
+                }
                 finally
                 {
                     MuGame.ScheduleOnMainThread(() =>
@@ -1865,6 +1893,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private void HandleInventoryInteraction(Point mousePos, bool leftJustPressed, bool leftJustReleased)
         {
+            if (_isSortingInventory) return;
             var shopState = _networkManager?.GetCharacterState();
             if (shopState?.IsPlayerShopMovePending == true || shopState?.IsPlayerShopPricePending == true) return;
             Point gridSlot = GetSlotAtScreenPosition(mousePos);

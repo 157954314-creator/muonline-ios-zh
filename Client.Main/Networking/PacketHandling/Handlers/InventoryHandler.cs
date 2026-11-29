@@ -419,17 +419,23 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     }
                     var failed = new ItemMoveRequestFailed(packet);
                     var itemData = failed.ItemData.ToArray();
+                    bool hasValidItemData = itemData.Length >= 7 && Array.Exists(itemData, b => b != 0);
                     // First, try restore inventory<->inventory failed move
                     if (_characterState.TryConsumePendingInventoryMove(out var fromSlot, out _))
                     {
-                        // Restore the item at original location
-                        _characterState.AddOrUpdateInventoryItem(fromSlot, itemData);
-                        _logger.LogWarning("Item move failed. Restored item at slot {From}", fromSlot);
+                        // Restore the item at original location only when server supplied non-empty item bytes
+                        if (hasValidItemData)
+                        {
+                            _characterState.AddOrUpdateInventoryItem(fromSlot, itemData);
+                        }
+                        _characterState.RaiseInventoryChanged();
+                        _characterState.CompletePendingInventoryMove(false);
+                        _logger.LogWarning("Item move failed. Restored item at slot {From} (validData={Valid})", fromSlot, hasValidItemData);
                         // Inform user
                         MuGame.ScheduleOnMainThread(() =>
                         {
                             var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
-                            gameScene?.ChatLog?.AddMessage("System", "Moving the item failed.", Client.Main.Models.MessageType.Error);
+                            gameScene?.ChatLog?.AddMessage("System", Localization.Loc.IsChinese ? "移动物品失败，已恢复原位。" : "Moving the item failed.", Client.Main.Models.MessageType.Error);
                         });
                     }
                     // Then, try restore any pending storage move (vault <-> inventory)
@@ -571,6 +577,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                         // Ensure inventory UI refreshes (e.g. when moving items from vault/chaos machine into inventory).
                         _characterState.RaiseInventoryChanged();
+                        _characterState.CompletePendingInventoryMove(true);
                     }
                 }
             }
