@@ -189,21 +189,23 @@ namespace MuAndroid
             Constants.ENABLE_GPU_SKINNING = false;
             Constants.ENABLE_WALKER_CROWD_INSTANCING = false;
             Constants.ENABLE_ANIMATED_MAP_CROWD_INSTANCING = false;
-            Constants.ENABLE_TERRAIN_GPU_LIGHTING = true;
-            Constants.OPTIMIZE_FOR_INTEGRATED_GPU = false;
+            Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;
+            Constants.OPTIMIZE_FOR_INTEGRATED_GPU = true;
             Constants.ENABLE_LOW_QUALITY_IN_LOGIN_SCENE = false;
             Constants.ENABLE_ITEM_MATERIAL_SHADER = true;
             Constants.ENABLE_MONSTER_MATERIAL_SHADER = true;
             Constants.ENABLE_WEAPON_TRAIL = true;
             Constants.HIGH_QUALITY_TEXTURES = true;
-            Constants.RENDER_SCALE = 1.0f;
-            Constants.DYNAMIC_LIGHT_UPDATE_FPS = 30;
+            Constants.RENDER_SCALE = 0.85f;
+            Constants.DYNAMIC_LIGHT_UPDATE_FPS = 18;
             Constants.FOV_SCALE = 1.0f;
         }
 
         protected override void OnCreate(Bundle bundle)
         {
             base.OnCreate(bundle);
+            // Keep screen awake during gameplay and first-launch 1.77 GB Data.zip download/extract.
+            Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
             MuGame.PlatformLoggerProvider = new AndroidLogcatLoggerProvider();
             Constants.SETTINGS_PATH = EnsureAndroidConfig();
             string dataRoot = GetExternalFilesDir(null)?.AbsolutePath ?? FilesDir!.AbsolutePath;

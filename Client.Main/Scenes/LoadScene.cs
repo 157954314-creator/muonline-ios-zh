@@ -946,6 +946,11 @@ namespace Client.Main.Scenes
                     p.Progress = 1f;
                     p.StatusText = "Extraction complete!";
                 });
+                try
+                {
+                    File.WriteAllText(Path.Combine(outputDirectory, ".assets_ready_v1"), DateTimeOffset.UtcNow.ToString("O"));
+                }
+                catch { }
             }, ct);
         }
 
@@ -982,21 +987,37 @@ namespace Client.Main.Scenes
             {
                 // Verify core game asset folders & files actually exist (prevents a leftover
                 // .part/.tmp file or an interrupted half-extraction from skipping download and
-                // causing a permanent black screen in LoginScene).
+                // causing a permanent black screen or invisible monsters on any platform).
                 string world1 = Path.Combine(dataPath, "World1");
                 string iface = Path.Combine(dataPath, "Interface");
                 string local = Path.Combine(dataPath, "Local");
                 string player = Path.Combine(dataPath, "Player");
                 string monster = Path.Combine(dataPath, "Monster");
+                string world95 = Path.Combine(dataPath, "World95");
 
                 if (!Directory.Exists(world1) || !Directory.Exists(iface) ||
                     !Directory.Exists(local) || !Directory.Exists(player) ||
                     !Directory.Exists(monster))
                     return false;
 
-                return Directory.EnumerateFiles(world1).Any() &&
-                       Directory.EnumerateFiles(iface).Any() &&
-                       Directory.EnumerateFiles(monster).Any();
+                if (File.Exists(Path.Combine(dataPath, ".assets_ready_v1")))
+                    return true;
+
+                // Legacy installs without marker: ensure Monster/ wasn't truncated mid-extract
+                // and World95/ (alphabetically near end of Data.zip) is present.
+                if (!Directory.Exists(world95))
+                    return false;
+
+                int monsterCount = 0;
+                foreach (var _ in Directory.EnumerateFiles(monster))
+                {
+                    if (++monsterCount >= 500)
+                        break;
+                }
+
+                return monsterCount >= 500 &&
+                       Directory.EnumerateFiles(world1).Any() &&
+                       Directory.EnumerateFiles(iface).Any();
             }
             catch { return false; }
         }
