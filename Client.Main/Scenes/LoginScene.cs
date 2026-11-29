@@ -36,6 +36,7 @@ namespace Client.Main.Scenes
         private NetworkManager _networkManager;
         private ILogger<LoginScene> _logger;
         private bool _uiInitialized = false; // Flag for one-time UI initialization
+        private bool _loginSubmitted = false;
 
         // Constructors
         public LoginScene()
@@ -329,6 +330,7 @@ namespace Client.Main.Scenes
                         break;
                     case ClientConnectionState.Disconnected:
                     case ClientConnectionState.Initial:
+                        _loginSubmitted = false;
                         ResetServerSelectionUI();
                         hideAll = true;
                         if (_previousStateHandled >= ClientConnectionState.ConnectingToConnectServer && _previousStateHandled < ClientConnectionState.InGame)
@@ -434,23 +436,29 @@ namespace Client.Main.Scenes
 
         private void LoginDialog_LoginAttempt(object sender, EventArgs e)
         {
-            if (_networkManager.CurrentState == ClientConnectionState.ConnectedToGameServer ||
-                _networkManager.CurrentState == ClientConnectionState.Authenticating)
+            if (_loginSubmitted || _networkManager.CurrentState == ClientConnectionState.Authenticating)
+            {
+                _logger.LogDebug("Ignoring duplicate login attempt while authentication is already in progress.");
+                return;
+            }
+
+            if (_networkManager.CurrentState == ClientConnectionState.ConnectedToGameServer)
             {
                 string username = (_loginDialog.Username ?? string.Empty).Trim();
                 string password = _loginDialog.Password ?? string.Empty;
                 if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
                 {
-                    MessageWindow.Show("Please enter Username and Password.");
+                    MessageWindow.Show(Localization.Loc.IsChinese ? "请输入账号和密码。" : "Please enter Username and Password.");
                     return;
                 }
+                _loginSubmitted = true;
                 _logger.LogInformation("Login attempt from dialog for user: {Username}", username);
                 _ = _networkManager.SendLoginRequestAsync(username, password);
             }
             else
             {
                 _logger.LogWarning("Login attempt ignored, invalid state: {State}", _networkManager.CurrentState);
-                MessageWindow.Show($"Cannot login in state: {_networkManager.CurrentState}");
+                MessageWindow.Show(Localization.Loc.IsChinese ? "正在连接服务器，请稍后再试。" : $"Cannot login in state: {_networkManager.CurrentState}");
             }
         }
 
@@ -574,6 +582,12 @@ namespace Client.Main.Scenes
         {
             MuGame.ScheduleOnMainThread(() =>
             {
+                _loginSubmitted = false;
+                if (MuGame.Instance.ActiveScene != this || _networkManager.CurrentState >= ClientConnectionState.SelectingCharacter)
+                {
+                    _logger.LogDebug("Ignoring late LoginFailed ({Reason}) after leaving LoginScene.", reason);
+                    return;
+                }
                 _logger.LogWarning("UI received LoginFailed. Reason: {Reason} (Value: {ReasonByte})", reason, (byte)reason);
                 if (_statusLabel != null) _statusLabel.Text = Localization.Loc.IsChinese ? "状态：登录失败！" : "Status: Login Failed!";
 
@@ -589,6 +603,7 @@ namespace Client.Main.Scenes
         {
             MuGame.ScheduleOnMainThread(() =>
             {
+                _loginSubmitted = false;
                 _logger.LogError("UI received NetworkError: {Error}", errorMessage);
                 MessageWindow.Show(Localization.Loc.IsChinese ? $"网络错误：{errorMessage}" : $"Network Error: {errorMessage}");
                 UpdateStatusLabel(ClientConnectionState.Disconnected); // This will trigger UI updates via HandleConnectionStateChange

@@ -52,6 +52,7 @@ namespace Client.Main.Networking
         private readonly Ping _pingSender = new Ping();
 
         private ClientConnectionState _currentState = ClientConnectionState.Initial;
+        private bool _isAuthenticated;
         private List<ServerInfo> _serverList = new();
         private List<(string Name, CharacterClassNumber Class, ushort Level, byte[] Appearance)> _lastCharacterList;
         private CancellationTokenSource _managerCts;
@@ -370,7 +371,12 @@ namespace Client.Main.Networking
         /// <param name="password">Password from UI.</param>
         public async Task SendLoginRequestAsync(string username, string password)
         {
-            if (_currentState != ClientConnectionState.ConnectedToGameServer && _currentState != ClientConnectionState.Authenticating) // Allow retry in Authenticating state
+            if (_currentState == ClientConnectionState.Authenticating || _isAuthenticated)
+            {
+                _logger.LogInformation("Ignoring duplicate login request while state={State}, authenticated={Auth}.", _currentState, _isAuthenticated);
+                return;
+            }
+            if (_currentState != ClientConnectionState.ConnectedToGameServer)
             {
                 OnErrorOccurred($"Cannot send login request in state: {_currentState}");
                 return;
@@ -519,6 +525,13 @@ namespace Client.Main.Networking
                 var oldState = _currentState;
                 _logger.LogInformation(">>> UpdateState: Changing state from {OldState} to {NewState}", oldState, newState);
                 _currentState = newState;
+                if (newState == ClientConnectionState.Disconnected ||
+                    newState == ClientConnectionState.Initial ||
+                    newState == ClientConnectionState.ConnectingToConnectServer ||
+                    newState == ClientConnectionState.ConnectingToGameServer)
+                {
+                    _isAuthenticated = false;
+                }
                 _logger.LogInformation("=== UpdateState: _currentState is now {CurrentState}", _currentState);
 
                 MuGame.ScheduleOnMainThread(() =>
@@ -638,6 +651,7 @@ namespace Client.Main.Networking
         internal void ProcessGameServerEntered()
         {
             _logger.LogInformation(">>> ProcessGameServerEntered: Received welcome packet. Calling UpdateState(ConnectedToGameServer)...");
+            _isAuthenticated = false;
             UpdateState(ClientConnectionState.ConnectedToGameServer);
             _logger.LogInformation("<<< ProcessGameServerEntered: UpdateState called.");
         }
@@ -645,6 +659,7 @@ namespace Client.Main.Networking
         internal void ProcessLoginSuccess()
         {
             _logger.LogInformation(">>> ProcessLoginSuccess: Login OK. Updating state back to ConnectedToGameServer and requesting character list...");
+            _isAuthenticated = true;
             // Change state back to allow character selection
             UpdateState(ClientConnectionState.ConnectedToGameServer);
             // Raise LoginSuccess event for UI
@@ -662,6 +677,12 @@ namespace Client.Main.Networking
             }
             else
             {
+                // If already authenticated on this connection (duplicate login packet race), ignore stale failure.
+                if (_isAuthenticated)
+                {
+                    _logger.LogInformation("Ignoring late login failure ({Result}) because session is already authenticated.", result);
+                    return;
+                }
                 string reasonString = result.ToString();
                 _logger.LogError("Login failed: {ReasonString}", reasonString);
                 OnErrorOccurred($"Login failed: {reasonString}");

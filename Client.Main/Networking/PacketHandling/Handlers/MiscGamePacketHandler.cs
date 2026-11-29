@@ -1168,7 +1168,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                 if (success)
                 {
-                    string characterName = System.Text.Encoding.ASCII.GetString(packet.Span.Slice(5, 10)).TrimEnd('\0');
+                    string characterName = System.Text.Encoding.UTF8.GetString(packet.Span.Slice(5, 10)).TrimEnd('\0');
                     ushort level = (ushort)(packet.Span[16] | (packet.Span[17] << 8));
                     
                     byte apByte = packet.Span[18];
@@ -1182,7 +1182,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     
                     MuGame.ScheduleOnMainThread(() =>
                     {
-                        MessageWindow.Show($"Character '{characterName}' created successfully!");
+                        MessageWindow.Show(Localization.Loc.IsChinese
+                            ? $"角色「{characterName}」创建成功！"
+                            : $"Character '{characterName}' created successfully!");
                         
                         var net = MuGame.Network;
                         var currentList = net.GetCachedCharacterList()?.ToList() 
@@ -1196,7 +1198,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 }
                 else
                 {
-                    MessageWindow.Show("Character creation failed.\nPlease check character name and try again.");
+                    MessageWindow.Show(Localization.Loc.IsChinese
+                        ? "创建角色失败，请检查角色名是否已被占用或超出长度限制。"
+                        : "Character creation failed.\nPlease check character name and try again.");
                 }
             }
             catch (Exception ex)

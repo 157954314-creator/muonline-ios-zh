@@ -57,7 +57,7 @@ namespace Client.Main.Controls.UI.SelectCharacter
         public void FocusName() => _nameField.Focus();
 
         private static readonly string NamePlaceholder = Localization.Loc.IsChinese
-            ? $"请输入 {CharacterClasses.MinNameLength}-{CharacterClasses.MaxNameLength} 位角色名称"
+            ? "2-10位英文数字 / 最多3个中文"
             : $"{CharacterClasses.MinNameLength}-{CharacterClasses.MaxNameLength} letters or digits";
 
         protected override IEnumerable<string> PreloadPaths =>

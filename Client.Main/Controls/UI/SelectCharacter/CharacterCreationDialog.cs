@@ -578,21 +578,10 @@ namespace Client.Main.Controls.UI.SelectCharacter
         {
             string characterName = _nameInput?.Value?.Trim() ?? "";
             
-            if (string.IsNullOrWhiteSpace(characterName))
+            string validationError = CharacterClasses.ValidateName(characterName);
+            if (validationError != null)
             {
-                MessageWindow.Show("请输入角色名称。");
-                return;
-            }
-
-            if (characterName.Length < 3)
-            {
-                MessageWindow.Show("角色名称长度不能少于 3 个字符。");
-                return;
-            }
-
-            if (characterName.Length > 10)
-            {
-                MessageWindow.Show("角色名称长度不能超过 10 个字符。");
+                MessageWindow.Show(validationError);
                 return;
             }
 
