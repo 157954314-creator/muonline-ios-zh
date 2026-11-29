@@ -1302,6 +1302,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int count = Math.Min(18, _pickerSkills.Count);
             string hoverName = currentId > 0 ? $"当前已选：{SkillDatabase.GetSkillName(currentId)}" : "点击下方图标分配技能";
 
+            ushort previewId = currentId;
             if (count == 0)
             {
                 OrnateDraw.TextCentered(sb, "当前角色暂无可用的已学技能",
@@ -1316,11 +1317,21 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     bool hov = Clicks.IsHover(HitSubSkillBase + i);
                     bool sel = id == currentId;
                     DrawSkillSlot(sb, cell, id, hov || sel, "", alpha, highlightGold: sel);
-                    if (hov) hoverName = SkillDatabase.GetSkillName(id);
+                    if (hov)
+                    {
+                        previewId = id;
+                        hoverName = SkillDatabase.GetSkillName(id);
+                    }
                 }
             }
 
-            OrnateDraw.TextLeft(sb, hoverName, new Rectangle(box.X + 18, box.Bottom - 68, box.Width - 36, 22), 12f, OrnateStyle.Gold, alpha, bold: true);
+            string desc = previewId > 0 ? Localization.Loc.SkillDescription(previewId) : string.Empty;
+            OrnateDraw.TextLeft(sb, hoverName, new Rectangle(box.X + 18, box.Bottom - 84, box.Width - 36, 20), 12f, OrnateStyle.Gold, alpha, bold: true);
+            if (!string.IsNullOrEmpty(desc))
+            {
+                if (desc.Length > 26) desc = desc[..26] + "...";
+                OrnateDraw.TextLeft(sb, desc, new Rectangle(box.X + 18, box.Bottom - 64, box.Width - 36, 20), 11f, OrnateStyle.TextLight, alpha);
+            }
             DrawCompactBtn(sb, SubClearSkillRect, "清空此槽位", Clicks.IsHover(HitSubClearSkill), alpha);
         }
 

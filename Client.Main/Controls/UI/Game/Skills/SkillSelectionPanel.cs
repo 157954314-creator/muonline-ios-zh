@@ -31,26 +31,31 @@ namespace Client.Main.Controls.UI.Game.Skills
         private const int SlotGap = 8;
         private const int MaxSlotSize = 52, MinSlotSize = 40;
         private const int GridInset = 12;
-        private const int DetailWidth = 300;
+        private const int DetailWidth = 316;
         private const int ContentGap = 14;
-        private const int MinContentHeight = 300;
+        private const int MinContentHeight = 340;
         private const float OpenDuration = 0.18f;
         private const int OpenOffsetY = 18;
 
         private static readonly Color ManaColor = new(130, 180, 255);
         private static readonly Color AgColor = new(196, 150, 245);
         private static readonly Color UnmetColor = new(240, 110, 100);
+        private static readonly Color SiegeWarnColor = new(255, 166, 78);
 
         private readonly List<SkillEntryState> _skills = new();
         private readonly List<Rectangle> _slotRects = new();
         private CharacterState? _state;
         private ushort? _selectedSkillId;
         private int _hovered = -1;
+        private int _inspected = -1;
         private bool _closeHovered;
+        private bool _equipBtnHovered;
         private int _slotSize = MaxSlotSize;
-        private Rectangle _gridLocal, _detailLocal, _footerLocal;
+        private Rectangle _gridLocal, _detailLocal, _footerLocal, _equipBtnLocal;
         private bool _opening;
         private float _openElapsed;
+
+        private static bool IsTouchFirstPlatform => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         /// <summary>Fired when a skill is picked.</summary>
         public event Action<SkillEntryState>? SkillSelected;
@@ -99,6 +104,7 @@ namespace Client.Main.Controls.UI.Game.Skills
             ControlSize = ViewSize = new Point(width, height);
             _gridLocal = new Rectangle(Padding, HeaderHeight, gridWidth, contentHeight);
             _detailLocal = new Rectangle(_gridLocal.Right + ContentGap, HeaderHeight, DetailWidth, contentHeight);
+            _equipBtnLocal = new Rectangle(_detailLocal.X + 16, _detailLocal.Bottom - 44, _detailLocal.Width - 32, 32);
             _footerLocal = new Rectangle(Padding, HeaderHeight + contentHeight + 4, width - Padding * 2, FooterHeight - 4);
 
             _slotRects.Clear();
@@ -111,6 +117,11 @@ namespace Client.Main.Controls.UI.Game.Skills
             }
 
             _hovered = -1;
+            _inspected = _selectedSkillId.HasValue
+                ? _skills.FindIndex(s => s.SkillId == _selectedSkillId.Value)
+                : -1;
+            if (_inspected < 0 && _skills.Count > 0)
+                _inspected = 0;
             _ = OrnateAssets.PreloadAsync(new[] { "Hud/slot", "Hud/slot_active" });
             Visible = true;
             BringToFront();
@@ -157,6 +168,7 @@ namespace Client.Main.Controls.UI.Game.Skills
             Point mouse = MuGame.Instance.UiMouseState.Position;
             Point hit = PointerForHitTest(mouse);
             _closeHovered = CloseRect.Contains(hit);
+            _equipBtnHovered = At(_equipBtnLocal).Contains(hit);
             _hovered = -1;
             for (int i = 0; i < _slotRects.Count; i++)
             {
@@ -186,15 +198,34 @@ namespace Client.Main.Controls.UI.Game.Skills
                 return;
             }
 
+            if (_equipBtnHovered && _inspected >= 0 && _inspected < _skills.Count)
+            {
+                ConfirmSkillSelection(_skills[_inspected]);
+                return;
+            }
+
             if (_hovered >= 0)
             {
-                SkillEntryState skill = _skills[_hovered];
-                _selectedSkillId = skill.SkillId;
-                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                SkillSelected?.Invoke(skill);
-                Close();
-                Scene?.SetMouseInputConsumed();
+                if (IsTouchFirstPlatform && _inspected != _hovered)
+                {
+                    // Mobile: first tap previews full Chinese description & stats; second tap (or button) equips.
+                    _inspected = _hovered;
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+
+                ConfirmSkillSelection(_skills[_hovered]);
             }
+        }
+
+        private void ConfirmSkillSelection(SkillEntryState skill)
+        {
+            _selectedSkillId = skill.SkillId;
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            SkillSelected?.Invoke(skill);
+            Close();
+            Scene?.SetMouseInputConsumed();
         }
 
         public override void Draw(GameTime gameTime)
@@ -214,12 +245,14 @@ namespace Client.Main.Controls.UI.Game.Skills
             Rectangle grid = At(_gridLocal);
             OrnateDraw.Inset(sb, grid, alpha, 0.5f);
             UiDrawHelper.DrawBorder(sb, new Rectangle(grid.X - 1, grid.Y - 1, grid.Width + 2, grid.Height + 2), OrnateItemUi.Rim * (0.9f * alpha));
+            int activeDetailIndex = (!IsTouchFirstPlatform && _hovered >= 0) ? _hovered : _inspected;
             for (int i = 0; i < _skills.Count; i++)
-                DrawSlot(sb, At(_slotRects[i]), _skills[i], i == _hovered, alpha);
+                DrawSlot(sb, At(_slotRects[i]), _skills[i], i == _hovered || i == activeDetailIndex, alpha);
             if (_skills.Count == 0)
                 OrnateDraw.TextCentered(sb, Localization.Loc.IsChinese ? "暂未学习任何技能" : "No skills learned yet", grid, 14f, OrnateStyle.TextMuted, alpha);
 
-            DrawDetail(sb, At(_detailLocal), _hovered >= 0 ? _skills[_hovered] : null, alpha);
+            SkillEntryState? detailSkill = activeDetailIndex >= 0 && activeDetailIndex < _skills.Count ? _skills[activeDetailIndex] : null;
+            DrawDetail(sb, At(_detailLocal), detailSkill, alpha);
             DrawFooter(sb, At(_footerLocal), alpha);
 
             OrnateWidgets.CloseButton(sb, CloseRect, _closeHovered, alpha);
@@ -314,67 +347,118 @@ namespace Client.Main.Controls.UI.Game.Skills
             string subtitle = skill.SkillLevel > 0
                 ? (zh ? $"{type}  ·  等级 {skill.SkillLevel}" : $"{type}  ·  Level {skill.SkillLevel}")
                 : type;
-            OrnateDraw.Text(sb, subtitle, new Vector2(textX, icon.Y + 30), 12f, OrnateStyle.TextMuted, alpha);
+            bool isSiegeOnly = Game.MuHelper.MuHelperController.IsCastleSiegeOnlySkill(skill.SkillId);
+            if (isSiegeOnly && zh)
+                subtitle = "攻城战限定  ·  普通图不可用";
+            OrnateDraw.Text(sb, subtitle, new Vector2(textX, icon.Y + 28), 12f, isSiegeOnly ? SiegeWarnColor : OrnateStyle.TextMuted, alpha);
             string? key = HotbarKeyOf?.Invoke(skill.SkillId);
             if (!string.IsNullOrEmpty(key))
-                OrnateDraw.Text(sb, zh ? $"已绑定快捷槽：{key}" : $"On hotbar: {key}", new Vector2(textX, icon.Y + 46), 12f, OrnateStyle.GoldDim, alpha);
+                OrnateDraw.Text(sb, zh ? $"已绑定快捷槽：{key}" : $"On hotbar: {key}", new Vector2(textX, icon.Y + 45), 11.5f, OrnateStyle.GoldDim, alpha);
 
-            OrnateDraw.Divider(sb, new Rectangle(area.X + 12, icon.Bottom + 8, area.Width - 24, 12), alpha);
+            OrnateDraw.Divider(sb, new Rectangle(area.X + 12, icon.Bottom + 8, area.Width - 24, 10), alpha);
 
-            int y = icon.Bottom + 28;
+            int y = icon.Bottom + 22;
+            string desc = Localization.Loc.SkillDescription(skill.SkillId);
+            if (!string.IsNullOrEmpty(desc))
+            {
+                var descLines = WrapText(desc, 12.5f, area.Width - 32, maxLines: 4);
+                Color descColor = isSiegeOnly ? SiegeWarnColor : OrnateStyle.TextLight;
+                for (int i = 0; i < descLines.Count; i++)
+                {
+                    OrnateDraw.Text(sb, descLines[i], new Vector2(area.X + 16, y), 12.5f, descColor, alpha);
+                    y += 18;
+                }
+                y += 6;
+                OrnateDraw.Divider(sb, new Rectangle(area.X + 12, y - 3, area.Width - 24, 8), alpha * 0.65f);
+                y += 8;
+            }
+
             void Row(string label, string value, Color color)
             {
-                var row = new Rectangle(area.X + 16, y, area.Width - 32, 20);
-                OrnateDraw.TextLeft(sb, label, row, 13f, OrnateStyle.TextMuted, alpha);
-                OrnateDraw.TextRight(sb, value, row, 13f, color, alpha, bold: true);
-                y += 22;
+                if (y + 20 > At(_equipBtnLocal).Y - 6)
+                    return;
+                var row = new Rectangle(area.X + 16, y, area.Width - 32, 19);
+                OrnateDraw.TextLeft(sb, label, row, 12.5f, OrnateStyle.TextMuted, alpha);
+                OrnateDraw.TextRight(sb, value, row, 12.5f, color, alpha, bold: true);
+                y += 20;
             }
 
-            if (definition == null)
+            if (definition != null)
             {
-                Row(zh ? "详情" : "Details", zh ? "暂无数据" : "not available", OrnateStyle.TextMuted);
-                return;
+                if (definition.ManaCost > 0)
+                    Row(zh ? "魔法消耗" : "Mana cost", definition.ManaCost.ToString(CultureInfo.InvariantCulture), ManaColor);
+                if (definition.AbilityGaugeCost > 0)
+                    Row(zh ? "AG 消耗" : "AG cost", definition.AbilityGaugeCost.ToString(CultureInfo.InvariantCulture), AgColor);
+                if (definition.Damage > 0)
+                    Row(zh ? "基础伤害" : "Base damage", definition.Damage.ToString(CultureInfo.InvariantCulture), OrnateStyle.TextLight);
+                if (definition.Distance > 0)
+                    Row(zh ? "施法距离" : "Range", $"{definition.Distance} " + (zh ? "格" : "tiles"), OrnateStyle.TextLight);
+                if (definition.Delay > 0)
+                    Row(zh ? "冷却时间" : "Cooldown", (definition.Delay / 1000f).ToString("0.##", CultureInfo.InvariantCulture) + (zh ? " 秒" : " s"), OrnateStyle.TextLight);
             }
 
-            if (definition.ManaCost > 0)
-                Row(zh ? "魔法消耗" : "Mana cost", definition.ManaCost.ToString(CultureInfo.InvariantCulture), ManaColor);
-            if (definition.AbilityGaugeCost > 0)
-                Row(zh ? "AG 消耗" : "AG cost", definition.AbilityGaugeCost.ToString(CultureInfo.InvariantCulture), AgColor);
-            if (definition.Damage > 0)
-                Row(zh ? "基础伤害" : "Base damage", definition.Damage.ToString(CultureInfo.InvariantCulture), OrnateStyle.TextLight);
-            if (definition.Distance > 0)
-                Row(zh ? "施法距离" : "Range", definition.Distance.ToString(CultureInfo.InvariantCulture), OrnateStyle.TextLight);
-            if (definition.Delay > 0)
-                Row(zh ? "冷却时间" : "Cooldown", (definition.Delay / 1000f).ToString("0.##", CultureInfo.InvariantCulture) + (zh ? " 秒" : " s"), OrnateStyle.TextLight);
-
-            bool anyRequirement = definition.RequiredLevel > 0 || definition.RequiredStrength > 0 || definition.RequiredDexterity > 0 ||
-                                  definition.RequiredEnergy > 0 || definition.RequiredLeadership > 0;
-            if (!anyRequirement)
-                return;
-
-            y += 10;
-            OrnateWidgets.SectionHeader(sb, new Rectangle(area.X + 10, y, area.Width - 20, 24), zh ? "使用需求" : "Requirements", alpha);
-            y += 30;
-            void Requirement(string label, int required, int have)
-            {
-                if (required > 0)
-                    Row(label, required.ToString(CultureInfo.InvariantCulture), _state != null && have < required ? UnmetColor : OrnateStyle.TextLight);
-            }
-
-            Requirement(zh ? "等级" : "Level", definition.RequiredLevel, _state?.Level ?? 0);
-            Requirement(zh ? "力量" : "Strength", definition.RequiredStrength, _state?.TotalStrength ?? 0);
-            Requirement(zh ? "敏捷" : "Agility", definition.RequiredDexterity, _state?.TotalAgility ?? 0);
-            Requirement(zh ? "智力" : "Energy", definition.RequiredEnergy, _state?.TotalEnergy ?? 0);
-            Requirement(zh ? "统率" : "Command", definition.RequiredLeadership, _state?.TotalLeadership ?? 0);
+            // Action button at bottom of detail panel (vital on touch screens so players can read then equip).
+            string btnLabel = string.IsNullOrEmpty(TargetSlotLabel)
+                ? (zh ? "设为当前技能" : "Use Skill")
+                : (zh ? $"装配到快捷槽 {TargetSlotLabel}" : $"Assign to Slot {TargetSlotLabel}");
+            OrnateWidgets.Button(
+                sb,
+                At(_equipBtnLocal),
+                btnLabel,
+                new WidgetState(_equipBtnHovered, false),
+                alpha,
+                overhang: 0.5f);
         }
 
         private void DrawFooter(SpriteBatch sb, Rectangle area, float alpha)
         {
             bool zh = Localization.Loc.IsChinese;
-            string text = string.IsNullOrEmpty(TargetSlotLabel)
-                ? (zh ? "点击技能设为当前技能   ·   点外部关闭" : "Click a skill to choose it   ·   Esc closes")
-                : (zh ? $"点击技能装配到快捷槽 {TargetSlotLabel}   ·   点外部关闭" : $"Click a skill to put it on slot {TargetSlotLabel}   ·   Esc closes");
+            string text;
+            if (IsTouchFirstPlatform)
+            {
+                text = string.IsNullOrEmpty(TargetSlotLabel)
+                    ? (zh ? "单击查看技能说明   ·   再次点击或点按钮装配" : "Tap to inspect   ·   Tap again to equip")
+                    : (zh ? $"单击查看说明   ·   再点一次装配到槽 {TargetSlotLabel}" : $"Tap to inspect   ·   Tap again for slot {TargetSlotLabel}");
+            }
+            else
+            {
+                text = string.IsNullOrEmpty(TargetSlotLabel)
+                    ? (zh ? "悬停查看技能说明   ·   点击设为当前技能" : "Hover to inspect   ·   Click to choose")
+                    : (zh ? $"悬停查看技能说明   ·   点击装配到快捷槽 {TargetSlotLabel}" : $"Hover to inspect   ·   Click for slot {TargetSlotLabel}");
+            }
             OrnateDraw.TextCentered(sb, text, area, 12f, OrnateStyle.TextMuted, alpha);
+        }
+
+        private static List<string> WrapText(string text, float size, float maxWidth, int maxLines)
+        {
+            var lines = new List<string>(maxLines);
+            if (string.IsNullOrEmpty(text))
+                return lines;
+
+            int start = 0;
+            while (start < text.Length && lines.Count < maxLines)
+            {
+                int end = start;
+                while (end < text.Length)
+                {
+                    int next = end + 1;
+                    if (OrnateDraw.Measure(text[start..next], size).X > maxWidth)
+                        break;
+                    end = next;
+                }
+                if (end == start)
+                    end = start + 1;
+
+                if (lines.Count == maxLines - 1 && end < text.Length)
+                {
+                    lines.Add(Ellipsize(text[start..], size, maxWidth));
+                    break;
+                }
+
+                lines.Add(text[start..end]);
+                start = end;
+            }
+            return lines;
         }
 
         private static string Ellipsize(string text, float size, float maxWidth)
