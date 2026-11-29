@@ -79,7 +79,8 @@ namespace Client.Main.Objects.Effects.Skills
             SpawnInWorld(skillId, context, world, out _);
 
         /// <summary>
-        /// Spawns the skill visual into the world and starts loading it.
+        /// Spawns the skill visual into the world and starts loading it immediately on the current frame
+        /// so cached effects become Ready and render before the server kill/hit response arrives.
         /// </summary>
         public static bool SpawnInWorld(ushort skillId, SkillEffectContext context, Client.Main.Controls.WalkableWorldControl world, out WorldObject? effect)
         {
@@ -92,13 +93,42 @@ namespace Client.Main.Objects.Effects.Skills
 
             if (spawned.Status == Client.Main.Models.GameControlStatus.NonInitialized)
             {
-                MuGame.TaskScheduler?.QueueTask(
-                    async () => await spawned.Load(),
-                    Client.Main.Controllers.TaskScheduler.Priority.High,
-                    $"SkillEffect.Load.{spawned.GetType().Name}");
+                // Start loading immediately on the cast frame instead of deferring 1-4 frames
+                // behind TaskScheduler. When textures/models are already cached, Load() finishes
+                // synchronously so the effect renders on the very same frame the skill is cast.
+                _ = spawned.Load();
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Forces a newly spawned effect to bypass AnimationFrame release gating and primes its
+        /// first tick immediately if it finished loading synchronously on this frame.
+        /// </summary>
+        public static void ReleaseAndPrimeImmediately(WorldObject? effect)
+        {
+            if (effect == null)
+                return;
+
+            if (effect is Objects.Effects.Joints.SourceSkillEffectBase sourceEffect)
+                sourceEffect.ReleaseImmediately();
+
+            var children = effect.Children;
+            for (int i = 0; i < children.Count; i++)
+            {
+                if (children[i] is Objects.Effects.Joints.SourceSkillEffectBase child)
+                    child.ReleaseImmediately();
+            }
+
+            if (effect.Status == Client.Main.Models.GameControlStatus.Ready)
+            {
+                var gt = MuGame.Instance?.GameTime;
+                if (gt != null)
+                {
+                    effect.Update(gt);
+                }
+            }
         }
 
         /// <summary>

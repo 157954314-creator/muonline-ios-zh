@@ -1177,20 +1177,7 @@ namespace Client.Main.Scenes
                 return;
 
             hero.NoteLocalSkillVisual(skillId);
-            ReleaseImmediately(effect);
-        }
-
-        private static void ReleaseImmediately(WorldObject effect)
-        {
-            if (effect is Objects.Effects.Joints.SourceSkillEffectBase sourceEffect)
-                sourceEffect.ReleaseImmediately();
-
-            var children = effect.Children;
-            for (int i = 0; i < children.Count; i++)
-            {
-                if (children[i] is Objects.Effects.Joints.SourceSkillEffectBase child)
-                    child.ReleaseImmediately();
-            }
+            Objects.Effects.Skills.SkillVisualEffectRegistry.ReleaseAndPrimeImmediately(effect);
         }
 
         // These skills aim at the selected tile but send the caster's tile in the request.

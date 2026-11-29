@@ -137,6 +137,10 @@ namespace Client.Main.Objects.Effects.Joints
 
         protected static async Task<Texture2D> LoadTexture(string path)
         {
+            var cached = TextureLoader.Instance.GetTexture2D(path);
+            if (cached != null && !cached.IsDisposed)
+                return cached;
+
             await TextureLoader.Instance.Prepare(path);
             return await TextureLoader.Instance.PrepareAndGetTexture(path) ?? GraphicsManager.Instance.Pixel;
         }

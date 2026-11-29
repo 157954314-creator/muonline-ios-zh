@@ -182,8 +182,8 @@ namespace MuAndroid
         }
         private void ApplyAndroidDefaults()
         {
-            // Flagship-grade mobile defaults matching PC visuals (players on older phones can lower in Settings).
-            Constants.DRAW_GRASS = true;
+            // Smooth 50-60 FPS mobile defaults (players on flagship phones can switch to High in Settings).
+            Constants.DRAW_GRASS = false;
             Constants.ENABLE_DYNAMIC_LIGHTS = true;
             Constants.ENABLE_DYNAMIC_LIGHTING_SHADER = true;
             Constants.ENABLE_GPU_SKINNING = false;
@@ -195,9 +195,9 @@ namespace MuAndroid
             Constants.ENABLE_ITEM_MATERIAL_SHADER = true;
             Constants.ENABLE_MONSTER_MATERIAL_SHADER = true;
             Constants.ENABLE_WEAPON_TRAIL = true;
-            Constants.HIGH_QUALITY_TEXTURES = true;
-            Constants.RENDER_SCALE = 0.85f;
-            Constants.DYNAMIC_LIGHT_UPDATE_FPS = 18;
+            Constants.HIGH_QUALITY_TEXTURES = false;
+            Constants.RENDER_SCALE = 0.75f;
+            Constants.DYNAMIC_LIGHT_UPDATE_FPS = 15;
             Constants.FOV_SCALE = 1.0f;
         }
 

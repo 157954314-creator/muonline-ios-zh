@@ -1478,7 +1478,10 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                 World = world
                             };
 
-                            Objects.Effects.Skills.SkillVisualEffectRegistry.SpawnInWorld(skillId, effectContext, world);
+                            if (Objects.Effects.Skills.SkillVisualEffectRegistry.SpawnInWorld(skillId, effectContext, world, out var spawnedSkillEffect))
+                            {
+                                Objects.Effects.Skills.SkillVisualEffectRegistry.ReleaseAndPrimeImmediately(spawnedSkillEffect);
+                            }
                         }
                     }
                     else
@@ -1606,7 +1609,10 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                 World = world
                             };
 
-                            Objects.Effects.Skills.SkillVisualEffectRegistry.SpawnInWorld(skillId, effectContext, world);
+                            if (Objects.Effects.Skills.SkillVisualEffectRegistry.SpawnInWorld(skillId, effectContext, world, out var spawnedSkillEffect))
+                            {
+                                Objects.Effects.Skills.SkillVisualEffectRegistry.ReleaseAndPrimeImmediately(spawnedSkillEffect);
+                            }
                         }
                     }
                     else

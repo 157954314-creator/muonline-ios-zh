@@ -102,7 +102,7 @@ namespace Client.Main.Graphics
                 return preset;
 
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
-                return GraphicsQualityPreset.High;
+                return GraphicsQualityPreset.Medium;
 
             LastAdapterInfo = GetAdapterInfo(adapter);
 
@@ -167,7 +167,7 @@ namespace Client.Main.Graphics
                 case GraphicsQualityPreset.High:
                 default:
                     Constants.RENDER_SCALE = 1.0f;
-                    Constants.MSAA_SAMPLES = 4;
+                    Constants.MSAA_SAMPLES = 0;
                     Constants.ENABLE_DYNAMIC_LIGHTS = true;
                     Constants.ENABLE_DYNAMIC_LIGHTING_SHADER = true;
                     Constants.ENABLE_TERRAIN_GPU_LIGHTING = true;
@@ -178,7 +178,7 @@ namespace Client.Main.Graphics
                     Constants.ENABLE_MONSTER_MATERIAL_SHADER = true;
                     Constants.ENABLE_WEAPON_TRAIL = true;
                     Constants.ENABLE_WORLD_BLOOM = true;
-                    Constants.ENABLE_SSAO = true;
+                    Constants.ENABLE_SSAO = false;
                     break;
             }
 
@@ -188,14 +188,17 @@ namespace Client.Main.Graphics
                 Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;
             }
 
-            // On mobile OpenGL ES, keep crisp high-quality textures, dynamic lights, item/monster
-            // material shaders, weapon trails, and 3D grass, while enabling the mobile/iGPU shader
-            // & light-budget path (4 lights/model vs 12, 12 global vs 32), tighter far-horizon fog
-            // culling, and fast material shaders to dramatically cut GPU load and heat without
-            // sacrificing visual craft.
+            // On mobile OpenGL ES, prioritize steady 50-60 FPS while keeping crisp dynamic lights and
+            // item/monster shaders. High keeps 0.85x scale + 3D grass; Medium (Auto default) uses
+            // 0.75x scale without heavy alpha-tested grass overdraw; Low uses 0.65x.
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
             {
-                Constants.RENDER_SCALE = preset == GraphicsQualityPreset.Low ? 0.75f : 0.85f;
+                Constants.RENDER_SCALE = preset switch
+                {
+                    GraphicsQualityPreset.Low => 0.65f,
+                    GraphicsQualityPreset.Medium => 0.75f,
+                    _ => 0.85f
+                };
                 Constants.OPTIMIZE_FOR_INTEGRATED_GPU = true;
                 Constants.ENABLE_FAST_MATERIAL_SHADERS = true;
                 Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;

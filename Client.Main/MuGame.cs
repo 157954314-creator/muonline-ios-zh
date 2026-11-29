@@ -203,8 +203,9 @@ namespace Client.Main
                 _graphics.IsFullScreen = true;
                 _graphics.SupportedOrientations = DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;
                 _graphics.SynchronizeWithVerticalRetrace = true;
-                // Cap at steady 60 FPS on 120Hz/144Hz phones to prevent unnecessary GPU burn & heat.
-                IsFixedTimeStep = true;
+                // Let VSync pace presentation without a second fixed 60 Hz clock; IsFixedTimeStep=true
+                // with VSync causes double-wait & catch-up Update spirals that trap mobile FPS at 20-29.
+                IsFixedTimeStep = false;
                 TargetElapsedTime = TimeSpan.FromSeconds(1.0 / 60.0);
             }
             else if (OperatingSystem.IsIOS())
