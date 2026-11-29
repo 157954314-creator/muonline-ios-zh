@@ -581,12 +581,30 @@ namespace Client.Main
 
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
             {
-                if (string.IsNullOrWhiteSpace(AppSettings.ConnectServerHost) ||
-                    AppSettings.ConnectServerHost == "127.0.0.1")
+                bool isLegacyLocalHost =
+                    string.IsNullOrWhiteSpace(AppSettings.ConnectServerHost) ||
+                    AppSettings.ConnectServerHost == "127.0.0.1" ||
+                    AppSettings.ConnectServerHost == "192.168.50.116";
+
+                if (isLegacyLocalHost)
                 {
-                    AppSettings.ConnectServerHost = "192.168.50.116";
-                    if (AppSettings.ConnectServerPort <= 0)
-                        AppSettings.ConnectServerPort = 44405;
+                    AppSettings.ConnectServerHost = "47.107.70.67";
+                    AppSettings.ConnectServerPort = 44415;
+                    AppSettings.MobilePublicReleaseMode = true;
+                }
+                else if (AppSettings.ConnectServerPort <= 0)
+                {
+                    AppSettings.ConnectServerPort = 44415;
+                }
+
+                if (string.IsNullOrWhiteSpace(AppSettings.MobileDataZipUrl))
+                {
+                    AppSettings.MobileDataZipUrl = "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/Data.zip";
+                }
+
+                if (string.IsNullOrWhiteSpace(AppSettings.MobileUpdateManifestUrl))
+                {
+                    AppSettings.MobileUpdateManifestUrl = "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/version.json";
                 }
 
                 AppSettings.QuickLogin ??= new QuickLoginSettings();
@@ -595,7 +613,8 @@ namespace Client.Main
                     // Public release mode: never hardcode dev account "test0"/"test1".
                     // First launch prompts player to enter their own credentials; subsequent launches
                     // automatically remember and log in with their saved account.
-                    if (string.Equals(AppSettings.QuickLogin.Username, "test0", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(AppSettings.QuickLogin.Username, "test0", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(AppSettings.QuickLogin.Username, "test1", StringComparison.OrdinalIgnoreCase))
                     {
                         AppSettings.QuickLogin.Enabled = false;
                         AppSettings.QuickLogin.Username = string.Empty;
