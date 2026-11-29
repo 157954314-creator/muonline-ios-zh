@@ -803,6 +803,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 var primary = GetPreferredActiveSkill();
                 if (TryCastAttackSkill(now, hero, target, dist, primary, waitOnCooldown: true))
                     return;
+
+                // If primary skill is temporarily blocked by AG/Mana (e.g. MG Fire Slash / Flame Strike),
+                // use another affordable learned attack skill before falling back to melee basic attacks.
+                var altSkill = FindAffordableFallbackAttackSkill(primary?.SkillId ?? 0);
+                if (altSkill != null && TryCastAttackSkill(now, hero, target, dist, altSkill, waitOnCooldown: true))
+                    return;
             }
 
             // 3. Fallback: melee basic attack (if enabled or no active skill used)
@@ -901,7 +907,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             // have Distance == 0 in Skill.bmd; keep them in melee range instead of casting at 5 tiles.
             return skillId switch
             {
-                9 or 10 or 14 or 38 or 39 or 40 => 5.8f, // Evil Spirit, Hellfire, Inferno, Decay, Ice Storm, Nova
+                9 or 10 or 14 or 38 or 39 or 40 or 237 or 381 or 385 or 387 or 388 or 486 or 487 => 5.8f, // Evil Spirit, Hellfire, Inferno, Decay, Ice Storm, Nova, Gigantic Storm & Master variants
+                56 or 482 => 4.8f, // Power Slash (玄月斩)
+                236 => 2.8f,       // Flame Strike (烈火斩)
                 _ => 2.2f
             };
         }
@@ -910,12 +918,29 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             SkillDatabase.IsSelfSkill(skillId) ||
             skillId is 16 or 26 or 27 or 28 or 234; // Soul Barrier, Heal, Greater Defense, Greater Damage, Recovery
 
+        /// <summary>
+        /// OpenMU Castle-Siege-only skills (cannot be cast in normal hunting maps; e.g. MG starter Spiral Slash 57 / Mana Rays 73).
+        /// </summary>
+        internal static bool IsCastleSiegeOnlySkill(ushort skillId) =>
+            skillId is 44 or 45 or 46 or 57 or 67 or 68 or 69 or 70 or 71 or 72 or 73 or 74 or 269;
+
         internal static bool IsNonAttackUtilitySkill(ushort skillId) =>
-            skillId is 6 or 15 or 30 or 31 or 32 or 33 or 34 or 35 or 36 or 58 or 120 or 121 or 122 or 123;
+            skillId is 6 or 15 or 30 or 31 or 32 or 33 or 34 or 35 or 36 or 58 or 120 or 121 or 122 or 123 ||
+            IsCastleSiegeOnlySkill(skillId);
+
+        private bool CanAffordSkill(ushort skillId)
+        {
+            var def = SkillDatabase.GetSkillDefinition(skillId);
+            if (def == null)
+                return true;
+            return _state.CurrentMana >= def.ManaCost && _state.CurrentAbility >= def.AbilityGaugeCost;
+        }
 
         private SkillEntryState? GetPreferredActiveSkill()
         {
-            if (Config.BasicSkillId > 0)
+            bool inCastleSiegeMap = _state.MapId == 30; // Valley of Loren
+
+            if (Config.BasicSkillId > 0 && (inCastleSiegeMap || !IsCastleSiegeOnlySkill(Config.BasicSkillId)))
             {
                 var configured = FindLearnedSkill(Config.BasicSkillId);
                 if (configured != null && SkillManager.MeetsDemandConditions(configured.SkillId))
@@ -935,12 +960,36 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (skills == null)
                 return null;
 
+            SkillEntryState? firstUsable = null;
             foreach (var s in skills)
             {
                 if (s != null &&
                     !IsBuffOrSupportSkill(s.SkillId) &&
                     !IsNonAttackUtilitySkill(s.SkillId) &&
                     SkillManager.MeetsDemandConditions(s.SkillId))
+                {
+                    if (CanAffordSkill(s.SkillId))
+                        return s;
+                    firstUsable ??= s;
+                }
+            }
+            return firstUsable;
+        }
+
+        private SkillEntryState? FindAffordableFallbackAttackSkill(ushort excludeSkillId)
+        {
+            var skills = _state.GetSkills();
+            if (skills == null)
+                return null;
+
+            foreach (var s in skills)
+            {
+                if (s != null &&
+                    s.SkillId != excludeSkillId &&
+                    !IsBuffOrSupportSkill(s.SkillId) &&
+                    !IsNonAttackUtilitySkill(s.SkillId) &&
+                    SkillManager.MeetsDemandConditions(s.SkillId) &&
+                    CanAffordSkill(s.SkillId))
                 {
                     return s;
                 }

@@ -74,7 +74,7 @@ namespace Client.Data.BMD
 
             // ID 55-79: Dark Lord/Mixed Skills
             { 55, SkillType.Area },    // Fire Slash
-            { 56, SkillType.Target },  // Power Slash
+            { 56, SkillType.Area },    // Power Slash (玄月斩, OpenMU SkillType=3 AreaSkillAutomaticHits)
             { 57, SkillType.Target },  // Spiral Slash
             { 60, SkillType.Target },  // Force (圣导冲击波)
             { 61, SkillType.Target },  // Fire Burst
@@ -83,7 +83,7 @@ namespace Client.Data.BMD
             { 62, SkillType.Area },    // Earthshake
             { 63, SkillType.Self },    // Summon
             { 64, SkillType.Self },    // Increase Critical Damage
-            { 65, SkillType.Target },  // Electric Spike
+            { 65, SkillType.Area },    // Electric Spike (OpenMU SkillType=3 AreaSkillAutomaticHits)
             { 66, SkillType.Target },  // Force Wave
             { 67, SkillType.Area },    // Stun
             { 68, SkillType.Self },    // Cancel Stun
@@ -118,7 +118,7 @@ namespace Client.Data.BMD
             { 221, SkillType.Target }, // Weakness
             { 222, SkillType.Target }, // Innovation
             { 223, SkillType.Area },   // Explosion
-            { 224, SkillType.Target }, // Requiem
+            { 224, SkillType.Area },   // Requiem (OpenMU SkillType=3 AreaSkillAutomaticHits)
             { 225, SkillType.Area },   // Pollution
 
             // ID 230-270: Dark Lord/Rage Fighter Skills
@@ -136,12 +136,36 @@ namespace Client.Data.BMD
             { 262, SkillType.Target }, // Chain Drive
             { 263, SkillType.Target }, // Dark Side
             { 264, SkillType.Target }, // Dragon Roar
-            { 265, SkillType.Area },   // Dragon Slasher
+            { 265, SkillType.Target }, // Dragon Slasher (OpenMU SkillType=0 DirectHit)
             { 266, SkillType.Self },   // Ignore Defense
             { 267, SkillType.Self },   // Increase Health
             { 268, SkillType.Self },   // Increase Block
             { 269, SkillType.Target }, // Charge
             { 270, SkillType.Target }, // Phoenix Shot
+
+            // Master Tree Area Skills (OpenMU SkillType=3 AreaSkillAutomaticHits)
+            { 330, SkillType.Area },   // Twisting Slash Strengthener (DK)
+            { 331, SkillType.Area },   // Rageful Blow Strengthener (DK)
+            { 332, SkillType.Area },   // Twisting Slash Mastery (DK)
+            { 333, SkillType.Area },   // Rageful Blow Mastery (DK)
+            { 337, SkillType.Area },   // Strike of Destruction Strengthener (DK)
+            { 378, SkillType.Area },   // Flame Strengthener (DW)
+            { 381, SkillType.Area },   // Inferno Strengthener (DW)
+            { 382, SkillType.Area },   // Blast/Cometfall Strengthener (DW)
+            { 385, SkillType.Area },   // Evil Spirit Strengthener (DW)
+            { 387, SkillType.Area },   // Decay Strengthener (DW)
+            { 388, SkillType.Area },   // Hellfire Strengthener (DW)
+            { 414, SkillType.Area },   // Triple Shot Strengthener (Elf)
+            { 416, SkillType.Area },   // Penetration Strengthener (Elf)
+            { 418, SkillType.Area },   // Triple Shot Mastery (Elf)
+            { 481, SkillType.Area },   // Twisting Slash Strengthener (MG)
+            { 482, SkillType.Area },   // Power Slash Strengthener (MG)
+            { 483, SkillType.Area },   // Flame Strengthener (MG)
+            { 484, SkillType.Area },   // Blast Strengthener (MG)
+            { 486, SkillType.Area },   // Inferno Strengthener (MG)
+            { 487, SkillType.Area },   // Evil Spirit Strengthener (MG)
+            { 490, SkillType.Area },   // Fire Slash / Blood Attack Strengthener (MG)
+            { 512, SkillType.Area },   // Earthshake Strengthener (DL)
 
             // Ice Storm master variants (Ice Up I-V)
             { 302, SkillType.Area },   // Ice Up
