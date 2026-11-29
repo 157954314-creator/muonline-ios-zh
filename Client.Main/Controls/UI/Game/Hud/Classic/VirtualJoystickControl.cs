@@ -123,11 +123,9 @@ namespace Client.Main.Controls.UI.Game.Hud
             CurrentWorldDirection = Vector2.Zero;
             _lastDx = _lastDy = 0;
             _lastTarget = new Vector2(-1, -1);
-            // Stop immediately on thumb release (previous MoveTo(hero.Location) was a no-op).
-            if (hero != null && hero.IsMoving)
-            {
-                hero.StopMovement();
-            }
+            // Finish the current tile cleanly instead of freezing mid-tile so client and
+            // OpenMU server stay on the exact same tile (prevents rubber-band / teleport).
+            hero?.ClearQueuedSteps();
         }
 
         public override void Update(GameTime gameTime)
@@ -227,8 +225,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (norm < DeadZone || hero == null)
                 {
                     CurrentWorldDirection = Vector2.Zero;
-                    if (hero != null && hero.IsMoving)
-                        hero.StopMovement();
+                    hero?.ClearQueuedSteps();
                     _lastDx = _lastDy = 0;
                     return;
                 }
@@ -242,11 +239,12 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
         }
 
-        // Synchronous 0-frame walk projection: extend smoothly before the hero stops so movement
-        // never stutters, while keeping steps short (4 tiles) for tight server sync.
-        private const int ProjectTiles = 4;
-        private const double DirChangeCooldownMs = 45.0;
-        private const double ContinuousExtendMs = 220.0;
+        // Synchronous 0-frame walk projection: keep walk bursts short (2 tiles) and extend
+        // only when reaching the last tile so OpenMU server & client stay tightly synchronized
+        // without walk-queue conflicts or rubber-band teleports.
+        private const int ProjectTiles = 2;
+        private const double DirChangeCooldownMs = 110.0;
+        private const double ContinuousExtendMs = 260.0;
         private int _lastDx, _lastDy;
         private Vector2 _lastTarget = new(-1, -1);
         private double _lastEmitMs;
@@ -310,7 +308,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             float distToLastTarget = _lastTarget.X >= 0
                 ? MathF.Max(MathF.Abs(loc.X - _lastTarget.X), MathF.Abs(loc.Y - _lastTarget.Y))
                 : 0f;
-            bool nearEnd = distToLastTarget <= 1.5f;
+            bool nearEnd = distToLastTarget <= 1.0f;
 
             if (dirChanged)
             {
@@ -319,9 +317,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
             else if (!stopped)
             {
-                if (!nearEnd && (nowMs - _lastEmitMs) < ContinuousExtendMs)
-                    return;
-                if ((nowMs - _lastEmitMs) < 120.0)
+                if (!nearEnd || (nowMs - _lastEmitMs) < ContinuousExtendMs)
                     return;
             }
 

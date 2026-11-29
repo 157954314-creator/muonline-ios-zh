@@ -987,13 +987,16 @@ namespace Client.Main.Scenes
                 string iface = Path.Combine(dataPath, "Interface");
                 string local = Path.Combine(dataPath, "Local");
                 string player = Path.Combine(dataPath, "Player");
+                string monster = Path.Combine(dataPath, "Monster");
 
                 if (!Directory.Exists(world1) || !Directory.Exists(iface) ||
-                    !Directory.Exists(local) || !Directory.Exists(player))
+                    !Directory.Exists(local) || !Directory.Exists(player) ||
+                    !Directory.Exists(monster))
                     return false;
 
                 return Directory.EnumerateFiles(world1).Any() &&
-                       Directory.EnumerateFiles(iface).Any();
+                       Directory.EnumerateFiles(iface).Any() &&
+                       Directory.EnumerateFiles(monster).Any();
             }
             catch { return false; }
         }

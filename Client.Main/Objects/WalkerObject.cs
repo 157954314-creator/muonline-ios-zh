@@ -271,6 +271,17 @@ namespace Client.Main.Objects
             _targetAngle = Angle;
         }
 
+        /// <summary>
+        /// Clears any remaining queued path tiles while allowing the walker to smoothly
+        /// finish stepping onto the current tile (keeps client &amp; OpenMU server tiles aligned).
+        /// </summary>
+        public void ClearQueuedSteps()
+        {
+            CancelPendingPathRequest();
+            _currentPath?.Clear();
+            _movementIntent = false;
+        }
+
         public void OnDirectionChanged()
         {
             if (World is WalkableWorldControl)
