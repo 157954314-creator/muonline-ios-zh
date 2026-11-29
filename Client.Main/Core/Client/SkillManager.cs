@@ -113,6 +113,16 @@ namespace Client.Main.Core.Client
             if (state == null)
                 return SkillDemand.None;
 
+            // OpenMU Season 6 enforces scroll/orb stat requirements at learn time and only checks
+            // Mana/AG when casting an already-learned skill. Skipping stale Skill.bmd book/scroll
+            // level/energy numbers for learned skills prevents valid spells from turning red and
+            // failing to cast on the client.
+            foreach (var learned in state.GetSkills())
+            {
+                if (learned?.SkillId == skillId)
+                    return SkillDemand.None;
+            }
+
             var def = SkillDatabase.GetSkillDefinition(skillId);
             if (def == null)
                 return SkillDemand.None;

@@ -45,6 +45,7 @@ namespace Client.Main.Scenes
         private uint _pendingSkillRange;
         private bool _pendingSkillIsArea;
         private bool _pendingSkillTargetIsPlayer;
+        private bool _pendingSkillFromTouch;
         private readonly Dictionary<ushort, double> _nextSkillAllowedMs = new();
         private byte _nextAreaSkillAnimationCounter;
         private bool _novaCharging;
@@ -575,7 +576,7 @@ namespace Client.Main.Scenes
             return allowedRange == 0 || Vector2.Distance(hero.Location, targetLocation) <= allowedRange;
         }
 
-        private void QueueSkillCast(Core.Client.SkillEntryState skill, WalkerObject target, uint allowedRange, bool isAreaSkill)
+        private void QueueSkillCast(Core.Client.SkillEntryState skill, WalkerObject target, uint allowedRange, bool isAreaSkill, bool fromTouch = false)
         {
             var hero = _scene.Hero;
             if (skill == null || target == null || hero == null)
@@ -586,6 +587,7 @@ namespace Client.Main.Scenes
             _pendingSkillRange = allowedRange;
             _pendingSkillIsArea = isAreaSkill;
             _pendingSkillTargetIsPlayer = target is PlayerObject;
+            _pendingSkillFromTouch = fromTouch;
 
             MoveHeroTowardsTarget(target.Location, force: true);
         }
@@ -618,7 +620,7 @@ namespace Client.Main.Scenes
                 return;
             }
 
-            if (_hud.SelectedSkill == null || _hud.SelectedSkill.SkillId != _pendingSkill.SkillId)
+            if (!_pendingSkillFromTouch && (_hud.SelectedSkill == null || _hud.SelectedSkill.SkillId != _pendingSkill.SkillId))
             {
                 ClearPendingSkill();
                 return;
@@ -710,6 +712,7 @@ namespace Client.Main.Scenes
             _pendingSkillRange = 0;
             _pendingSkillIsArea = false;
             _pendingSkillTargetIsPlayer = false;
+            _pendingSkillFromTouch = false;
         }
 
         private void MoveHeroTowardsTarget(Vector2 targetLocation, bool force)
@@ -847,7 +850,7 @@ namespace Client.Main.Scenes
             {
                 if (IsInSkillRange(target.Location, allowedRange))
                     return UseAreaSkill(skill, target.NetworkId, target.Location);
-                QueueSkillCast(skill, target, allowedRange, isAreaSkill: true);
+                QueueSkillCast(skill, target, allowedRange, isAreaSkill: true, fromTouch: true);
                 return true;
             }
 
@@ -855,7 +858,7 @@ namespace Client.Main.Scenes
             {
                 if (IsInSkillRange(targetPlayer.Location, allowedRange))
                     return UseSkillOnPlayerTarget(skill, targetPlayer);
-                QueueSkillCast(skill, targetPlayer, allowedRange, isAreaSkill: false);
+                QueueSkillCast(skill, targetPlayer, allowedRange, isAreaSkill: false, fromTouch: true);
                 return true;
             }
 
@@ -863,7 +866,7 @@ namespace Client.Main.Scenes
             {
                 if (IsInSkillRange(targetMonster.Location, allowedRange))
                     return UseSkillOnTarget(skill, targetMonster);
-                QueueSkillCast(skill, targetMonster, allowedRange, isAreaSkill: false);
+                QueueSkillCast(skill, targetMonster, allowedRange, isAreaSkill: false, fromTouch: true);
                 return true;
             }
 

@@ -11,6 +11,7 @@ using Client.Main.Scenes;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using Microsoft.Xna.Framework.Input.Touch;
 
 // Action buttons used by the Classic mobile HUD.
 namespace Client.Main.Controls.UI.Game.Hud
@@ -101,6 +102,10 @@ namespace Client.Main.Controls.UI.Game.Hud
         private bool _pkPressed;
         private bool _lockPressed;
         private int _pressedSkill = -1;
+        private bool _prevAttackPressed;
+        private bool _prevPkPressed;
+        private bool _prevLockPressed;
+        private int _prevPressedSkill = -1;
 
         /// <summary>
         /// Alpha global do cluster (0..1), animado pelo TouchMenuControl pra fazer o
@@ -248,25 +253,70 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
             }
 
-            var mouse = MuGame.Instance.UiMouseState;
-            var prev = MuGame.Instance.PrevUiMouseState;
-            bool down = mouse.LeftButton == ButtonState.Pressed;
-            bool justPressed = down && prev.LeftButton == ButtonState.Released;
-            var p = new Point(mouse.Position.X, mouse.Position.Y);
-
-            _attackPressed = down && _attackRect.Contains(p);
-            _pkPressed = modernOverlay && down && _pkModeRect.Contains(p);
-            _lockPressed = down && _resetRect.Contains(p);
-            _pressedSkill = -1;
-
-            // Skills têm prioridade de toque sobre o ataque (ficam por cima no arco).
-            int hitSkill = -1;
+            // True multi-touch support on mobile: check ALL active fingers so pressing a skill
+            // with the right thumb works even while the left thumb steers the virtual joystick!
+            var touches = MuGame.Instance.Touch;
             int visible = VisibleCount;
-            for (int i = 0; i < _skillRects.Length && i < visible; i++)
+            bool down = false;
+            int hitSkill = -1;
+            bool hitAttack = false;
+            bool hitPk = false;
+            bool hitLock = false;
+
+            if (touches.Count > 0)
             {
-                if (_skillRects[i].Contains(p)) { hitSkill = i; break; }
+                for (int tIdx = 0; tIdx < touches.Count; tIdx++)
+                {
+                    var t = touches[tIdx];
+                    if (t.State != TouchLocationState.Pressed && t.State != TouchLocationState.Moved)
+                        continue;
+
+                    var tp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                    int skillIdx = -1;
+                    for (int i = 0; i < _skillRects.Length && i < visible; i++)
+                    {
+                        if (_skillRects[i].Contains(tp)) { skillIdx = i; break; }
+                    }
+                    if (skillIdx >= 0) { hitSkill = skillIdx; down = true; continue; }
+                    if (modernOverlay && _pkModeRect.Contains(tp)) { hitPk = true; down = true; continue; }
+                    if (_resetRect.Contains(tp)) { hitLock = true; down = true; continue; }
+                    if (_attackRect.Contains(tp)) { hitAttack = true; down = true; }
+                }
             }
-            if (down && hitSkill >= 0) _pressedSkill = hitSkill;
+            else
+            {
+                var mouse = MuGame.Instance.UiMouseState;
+                down = mouse.LeftButton == ButtonState.Pressed;
+                var p = new Point(mouse.Position.X, mouse.Position.Y);
+                if (down)
+                {
+                    for (int i = 0; i < _skillRects.Length && i < visible; i++)
+                    {
+                        if (_skillRects[i].Contains(p)) { hitSkill = i; break; }
+                    }
+                    if (hitSkill < 0)
+                    {
+                        hitPk = modernOverlay && _pkModeRect.Contains(p);
+                        hitLock = !hitPk && _resetRect.Contains(p);
+                        hitAttack = !hitPk && !hitLock && _attackRect.Contains(p);
+                    }
+                }
+            }
+
+            bool skillJustPressed = hitSkill >= 0 && hitSkill != _prevPressedSkill;
+            bool attackJustPressed = hitAttack && !_prevAttackPressed;
+            bool pkJustPressed = hitPk && !_prevPkPressed;
+            bool lockJustPressed = hitLock && !_prevLockPressed;
+
+            _pressedSkill = hitSkill;
+            _attackPressed = hitAttack;
+            _pkPressed = hitPk;
+            _lockPressed = hitLock;
+
+            _prevPressedSkill = hitSkill;
+            _prevAttackPressed = hitAttack;
+            _prevPkPressed = hitPk;
+            _prevLockPressed = hitLock;
 
             if (hitSkill >= 0 && down)
             {
@@ -275,22 +325,19 @@ namespace Client.Main.Controls.UI.Game.Hud
                 SkillEntryState skill = hotbarIndex < skills.Count ? skills[hotbarIndex] : null;
                 if (skill != null)
                 {
-                    if (modernOverlay)
-                        gs.SkillController?.CastSkillFromTouch(skill, gs.JoystickWorldDirection, justPressed);
-                    else if (justPressed)
-                        CastSkill(gs, skill);
+                    gs.SkillController?.CastSkillFromTouch(skill, gs.JoystickWorldDirection, skillJustPressed);
                 }
-                else if (justPressed)
+                else if (skillJustPressed)
                 {
                     gs.ModernHud?.BeginSkillAssignment(hotbarIndex);
                 }
             }
-            else if (modernOverlay && justPressed && _pkModeRect.Contains(p))
+            else if (modernOverlay && pkJustPressed)
             {
                 Scene.SetMouseInputConsumed();
                 gs.TogglePkMode();
             }
-            else if (justPressed && _resetRect.Contains(p))
+            else if (lockJustPressed)
             {
                 Scene.SetMouseInputConsumed();
                 if (modernOverlay)
@@ -298,17 +345,17 @@ namespace Client.Main.Controls.UI.Game.Hud
                 else
                     gs.ModernHud?.ResetActiveSkillSet();
             }
-            else if (_attackRect.Contains(p) && down)
+            else if (hitAttack && down)
             {
                 Scene.SetMouseInputConsumed();
                 double nowSec = gameTime.TotalGameTime.TotalSeconds;
-                if (justPressed || (nowSec - _lastBasicAttackSec >= 0.25))
+                if (attackJustPressed || (nowSec - _lastBasicAttackSec >= 0.25))
                 {
                     _lastBasicAttackSec = nowSec;
                     DoAttack(gs);
                 }
             }
-            else if (down && (_pkModeRect.Contains(p) || _resetRect.Contains(p)))
+            else if (down && (hitPk || hitLock))
             {
                 Scene.SetMouseInputConsumed();
             }
