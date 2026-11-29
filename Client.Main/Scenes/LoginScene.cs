@@ -391,9 +391,22 @@ namespace Client.Main.Scenes
             if (_eventGroup != null) _eventGroup.Visible = showSelection && !showLogin;
             if (_loginDialog != null)
             {
+                bool wasVisible = _loginDialog.Visible;
                 _loginDialog.Visible = showLogin;
-                if (showLogin)
+                if (showLogin && !wasVisible)
                     _loginDialog.BringToFront();
+            }
+
+            // Always keep active alert / message dialogs above the login box
+            foreach (var modal in Controls.OfType<MessageWindow>().ToList())
+            {
+                if (modal.Visible)
+                    modal.BringToFront();
+            }
+            foreach (var modal in Controls.OfType<RequestDialog>().ToList())
+            {
+                if (modal.Visible)
+                    modal.BringToFront();
             }
 
             if (_serverList != null)

@@ -131,6 +131,13 @@ namespace Client.Main.Controls.UI
             return window;
         }
 
+        public override void Update(GameTime gameTime)
+        {
+            if (Visible && Parent != null && Parent.Controls.Count > 0 && Parent.Controls[^1] != this)
+                BringToFront();
+            base.Update(gameTime);
+        }
+
         public override void Draw(GameTime gameTime)
         {
             if (Status != GameControlStatus.Ready || !Visible)
