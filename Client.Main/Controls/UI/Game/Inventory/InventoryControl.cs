@@ -229,6 +229,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _zenFieldRect;
         private Rectangle _zenIconRect;
         private Rectangle _closeButtonRect;
+        private Rectangle _footerSortButtonRect;
         private Rectangle _footerLeftButtonRect;
         private Rectangle _footerRightButtonRect;
 
@@ -275,8 +276,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private long _zenAmount;
         private GameTime _currentGameTime;
         private bool _closeHovered;
+        private bool _sortFooterHovered;
         private bool _leftFooterHovered;
         private bool _rightFooterHovered;
+        private bool _isSortingInventory;
 
         private bool _isRepairMode;
         private int _repairEnableLevel = 50;
@@ -987,7 +990,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     footerButtonSize,
                     footerButtonSize);
                 _footerLeftButtonRect = new Rectangle(
-                    _footerRightButtonRect.X - footerButtonSize - 10,
+                    _footerRightButtonRect.X - footerButtonSize - 8,
+                    _footerRightButtonRect.Y,
+                    footerButtonSize,
+                    footerButtonSize);
+                _footerSortButtonRect = new Rectangle(
+                    _footerLeftButtonRect.X - footerButtonSize - 8,
                     _footerRightButtonRect.Y,
                     footerButtonSize,
                     footerButtonSize);
@@ -1033,11 +1041,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _zenFieldRect = new Rectangle(_footerRect.X, _footerRect.Y + 10, 112, 30);
             _zenIconRect = Rectangle.Empty;
 
-            // Buttons: close in the header, personal shop and repair as labelled buttons in the footer
+            // Buttons: close in the header, sort + personal shop + repair in the footer
             _closeButtonRect = new Rectangle(WINDOW_WIDTH - 50, 14, 32, 32);
-            const int buttonWidth = 124, buttonHeight = 32;
+            const int buttonWidth = 82, buttonHeight = 32;
             _footerRightButtonRect = new Rectangle(_footerRect.Right - buttonWidth, _footerRect.Y + 9, buttonWidth, buttonHeight);
             _footerLeftButtonRect = new Rectangle(_footerRightButtonRect.X - buttonWidth - 6, _footerRect.Y + 9, buttonWidth, buttonHeight);
+            _footerSortButtonRect = new Rectangle(_footerLeftButtonRect.X - buttonWidth - 6, _footerRect.Y + 9, buttonWidth, buttonHeight);
 
             // Beam rect not used in new design
             _beamRect = Rectangle.Empty;
@@ -1450,14 +1459,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             OrnateWidgets.CloseButton(spriteBatch, Translate(_closeButtonRect), _closeHovered, alpha);
 
+            Rectangle sortRect = Translate(_footerSortButtonRect);
             Rectangle shopRect = Translate(_footerLeftButtonRect);
             Rectangle repairRect = Translate(_footerRightButtonRect);
             bool zh = Localization.Loc.IsChinese;
+            OrnateWidgets.Button(spriteBatch, sortRect,
+                zh ? (_isSortingInventory ? "整理中" : "整理") : (_isSortingInventory ? "..." : "Sort"),
+                new WidgetState(Hover: _sortFooterHovered, Disabled: _isSortingInventory), alpha, overhang: 0.6f);
             OrnateItemUi.ActionButton(spriteBatch, shopRect, "shop", zh ? "商店" : "Shop", new WidgetState(Hover: _leftFooterHovered, Selected: shopOpen), alpha);
             OrnateItemUi.ActionButton(spriteBatch, repairRect, "repair", zh ? "修理" : "Repair",
                 new WidgetState(Hover: _rightFooterHovered, Selected: _isRepairMode, Disabled: !canRepair), alpha);
 
-            if (_leftFooterHovered)
+            if (_sortFooterHovered)
+                OrnateItemUi.Hint(spriteBatch, sortRect, zh ? "一键整理背包物品与药水" : "Auto-sort inventory", alpha);
+            else if (_leftFooterHovered)
                 OrnateItemUi.Hint(spriteBatch, shopRect, shopOpen ? (zh ? "个人商店（已开启）" : "Personal Shop (open)") : (zh ? "个人商店" : "Personal Shop"), alpha);
             else if (_rightFooterHovered)
                 OrnateItemUi.Hint(spriteBatch, repairRect,
@@ -1560,10 +1575,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
         {
             mousePos = PointerForHitTest(mousePos);
             var closeRect = Translate(_closeButtonRect);
+            var sortRect = Translate(_footerSortButtonRect);
             var leftRect = Translate(_footerLeftButtonRect);
             var rightRect = Translate(_footerRightButtonRect);
 
             _closeHovered = closeRect.Contains(mousePos);
+            _sortFooterHovered = sortRect.Contains(mousePos);
             _leftFooterHovered = leftRect.Contains(mousePos);
             _rightFooterHovered = rightRect.Contains(mousePos);
         }
@@ -1573,6 +1590,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (_closeHovered)
             {
                 Hide();
+                return true;
+            }
+
+            if (_sortFooterHovered)
+            {
+                StartAutoSortInventory();
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                 return true;
             }
 
@@ -1593,6 +1617,250 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             return false;
+        }
+
+        private sealed class SortItemNode
+        {
+            public int Index;
+            public int Group;
+            public int Id;
+            public int Level;
+            public int Category;
+            public int Width;
+            public int Height;
+            public Point Cur;
+            public Point Target;
+            public byte[] RawData;
+        }
+
+        private void StartAutoSortInventory()
+        {
+            if (_isSortingInventory || _networkManager == null || _pickedItemRenderer.Item != null)
+                return;
+
+            var state = _networkManager.GetCharacterState();
+            if (state == null || state.IsPlayerShopOpen || state.IsPlayerShopMovePending || state.IsPlayerShopPricePending)
+                return;
+
+            if (_items.Count <= 1)
+                return;
+
+            var nodes = new List<SortItemNode>(_items.Count);
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var it = _items[i];
+                if (it?.Definition == null) continue;
+                int w = Math.Max(1, it.Definition.Width);
+                int h = Math.Max(1, it.Definition.Height);
+                int cat = it.Definition.IsQuickSlotConsumable() ? 0
+                        : it.Definition.IsJewel() ? 1
+                        : it.Definition.IsSkillLearningConsumable() ? 2
+                        : (w * h >= 2 ? 3 : 4);
+                nodes.Add(new SortItemNode
+                {
+                    Index = i,
+                    Group = it.Definition.Group,
+                    Id = it.Definition.Id,
+                    Level = it.Details.Level,
+                    Category = cat,
+                    Width = w,
+                    Height = h,
+                    Cur = it.GridPosition,
+                    Target = new Point(-1, -1),
+                    RawData = it.RawData ?? Array.Empty<byte>()
+                });
+            }
+
+            // Try category-grouped packing first (potions & jewels neatly grouped together at top),
+            // falling back to largest-area-first bin packing if tightly fragmented.
+            var byCategory = nodes
+                .OrderBy(n => n.Category)
+                .ThenByDescending(n => n.Height)
+                .ThenByDescending(n => n.Width)
+                .ThenBy(n => n.Group)
+                .ThenBy(n => n.Id)
+                .ThenByDescending(n => n.Level)
+                .ToList();
+
+            if (!TryComputePackTargets(byCategory))
+            {
+                var bySize = nodes
+                    .OrderByDescending(n => n.Height)
+                    .ThenByDescending(n => n.Width)
+                    .ThenBy(n => n.Category)
+                    .ThenBy(n => n.Group)
+                    .ThenBy(n => n.Id)
+                    .ToList();
+                if (!TryComputePackTargets(bySize))
+                {
+                    RequestDialog.ShowInfo("背包空间较满，请先腾出几格后再整理。");
+                    return;
+                }
+            }
+
+            // Build collision-free sequential move plan (never drops onto an occupied cell)
+            var occ = new int[Columns, Rows];
+            for (int x = 0; x < Columns; x++)
+                for (int y = 0; y < Rows; y++)
+                    occ[x, y] = -1;
+
+            foreach (var n in nodes)
+                MarkOcc(occ, n.Cur, n.Width, n.Height, n.Index);
+
+            var moves = new List<(byte FromSlot, byte ToSlot, byte[] Raw)>();
+            int safety = 0;
+            const int maxSteps = 160;
+            while (safety++ < maxSteps)
+            {
+                bool allDone = true;
+                SortItemNode directMover = null;
+                foreach (var n in nodes)
+                {
+                    if (n.Cur == n.Target) continue;
+                    allDone = false;
+                    if (CanOccupyIgnoring(occ, n.Target, n.Width, n.Height, n.Index))
+                    {
+                        directMover = n;
+                        break;
+                    }
+                }
+
+                if (allDone)
+                    break;
+
+                if (directMover != null)
+                {
+                    RecordVirtualMove(occ, directMover, directMover.Target, moves);
+                    continue;
+                }
+
+                // Cycle break: move one blocking item to any free temporary slot
+                bool brokeCycle = false;
+                foreach (var n in nodes)
+                {
+                    if (n.Cur == n.Target) continue;
+                    if (TryFindFreeRect(occ, n.Width, n.Height, n.Index, n.Cur, out Point tempPos))
+                    {
+                        RecordVirtualMove(occ, n, tempPos, moves);
+                        brokeCycle = true;
+                        break;
+                    }
+                }
+                if (!brokeCycle)
+                    break;
+            }
+
+            if (moves.Count == 0)
+                return;
+
+            _isSortingInventory = true;
+            ClearMobilePreview();
+            var svc = _networkManager.GetCharacterService();
+            var version = _networkManager.TargetVersion;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    foreach (var m in moves)
+                    {
+                        await svc.SendItemMoveRequestAsync(m.FromSlot, m.ToSlot, version, m.Raw);
+                        await Task.Delay(75);
+                    }
+                    await Task.Delay(250);
+                }
+                catch { }
+                finally
+                {
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        _isSortingInventory = false;
+                        _networkManager?.GetCharacterState()?.RaiseInventoryChanged();
+                    });
+                }
+            });
+        }
+
+        private static bool TryComputePackTargets(List<SortItemNode> ordered)
+        {
+            var grid = new bool[Columns, Rows];
+            foreach (var n in ordered)
+            {
+                bool placed = false;
+                for (int y = 0; y <= Rows - n.Height && !placed; y++)
+                {
+                    for (int x = 0; x <= Columns - n.Width && !placed; x++)
+                    {
+                        bool free = true;
+                        for (int dy = 0; dy < n.Height && free; dy++)
+                            for (int dx = 0; dx < n.Width && free; dx++)
+                                if (grid[x + dx, y + dy]) free = false;
+                        if (free)
+                        {
+                            for (int dy = 0; dy < n.Height; dy++)
+                                for (int dx = 0; dx < n.Width; dx++)
+                                    grid[x + dx, y + dy] = true;
+                            n.Target = new Point(x, y);
+                            placed = true;
+                        }
+                    }
+                }
+                if (!placed)
+                    return false;
+            }
+            return true;
+        }
+
+        private static void MarkOcc(int[,] occ, Point pos, int w, int h, int val)
+        {
+            for (int dy = 0; dy < h; dy++)
+                for (int dx = 0; dx < w; dx++)
+                    if (pos.X + dx >= 0 && pos.X + dx < Columns && pos.Y + dy >= 0 && pos.Y + dy < Rows)
+                        occ[pos.X + dx, pos.Y + dy] = val;
+        }
+
+        private static bool CanOccupyIgnoring(int[,] occ, Point pos, int w, int h, int ignoreIdx)
+        {
+            if (pos.X < 0 || pos.Y < 0 || pos.X + w > Columns || pos.Y + h > Rows)
+                return false;
+            for (int dy = 0; dy < h; dy++)
+                for (int dx = 0; dx < w; dx++)
+                {
+                    int v = occ[pos.X + dx, pos.Y + dy];
+                    if (v != -1 && v != ignoreIdx)
+                        return false;
+                }
+            return true;
+        }
+
+        private static bool TryFindFreeRect(int[,] occ, int w, int h, int ignoreIdx, Point excludePos, out Point found)
+        {
+            // Prefer bottom-right free slots as temporary staging to stay out of the top packing zone
+            for (int y = Rows - h; y >= 0; y--)
+            {
+                for (int x = Columns - w; x >= 0; x--)
+                {
+                    var p = new Point(x, y);
+                    if (p == excludePos) continue;
+                    if (CanOccupyIgnoring(occ, p, w, h, ignoreIdx))
+                    {
+                        found = p;
+                        return true;
+                    }
+                }
+            }
+            found = new Point(-1, -1);
+            return false;
+        }
+
+        private static void RecordVirtualMove(int[,] occ, SortItemNode node, Point dest, List<(byte, byte, byte[])> moves)
+        {
+            byte fromSlot = (byte)(InventorySlotOffsetConstant + (node.Cur.Y * Columns) + node.Cur.X);
+            byte toSlot = (byte)(InventorySlotOffsetConstant + (dest.Y * Columns) + dest.X);
+            MarkOcc(occ, node.Cur, node.Width, node.Height, -1);
+            node.Cur = dest;
+            MarkOcc(occ, dest, node.Width, node.Height, node.Index);
+            moves.Add((fromSlot, toSlot, node.RawData));
         }
 
         private void HandleInventoryInteraction(Point mousePos, bool leftJustPressed, bool leftJustReleased)
@@ -3117,6 +3385,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 DrawCloseButton(spriteBatch);
             }
 
+            DrawSeason6Button(spriteBatch, _footerSortButtonRect, "整", _sortFooterHovered, _s6ButtonGold);
             DrawSeason6Button(spriteBatch, _footerLeftButtonRect, "$", _leftFooterHovered, _s6ButtonDark);
             DrawShopButtonState(spriteBatch);
             string buttonText = (_networkManager?.GetCharacterState()?.Level >= _repairEnableLevel) ? "R" : "+";
