@@ -54,6 +54,8 @@ namespace Client.Main.Localization
             ["Inventory is full."] = "背包已满。",
             ["Quest: progress updated."] = "任务进度已更新。",
             ["You received a buff from Elf Soldier that enhances attack and defense!"] = "你获得了幻影导师的攻防祝福！",
+            ["You're strong enough on your own."] = "你已足够强大（超过180级），无需幻影导师的祝福。",
+            ["You are not strong enough for this yet."] = "当前等级不足，暂无法领取该祝福。",
             ["Cannot send message while disconnected or changing maps."] = "断线或切换地图期间无法发送消息。",
             ["Failed to send whisper message."] = "发送私聊消息失败。",
             ["Failed to send message."] = "发送消息失败。",

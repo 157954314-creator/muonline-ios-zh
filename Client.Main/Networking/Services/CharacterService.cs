@@ -1304,12 +1304,19 @@ namespace Client.Main.Networking.Services
         }
 
         private volatile bool _npcDialogOpen;
+        private volatile bool _elfBuffInProgress;
 
         /// <summary>
         /// True between a talk-to-NPC request and the next close-NPC request. The server keeps the player in
         /// its NpcDialogOpened state meanwhile, so the client has to end the conversation (e.g. when walking away).
         /// </summary>
         public bool IsNpcDialogOpen => _npcDialogOpen;
+
+        /// <summary>
+        /// True while the automated Elf Soldier Talk -> Buff -> Close sequence is in flight.
+        /// Prevents walk-away auto-close from terminating the dialog before NpcBuffRequest arrives.
+        /// </summary>
+        public bool IsElfBuffSequenceInProgress => _elfBuffInProgress;
 
         /// <summary>
         /// Sends a talk-to-NPC request to the server for the specified NPC network id (masked).
@@ -1888,21 +1895,45 @@ namespace Client.Main.Networking.Services
                 return;
             }
 
-            _logger.LogInformation("Sending Elf Soldier buff sequence for NPC ID {NpcId}...", npcId);
+            if (_elfBuffInProgress)
+            {
+                _logger.LogDebug("Elf Soldier buff sequence already in progress; ignoring duplicate trigger.");
+                return;
+            }
 
-            // Step 1: Open dialog with NPC
-            await SendTalkToNpcRequestAsync(npcId);
+            _elfBuffInProgress = true;
+            try
+            {
+                _logger.LogInformation("Sending Elf Soldier buff sequence for NPC ID {NpcId}...", npcId);
 
-            // Step 2: Small delay to ensure dialog is processed
-            await Task.Delay(100);
+                // Clear any stale server-side NpcDialogOpened state first so TalkToNpcRequest always succeeds.
+                if (_npcDialogOpen)
+                {
+                    await SendCloseNpcRequestAsync();
+                    await Task.Delay(40);
+                }
 
-            // Step 3: Request buff
-            await SendNpcBuffRequestAsync();
+                // Step 1: Open dialog with NPC
+                await SendTalkToNpcRequestAsync(npcId);
 
-            // Step 4: Close NPC dialog
-            await SendCloseNpcRequestAsync();
+                // Step 2: Brief delay to ensure dialog is processed
+                await Task.Delay(50);
 
-            _logger.LogInformation("Elf Soldier buff sequence completed for NPC ID {NpcId}.", npcId);
+                // Step 3: Request buff
+                await SendNpcBuffRequestAsync();
+
+                // Step 4: Brief delay before closing dialog
+                await Task.Delay(50);
+
+                // Step 5: Close NPC dialog
+                await SendCloseNpcRequestAsync();
+
+                _logger.LogInformation("Elf Soldier buff sequence completed for NPC ID {NpcId}.", npcId);
+            }
+            finally
+            {
+                _elfBuffInProgress = false;
+            }
         }
 
         /// <summary>

@@ -76,7 +76,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             var gameScene = MuGame.Instance?.ActiveScene as Scenes.GameScene;
                             if (gameScene != null)
                             {
-                                gameScene.ChatLog?.AddMessage("System", "You received a buff from Elf Soldier that enhances attack and defense!", Models.MessageType.Info);
+                                string sender = Localization.Loc.IsChinese ? "系统" : "System";
+                                string msg = Localization.Loc.IsChinese
+                                    ? "你获得了幻影导师的攻防祝福！（持续6小时）"
+                                    : "You received a buff from Elf Soldier that enhances attack and defense!";
+                                gameScene.ChatLog?.AddMessage(sender, msg, Models.MessageType.Info);
                             }
                         });
                     }

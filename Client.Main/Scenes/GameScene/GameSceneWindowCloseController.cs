@@ -51,7 +51,9 @@ namespace Client.Main.Scenes
 
             // Any other NPC conversation the server still considers open (dialogs without a window,
             // guild master dialog, ...) ends when the hero walks away, as in the original client.
-            if (!npcClosed && MuGame.Network?.GetCharacterService()?.IsNpcDialogOpen == true)
+            // Do not interrupt an automated Elf Soldier Talk -> Buff -> Close handshake in flight.
+            var charSvc = MuGame.Network?.GetCharacterService();
+            if (!npcClosed && charSvc?.IsNpcDialogOpen == true && !charSvc.IsElfBuffSequenceInProgress)
             {
                 _logger?.LogInformation("Hero moved, ending NPC conversation.");
                 SendCloseNpcRequestAsync();

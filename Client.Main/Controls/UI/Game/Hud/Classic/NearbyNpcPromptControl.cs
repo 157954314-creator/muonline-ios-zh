@@ -8,6 +8,7 @@ using Client.Main.Scenes;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using Microsoft.Xna.Framework.Input.Touch;
 
 namespace Client.Main.Controls.UI.Game.Hud
 {
@@ -28,6 +29,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         private string _promptText = string.Empty;
         private double _lastScanMs;
         private bool _pressed;
+        private int _activeTouchId = -1;
+        private Point _lastTouchPos;
 
         public NearbyNpcPromptControl()
         {
@@ -68,6 +71,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 _nearestNpc = null;
                 Visible = false;
                 _pressed = false;
+                _activeTouchId = -1;
                 return;
             }
 
@@ -102,6 +106,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 {
                     Visible = false;
                     _pressed = false;
+                    _activeTouchId = -1;
                     return;
                 }
             }
@@ -109,11 +114,79 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (!Visible || _nearestNpc == null)
                 return;
 
+            // Inflated touch target so mobile taps register reliably even near edges.
+            Rectangle hitRect = DisplayRectangle;
+            hitRect.Inflate(8, 6);
+
+            var touches = MuGame.Instance.Touch;
+            if (touches.Count > 0 || _activeTouchId != -1)
+            {
+                if (_activeTouchId == -1)
+                {
+                    for (int i = 0; i < touches.Count; i++)
+                    {
+                        var t = touches[i];
+                        var tp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                        if (!hitRect.Contains(tp))
+                            continue;
+
+                        if (t.State == TouchLocationState.Pressed)
+                        {
+                            _activeTouchId = t.Id;
+                            _lastTouchPos = tp;
+                            _pressed = true;
+                            Scene.SetMouseInputConsumed();
+                            break;
+                        }
+                        if (t.State == TouchLocationState.Released)
+                        {
+                            // Single-frame quick tap
+                            Scene.SetMouseInputConsumed();
+                            TriggerNpcClick();
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    Scene.SetMouseInputConsumed();
+                    bool found = false;
+                    for (int i = 0; i < touches.Count; i++)
+                    {
+                        var t = touches[i];
+                        if (t.Id != _activeTouchId)
+                            continue;
+
+                        found = true;
+                        var tp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                        _lastTouchPos = tp;
+                        if (t.State == TouchLocationState.Released || t.State == TouchLocationState.Invalid)
+                        {
+                            _activeTouchId = -1;
+                            _pressed = false;
+                            if (hitRect.Contains(tp))
+                                TriggerNpcClick();
+                        }
+                        break;
+                    }
+
+                    if (!found)
+                    {
+                        bool insideLast = hitRect.Contains(_lastTouchPos);
+                        _activeTouchId = -1;
+                        _pressed = false;
+                        if (insideLast)
+                            TriggerNpcClick();
+                    }
+                }
+                return;
+            }
+
             var mouse = MuGame.Instance.UiMouseState;
             var prev = MuGame.Instance.PrevUiMouseState;
             bool down = mouse.LeftButton == ButtonState.Pressed;
             bool prevDown = prev.LeftButton == ButtonState.Pressed;
-            bool inside = DisplayRectangle.Contains(mouse.Position);
+            bool inside = hitRect.Contains(mouse.Position);
 
             if (inside && down && !prevDown)
             {
@@ -128,10 +201,31 @@ namespace Client.Main.Controls.UI.Game.Hud
                     _pressed = false;
                     if (inside)
                     {
-                        _nearestNpc.OnClick();
+                        TriggerNpcClick();
                     }
                 }
             }
+        }
+
+        private void TriggerNpcClick()
+        {
+            var npc = _nearestNpc;
+            if (npc == null || npc.Status == Models.GameControlStatus.Disposed)
+                return;
+
+            // Stop any residual walk/joystick movement so OnHeroMoved cannot abort the NPC dialog.
+            if (Scene is GameScene gs && gs.Hero != null)
+            {
+                gs.Hero.StopMovement();
+            }
+
+            npc.OnClick();
+        }
+
+        public override bool OnClick()
+        {
+            // Handled via press/release above; return true to keep BaseScene from leaking clicks to world movement.
+            return true;
         }
 
         private static bool IsAnyBlockingWindowOpen(GameScene gs)

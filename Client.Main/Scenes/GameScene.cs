@@ -50,6 +50,7 @@ namespace Client.Main.Scenes
         private BottomBarControl _classicBottomBar;
         private TouchActionButtonsControl _classicTouchActions;
         private TouchMenuControl _classicTouchMenu;
+        private NearbyNpcPromptControl _nearbyNpcPrompt;
         private VirtualJoystickControl _classicJoystick;
         private SkillImprintControl _classicSkillImprint;
         private PotionImprintControl _classicPotionImprint;
@@ -552,10 +553,11 @@ namespace Client.Main.Scenes
                 ImprintPanel = _classicSkillImprint,
                 PotionPanel = _classicPotionImprint
             };
+            _nearbyNpcPrompt = new NearbyNpcPromptControl();
             Controls.Add(_classicBottomBar);
             Controls.Add(_classicTouchActions);
             Controls.Add(_classicJoystick);
-            Controls.Add(new NearbyNpcPromptControl());
+            Controls.Add(_nearbyNpcPrompt);
             Controls.Add(_classicSkillImprint);
             Controls.Add(_classicPotionImprint);
             Controls.Add(_classicTouchMenu);
@@ -661,6 +663,7 @@ namespace Client.Main.Scenes
             _classicBottomBar.BringToFront();
             _classicTouchActions.BringToFront();
             _classicJoystick.BringToFront();
+            _nearbyNpcPrompt.BringToFront();
             _classicSkillImprint.BringToFront();
             _classicPotionImprint.BringToFront();
             _classicMasteryTree.BringToFront();

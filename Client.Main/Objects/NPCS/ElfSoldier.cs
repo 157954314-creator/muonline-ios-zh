@@ -77,11 +77,28 @@ namespace Client.Main.Objects.NPCS
         {
             _logger?.LogInformation("Elf Soldier clicked - sending buff request sequence (NetworkId: {NetworkId})", NetworkId);
 
-            // Send complete buff sequence: TalkToNpc -> BuffRequest
+            // Stop any residual movement so GameSceneWindowCloseController cannot abort the NPC dialog mid-sequence.
+            if (MuGame.Instance?.ActiveScene is Scenes.GameScene gameScene && gameScene.Hero != null)
+            {
+                gameScene.Hero.StopMovement();
+            }
+
+            // Send complete buff sequence: TalkToNpc -> BuffRequest -> CloseNpc
             var characterService = MuGame.Network?.GetCharacterService();
             if (characterService != null)
             {
+                var state = MuGame.Network?.GetCharacterState();
+                bool alreadyHadBuff = state != null && state.HasActiveBuff((byte)Core.Client.BuffEffectId.ElfSoldier, state.Id);
                 _ = characterService.SendElfSoldierBuffSequenceAsync(NetworkId);
+
+                // OpenMU refreshes duration silently without re-sending 0x07 if the player already has Elf Soldier buff.
+                if (alreadyHadBuff && MuGame.Instance?.ActiveScene is Scenes.GameScene gs)
+                {
+                    string msg = Localization.Loc.IsChinese
+                        ? "已刷新幻影导师的攻防祝福！（持续6小时）"
+                        : "Elf Soldier attack & defense buff refreshed! (6h)";
+                    gs.ChatLog?.AddMessage(Localization.Loc.IsChinese ? "系统" : "System", msg, Models.MessageType.Info);
+                }
             }
             else
             {
