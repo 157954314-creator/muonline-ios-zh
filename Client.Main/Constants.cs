@@ -285,8 +285,8 @@ namespace Client.Main
 
         // Paths
         public static string DataPath;
-        public static string DataPathUrl = "http://192.168.55.220/Data.zip";
-        public static string DefaultDataPathUrl = "https://full-wkr.mu.webzen.co.kr/muweb/full/MU_Red_1_20_61_Full.zip";
+        public static string DataPathUrl = "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/Data.zip";
+        public static string DefaultDataPathUrl = "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/Data.zip";
         public static string SETTINGS_PATH = "appsettings.json";
 
         public static float FOV_SCALE = 1f;

@@ -240,26 +240,44 @@ namespace Client.Main.Scenes
 
                 EnsureDirectoryExists(extractPath);
 
-                if (CheckAssetsExist(extractPath))
+                bool zh = Localization.Loc.IsChinese;
+                int retryRound = 0;
+                while (!CheckAssetsExist(extractPath))
                 {
-                    UpdateProgress(p =>
+                    ct.ThrowIfCancellationRequested();
+                    try
                     {
-                        p.StatusText = Localization.Loc.IsChinese ? "正在检查零件增量更新..." : "Checking modular updates...";
-                        p.Progress = 0.9f;
-                    });
-                    await ApplyModularPartsPatchesAsync(extractPath, ct);
-                    UpdateProgress(p =>
+                        await DownloadAndExtractAssetsAsync(localZip, extractPath, ct);
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception dlEx)
                     {
-                        p.StatusText = Localization.Loc.IsChinese ? "资源校验完成，正在进入游戏..." : "Assets ready.";
-                        p.Progress = 1f;
-                    });
-                    await Task.Delay(250, ct);
+                        retryRound++;
+                        Debug.WriteLine($"[LoadScene] Asset download/extract failed (round {retryRound}): {dlEx}");
+                        SafeDeleteFile(localZip);
+                        UpdateProgress(p =>
+                        {
+                            p.IsDownloading = false;
+                            p.StatusText = zh
+                                ? $"资源下载失败（第{retryRound}次重试中）：{dlEx.Message}"
+                                : $"Asset download failed (retry #{retryRound}): {dlEx.Message}";
+                        });
+                        await Task.Delay(5000, ct);
+                    }
                 }
-                else
+
+                UpdateProgress(p =>
                 {
-                    await DownloadAndExtractAssetsAsync(localZip, extractPath, ct);
-                    await ApplyModularPartsPatchesAsync(extractPath, ct);
-                }
+                    p.StatusText = zh ? "正在检查零件增量更新..." : "Checking modular updates...";
+                    p.Progress = 0.9f;
+                });
+                await ApplyModularPartsPatchesAsync(extractPath, ct);
+                UpdateProgress(p =>
+                {
+                    p.StatusText = zh ? "资源校验完成，正在进入游戏..." : "Assets ready.";
+                    p.Progress = 1f;
+                });
+                await Task.Delay(250, ct);
 
                 await GateDataManager.Instance.LoadData();
                 await SkillDatabase.Initialize();
@@ -273,9 +291,15 @@ namespace Client.Main.Scenes
             catch (Exception ex)
             {
                 Debug.WriteLine($"[LoadScene] Critical error: {ex}");
-                UpdateProgress(p => p.StatusText = $"Error: {ex.Message}");
-                await Task.Delay(5000, CancellationToken.None);
-                await TransitionToNextSceneAsync(CancellationToken.None);
+                UpdateProgress(p => p.StatusText = Localization.Loc.IsChinese
+                    ? $"加载异常：{ex.Message}，请重启客户端重试。"
+                    : $"Error: {ex.Message}");
+                // Never blindly transition into LoginScene if Data assets are missing (causes black screen).
+                if (CheckAssetsExist(Constants.DataPath))
+                {
+                    await Task.Delay(3000, CancellationToken.None);
+                    await TransitionToNextSceneAsync(CancellationToken.None);
+                }
             }
         }
 
@@ -505,7 +529,17 @@ namespace Client.Main.Scenes
             // Step 2: Choose download strategy
             if (totalSize > 0 && supportsRanges && totalSize > ChunkSize * 2)
             {
-                await DownloadParallelAsync(url, destination, totalSize, ct);
+                try
+                {
+                    await DownloadParallelAsync(url, destination, totalSize, ct);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[LoadScene] Parallel download failed ({ex.Message}), falling back to sequential stream...");
+                    SafeDeleteFile(destination);
+                    await DownloadSequentialAsync(url, destination, totalSize, ct);
+                }
             }
             else
             {
