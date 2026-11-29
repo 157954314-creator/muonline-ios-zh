@@ -9,6 +9,7 @@ using Client.Main.Scenes;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using Microsoft.Xna.Framework.Input.Touch;
 
 // Virtual joystick used by the Classic mobile HUD.
 namespace Client.Main.Controls.UI.Game.Hud
@@ -24,8 +25,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         // Base and knob radii, based on the MU Immortal proportions (174 and 78).
         private const float BaseRadius = 87f;
         private const float KnobRadius = 33.345f; // Reduced from the original 39px knob.
-        // Dead zone: below this distance, movement is not emitted.
-        private const float DeadZone = 0.28f;
+        // Tight dead zone (~9px) for instant mobile ARPG responsiveness.
+        private const float DeadZone = 0.10f;
 
         // Joystick artwork extracted from MU Immortal (atlas_main: stick_bg/stick_main).
         private const string StickBgPath = "Interface/DH/mi_stick_bg.OZP";
@@ -36,6 +37,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private bool _active;
         private bool _isFloatingOrigin;
+        private int _activeTouchId = -1; // Dedicated multi-touch finger ID on mobile (-1 = mouse fallback)
         private Vector2 _center;        // Active base center in virtual UI coordinates.
         private Vector2 _floatingCenter;
         private Vector2 _knob;          // Current knob position in virtual UI coordinates.
@@ -88,6 +90,46 @@ namespace Client.Main.Controls.UI.Game.Hud
             new(DisplayRectangle.X + DisplayRectangle.Width / 2f,
                 DisplayRectangle.Y + DisplayRectangle.Height / 2f);
 
+        private bool CanActivateAt(Vector2 p, out bool floatingOrigin)
+        {
+            Vector2 restCenter = Center;
+            float startR = BaseRadius * 1.40f;
+            if (Vector2.Distance(p, restCenter) <= startR)
+            {
+                floatingOrigin = false;
+                return true;
+            }
+
+            if (p.X >= 10f && p.X <= UiScaler.VirtualSize.X * 0.44f &&
+                p.Y >= 96f && p.Y <= UiScaler.VirtualSize.Y - 118f &&
+                (Scene.MouseHoverControl == null ||
+                 Scene.MouseHoverControl == Scene.World ||
+                 Scene.MouseHoverControl == this))
+            {
+                floatingOrigin = true;
+                return true;
+            }
+
+            floatingOrigin = false;
+            return false;
+        }
+
+        private void ReleaseJoystick(HeroObject hero)
+        {
+            _active = false;
+            _isFloatingOrigin = false;
+            _activeTouchId = -1;
+            _knob = Vector2.Zero;
+            CurrentWorldDirection = Vector2.Zero;
+            _lastDx = _lastDy = 0;
+            _lastTarget = new Vector2(-1, -1);
+            // Stop immediately on thumb release (previous MoveTo(hero.Location) was a no-op).
+            if (hero != null && hero.IsMoving)
+            {
+                hero.StopMovement();
+            }
+        }
+
         public override void Update(GameTime gameTime)
         {
             base.Update(gameTime);
@@ -96,60 +138,85 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
 
             var hero = (Scene as GameScene)?.Hero;
-            var mouse = MuGame.Instance.UiMouseState;
-            var prev = MuGame.Instance.PrevUiMouseState;
-            bool down = mouse.LeftButton == ButtonState.Pressed;
-            bool prevDown = prev.LeftButton == ButtonState.Pressed;
-            var p = new Vector2(mouse.Position.X, mouse.Position.Y);
+            var touches = MuGame.Instance.Touch;
+            bool pointerDown = false;
+            Vector2 p = Vector2.Zero;
 
-            _center = _active && _isFloatingOrigin ? _floatingCenter : Center;
-
-            // Floating left-screen joystick: touch inside the resting base OR anywhere in empty
-            // lower-left world space (left 40% of screen, avoiding top HUD and bottom orbs/bar).
-            if (!_active && down && !prevDown)
+            // ── True Multi-Touch tracking on mobile (left thumb steers while right thumb attacks) ──
+            if (_active && _activeTouchId >= 0)
             {
-                Vector2 restCenter = Center;
-                float startR = BaseRadius * 1.35f;
-                if (Vector2.Distance(p, restCenter) <= startR)
+                for (int i = 0; i < touches.Count; i++)
                 {
-                    _active = true;
-                    _isFloatingOrigin = false;
-                    _center = restCenter;
+                    var t = touches[i];
+                    if (t.Id == _activeTouchId)
+                    {
+                        if (t.State == TouchLocationState.Pressed || t.State == TouchLocationState.Moved)
+                        {
+                            var vp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                            p = new Vector2(vp.X, vp.Y);
+                            pointerDown = true;
+                        }
+                        break;
+                    }
                 }
-                else if (p.X >= 10f && p.X <= UiScaler.VirtualSize.X * 0.40f &&
-                         p.Y >= 96f && p.Y <= UiScaler.VirtualSize.Y - 122f &&
-                         (Scene.MouseHoverControl == null ||
-                          Scene.MouseHoverControl == Scene.World ||
-                          Scene.MouseHoverControl == this))
+            }
+            else if (!_active && touches.Count > 0)
+            {
+                for (int i = 0; i < touches.Count; i++)
+                {
+                    var t = touches[i];
+                    if (t.State != TouchLocationState.Pressed && t.State != TouchLocationState.Moved)
+                        continue;
+
+                    var vp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                    var tp = new Vector2(vp.X, vp.Y);
+                    if (CanActivateAt(tp, out bool floating))
+                    {
+                        _active = true;
+                        _activeTouchId = t.Id;
+                        _isFloatingOrigin = floating;
+                        if (floating) _floatingCenter = tp;
+                        _center = floating ? tp : Center;
+                        p = tp;
+                        pointerDown = true;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                // Desktop / mouse fallback
+                var mouse = MuGame.Instance.UiMouseState;
+                var prev = MuGame.Instance.PrevUiMouseState;
+                bool down = mouse.LeftButton == ButtonState.Pressed;
+                bool prevDown = prev.LeftButton == ButtonState.Pressed;
+                p = new Vector2(mouse.Position.X, mouse.Position.Y);
+                pointerDown = down;
+
+                if (!_active && down && !prevDown && CanActivateAt(p, out bool floating))
                 {
                     _active = true;
-                    _isFloatingOrigin = true;
-                    _floatingCenter = p;
-                    _center = p;
+                    _activeTouchId = -1;
+                    _isFloatingOrigin = floating;
+                    if (floating) _floatingCenter = p;
+                    _center = floating ? p : Center;
                 }
             }
 
+            _center = _active && _isFloatingOrigin ? _floatingCenter : Center;
+
             if (_active)
             {
-                // Enquanto ativo, consome o ponteiro para o clique-no-mundo não disparar.
+                // Always consume mouse-emulated pointer while steering so Touch[0] never fires world click-to-move.
                 Scene.SetMouseInputConsumed();
 
-                if (!down)
+                if (!pointerDown)
                 {
-                    _active = false;
-                    _isFloatingOrigin = false;
-                    _knob = Vector2.Zero;
-                    CurrentWorldDirection = Vector2.Zero;
-                    _lastDx = _lastDy = 0;
-                    // Stop cleanly at current tile so hero doesn't keep sliding after thumb release.
-                    if (hero != null && hero.IsMoving)
-                    {
-                        hero.MoveTo(hero.Location, sendToServer: true, usePathfinding: false);
-                    }
+                    ReleaseJoystick(hero);
                     return;
                 }
 
-                // Vetor do analógico (tela, y para baixo), clampeado ao raio da base.
+                // Stick vector (screen space, Y down), clamped to base radius.
                 Vector2 v = p - _center;
                 float dist = v.Length();
                 float clamped = MathHelper.Clamp(dist, 0f, BaseRadius);
@@ -160,6 +227,9 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (norm < DeadZone || hero == null)
                 {
                     CurrentWorldDirection = Vector2.Zero;
+                    if (hero != null && hero.IsMoving)
+                        hero.StopMovement();
+                    _lastDx = _lastDy = 0;
                     return;
                 }
 
@@ -172,11 +242,50 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
         }
 
-        // Keep joystick walk bursts short (3 tiles) & throttled so client and OpenMU server
-        // stay tightly synchronized without walk-queue overshooting or sliding.
-        private const int ProjectTiles = 3;
+        // Synchronous 0-frame walk projection: extend smoothly before the hero stops so movement
+        // never stutters, while keeping steps short (4 tiles) for tight server sync.
+        private const int ProjectTiles = 4;
+        private const double DirChangeCooldownMs = 45.0;
+        private const double ContinuousExtendMs = 220.0;
         private int _lastDx, _lastDy;
+        private Vector2 _lastTarget = new(-1, -1);
         private double _lastEmitMs;
+
+        private static bool IsStepWalkable(WalkableWorldControl world, int fromX, int fromY, int dx, int dy)
+        {
+            int nx = fromX + dx;
+            int ny = fromY + dy;
+            if (nx < 0 || ny < 0 || nx >= Constants.TERRAIN_SIZE || ny >= Constants.TERRAIN_SIZE)
+                return false;
+            if (world == null)
+                return true;
+            if (!world.IsWalkable(new Vector2(nx, ny)))
+                return false;
+            // Corner-cut guard for diagonal steps so synchronous BuildDirectPath never clips walls.
+            if (dx != 0 && dy != 0)
+            {
+                if (!world.IsWalkable(new Vector2(fromX + dx, fromY)) ||
+                    !world.IsWalkable(new Vector2(fromX, fromY + dy)))
+                    return false;
+            }
+            return true;
+        }
+
+        private static int TraceSteps(WalkableWorldControl world, int startX, int startY, int dx, int dy, out int lastX, out int lastY)
+        {
+            int steps = 0;
+            lastX = startX;
+            lastY = startY;
+            for (int i = 1; i <= ProjectTiles; i++)
+            {
+                if (!IsStepWalkable(world, lastX, lastY, dx, dy))
+                    break;
+                lastX += dx;
+                lastY += dy;
+                steps++;
+            }
+            return steps;
+        }
 
         private void DriveMovement(HeroObject hero, Vector2 screenDir)
         {
@@ -186,54 +295,83 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (raw.LengthSquared() < 0.0001f)
                 return;
 
-            int dx = Math.Sign(MathF.Round(raw.X * 1.2f));
-            int dy = Math.Sign(MathF.Round(raw.Y * 1.2f));
+            // Snap to 8-way direction cleanly using 22.5-degree sectors (tan(22.5°) ≈ 0.4142).
+            float ax = MathF.Abs(raw.X);
+            float ay = MathF.Abs(raw.Y);
+            int dx = (ax >= ay * 0.4142f) ? Math.Sign(raw.X) : 0;
+            int dy = (ay >= ax * 0.4142f) ? Math.Sign(raw.Y) : 0;
             if (dx == 0 && dy == 0)
                 return;
 
             double nowMs = Environment.TickCount64;
-            bool dirChanged = dx != _lastDx || dy != _lastDy;
-            bool pathLow = !hero.IsMoving;
-            if (!dirChanged && !pathLow)
-                return;
-            if (dirChanged && (nowMs - _lastEmitMs) < 160)
-                return;
-            _lastEmitMs = nowMs;
-
             var loc = hero.Location;
+            bool dirChanged = dx != _lastDx || dy != _lastDy;
+            bool stopped = !hero.IsMoving;
+            float distToLastTarget = _lastTarget.X >= 0
+                ? MathF.Max(MathF.Abs(loc.X - _lastTarget.X), MathF.Abs(loc.Y - _lastTarget.Y))
+                : 0f;
+            bool nearEnd = distToLastTarget <= 1.5f;
 
-            // COLISÃO: o world walkable vem da Scene (o mesmo que o clique-mouse usa em
-            // WalkableWorldControl). hero.World nem sempre é o WalkableWorldControl, por
-            // isso a versão anterior não bloqueava e o char atravessava tudo.
-            var world = Scene?.World as WalkableWorldControl;
-
-            // Projeta na direção do analógico parando no PRIMEIRO tile bloqueado, então o
-            // alvo é o último tile caminhável — o char anda contínuo até a parede e para.
-            int steps = 0;
-            int lastX = (int)loc.X, lastY = (int)loc.Y;
-            for (int i = 1; i <= ProjectTiles; i++)
+            if (dirChanged)
             {
-                int nx = (int)loc.X + dx * i;
-                int ny = (int)loc.Y + dy * i;
-                if (nx < 0 || ny < 0 || nx >= Constants.TERRAIN_SIZE || ny >= Constants.TERRAIN_SIZE)
-                    break;
-                if (world != null && !world.IsWalkable(new Vector2(nx, ny)))
-                    break;
-                lastX = nx; lastY = ny; steps++;
+                if ((nowMs - _lastEmitMs) < DirChangeCooldownMs)
+                    return;
             }
+            else if (!stopped)
+            {
+                if (!nearEnd && (nowMs - _lastEmitMs) < ContinuousExtendMs)
+                    return;
+                if ((nowMs - _lastEmitMs) < 120.0)
+                    return;
+            }
+
+            var world = Scene?.World as WalkableWorldControl;
+            int startX = (int)loc.X;
+            int startY = (int)loc.Y;
+
+            int usedDx = dx;
+            int usedDy = dy;
+            int steps = TraceSteps(world, startX, startY, usedDx, usedDy, out int lastX, out int lastY);
+
+            // Wall-slide fallback: if diagonal is blocked, smoothly slide along the stronger free axis.
+            if (steps == 0 && dx != 0 && dy != 0)
+            {
+                if (ax >= ay)
+                {
+                    steps = TraceSteps(world, startX, startY, dx, 0, out lastX, out lastY);
+                    if (steps > 0) { usedDx = dx; usedDy = 0; }
+                    else
+                    {
+                        steps = TraceSteps(world, startX, startY, 0, dy, out lastX, out lastY);
+                        if (steps > 0) { usedDx = 0; usedDy = dy; }
+                    }
+                }
+                else
+                {
+                    steps = TraceSteps(world, startX, startY, 0, dy, out lastX, out lastY);
+                    if (steps > 0) { usedDx = 0; usedDy = dy; }
+                    else
+                    {
+                        steps = TraceSteps(world, startX, startY, dx, 0, out lastX, out lastY);
+                        if (steps > 0) { usedDx = dx; usedDy = 0; }
+                    }
+                }
+            }
+
             if (steps == 0)
-                return; // encostado na parede nessa direção: não emite movimento
+                return;
 
             var target = new Vector2(lastX, lastY);
-            if (target == loc)
+            if (target == loc || (!dirChanged && !stopped && target == _lastTarget))
                 return;
 
-            _lastDx = dx;
-            _lastDy = dy;
-            // usePathfinding:true = MESMO A* do clique-mouse. Garante colisão até em
-            // diagonais que passam por cantos bloqueados (BuildDirectPath cortava reto e
-            // atravessava). O alvo multi-tile mantém movimento contínuo / corrida.
-            hero.MoveTo(target, sendToServer: true, usePathfinding: true);
+            _lastEmitMs = nowMs;
+            _lastDx = usedDx;
+            _lastDy = usedDy;
+            _lastTarget = target;
+
+            // Synchronous direct path (0-frame latency; corner collisions already verified above).
+            hero.MoveTo(target, sendToServer: true, usePathfinding: false);
         }
 
         public override void Draw(GameTime gameTime)
