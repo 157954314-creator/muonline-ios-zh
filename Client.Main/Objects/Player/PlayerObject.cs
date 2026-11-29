@@ -3461,6 +3461,7 @@ namespace Client.Main.Objects.Player
             _currentPath?.Clear();
             _currentPath = null;
             _movementIntent = false;
+            SyncInterruptedServerWalkToServer(Location);
 
             // Rotate to face the target
             int dx = (int)(target.Location.X - Location.X);
@@ -3510,6 +3511,7 @@ namespace Client.Main.Objects.Player
             _currentPath?.Clear();
             _currentPath = null;
             _movementIntent = false;
+            SyncInterruptedServerWalkToServer(Location);
 
             int dx = (int)(target.Location.X - Location.X);
             int dy = (int)(target.Location.Y - Location.Y);

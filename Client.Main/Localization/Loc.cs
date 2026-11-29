@@ -347,6 +347,13 @@ namespace Client.Main.Localization
             if (trimmed.StartsWith("Welcome to", StringComparison.OrdinalIgnoreCase))
                 return "欢迎来到奇迹 MU 公网服！";
 
+            if (trimmed.Contains("Castle Siege", StringComparison.OrdinalIgnoreCase) &&
+                trimmed.Contains("guild registration", StringComparison.OrdinalIgnoreCase))
+            {
+                if (trimmed.Contains("closed", StringComparison.OrdinalIgnoreCase))
+                    return "【攻城战】罗兰攻城战战盟报名已结束。";
+                return "【攻城战】罗兰攻城战战盟报名已开启！";
+            }
             if (trimmed.EndsWith("has started!", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.EndsWith("has started.", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.EndsWith("has been started!", StringComparison.OrdinalIgnoreCase))
@@ -356,16 +363,19 @@ namespace Client.Main.Localization
             }
             if (trimmed.EndsWith("is now open.", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.EndsWith("is now open!", StringComparison.OrdinalIgnoreCase) ||
-                trimmed.EndsWith("has opened.", StringComparison.OrdinalIgnoreCase))
+                trimmed.EndsWith("has opened.", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("has opened!", StringComparison.OrdinalIgnoreCase))
             {
-                string evt = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\s+(?:is\s+now\s+open|has\s+opened)[.!]*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                string evt = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\s+(?:entrance\s+)?(?:is\s+now\s+open|has\s+opened)[.!]*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 return $"【活动】{TranslateEventName(evt)} 现已开放入场！";
             }
             if (trimmed.EndsWith("has closed.", StringComparison.OrdinalIgnoreCase) ||
-                trimmed.EndsWith("is closed.", StringComparison.OrdinalIgnoreCase))
+                trimmed.EndsWith("has closed!", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("is closed.", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.EndsWith("is closed!", StringComparison.OrdinalIgnoreCase))
             {
-                string evt = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\s+(?:has|is)\s+closed[.!]*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                return $"【活动】{TranslateEventName(evt)} 入口已关闭。";
+                string evt = System.Text.RegularExpressions.Regex.Replace(trimmed, @"\s+(?:entrance\s+)?(?:has|is)\s+closed[.!]*$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return $"【活动】{TranslateEventName(evt)} 入口已关闭！";
             }
             if (trimmed.EndsWith("has ended.", StringComparison.OrdinalIgnoreCase) ||
                 trimmed.EndsWith("has ended!", StringComparison.OrdinalIgnoreCase))

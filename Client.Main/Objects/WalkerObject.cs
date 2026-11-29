@@ -74,6 +74,10 @@ namespace Client.Main.Objects
         }
         private int _previousActionForSound = -1;
         private bool _serverControlledAnimation = false;
+        private bool _hasActiveServerWalk;
+        private Vector2 _serverWalkEndTile;
+        private Vector2 _lastStopSyncTile;
+        private long _lastStopSyncTickMs;
         private const byte DebuffPoison = 55;
         private const byte DebuffFreeze = 56;
         private static readonly Color DebuffTintNone = Color.White;
@@ -267,6 +271,10 @@ namespace Client.Main.Objects
                 (int)(Position.Y / Constants.TERRAIN_SCALE));
             _targetPositionDirty = true;
 
+            // Inform server if we interrupted an in-progress server walk before its final tile
+            // so OpenMU stops its server-side Walker instead of drifting up to 15 tiles away.
+            SyncInterruptedServerWalkToServer(_location);
+
             // Align target angle with current rotation to prevent snapping
             _targetAngle = Angle;
         }
@@ -280,6 +288,49 @@ namespace Client.Main.Objects
             CancelPendingPathRequest();
             _currentPath?.Clear();
             _movementIntent = false;
+            SyncInterruptedServerWalkToServer(_location);
+        }
+
+        internal bool IsRecentSelfStopEcho(byte x, byte y)
+        {
+            return IsMainWalker
+                && _lastStopSyncTickMs != 0
+                && (Environment.TickCount64 - _lastStopSyncTickMs) <= 1500
+                && (int)_lastStopSyncTile.X == x
+                && (int)_lastStopSyncTile.Y == y;
+        }
+
+        protected void SyncInterruptedServerWalkToServer(Vector2 stopTile)
+        {
+            if (!IsMainWalker || !_hasActiveServerWalk)
+                return;
+
+            _hasActiveServerWalk = false;
+
+            int sx = Math.Clamp((int)stopTile.X, 0, Constants.TERRAIN_SIZE - 1);
+            int sy = Math.Clamp((int)stopTile.Y, 0, Constants.TERRAIN_SIZE - 1);
+            if (sx == (int)_serverWalkEndTile.X && sy == (int)_serverWalkEndTile.Y)
+                return;
+
+            _lastStopSyncTile = new Vector2(sx, sy);
+            _lastStopSyncTickMs = Environment.TickCount64;
+            _ = Task.Run(() => SendStopSyncToServerSafelyAsync((byte)sx, (byte)sy));
+        }
+
+        private static async Task SendStopSyncToServerSafelyAsync(byte x, byte y)
+        {
+            try
+            {
+                var network = MuGame.Network;
+                if (network == null)
+                    return;
+
+                await network.SendInstantMoveRequestAsync(x, y).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[WalkerObject] Failed to send stop sync: {ex}");
+            }
         }
 
         public void OnDirectionChanged()
@@ -562,6 +613,7 @@ namespace Client.Main.Objects
             CancelPendingPathRequest();
             _currentPath?.Clear();
             _movementIntent = false;
+            _hasActiveServerWalk = false;
             _walkDirection = Vector2.Zero;
             unchecked { _moveRequestVersion++; }
 
@@ -649,6 +701,8 @@ namespace Client.Main.Objects
                 if (preparedDirections.Length > 0)
                 {
                     stepLimit = Math.Min(path.Count, preparedDirections.Length);
+                    _hasActiveServerWalk = true;
+                    _serverWalkEndTile = path[stepLimit - 1];
                     long sendScheduleStarted = Stopwatch.GetTimestamp();
                     _ = Task.Run(() => SendWalkDirectionsToServerSafelyAsync(preparedDirections, start));
                     LastPathSendScheduleMs = Stopwatch.GetElapsedTime(sendScheduleStarted).TotalMilliseconds;
@@ -903,7 +957,10 @@ namespace Client.Main.Objects
                 {
                     position = target;
                     if (_currentPath == null || _currentPath.Count == 0)
+                    {
                         _movementIntent = false;
+                        _hasActiveServerWalk = false;
+                    }
                     break;
                 }
 

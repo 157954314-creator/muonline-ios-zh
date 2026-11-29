@@ -141,9 +141,19 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                    currentGeneration == generation;
         }
 
-        private static void InvalidateNpcSpawnGeneration(ushort maskedId)
+        private static int InvalidateNpcSpawnGeneration(ushort maskedId)
         {
-            _npcSpawnGenerations.AddOrUpdate(maskedId, 1, static (_, previous) => unchecked(previous + 1));
+            return _npcSpawnGenerations.AddOrUpdate(maskedId, 1, static (_, previous) => unchecked(previous + 1));
+        }
+
+        private static int InvalidateAndClearNpcSpawn(ushort maskedId)
+        {
+            lock (_npcSpawnScheduleLock)
+            {
+                int generation = InvalidateNpcSpawnGeneration(maskedId);
+                _scheduledNpcSpawnGenerations.TryRemove(maskedId, out _);
+                return generation;
+            }
         }
 
         private void QueueNpcSpawn(
@@ -267,15 +277,25 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 ushort maskedId = (ushort)(npc.Id & 0x7FFF);
                 if (world.TryGetWalkerById(maskedId, out var existing))
                 {
-                    if (existing.Status == GameControlStatus.Ready &&
-                        (existing.Hidden || !world.IsObjectVisibleInSnapshot(existing)))
+                    if (existing is MonsterObject deadMonster && deadMonster.IsDead)
                     {
-                        world.ActivateObjectForRendering(
-                            existing,
-                            forceFullVisibilityRebuild: true);
+                        // Old corpse is still fading while the server already respawned this ID in scope.
+                        world.RemoveObject(deadMonster);
+                        if (deadMonster.Status != GameControlStatus.Disposed)
+                            deadMonster.Dispose();
                     }
+                    else
+                    {
+                        if (existing.Status == GameControlStatus.Ready &&
+                            (existing.Hidden || !world.IsObjectVisibleInSnapshot(existing)))
+                        {
+                            world.ActivateObjectForRendering(
+                                existing,
+                                forceFullVisibilityRebuild: true);
+                        }
 
-                    continue;
+                        continue;
+                    }
                 }
 
                 byte serverDirection = MapClientDirectionToServer(npc.Direction);
@@ -1066,7 +1086,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 ushort maskedId = (ushort)(npc.Id & 0x7FFF);
                 if (world.TryGetWalkerById(maskedId, out WalkerObject existing))
                 {
+                    bool isDeadCorpse = existing is MonsterObject deadMob && deadMob.IsDead;
                     bool readyExisting =
+                        !isDeadCorpse &&
                         ReferenceEquals(existing.World, world) &&
                         existing.Status == GameControlStatus.Ready &&
                         world.Objects.Contains(existing);
@@ -2166,7 +2188,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             var outPkt = new MapObjectOutOfScope(packet);
             int count = outPkt.ObjectCount;
             ushort selfId = (ushort)(_characterState.Id & 0x7FFF);
-            var objectsToRemove = new List<ushort>(count);
+            var objectsToRemove = new List<(ushort MaskedId, int OutOfScopeGen)>(count);
 
             for (int i = 0; i < count; i++)
             {
@@ -2178,23 +2200,31 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     continue;
                 }
 
-                objectsToRemove.Add(masked);
-                InvalidateNpcSpawnGeneration(masked);
+                int outOfScopeGen = InvalidateAndClearNpcSpawn(masked);
+                objectsToRemove.Add((masked, outOfScopeGen));
                 _monsterNameOverrides.TryRemove(masked, out _);
                 _scopeManager.RemoveObjectFromScope(masked);
             }
 
-            // Remove objects on main thread in one batched action.
+            // Remove objects on main thread in one batched action (High priority so it cannot run
+            // behind a High-priority respawn publish for the same reused ID).
             MuGame.ScheduleOnMainThread(() =>
             {
                 if (!TryGetActiveWalkableWorld(out var world)) return;
                 var localWalker = world.Walker;
 
-                foreach (var masked in objectsToRemove)
+                foreach (var (masked, outOfScopeGen) in objectsToRemove)
                 {
                     if (localWalker != null && localWalker.NetworkId == masked)
                     {
                         _logger.LogWarning("Skipping OutOfScope removal for local walker ID {Id:X4}.", masked);
+                        continue;
+                    }
+
+                    // If a newer AddToScope/respawn packet already re-added this ID before this
+                    // main-thread callback executed, never delete the freshly spawned object.
+                    if (_scopeManager.ScopeContains(masked) || !IsCurrentNpcSpawnGeneration(masked, outOfScopeGen))
+                    {
                         continue;
                     }
 
@@ -2233,7 +2263,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         WorldMutationQueue.RemoveAndDispose(world, drop);
                     }
                 }
-            });
+            }, MainThreadDispatcher.WorkPriority.High, "MapObjectOutOfScope.Remove");
 
             return Task.CompletedTask;
         }
@@ -2267,8 +2297,22 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         var objToMove = world.FindWalkerById(maskedId);
                         if (objToMove != null)
                         {
+                            if (maskedId == _characterState.Id &&
+                                objToMove.IsRecentSelfStopEcho(x, y) &&
+                                (objToMove.IsMoving || objToMove.MovementIntent))
+                            {
+                                // Ignore delayed echo of our own stop-sync once a newer walk has begun.
+                                return;
+                            }
+
+                            float drift = Vector2.Distance(objToMove.Location, new Vector2(x, y));
                             objToMove.ResyncPosition(new Vector2(x, y));
                             _logger.LogDebug("Resynced visual position for {Type} {Id:X4} to ({X},{Y})", objToMove.GetType().Name, maskedId, x, y);
+
+                            if (maskedId == _characterState.Id && drift >= 2f)
+                            {
+                                EnsureNearbyScopedNpcsMaterialized(world);
+                            }
                         }
                     }
                 });
@@ -2464,6 +2508,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 else
                 {
                     _logger.LogInformation("💀 {Killed} died. Killed by {Killer}", killedName, killerName);
+                    InvalidateAndClearNpcSpawn(killed);
                     _monsterNameOverrides.TryRemove(killed, out _);
                     _scopeManager.RemoveObjectFromScope(killed);
                 }

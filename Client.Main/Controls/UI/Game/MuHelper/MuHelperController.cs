@@ -60,6 +60,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private ushort _chaseTargetId;
         private float _chaseBestDist = float.MaxValue;
         private double _chaseProgressTime;
+        private ushort _pickupChaseRawId;
+        private float _pickupChaseBestDist = float.MaxValue;
+        private double _pickupChaseProgressTime;
 
         private static readonly int[] HpPotionPriority = { 3, 2, 1, 0 }; // 大红 > 中红 > 小红 > 苹果
         private static readonly int[] MpPotionPriority = { 6, 5, 4 };    // 大蓝 > 中蓝 > 小蓝
@@ -555,13 +558,35 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             var itemPos = new Vector2(best.PositionX, best.PositionY);
             if (bestDist > 2.2f)
             {
+                // Track approach progress so an unreachable dropped item (behind a wall/fence)
+                // never stalls MU Helper forever and blocks combat.
+                if (_pickupChaseRawId != best.RawId)
+                {
+                    _pickupChaseRawId = best.RawId;
+                    _pickupChaseBestDist = bestDist;
+                    _pickupChaseProgressTime = now;
+                }
+                else if (bestDist < _pickupChaseBestDist - 0.35f)
+                {
+                    _pickupChaseBestDist = bestDist;
+                    _pickupChaseProgressTime = now;
+                }
+                else if (now - _pickupChaseProgressTime > 2.8)
+                {
+                    _pickupAttempts[best.RawId] = 3;
+                    _pickupChaseRawId = 0;
+                    return false;
+                }
+
                 if (!hero.IsMoving)
                 {
                     StatusSummary = "前往拾取";
-                    hero.MoveTo(itemPos, sendToServer: true, usePathfinding: true);
+                    MoveTowardCapped(hero, itemPos, maxTiles: 5);
                 }
                 return true;
             }
+
+            _pickupChaseRawId = 0;
 
             _lastPickupTime = now;
             _pickupAttempts[best.RawId] = _pickupAttempts.GetValueOrDefault(best.RawId) + 1;
@@ -793,7 +818,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     return;
                 }
                 if (!hero.IsMoving)
-                    hero.MoveTo(target.Location, sendToServer: true, usePathfinding: true);
+                    MoveTowardCapped(hero, target.Location, maxTiles: 5);
                 return;
             }
 
@@ -850,7 +875,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     return true;
                 }
                 if (!hero.IsMoving)
-                    hero.MoveTo(target.Location, sendToServer: true, usePathfinding: true);
+                    MoveTowardCapped(hero, target.Location, maxTiles: 5);
                 return true;
             }
 
@@ -933,6 +958,27 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     return s;
             }
             return null;
+        }
+
+        private static void MoveTowardCapped(Objects.Player.PlayerObject hero, Vector2 goal, int maxTiles)
+        {
+            Vector2 delta = goal - hero.Location;
+            float dist = delta.Length();
+            if (dist <= maxTiles)
+            {
+                hero.MoveTo(goal, sendToServer: true, usePathfinding: true);
+                return;
+            }
+
+            float scale = maxTiles / dist;
+            int tx = Math.Clamp((int)MathF.Round(hero.Location.X + delta.X * scale), 0, Constants.TERRAIN_SIZE - 1);
+            int ty = Math.Clamp((int)MathF.Round(hero.Location.Y + delta.Y * scale), 0, Constants.TERRAIN_SIZE - 1);
+            var stepGoal = new Vector2(tx, ty);
+            // If the intermediate tile is blocked, let pathfinding route directly to the real goal.
+            if (hero.World?.IsWalkable(stepGoal) == true)
+                hero.MoveTo(stepGoal, sendToServer: true, usePathfinding: true);
+            else
+                hero.MoveTo(goal, sendToServer: true, usePathfinding: true);
         }
 
         private void Notify(string message)
