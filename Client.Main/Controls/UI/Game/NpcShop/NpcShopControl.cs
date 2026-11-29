@@ -124,7 +124,11 @@ namespace Client.Main.Controls.UI.Game
 
         private InventoryItem _hoveredItem;
         private Point _hoveredSlot = new(-1, -1);
+        private InventoryItem _mobileSelectedItem;
+        private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
         private GameTime _currentGameTime;
+
+        internal void ClearMobileSelection() => _mobileSelectedItem = null;
 
         private bool _wasVisible;
         private bool _closeRequestSent;
@@ -823,6 +827,10 @@ namespace Client.Main.Controls.UI.Game
                 Type = Core.Utilities.ItemTooltip.ItemTooltipType.NpcShop,
                 NpcShopOpen = true,
             });
+            if (IsMobileTouch && _mobileSelectedItem == _hoveredItem)
+            {
+                lines.Add(("再次点击购买", Theme.TextGold));
+            }
             const float scale = 0.44f;
             const int lineSpacing = 4;
             const int paddingX = 14;
@@ -949,6 +957,35 @@ namespace Client.Main.Controls.UI.Game
                 Scene?.SetMouseInputConsumed();
             }
 
+            if (IsMobileTouch)
+            {
+                var tappedItem = GetItemAt(mouse.Position);
+                if (tappedItem == null)
+                {
+                    _mobileSelectedItem = null;
+                    return;
+                }
+
+                InventoryControl.Instance?.ClearMobilePreview();
+
+                if (_mobileSelectedItem != tappedItem)
+                {
+                    _mobileSelectedItem = tappedItem;
+                    _hoveredItem = tappedItem;
+                    _hoveredSlot = tappedItem.GridPosition;
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    return;
+                }
+
+                byte mobileSlot = (byte)(tappedItem.GridPosition.Y * SHOP_COLUMNS + tappedItem.GridPosition.X);
+                var mobileSvc = MuGame.Network?.GetCharacterService();
+                if (mobileSvc != null)
+                {
+                    _ = mobileSvc.SendBuyItemFromNpcRequestAsync(mobileSlot);
+                }
+                return;
+            }
+
             if (_hoveredItem == null) return;
 
             byte slot = (byte)(_hoveredItem.GridPosition.Y * SHOP_COLUMNS + _hoveredItem.GridPosition.X);
@@ -964,6 +1001,12 @@ namespace Client.Main.Controls.UI.Game
             var mousePos = MuGame.Instance.UiMouseState.Position;
             _hoveredSlot = ItemGridRenderHelper.GetSlotAtScreenPosition(DisplayRectangle, _gridRect, SHOP_COLUMNS, SHOP_ROWS, SHOP_SQUARE_WIDTH, SHOP_SQUARE_HEIGHT, mousePos);
             _hoveredItem = GetItemAt(mousePos);
+
+            if (IsMobileTouch && _hoveredItem == null && _mobileSelectedItem != null && _items.Contains(_mobileSelectedItem))
+            {
+                _hoveredItem = _mobileSelectedItem;
+                _hoveredSlot = _mobileSelectedItem.GridPosition;
+            }
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -1002,10 +1045,12 @@ namespace Client.Main.Controls.UI.Game
             SendCloseNpcRequest();
             _characterState?.ClearShopItems();
             _items.Clear();
+            _mobileSelectedItem = null;
             _itemTextureCache.Clear();
             _bmdPreviewCache.Clear();
             _hoveredItem = null;
             _hoveredSlot = new Point(-1, -1);
+            _mobileSelectedItem = null;
             _isDragging = false;
             _pendingShow = false;
 
@@ -1058,6 +1103,7 @@ namespace Client.Main.Controls.UI.Game
             if (_characterState == null) return;
 
             _items.Clear();
+            _mobileSelectedItem = null;
             _itemTextureCache.Clear();
             _bmdPreviewCache.Clear();
 

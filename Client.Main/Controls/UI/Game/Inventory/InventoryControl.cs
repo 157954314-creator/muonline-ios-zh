@@ -240,6 +240,30 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Point _pickedAtMousePos;
         private bool _itemDragMoved;
 
+        // Mobile touch UX: single tap previews tooltip, long-press (or drag) picks up item,
+        // double-tap sells (when NPC shop is open) or uses consumables/skill books.
+        private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+        private const double MobileLongPressSeconds = 0.28;
+        private const double MobileDoubleTapSeconds = 0.45;
+        private InventoryItem _mobilePreviewItem;
+        private int _mobilePreviewEquipSlot = -1;
+        private InventoryItem _mobilePressItem;
+        private int _mobilePressEquipSlot = -1;
+        private Point _mobilePressStartPos;
+        private double _mobilePressElapsedSec;
+        private bool _mobileLongPressTriggered;
+        private InventoryItem _mobileLastTapItem;
+        private double _mobileLastTapTimeSec;
+
+        internal void ClearMobilePreview()
+        {
+            _mobilePreviewItem = null;
+            _mobilePreviewEquipSlot = -1;
+            _mobilePressItem = null;
+            _mobilePressEquipSlot = -1;
+            _mobileLongPressTriggered = false;
+        }
+
         private bool _isDragging;
         private Point _dragOffset;
         private DateTime _lastClickTime = DateTime.MinValue;
@@ -637,10 +661,35 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 HandleInventoryInteraction(mousePos, leftJustPressed, leftJustReleased);
             }
+            else if (IsMobileTouch && leftJustPressed && !_isDragging && _pickedItemRenderer.Item == null)
+            {
+                ClearMobilePreview();
+            }
+
+            if (IsMobileTouch)
+            {
+                UpdateMobileTouchGestures(gameTime, mousePos, leftPressed, leftJustReleased);
+            }
 
             if (_hoveredItem == null && _hoveredEquipSlot >= 0 && _equippedItems.TryGetValue((byte)_hoveredEquipSlot, out var hoveredEquip))
             {
                 _hoveredItem = hoveredEquip;
+            }
+
+            if (IsMobileTouch && _hoveredItem == null && _pickedItemRenderer.Item == null && _mobilePreviewItem != null)
+            {
+                bool stillValid = _mobilePreviewEquipSlot >= 0
+                    ? (_equippedItems.TryGetValue((byte)_mobilePreviewEquipSlot, out var eq) && eq == _mobilePreviewItem)
+                    : _items.Contains(_mobilePreviewItem);
+                if (stillValid)
+                {
+                    _hoveredItem = _mobilePreviewItem;
+                    _hoveredEquipSlot = _mobilePreviewEquipSlot;
+                }
+                else
+                {
+                    ClearMobilePreview();
+                }
             }
 
             if (leftJustReleased && _pickedItemRenderer.Item != null && !_isDragging)
@@ -651,6 +700,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     return;
                 }
 
+                if (IsMobileTouch)
+                {
+                    Point dropGrid = GetSlotAtScreenPosition(mousePos);
+                    if (dropGrid.X >= 0)
+                    {
+                        if (TryPlacePickedItemIntoGridSlot(dropGrid))
+                        {
+                            return;
+                        }
+                        if (TryUsePickedJewelOnInventory(dropGrid))
+                        {
+                            return;
+                        }
+                    }
+                }
+
                 if (_hoveredEquipSlot >= 0 && TryPlacePickedItemIntoEquipSlot((byte)_hoveredEquipSlot))
                 {
                     return;
@@ -659,6 +724,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 if (!IsMouseOverGrid() && _itemDragMoved)
                 {
                     HandleDropOutsideInventory();
+                    return;
+                }
+
+                if (IsMobileTouch && _pickedItemRenderer.Item != null)
+                {
+                    RestorePickedItemToOriginalLocation();
                 }
             }
 
@@ -1635,6 +1706,19 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             return;
                         }
 
+                        if (IsMobileTouch)
+                        {
+                            NpcShopControl.Instance?.ClearMobileSelection();
+                            _mobilePreviewItem = _hoveredItem;
+                            _mobilePreviewEquipSlot = -1;
+                            _mobilePressItem = _hoveredItem;
+                            _mobilePressEquipSlot = -1;
+                            _mobilePressStartPos = mousePos;
+                            _mobilePressElapsedSec = 0;
+                            _mobileLongPressTriggered = false;
+                            return;
+                        }
+
                         // Normal mode - pick up item
                         _pickedItemRenderer.PickUpItem(_hoveredItem);
                         _pickedItemOriginalGrid = _hoveredItem.GridPosition;
@@ -1644,6 +1728,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         _items.Remove(_hoveredItem);
                         _hoveredItem = null;
                         _pickedFromEquipSlot = -1;
+                    }
+                    else if (IsMobileTouch)
+                    {
+                        ClearMobilePreview();
                     }
                 }
 
@@ -1751,6 +1839,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
                                 return;
                             }
 
+                            if (IsMobileTouch)
+                            {
+                                NpcShopControl.Instance?.ClearMobileSelection();
+                                _mobilePreviewItem = eqItem;
+                                _mobilePreviewEquipSlot = _hoveredEquipSlot;
+                                _mobilePressItem = eqItem;
+                                _mobilePressEquipSlot = _hoveredEquipSlot;
+                                _mobilePressStartPos = mousePos;
+                                _mobilePressElapsedSec = 0;
+                                _mobileLongPressTriggered = false;
+                                _hoveredItem = eqItem;
+                                return;
+                            }
+
                             // Normal mode - pick up equipped item
                             _pickedItemRenderer.PickUpItem(eqItem);
                             _equippedItems.Remove((byte)_hoveredEquipSlot);
@@ -1763,6 +1865,162 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     }
                 }
             }
+        }
+
+        private void UpdateMobileTouchGestures(GameTime gameTime, Point mousePos, bool leftPressed, bool leftJustReleased)
+        {
+            if (_mobilePressItem == null)
+                return;
+
+            if (_pickedItemRenderer.Item != null)
+            {
+                _mobilePressItem = null;
+                _mobileLongPressTriggered = false;
+                return;
+            }
+
+            if (leftPressed && !_mobileLongPressTriggered)
+            {
+                _mobilePressElapsedSec += gameTime.ElapsedGameTime.TotalSeconds;
+                float moved = Vector2.Distance(mousePos.ToVector2(), _mobilePressStartPos.ToVector2());
+                if (_mobilePressElapsedSec >= MobileLongPressSeconds || moved > 14f)
+                {
+                    var item = _mobilePressItem;
+                    int eqSlot = _mobilePressEquipSlot;
+                    _mobileLongPressTriggered = true;
+                    _mobilePressItem = null;
+                    _mobilePreviewItem = null;
+                    _mobilePreviewEquipSlot = -1;
+
+                    if (eqSlot >= 0)
+                    {
+                        if (_equippedItems.TryGetValue((byte)eqSlot, out var curEq) && curEq == item)
+                        {
+                            _pickedItemRenderer.PickUpItem(item);
+                            _equippedItems.Remove((byte)eqSlot);
+                            _pickedFromEquipSlot = eqSlot;
+                            _pickedItemOriginalGrid = new Point(-1, -1);
+                            _pickedAtMousePos = mousePos;
+                            _itemDragMoved = true;
+                            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                        }
+                    }
+                    else if (_items.Contains(item))
+                    {
+                        _pickedItemRenderer.PickUpItem(item);
+                        _pickedItemOriginalGrid = item.GridPosition;
+                        _pickedAtMousePos = mousePos;
+                        _itemDragMoved = true;
+                        RemoveItemFromGrid(item);
+                        _items.Remove(item);
+                        _hoveredItem = null;
+                        _pickedFromEquipSlot = -1;
+                        SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    }
+                }
+            }
+            else if (leftJustReleased)
+            {
+                var tappedItem = _mobilePressItem;
+                int eqSlot = _mobilePressEquipSlot;
+                _mobilePressItem = null;
+                _mobilePressEquipSlot = -1;
+
+                if (!_mobileLongPressTriggered && tappedItem != null)
+                {
+                    double nowSec = gameTime.TotalGameTime.TotalSeconds;
+                    bool isDoubleTap = _mobileLastTapItem == tappedItem && (nowSec - _mobileLastTapTimeSec) <= MobileDoubleTapSeconds;
+                    _mobileLastTapItem = isDoubleTap ? null : tappedItem;
+                    _mobileLastTapTimeSec = nowSec;
+
+                    if (isDoubleTap && eqSlot < 0 && _items.Contains(tappedItem))
+                    {
+                        var npcShop = NpcShopControl.Instance;
+                        if (npcShop != null && npcShop.Visible && !npcShop.IsRepairMode)
+                        {
+                            Point origGrid = tappedItem.GridPosition;
+                            byte slotIndex = (byte)(InventorySlotOffsetConstant + (origGrid.Y * Columns) + origGrid.X);
+                            RemoveItemFromGrid(tappedItem);
+                            _items.Remove(tappedItem);
+                            ClearMobilePreview();
+                            ShowSellConfirmation(tappedItem, slotIndex, origGrid, -1);
+                        }
+                        else if (TryUseEventTicket(tappedItem))
+                        {
+                            ClearMobilePreview();
+                        }
+                        else if (tappedItem.Definition?.IsConsumable() == true && !tappedItem.Definition.IsUpgradeJewel())
+                        {
+                            string itemName = tappedItem.Definition?.Name?.ToLowerInvariant() ?? string.Empty;
+                            SoundController.Instance.PlayBuffer(itemName.Contains("apple") ? "Sound/pEatApple.wav" : "Sound/pDrink.wav");
+                            byte itemSlot = (byte)(InventorySlotOffsetConstant + (tappedItem.GridPosition.Y * Columns) + tappedItem.GridPosition.X);
+                            ClearMobilePreview();
+                            if (_networkManager != null)
+                            {
+                                var svc = _networkManager.GetCharacterService();
+                                _ = Task.Run(async () =>
+                                {
+                                    await svc.SendConsumeItemRequestAsync(itemSlot);
+                                    await Task.Delay(300);
+                                    var state = _networkManager.GetCharacterState();
+                                    MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+                                });
+                            }
+                        }
+                    }
+                }
+                _mobileLongPressTriggered = false;
+            }
+        }
+
+        private bool TryPlacePickedItemIntoGridSlot(Point gridSlot)
+        {
+            if (_pickedItemRenderer.Item == null || !CanPlaceItem(_pickedItemRenderer.Item, gridSlot))
+                return false;
+
+            InventoryItem itemToPlace = _pickedItemRenderer.Item;
+            if (_pickedItemOriginalGrid.X >= 0 && gridSlot == _pickedItemOriginalGrid)
+            {
+                itemToPlace.GridPosition = gridSlot;
+                AddItem(itemToPlace);
+                ReleasePickedItem();
+                return true;
+            }
+
+            byte fromSlot = 0;
+            if (_pickedItemOriginalGrid.X >= 0)
+            {
+                fromSlot = (byte)(InventorySlotOffsetConstant + (_pickedItemOriginalGrid.Y * Columns) + _pickedItemOriginalGrid.X);
+            }
+            else if (_pickedFromEquipSlot >= 0)
+            {
+                fromSlot = (byte)_pickedFromEquipSlot;
+            }
+
+            byte toSlot = (byte)(InventorySlotOffsetConstant + (gridSlot.Y * Columns) + gridSlot.X);
+            itemToPlace.GridPosition = gridSlot;
+            AddItem(itemToPlace);
+
+            if (_networkManager != null)
+            {
+                var svc = _networkManager.GetCharacterService();
+                var version = _networkManager.TargetVersion;
+                var raw = itemToPlace.RawData ?? Array.Empty<byte>();
+                var state = _networkManager.GetCharacterState();
+                state.StashPendingInventoryMove(fromSlot, toSlot);
+                _ = Task.Run(async () =>
+                {
+                    await svc.SendItemMoveRequestAsync(fromSlot, toSlot, version, raw);
+                    await Task.Delay(1200);
+                    if (_networkManager != null && state.IsInventoryMovePending(fromSlot, toSlot))
+                    {
+                        MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+                    }
+                });
+            }
+
+            ReleasePickedItem();
+            return true;
         }
 
         private void HandleDropOutsideInventory()
@@ -2959,6 +3217,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
             else if (_hoveredEquipSlot < 0 && OwnPlayerShopEditor != null)
             {
                 lines.Add(("Right-click or drag: add to personal shop", Theme.TextGold));
+            }
+            if (IsMobileTouch && !_isRepairMode)
+            {
+                bool isConsumable = _hoveredEquipSlot < 0 &&
+                                    _hoveredItem.Definition?.IsConsumable() == true &&
+                                    !_hoveredItem.Definition.IsUpgradeJewel();
+                string mobileHint = (NpcShopControl.IsOpen && _hoveredEquipSlot < 0)
+                    ? "长按拖动 / 双击出售"
+                    : isConsumable
+                        ? "长按拖动 / 双击使用"
+                        : "长按拿起拖动";
+                lines.Add((mobileHint, Theme.TextGold));
             }
             const float scale = 0.37f;
             const int lineSpacing = 3;

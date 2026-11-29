@@ -143,6 +143,10 @@ namespace Client.Main.Controls.UI.Game
                 Type = Core.Utilities.ItemTooltip.ItemTooltipType.NpcShop,
                 NpcShopOpen = true,
             });
+            if (IsMobileTouch && _mobileSelectedItem == _hoveredItem)
+            {
+                lines.Add(("再次点击购买", Theme.TextGold));
+            }
 
             var itemRect = new Rectangle(
                 DisplayRectangle.X + _gridRect.X + _hoveredItem.GridPosition.X * SHOP_SQUARE_WIDTH,
