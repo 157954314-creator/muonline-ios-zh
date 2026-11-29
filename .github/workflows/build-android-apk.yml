@@ -109,7 +109,6 @@ jobs:
           keytool -list -keystore $keystorePath -storetype PKCS12 -storepass mumono123
           dotnet restore MuAndroid/MuAndroid.csproj `
             --disable-parallel `
-            -p:RuntimeIdentifiers="android-arm64;android-x64" `
             -p:AndroidPerformanceRelease=false `
             -p:AndroidPackageFormats=apk `
             -p:RestoreMonoGameTools=false `
@@ -121,7 +120,6 @@ jobs:
             --no-restore `
             --disable-build-servers `
             -m:1 `
-            -p:RuntimeIdentifiers="android-arm64;android-x64" `
             -p:AndroidCreatePackagePerAbi=false `
             -p:ApplicationVersion=$verCode `
             -p:ApplicationDisplayVersion=$verName `
