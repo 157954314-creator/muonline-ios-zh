@@ -500,6 +500,7 @@ namespace Client.Main.Scenes
             Controls.Add(_characterInfoWindow);
             _miniMap = new MiniMapControl(this);
             Controls.Add(_miniMap);
+            Controls.Add(new MiniMapToggleButtonControl(_miniMap));
             _partyPanel = new PartyPanelControl();
             Controls.Add(_partyPanel);
 
