@@ -532,11 +532,19 @@ namespace Client.Main.Scenes
             }
 
             // Fallback: snap to a live monster standing on the hovered terrain tile (matches left-click targeting)
-            if (_scene.World is WalkableWorldControl walkable)
+            if (_scene.World is WalkableWorldControl walkable && walkable.Monsters != null)
             {
-                MonsterObject tileMonster = walkable.FindMonsterAtTile(walkable.MouseTileX, walkable.MouseTileY);
-                if (tileMonster != null && !tileMonster.IsDead && !tileMonster.IsSummoned)
-                    return tileMonster;
+                var monsters = walkable.Monsters;
+                for (int i = 0; i < monsters.Count; i++)
+                {
+                    var m = monsters[i];
+                    if (m != null && !m.IsDead && !m.IsSummoned && m.World == walkable &&
+                        (int)m.Location.X == walkable.MouseTileX &&
+                        (int)m.Location.Y == walkable.MouseTileY)
+                    {
+                        return m;
+                    }
+                }
             }
 
             return null;
@@ -1030,7 +1038,7 @@ namespace Client.Main.Scenes
             if (!TryBeginSkillCast(skill, hero))
                 return false;
 
-            WalkerObject? resolvedTarget = null;
+            WalkerObject resolvedTarget = null;
             if (extraTargetId != 0 && _scene.World is WalkableWorldControl faceWorld &&
                 faceWorld.TryGetWalkerById(extraTargetId, out var faceTarget))
             {
@@ -1109,7 +1117,7 @@ namespace Client.Main.Scenes
             if (_scene.World is WalkableWorldControl areaWorld)
             {
                 Vector3 areaPoint;
-                if (resolvedTarget != null && !resolvedTarget.IsDead)
+                if (resolvedTarget != null)
                 {
                     areaPoint = resolvedTarget.WorldPosition.Translation;
                 }
