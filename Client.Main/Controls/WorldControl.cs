@@ -605,7 +605,8 @@ namespace Client.Main.Controls
                     AmbientSoundPath = WorldAudioDatabase.GetAmbient(MapId);
             }
 
-            ApplyWorldAudio();
+            if (!AudioSuppressed)
+                ApplyWorldAudio();
         }
 
         /// <summary>

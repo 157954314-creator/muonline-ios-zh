@@ -793,6 +793,7 @@ namespace Client.Main.Scenes
 
                 worldInstance = (WorldControl)Activator.CreateInstance(initialWorldType);
                 worldInstance.Visible = false;
+                worldInstance.AudioSuppressed = true;
                 Controls.Add(worldInstance);
                 World = worldInstance;
 
@@ -899,6 +900,8 @@ namespace Client.Main.Scenes
                 {
                     _hero.SnapToTerrainHeight();
                     worldInstance.Visible = true;
+                    worldInstance.AudioSuppressed = false;
+                    worldInstance.ApplyWorldAudio();
                     _modernHud.Visible = true;
                     _mapController?.UpdateLoadProgress("Game ready!", 1.0f);
                     ScheduleMapNameUpdateNextFrame("GameScene.UpdateInitialMapName");
@@ -1249,6 +1252,16 @@ namespace Client.Main.Scenes
         }
 
         // ─────────────────────────── Draw Loop ───────────────────────────
+        internal bool IsLoadingWorld =>
+            !_sceneShellInitialized ||
+            _initialWorldLoadInProgress ||
+            _mapController?.IsChangingWorld == true ||
+            _pendingWorldActivation != null ||
+            _initialWorldActivationCooldown ||
+            World == null ||
+            !World.Visible ||
+            World.Status != GameControlStatus.Ready;
+
         private bool IsWorldReadyToDraw => !_initialWorldLoadInProgress &&
             _mapController?.IsChangingWorld != true && _pendingWorldActivation == null &&
             !_initialWorldActivationCooldown && World != null && World.Visible &&
@@ -1292,6 +1305,9 @@ namespace Client.Main.Scenes
                     _initialWorldLoadInProgress = false;
                     _mapController?.DisposeLoadingScreen();
                     _loadingView.Visible = false;
+                    // Signal server that initial world loading & first-frame handoff completed
+                    // so the server can safely shorten its initial login loading protection window.
+                    _ = MuGame.Network?.SendClientReadyAfterMapChangeAsync();
                 }
                 return;
             }

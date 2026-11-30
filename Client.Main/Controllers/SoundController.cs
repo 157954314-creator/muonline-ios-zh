@@ -287,11 +287,15 @@ namespace Client.Main.Controllers
 
         /// <summary>
         /// Plays a sound effect with volume attenuation based on distance.
+        private static bool IsWorldAudioSuppressedForLoading()
+            => MuGame.Instance?.ActiveScene is Scenes.GameScene { IsLoadingWorld: true };
+
+        /// <summary>
         /// Can be looped if 'loop' parameter is true.
         /// </summary>
         public void PlayBufferWithAttenuation(string relativePath, Vector3 sourcePosition, Vector3 listenerPosition, float maxDistance = 1000f, bool loop = false)
         {
-            if (!Constants.SOUND_EFFECTS || string.IsNullOrEmpty(relativePath)) return;
+            if (!Constants.SOUND_EFFECTS || string.IsNullOrEmpty(relativePath) || IsWorldAudioSuppressedForLoading()) return;
 
             string fullPath = Path.Combine(Constants.DataPath, relativePath);
             float distance = Vector3.Distance(sourcePosition, listenerPosition);
@@ -393,7 +397,7 @@ namespace Client.Main.Controllers
 
         public void PlayBuffer(string relativePath)
         {
-            if (!Constants.SOUND_EFFECTS || string.IsNullOrEmpty(relativePath)) return;
+            if (!Constants.SOUND_EFFECTS || string.IsNullOrEmpty(relativePath) || IsWorldAudioSuppressedForLoading()) return;
 
             string fullPath = Path.Combine(Constants.DataPath, relativePath);
             PlayOneShot(fullPath, 1f, throttle: false);
@@ -401,7 +405,7 @@ namespace Client.Main.Controllers
 
         internal void PlayCombatSound(string relativePath, WorldControl world, Vector3 source, Vector3 listener)
         {
-            if (!Constants.SOUND_EFFECTS || string.IsNullOrEmpty(relativePath))
+            if (!Constants.SOUND_EFFECTS || string.IsNullOrEmpty(relativePath) || IsWorldAudioSuppressedForLoading())
                 return;
 
             float attenuation = MathHelper.Clamp(1f - Vector3.Distance(source, listener) / 1000f, 0f, 1f);
@@ -415,7 +419,7 @@ namespace Client.Main.Controllers
         /// </summary>
         public void PlayBufferSingleChannel(string relativePath)
         {
-            if (_disposed || !Constants.SOUND_EFFECTS || Constants.SOUND_EFFECTS_VOLUME <= 0 || string.IsNullOrEmpty(relativePath)) return;
+            if (_disposed || !Constants.SOUND_EFFECTS || Constants.SOUND_EFFECTS_VOLUME <= 0 || string.IsNullOrEmpty(relativePath) || IsWorldAudioSuppressedForLoading()) return;
 
             if (_singleChannelInstances.TryGetValue(relativePath, out SoundEffectInstance instance) && !instance.IsDisposed)
             {

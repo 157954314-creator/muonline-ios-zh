@@ -132,6 +132,7 @@ namespace Client.Main.Scenes
             MuGame.BeginFastLoading();
             WorldControl previousWorld = _scene.World;
             WorldControl nextWorld = null;
+            bool mapChangeSucceeded = false;
 
             try
             {
@@ -146,6 +147,8 @@ namespace Client.Main.Scenes
                 // rain, looping objects) would follow the hero's new coordinates and override the new map's.
                 if (previousWorld != null)
                     previousWorld.AudioSuppressed = true;
+                SoundController.Instance.StopAllManagedLoops();
+                SoundController.Instance.StopAmbientSound();
 
                 _scopeImportController?.ClearObjectTracking();
                 EnsureLoadingScreen("Loading world...");
@@ -159,6 +162,7 @@ namespace Client.Main.Scenes
 
                 nextWorld = (WorldControl)Activator.CreateInstance(worldType);
                 nextWorld.Visible = false;
+                nextWorld.AudioSuppressed = true;
                 if (nextWorld is WalkableWorldControl walkable)
                     walkable.Walker = _scene.Hero;
 
@@ -258,6 +262,8 @@ namespace Client.Main.Scenes
                     _scene.Hero.SnapToTerrainHeight();
                     nextWorld.PrepareInitialVisibilitySnapshot();
                     nextWorld.Visible = true;
+                    nextWorld.AudioSuppressed = false;
+                    nextWorld.ApplyWorldAudio();
                     _scene.Hero.Hidden = false;
                     CharacterSpawnEffect.Start(_scene.Hero);
                 }, $"MapChange.{worldType.Name}.Activate", cleanupLoadingUi: false);
@@ -278,8 +284,7 @@ namespace Client.Main.Scenes
                 }
 
                 _loadingScreen.Progress = 1f;
-                // Notify the server immediately without stalling main-thread cleanup on socket I/O.
-                _ = MuGame.Network.SendClientReadyAfterMapChangeAsync();
+                mapChangeSucceeded = true;
 
                 nextWorld.PrepareInitialVisibilitySnapshot();
                 _scene.ScheduleMapNameUpdateNextFrame($"MapChange.{worldType.Name}.UpdateMapName");
@@ -347,7 +352,23 @@ namespace Client.Main.Scenes
                 _hud.Visible = true;
                 _isChangingWorld = false;
                 MuGame.EndFastLoading();
+
+                if (mapChangeSucceeded)
+                {
+                    // Notify the server only after the loading overlay is gone and the first
+                    // live world frame has been presented, so monsters never attack while loading.
+                    _ = NotifyServerReadyAfterFirstFrameAsync(worldType.Name);
+                }
             }
+        }
+
+        private static async Task NotifyServerReadyAfterFirstFrameAsync(string worldName)
+        {
+            await MuGame.YieldToNextFrameAsync(
+                $"MapChange.{worldName}.ClientReady",
+                MainThreadDispatcher.WorkPriority.Critical);
+            if (MuGame.Network != null)
+                await MuGame.Network.SendClientReadyAfterMapChangeAsync();
         }
 
         public void UpdateMapName()
