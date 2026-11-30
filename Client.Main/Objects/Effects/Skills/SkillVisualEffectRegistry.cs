@@ -34,6 +34,7 @@ namespace Client.Main.Objects.Effects.Skills
                 return;
 
             _initialized = true;
+            RegisterBuiltInEffects();
             DiscoverEffects();
             BuildMasterSkillFallbacks();
         }
@@ -88,6 +89,9 @@ namespace Client.Main.Objects.Effects.Skills
                 return false;
 
             WorldObject spawned = effect;
+            if (spawned.Position == Microsoft.Xna.Framework.Vector3.Zero && context.Caster != null)
+                spawned.Position = context.Caster.WorldPosition.Translation;
+
             if (spawned.World == null)
                 world.Objects.Add(spawned);
 
@@ -97,6 +101,11 @@ namespace Client.Main.Objects.Effects.Skills
                 // behind TaskScheduler. When textures/models are already cached, Load() finishes
                 // synchronously so the effect renders on the very same frame the skill is cast.
                 _ = spawned.Load();
+            }
+
+            if (spawned.Status == Client.Main.Models.GameControlStatus.Ready)
+            {
+                world.ActivateObjectForRendering(spawned);
             }
 
             return true;
@@ -185,22 +194,148 @@ namespace Client.Main.Objects.Effects.Skills
             }
         }
 
+        private static void Register(ISkillVisualEffect effect, params ushort[] skillIds)
+        {
+            for (int i = 0; i < skillIds.Length; i++)
+                _effects.TryAdd(skillIds[i], effect);
+        }
+
+        /// <summary>
+        /// Explicit AOT/trimmer-safe registration of all built-in skill visual effect factories.
+        /// Under Android Full AOT + LLVM + PublishTrimmed + UseInterpreter=false, reflection-only
+        /// discovery via Assembly.GetTypes() + Activator.CreateInstance() can fail or skip types.
+        /// </summary>
+        private static void RegisterBuiltInEffects()
+        {
+            // Wizard / Soul Master / Grand Master
+            Register(new PoisonSkillEffect(), 1);
+            Register(new MeteoriteSkillEffect(), 2);
+            Register(new LightningSkillEffect(), 3);
+            Register(new FireBallSkillEffect(), 4);
+            Register(new FlameSkillEffect(), 5);
+            Register(new TeleportSkillEffect(), 6);
+            Register(new IceSkillEffect(), 7);
+            Register(new TwisterSkillEffect(), 8);
+            Register(new EvilSpiritSkillEffect(), 9);
+            Register(new HellFireSkillEffect(), 10);
+            Register(new PowerWaveSkillEffect(), 11);
+            Register(new AquaBeamSkillEffect(), 12);
+            Register(new CometfallSkillEffect(), 13);
+            Register(new InfernoSkillEffect(), 14);
+            Register(new TeleportAllySkillEffect(), 15);
+            Register(new SoulBarrierSkillEffect(), 16);
+            Register(new EnergyBallSkillEffect(), 17);
+            Register(new DecaySkillEffect(), 38);
+            Register(new IceStormSkillEffect(), 39, 302, 303, 304, 305, 306);
+            Register(new NovaSkillEffect(), 40);
+            Register(new NovaStartSkillEffect(), 58);
+            Register(new ExpansionOfWizardrySkillEffect(), 233);
+
+            // Knight / Elf / Magic Gladiator / Common
+            Register(new ArrowSkillEffect(), 24, 25, 46, 51, 52, 235);
+            Register(new ElfSupportSkillEffect(), 26, 27, 28, 30, 31, 32, 33, 34, 35, 36);
+            Register(new TwistingSlashSkillEffect(), 41);
+            Register(new RagefulBlowSkillEffect(), 42);
+            Register(new DeathStabSkillEffect(), 43);
+            Register(new CrescentMoonSlashSkillEffect(), 44);
+            Register(new LanceSkillEffect(), 45);
+            Register(new ImpaleSkillEffect(), 47);
+            Register(new SwellLifeSkillEffect(), 48);
+            Register(new FireBreathSkillEffect(), 49);
+            Register(new FireSlashSkillEffect(), 55);
+            Register(new PowerSlashSkillEffect(), 56);
+            Register(new SpiralSlashSkillEffect(), 57);
+            Register(new ComboSkillEffect(), 59);
+            Register(new StrikeOfDestructionSkillEffect(), 232);
+            Register(new RecoverySkillEffect(), 234);
+            Register(new FlameStrikeSkillEffect(), 236);
+            Register(new GiganticStormSkillEffect(), 237);
+
+            // Dark Lord / Siege / Fenrir
+            Register(new DarkLordForceSkillEffect(), 60, 66);
+            Register(new FireBurstSkillEffect(), 61, 508, 514);
+            Register(new DarkHorseEarthquakeSkillEffect(), 62, 515, 516, 517, 518, 519);
+            Register(new PartySummonSkillEffect(), 63);
+            Register(new CriticalDamageSkillEffect(), 64);
+            Register(new ElectricSpikeSkillEffect(), 65);
+            Register(new StunSkillEffect(), 67);
+            Register(new CancelFlashSkillEffect(), 68, 71);
+            Register(new SwellManaSkillEffect(), 69);
+            Register(new InvisibilitySkillEffect(), 70);
+            Register(new RemoveBuffSkillEffect(), 72);
+            Register(new ManaRaysSkillEffect(), 73);
+            Register(new FireBlastSkillEffect(), 74);
+            Register(new PlasmaStormSkillEffect(), 76);
+            Register(new InfinityArrowSkillEffect(), 77);
+            Register(new FireScreamSkillEffect(), 78);
+            Register(new DarkLordExplosionSkillEffect(), 79);
+            Register(new ChaoticDiseierSkillEffect(), 238);
+
+            // Summoner
+            Register(new DrainLifeSkillEffect(), 214);
+            Register(new ChainLightningSkillEffect(), 215);
+            Register(new LightningOrbSkillEffect(), 216);
+            Register(new ThornsSkillEffect(), 217);
+            Register(new BerserkerSkillEffect(), 218);
+            Register(new SleepSkillEffect(), 219);
+            Register(new BlindSkillEffect(), 220);
+            Register(new WeaknessSkillEffect(), 221);
+            Register(new EnervationSkillEffect(), 222);
+            Register(new SummonExplosionSkillEffect(), 223);
+            Register(new SummonRequiemSkillEffect(), 224);
+            Register(new SummonPollutionSkillEffect(), 225);
+            Register(new LightningShockSkillEffect(), 230);
+
+            // Rage Fighter
+            Register(new KillingBlowSkillEffect(), 260);
+            Register(new BeastUppercutSkillEffect(), 261);
+            Register(new ChainDriveSkillEffect(), 262);
+            Register(new DarkSideSkillEffect(), 263);
+            Register(new DragonRoarSkillEffect(), 264);
+            Register(new DragonSlasherSkillEffect(), 265);
+            Register(new RageBuffSkillEffect(), 266, 267, 268);
+            Register(new ChargeSkillEffect(), 269);
+        }
+
         private static void DiscoverEffects()
         {
             var assembly = Assembly.GetExecutingAssembly();
-            int registered = 0;
+            int registered = _effects.Count;
 
-            var effectTypes = assembly.GetTypes()
-                .Where(t => !t.IsAbstract && !t.IsInterface)
+            Type?[] allTypes;
+            try
+            {
+                allTypes = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                _logger?.LogWarning(ex, "Partial ReflectionTypeLoadException during skill effect discovery; using loaded types.");
+                allTypes = ex.Types;
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Skill effect reflection discovery skipped; using {Count} statically registered effects.", registered);
+                return;
+            }
+
+            var effectTypes = allTypes
+                .Where(t => t != null && !t.IsAbstract && !t.IsInterface)
                 .Where(t => typeof(ISkillVisualEffect).IsAssignableFrom(t))
-                .Where(t => t.GetCustomAttributes<SkillVisualEffectAttribute>().Any());
+                .Where(t => t!.GetCustomAttributes<SkillVisualEffectAttribute>().Any());
 
             foreach (var type in effectTypes)
             {
+                if (type == null)
+                    continue;
+
+                var attributes = type.GetCustomAttributes<SkillVisualEffectAttribute>().ToArray();
+                bool anyMissing = attributes.Any(a => !_effects.ContainsKey(a.SkillId));
+                if (!anyMissing)
+                    continue;
+
                 try
                 {
                     var instance = (ISkillVisualEffect)Activator.CreateInstance(type)!;
-                    var attributes = type.GetCustomAttributes<SkillVisualEffectAttribute>();
 
                     foreach (var attr in attributes)
                     {
@@ -208,12 +343,6 @@ namespace Client.Main.Objects.Effects.Skills
                         {
                             registered++;
                             _logger?.LogTrace("Registered skill effect: {SkillId} => {Type}",
-                                attr.SkillId, type.Name);
-                        }
-                        else
-                        {
-                            _logger?.LogWarning(
-                                "Duplicate skill effect for ID {SkillId}: {Type} (already registered)",
                                 attr.SkillId, type.Name);
                         }
                     }

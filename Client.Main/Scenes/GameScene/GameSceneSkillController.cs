@@ -253,7 +253,7 @@ namespace Client.Main.Scenes
             }
             if (IsAreaSkill(skill.SkillId))
             {
-                if (skill.SkillId is HellFireSkillId or InfernoSkillId or EvilSpiritSkillId or 41 or 330 or 332 or 481)
+                if (IsCasterCenteredAreaSkill(skill.SkillId))
                 {
                     UseAreaSkill(skill, hoveredTarget?.NetworkId ?? 0);
                     _scene.SetMouseInputConsumed();
@@ -831,8 +831,7 @@ namespace Client.Main.Scenes
             }
 
             // Caster-centered AoE skills (Evil Spirit, Hellfire, Inferno, Twisting Slash, etc.) fire immediately!
-            if (IsAreaSkill(skill.SkillId) &&
-                skill.SkillId is HellFireSkillId or InfernoSkillId or EvilSpiritSkillId or 41 or 330 or 332 or 481)
+            if (IsAreaSkill(skill.SkillId) && IsCasterCenteredAreaSkill(skill.SkillId))
             {
                 WalkerObject nearTarget = ResolvePrimaryCombatTarget(10f);
                 return UseAreaSkill(skill, nearTarget?.NetworkId ?? 0);
@@ -1008,7 +1007,7 @@ namespace Client.Main.Scenes
                 return false;
 
             Vector2 targetTile = hero.Location;
-            if (skill.SkillId is not (HellFireSkillId or InfernoSkillId or EvilSpiritSkillId or 41 or 330 or 332 or 481))
+            if (!IsCasterCenteredAreaSkill(skill.SkillId))
             {
                 if (targetLocationOverride.HasValue)
                 {
@@ -1179,6 +1178,11 @@ namespace Client.Main.Scenes
             hero.NoteLocalSkillVisual(skillId);
             Objects.Effects.Skills.SkillVisualEffectRegistry.ReleaseAndPrimeImmediately(effect);
         }
+
+        private static bool IsCasterCenteredAreaSkill(ushort skillId) =>
+            skillId is HellFireSkillId or InfernoSkillId or EvilSpiritSkillId
+                or 41 or 330 or 332 or 481
+                or 381 or 385 or 388 or 486 or 487;
 
         // These skills aim at the selected tile but send the caster's tile in the request.
         private static bool UsesCasterTileForAreaRequest(ushort skillId) =>

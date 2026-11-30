@@ -49,7 +49,7 @@ namespace Client.Main.Graphics
             ColorSourceBlend = Blend.Zero,
             ColorDestinationBlend = Blend.InverseSourceColor,
             AlphaSourceBlend = Blend.Zero,
-            AlphaDestinationBlend = Blend.InverseSourceColor
+            AlphaDestinationBlend = Blend.One
         };
 
         public static readonly BlendState DarkBlendState = new()

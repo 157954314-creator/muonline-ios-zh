@@ -32,6 +32,7 @@ namespace Client.Main.Objects.Effects
 
         private float _attackTime = 1f;
         private bool _casting;
+        private bool _emittedAny;
         private float _lightTime;
         private float _castGlow;
 
@@ -60,8 +61,9 @@ namespace Client.Main.Objects.Effects
                 // AttackStage first: AnimationFrame >= 5 forces AttackTime = 15, AttackEffect still runs this frame.
                 bool release = Caster.CurrentFrame >= ReleaseFrame;
 
-                if (FpsCheck(1, factor) && IsAlive(_target))
+                if ((!_emittedAny || FpsCheck(1, factor)) && IsAlive(_target))
                 {
+                    _emittedAny = true;
                     Vector3 hand = GetCasterBonePosition(WeaponBone);
                     var angle = new Vector3(-60f, 0f, CasterYawDegrees);
                     Vector3 targetPosition = _target!.WorldPosition.Translation + new Vector3(0f, 0f, 80f);

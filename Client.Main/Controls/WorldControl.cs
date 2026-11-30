@@ -519,6 +519,15 @@ namespace Client.Main.Controls
             if (sender is not WorldObject obj)
                 return;
 
+            if (!MuGame.IsMainThread)
+            {
+                MuGame.ScheduleOnMainThread(
+                    () => Object_StatusChanged(obj, EventArgs.Empty),
+                    MainThreadDispatcher.WorkPriority.High,
+                    "WorldControl.Object_StatusChanged");
+                return;
+            }
+
             if (obj.Status == GameControlStatus.Ready)
             {
                 _positionDirtyObjects.Add(obj);
@@ -3366,6 +3375,15 @@ namespace Client.Main.Controls
 
         public void OnWorldObjectStatusChanged(WorldObject worldObject)
         {
+            if (!MuGame.IsMainThread)
+            {
+                MuGame.ScheduleOnMainThread(
+                    () => OnWorldObjectStatusChanged(worldObject),
+                    MainThreadDispatcher.WorkPriority.High,
+                    "WorldControl.OnWorldObjectStatusChanged");
+                return;
+            }
+
             // WorldObject propagates status notifications through its World reference even
             // before publication and for every child model. The world owns lifecycle only for
             // roots present in Objects; manually preloaded selection actors and equipment must

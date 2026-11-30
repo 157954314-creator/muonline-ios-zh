@@ -42,6 +42,7 @@ namespace Client.Main.Objects.Effects.Joints
             AffectedByTransparency = true;
             BlendState = Blendings.OneOneAdditive;
             DepthState = DepthStencilState.DepthRead;
+            Position = caster.WorldPosition.Translation;
             BoundingBoxLocal = new BoundingBox(new Vector3(-1500f, -1500f, -400f), new Vector3(1500f, 1500f, 1200f));
         }
 
@@ -66,8 +67,12 @@ namespace Client.Main.Objects.Effects.Joints
         public override async Task LoadContent()
         {
             await base.LoadContent();
-            Batch.Initialize(GraphicsDevice);
+            if (MuGame.IsMainThread && GraphicsDevice != null)
+                Batch.Initialize(GraphicsDevice);
             await LoadEffectContent();
+            await ReturnToMainThreadAsync();
+            if (!Batch.IsReady && GraphicsDevice != null)
+                Batch.Initialize(GraphicsDevice);
         }
 
         protected abstract Task LoadEffectContent();
@@ -127,6 +132,9 @@ namespace Client.Main.Objects.Effects.Joints
             if (!Visible || Status != GameControlStatus.Ready || !_started || _disposed)
                 return;
 
+            if (!Batch.IsReady && GraphicsDevice != null)
+                Batch.Initialize(GraphicsDevice);
+
             OnDraw();
         }
 
@@ -142,7 +150,22 @@ namespace Client.Main.Objects.Effects.Joints
                 return cached;
 
             await TextureLoader.Instance.Prepare(path);
-            return await TextureLoader.Instance.PrepareAndGetTexture(path) ?? GraphicsManager.Instance.Pixel;
+            var tex = await TextureLoader.Instance.PrepareAndGetTexture(path) ?? GraphicsManager.Instance.Pixel;
+            await ReturnToMainThreadAsync();
+            return tex;
+        }
+
+        private static Task ReturnToMainThreadAsync()
+        {
+            if (MuGame.IsMainThread)
+                return Task.CompletedTask;
+
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.None);
+            MuGame.ScheduleOnMainThread(
+                () => tcs.TrySetResult(true),
+                MainThreadDispatcher.WorkPriority.High,
+                "SourceSkillEffectBase.ReturnToMainThread");
+            return tcs.Task;
         }
 
         protected async Task<SourceModelRenderer?> LoadModel(string path, int blendMesh = -2, int hiddenMesh = -1)

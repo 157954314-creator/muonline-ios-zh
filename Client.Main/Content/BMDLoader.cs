@@ -508,10 +508,13 @@ namespace Client.Main.Content
 
         public Task<bool> AssestExist(string path)
         {
+            if (string.IsNullOrWhiteSpace(path))
+                return Task.FromResult(false);
+
             if (path.Replace('\\', '/').Equals("Player/Player.bmd", StringComparison.OrdinalIgnoreCase))
                 return Task.FromResult(true);
 
-            string finalPath = Path.Combine(Constants.DataPath, path);
+            string finalPath = GetActualPath(Path.Combine(Constants.DataPath, path));
             return Task.FromResult(File.Exists(finalPath));
         }
         private async Task<BMD> LoadAssetAsync(string path, string textureFolder = null)

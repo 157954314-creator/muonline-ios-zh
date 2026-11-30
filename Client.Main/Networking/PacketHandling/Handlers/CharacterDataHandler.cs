@@ -1363,24 +1363,25 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             try
             {
                 var skillAnim = new SkillAnimation(packet);
-                ushort playerId = skillAnim.PlayerId;
+                ushort rawPlayerId = skillAnim.PlayerId;
+                ushort playerId = (ushort)(rawPlayerId & 0x7FFF);
                 ushort skillId = skillAnim.SkillId;
-                ushort targetId = skillAnim.TargetId;
+                ushort rawTargetId = skillAnim.TargetId;
+                ushort targetId = (ushort)(rawTargetId & 0x7FFF);
 
                 _logger.LogDebug("SkillAnimation: Player={PlayerId}, Skill={SkillId}, Target={TargetId}",
                     playerId, skillId, targetId);
 
                 // ReceiveMagic carries success in the target's high bit. A successful
                 // Cancel Invisibility removes the cloak even without a separate 0x07.
-                if (skillId == 71 && (targetId & 0x8000) != 0)
+                if (skillId == 71 && (rawTargetId & 0x8000) != 0)
                 {
-                    ushort unmaskedTargetId = (ushort)(targetId & 0x7FFF);
-                    _characterState.DeactivateBuff((byte)BuffEffectId.Invisible, unmaskedTargetId);
-                    _buffManager.ProcessMagicEffectStatus(unmaskedTargetId, (byte)BuffEffectId.Invisible, false);
+                    _characterState.DeactivateBuff((byte)BuffEffectId.Invisible, targetId);
+                    _buffManager.ProcessMagicEffectStatus(targetId, (byte)BuffEffectId.Invisible, false);
                 }
-                else if (skillId == 72 && (targetId & 0x8000) != 0)
+                else if (skillId == 72 && (rawTargetId & 0x8000) != 0)
                 {
-                    RemoveBuffEffect.ClearTargetBuffs(_characterState, _buffManager, targetId);
+                    RemoveBuffEffect.ClearTargetBuffs(_characterState, _buffManager, rawTargetId);
                 }
 
                 MuGame.ScheduleOnMainThread(() =>
@@ -1533,7 +1534,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             try
             {
                 var areaSkill = new AreaSkillAnimation(packet);
-                ushort playerId = areaSkill.PlayerId;
+                ushort rawPlayerId = areaSkill.PlayerId;
+                ushort playerId = (ushort)(rawPlayerId & 0x7FFF);
                 ushort skillId = areaSkill.SkillId;
                 byte targetX = areaSkill.PointX;
                 byte targetY = areaSkill.PointY;
@@ -1774,6 +1776,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     ? (int)remotePlayer.GetArrowSkillAnimation(skillId)
                     : remotePlayer.GetPacketSkillAnimation(skillId);
             animationId = remotePlayer.ApplySlashSwordCount(skillId, animationId);
+            if (animationId <= 0 && !isDragonLowerHit)
+            {
+                bool inSafeZone = world.Terrain.RequestTerrainFlag((int)remotePlayer.Location.X, (int)remotePlayer.Location.Y)
+                    .HasFlag(Client.Data.ATT.TWFlags.SafeZone);
+                animationId = (int)remotePlayer.GetSkillAction(skillId, inSafeZone);
+            }
             if (animationId > 0)
                 remotePlayer.PlayAction((ushort)animationId, fromServer: true);
 
@@ -1795,19 +1803,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 World = world
             };
 
-            if (!Objects.Effects.Skills.SkillVisualEffectRegistry.TrySpawn(skillId, context, out WorldObject? effect) || effect == null)
-                return;
-
-            if (effect.World == null)
-                world.Objects.Add(effect);
-
-            if (effect.Status == GameControlStatus.NonInitialized)
-            {
-                MuGame.TaskScheduler?.QueueTask(
-                    async () => await effect.Load(),
-                    Controllers.TaskScheduler.Priority.High,
-                    $"RemoteSkillEffect.Load.{effect.GetType().Name}");
-            }
+            Objects.Effects.Skills.SkillVisualEffectRegistry.SpawnInWorld(skillId, context, world, out _);
         }
 
         private static bool IsDragonLowerHit(ushort skillId, ushort rawTargetId) =>
