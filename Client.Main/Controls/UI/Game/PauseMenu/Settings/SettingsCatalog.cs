@@ -473,6 +473,40 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 Get = () => Constants.INVENTORY_CAMERA_SHOWCASE,
                 Set = v => Constants.INVENTORY_CAMERA_SHOWCASE = v
             },
+            new SettingHeader { Label = "移动摇杆（手机端）" },
+            new SettingSlider
+            {
+                Label = "摇杆大小",
+                Description = "调整手机端左下角移动摇杆的尺寸大小（70%~160%），适应不同手型。",
+                Min = 70f,
+                Max = 160f,
+                Step = 5f,
+                Suffix = "%",
+                Get = () => MathF.Round(Constants.MOBILE_JOYSTICK_SCALE * 100f),
+                Set = v => Constants.MOBILE_JOYSTICK_SCALE = MathHelper.Clamp(v, 70f, 160f) / 100f
+            },
+            new SettingSlider
+            {
+                Label = "摇杆左右位置",
+                Description = "向右移动手机端左下角摇杆，方便大屏单手拇指操控。",
+                Min = -20f,
+                Max = 180f,
+                Step = 10f,
+                Suffix = "px",
+                Get = () => Constants.MOBILE_JOYSTICK_OFFSET_X,
+                Set = v => Constants.MOBILE_JOYSTICK_OFFSET_X = MathHelper.Clamp(v, -20f, 180f)
+            },
+            new SettingSlider
+            {
+                Label = "摇杆上下位置",
+                Description = "向上或向下微调手机端左下角摇杆的高度位置。",
+                Min = -60f,
+                Max = 160f,
+                Step = 10f,
+                Suffix = "px",
+                Get = () => Constants.MOBILE_JOYSTICK_OFFSET_Y,
+                Set = v => Constants.MOBILE_JOYSTICK_OFFSET_Y = MathHelper.Clamp(v, -60f, 160f)
+            },
             new SettingHeader { Label = "信息" },
             new SettingToggle
             {

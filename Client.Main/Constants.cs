@@ -158,6 +158,9 @@ namespace Client.Main
         public static bool CONTINUOUS_PATH_WALK = true;
         /// <summary>Walkers cut the corners of their tile path instead of zigzagging from tile centre to tile centre.</summary>
         public static bool SMOOTH_PATH_CORNERS = true;
+        public static float MOBILE_JOYSTICK_SCALE = 1.0f;
+        public static float MOBILE_JOYSTICK_OFFSET_X = 0f;
+        public static float MOBILE_JOYSTICK_OFFSET_Y = 0f;
         /// <summary>The camera follows the hero's height smoothly instead of every terrain step.</summary>
         public static bool SMOOTH_CAMERA_HEIGHT = true;
 

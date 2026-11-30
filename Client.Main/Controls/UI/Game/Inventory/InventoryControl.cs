@@ -60,7 +60,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         // The window is drawn at this fraction of its layout. Layout, item rects and hit tests stay in layout units
         // around the window's top-left (LayoutRectangle, ToLayout); UiScaler.PushLocalScale shrinks the drawing.
-        private const float WindowScale = 0.85f;
+        // Enlarged on mobile touch devices so equipment and inventory grid slots are comfortable to tap.
+        private static float WindowScale => IsMobileTouch ? 0.94f : 0.85f;
 
         public const int INVENTORY_SQUARE_WIDTH = 34;
         public const int INVENTORY_SQUARE_HEIGHT = 34;
@@ -501,7 +502,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             const int padding = 20;
 
-            if (Align.HasFlag(ControlAlign.Top))
+            if (IsMobileTouch && Align.HasFlag(ControlAlign.VerticalCenter))
+            {
+                // Keep enlarged mobile inventory cleanly above the bottom HUD button bar (~48px)
+                const int bottomHudReserve = 52;
+                int availH = Math.Max(DisplaySize.Y, Parent.DisplaySize.Y - bottomHudReserve);
+                Y = Math.Max(8, (availH - DisplaySize.Y) / 2);
+            }
+            else if (Align.HasFlag(ControlAlign.Top))
                 Y = padding;
             else if (Align.HasFlag(ControlAlign.Bottom))
                 Y = Parent.DisplaySize.Y - DisplaySize.Y - padding;
@@ -511,7 +519,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (Align.HasFlag(ControlAlign.Left))
                 X = padding;
             else if (Align.HasFlag(ControlAlign.Right))
-                X = Parent.DisplaySize.X - DisplaySize.X - padding;
+                X = Parent.DisplaySize.X - DisplaySize.X - (IsMobileTouch ? 12 : padding);
             else if (Align.HasFlag(ControlAlign.HorizontalCenter))
                 X = (Parent.DisplaySize.X / 2) - (DisplaySize.X / 2);
         }

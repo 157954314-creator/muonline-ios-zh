@@ -22,11 +22,19 @@ namespace Client.Main.Controls.UI.Game.Hud
     /// </summary>
     public sealed class VirtualJoystickControl : UIControl
     {
-        // Compact, ergonomic lower-left joystick (prevents blocking half the screen or stealing UI/NPC taps).
-        private const float BaseRadius = 62f;
-        private const float KnobRadius = 24f;
+        // Ergonomic default lower-left joystick; scaled and positioned dynamically via player settings.
+        private const float DefaultBaseRadius = 82f;
+        private const float DefaultKnobRadius = 32f;
         // Tight dead zone for instant mobile ARPG responsiveness.
         private const float DeadZone = 0.10f;
+
+        private float _appliedScale = -1f;
+        private float _appliedOffsetX = float.NaN;
+        private float _appliedOffsetY = float.NaN;
+
+        private static float EffectiveScale => MathHelper.Clamp(Constants.MOBILE_JOYSTICK_SCALE, 0.70f, 1.60f);
+        private float BaseRadius => DefaultBaseRadius * EffectiveScale;
+        private float KnobRadius => DefaultKnobRadius * EffectiveScale;
 
         // Joystick artwork extracted from MU Immortal (atlas_main: stick_bg/stick_main).
         private const string StickBgPath = "Interface/DH/mi_stick_bg.OZP";
@@ -54,14 +62,31 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private void ApplyPosition()
         {
+            float scale = EffectiveScale;
+            float offsetX = MathHelper.Clamp(Constants.MOBILE_JOYSTICK_OFFSET_X, -20f, 180f);
+            float offsetY = MathHelper.Clamp(Constants.MOBILE_JOYSTICK_OFFSET_Y, -60f, 160f);
+            _appliedScale = scale;
+            _appliedOffsetX = offsetX;
+            _appliedOffsetY = offsetY;
+
             bool modernOverlay = UiThemeManager.CurrentId == UiThemeId.Modern;
-            int marginX = modernOverlay ? 28 : 34;
-            int marginBottom = modernOverlay ? 124 : 44; // Sit cleanly above Modern HP orb & bottom tray
-            int size = (int)(BaseRadius * 2f);
+            int marginX = (modernOverlay ? 28 : 34) + (int)MathF.Round(offsetX);
+            int marginBottom = (modernOverlay ? 116 : 40) + (int)MathF.Round(offsetY);
+            int size = (int)MathF.Round(BaseRadius * 2f);
             ControlSize = new Point(size, size);
             ViewSize = new Point(size, size);
-            X = marginX;
-            Y = UiScaler.VirtualSize.Y - size - marginBottom;
+            X = Math.Clamp(marginX, 6, Math.Max(6, UiScaler.VirtualSize.X - size - 6));
+            Y = Math.Clamp(UiScaler.VirtualSize.Y - size - marginBottom, 6, Math.Max(6, UiScaler.VirtualSize.Y - size - 6));
+        }
+
+        private void SyncLayoutFromSettingsIfNeeded()
+        {
+            if (MathF.Abs(_appliedScale - EffectiveScale) > 0.001f ||
+                MathF.Abs(_appliedOffsetX - Constants.MOBILE_JOYSTICK_OFFSET_X) > 0.5f ||
+                MathF.Abs(_appliedOffsetY - Constants.MOBILE_JOYSTICK_OFFSET_Y) > 0.5f)
+            {
+                ApplyPosition();
+            }
         }
 
         protected override void OnScreenSizeChanged()
@@ -157,6 +182,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         public override void Update(GameTime gameTime)
         {
+            SyncLayoutFromSettingsIfNeeded();
             base.Update(gameTime);
 
             if (!Visible || Scene == null)
@@ -403,9 +429,33 @@ namespace Client.Main.Controls.UI.Game.Hud
             hero.MoveTo(target, sendToServer: true, usePathfinding: false);
         }
 
+        private bool IsSettingsWindowVisible()
+        {
+            if (Scene == null)
+                return false;
+
+            var controls = Scene.Controls.GetSnapshotArray();
+            for (int i = controls.Length - 1; i >= 0; i--)
+            {
+                if (controls[i].Visible &&
+                    controls[i] is PauseMenu.Settings.SettingsWindow)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public override void Draw(GameTime gameTime)
         {
-            if (!Visible || ShouldSuppressForOpenUi()) return;
+            if (!Visible) return;
+            bool previewingInSettings = false;
+            if (ShouldSuppressForOpenUi())
+            {
+                if (!IsSettingsWindowVisible())
+                    return;
+                previewingInSettings = true;
+            }
 
             var pixel = GraphicsManager.Instance?.Pixel;
             var sb = GraphicsManager.Instance?.Sprite;
@@ -414,7 +464,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             _center = _active && _isFloatingOrigin ? _floatingCenter : Center;
             Vector2 knobPos = _center + (_active ? _knob : Vector2.Zero);
 
-            float alpha = _active ? 1.0f : 0.52f;
+            float alpha = _active ? 1.0f : (previewingInSettings ? 0.85f : 0.52f);
 
             // Arte real do Dragon Havoc, se carregada; senão desenho procedural.
             if (_texBase != null && !_texBase.IsDisposed && _texKnob != null && !_texKnob.IsDisposed)
