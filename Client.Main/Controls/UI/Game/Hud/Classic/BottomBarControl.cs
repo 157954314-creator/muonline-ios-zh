@@ -87,10 +87,21 @@ namespace Client.Main.Controls.UI.Game.Hud
             Interactive = true;
             AutoViewSize = false;
             // Faixa full-width na base.
+            SyncBounds();
+        }
+
+        private void SyncBounds()
+        {
             ControlSize = new Point(UiScaler.VirtualSize.X, 110);
             ViewSize = ControlSize;
             X = 0;
             Y = UiScaler.VirtualSize.Y - 110;
+        }
+
+        protected override void OnScreenSizeChanged()
+        {
+            base.OnScreenSizeChanged();
+            SyncBounds();
         }
 
         public override bool OnClick()

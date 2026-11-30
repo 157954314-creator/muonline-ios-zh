@@ -172,15 +172,22 @@ namespace Client.Main.Controls.UI.Game.Hud
                 _modernArcHotbarIndices[i] = i;
         }
 
+        protected override void OnScreenSizeChanged()
+        {
+            base.OnScreenSizeChanged();
+            LayoutButtons();
+        }
+
         private void LayoutButtons()
         {
             // Canto inferior direito da tela em coords de UI virtual, levantado acima do HUD.
             bool modernOverlay = IsModernOverlay;
             int lift = modernOverlay ? 112 : BottomHudLift;
-            X = UiScaler.VirtualSize.X - ViewSize.X;
+            int safeRight = UiScaler.SafeInsetRight;
+            X = Math.Max(0, UiScaler.VirtualSize.X - safeRight - ViewSize.X);
             Y = UiScaler.VirtualSize.Y - ViewSize.Y - lift;
 
-            float cornerX = UiScaler.VirtualSize.X;
+            float cornerX = UiScaler.VirtualSize.X - safeRight;
             float cornerY = UiScaler.VirtualSize.Y - lift;
 
             if (modernOverlay)

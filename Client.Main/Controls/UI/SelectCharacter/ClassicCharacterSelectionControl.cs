@@ -127,6 +127,8 @@ public sealed class ClassicCharacterSelectionControl : UIControl
     protected override void OnScreenSizeChanged()
     {
         base.OnScreenSizeChanged();
+        ControlSize = new Point(UiScaler.VirtualSize.X, UiScaler.VirtualSize.Y);
+        ViewSize = ControlSize;
         LayoutRects();
     }
 

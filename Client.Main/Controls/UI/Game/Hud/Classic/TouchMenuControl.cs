@@ -32,7 +32,7 @@ namespace Client.Main.Controls.UI.Game.Hud
         private const int MarginRight = 16;       // Right-edge margin.
         private const int MarginTop = 14;         // Top margin.
         // X centers: menu in the right column, notification to its left.
-        private static int MenuBtnCX => UiScaler.VirtualSize.X - MarginRight - GearSize / 2;
+        private static int MenuBtnCX => UiScaler.VirtualSize.X - MarginRight - UiScaler.SafeInsetRight - GearSize / 2;
         private static int NotifBtnCX => MenuBtnCX - GearSize - BtnGap;
         private const int Row1CY = MarginTop + GearSize / 2;                           // ~44
         private const int Row2CY = Row1CY + GearSize + BtnGap;                         // ~117
@@ -246,6 +246,12 @@ namespace Client.Main.Controls.UI.Game.Hud
             for (int i = 0; i < _entries.Length; i++)
                 _entryTex[i] = await L(_entries[i].TexPath);
             _loadedTheme = UiThemeManager.CurrentId;
+        }
+
+        protected override void OnScreenSizeChanged()
+        {
+            base.OnScreenSizeChanged();
+            UpdateBounds();
         }
 
         private void UpdateBounds()

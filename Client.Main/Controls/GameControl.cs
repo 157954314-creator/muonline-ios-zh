@@ -709,6 +709,22 @@ namespace Client.Main.Controls
             sprite.Draw(pixel, new Rectangle(rectangle.Right - BorderThickness, rectangle.Y, BorderThickness, rectangle.Height), finalBorderColor);
         }
 
+        internal void PropagateScreenSizeChanged()
+        {
+            if (Status == GameControlStatus.Disposed)
+                return;
+
+            _layoutDirty = true;
+            InvalidateDisplayCache();
+            OnScreenSizeChanged();
+
+            var controls = Controls.GetSnapshotArray();
+            for (int i = 0; i < controls.Length; i++)
+            {
+                controls[i].PropagateScreenSizeChanged();
+            }
+        }
+
         protected virtual void OnScreenSizeChanged()
         {
             if (Parent != null)

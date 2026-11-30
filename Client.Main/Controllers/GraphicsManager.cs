@@ -272,21 +272,18 @@ namespace Client.Main.Controllers
 
             // Targets are recreated lazily on the next frame if required.
 
-            // Update UiScaler with new render scale (not yet when settings are restored before the device exists:
-            // the scale is picked up when the targets are first created).
-            var settings = MuGame.AppSettings?.Graphics;
-            if (settings != null && _graphicsDevice != null)
+            // Keep adaptive full-screen virtual resolution matched to the actual backbuffer size
+            // so changing render scale or quality preset never re-introduces letterboxing.
+            if (_graphicsDevice != null)
             {
                 int actualWidth = Math.Max(1, _graphicsDevice.PresentationParameters.BackBufferWidth);
                 int actualHeight = Math.Max(1, _graphicsDevice.PresentationParameters.BackBufferHeight);
-                // Keep the current mode: Android configures Stretch at startup, and resetting it to the
-                // default Uniform here letterboxed the UI after every quality/scale change.
-                UiScaler.Configure(
-                    actualWidth,
-                    actualHeight,
-                    settings.UiVirtualWidth,
-                    settings.UiVirtualHeight,
-                    UiScaler.Mode);
+                UiScaler.ConfigureAdaptive(actualWidth, actualHeight);
+                if (AlphaTestEffectUI != null)
+                {
+                    AlphaTestEffectUI.Projection = Matrix.CreateOrthographicOffCenter(0, actualWidth, actualHeight, 0, 0, 1);
+                }
+                FXAAEffect?.Parameters["Resolution"]?.SetValue(new Vector2(actualWidth, actualHeight));
             }
         }
 

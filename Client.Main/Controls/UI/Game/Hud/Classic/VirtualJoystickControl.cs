@@ -70,7 +70,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             _appliedOffsetY = offsetY;
 
             bool modernOverlay = UiThemeManager.CurrentId == UiThemeId.Modern;
-            int marginX = (modernOverlay ? 28 : 34) + (int)MathF.Round(offsetX);
+            int marginX = (modernOverlay ? 28 : 34) + UiScaler.SafeInsetLeft + (int)MathF.Round(offsetX);
             int marginBottom = (modernOverlay ? 116 : 40) + (int)MathF.Round(offsetY);
             int size = (int)MathF.Round(BaseRadius * 2f);
             ControlSize = new Point(size, size);

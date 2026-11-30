@@ -734,12 +734,10 @@ namespace Client.Main
             }
             else
             {
-                UiScaler.Configure(
-                   _graphics.PreferredBackBufferWidth,
-                   _graphics.PreferredBackBufferHeight,
-                   Constants.BASE_UI_WIDTH,
-                   Constants.BASE_UI_HEIGHT,
-                   ScaleMode.Uniform);
+                int actualW = GraphicsDevice?.PresentationParameters.BackBufferWidth ?? _graphics.PreferredBackBufferWidth;
+                int actualH = GraphicsDevice?.PresentationParameters.BackBufferHeight ?? _graphics.PreferredBackBufferHeight;
+                UiScaler.ConfigureAdaptive(actualW, actualH);
+                Camera.Instance.AspectRatio = (float)actualW / Math.Max(1, actualH);
             }
 
             _logger?.LogDebug("UI scale factor set to {Scale:F3} (virtual {VirtualWidth}x{VirtualHeight} -> actual {ActualWidth}x{ActualHeight}).",
@@ -1709,8 +1707,12 @@ namespace Client.Main
                 var touch = Touch[0];
                 var touchPos = touch.Position;
 
-                // Convert touch position to virtual UI coordinates
-                var virtualTouchPos = UiScaler.ToVirtual(new Microsoft.Xna.Framework.Point((int)touchPos.X, (int)touchPos.Y));
+                // Convert touch position from window/view space to back buffer space, then to virtual UI coordinates
+                float touchBackBufferX = touchPos.X * scaleX;
+                float touchBackBufferY = touchPos.Y * scaleY;
+                var virtualTouchPos = UiScaler.ToVirtual(new Microsoft.Xna.Framework.Point(
+                    (int)MathF.Round(touchBackBufferX),
+                    (int)MathF.Round(touchBackBufferY)));
 
                 UiTouchPosition = virtualTouchPos;
                 UiMousePosition = virtualTouchPos; // Mouse follows finger
@@ -2025,28 +2027,10 @@ namespace Client.Main
             GraphicsManager.Instance.Sprite.End();
         }
 
-        private static Point ComputeMobileVirtualSize(int actualWidth, int actualHeight)
+        public void NotifyScreenSizeChanged()
         {
-            if (actualWidth <= 0 || actualHeight <= 0)
-                return new Point(Constants.BASE_UI_WIDTH, Constants.BASE_UI_HEIGHT);
-
-            float screenAspect = (float)actualWidth / actualHeight;
-            float baseAspect = (float)Constants.BASE_UI_WIDTH / Constants.BASE_UI_HEIGHT;
-
-            // Match the physical screen's aspect ratio so ScaleX == ScaleY with zero stretching
-            // and zero black bars on both ultrawide (21:9) and foldable/square (1.13:1) screens.
-            if (screenAspect >= baseAspect)
-            {
-                int virtualH = Constants.BASE_UI_HEIGHT;
-                int virtualW = Math.Max(Constants.BASE_UI_WIDTH, (int)MathF.Round(virtualH * screenAspect));
-                return new Point(virtualW, virtualH);
-            }
-            else
-            {
-                int virtualW = Constants.BASE_UI_WIDTH;
-                int virtualH = Math.Max(Constants.BASE_UI_HEIGHT, (int)MathF.Round(virtualW / screenAspect));
-                return new Point(virtualW, virtualH);
-            }
+            _scaleFactor = UiScaler.Scale;
+            ActiveScene?.NotifyScreenSizeChanged();
         }
 
         public void ApplyMobileDisplaySize(int width, int height)
@@ -2054,16 +2038,45 @@ namespace Client.Main
             if (width <= 0 || height <= 0)
                 return;
 
-            if (_graphics != null)
+            // Ensure landscape dimensions on mobile (width >= height) unless truly square/portrait.
+            if (OperatingSystem.IsAndroid() && height > width)
+            {
+                (width, height) = (height, width);
+            }
+
+            bool backBufferMatches =
+                GraphicsDevice != null &&
+                GraphicsDevice.PresentationParameters.BackBufferWidth == width &&
+                GraphicsDevice.PresentationParameters.BackBufferHeight == height;
+
+            if (_graphics != null && (!backBufferMatches ||
+                _graphics.PreferredBackBufferWidth != width ||
+                _graphics.PreferredBackBufferHeight != height))
             {
                 _graphics.PreferredBackBufferWidth = width;
                 _graphics.PreferredBackBufferHeight = height;
                 _graphics.ApplyChanges();
             }
 
-            // Cinema 16:9 uniform scaling: preserves exact 1280x720 proportions with zero stretching.
-            UiScaler.Configure(width, height, Constants.BASE_UI_WIDTH, Constants.BASE_UI_HEIGHT, ScaleMode.Uniform);
-            Camera.Instance.AspectRatio = (float)Constants.BASE_UI_WIDTH / Constants.BASE_UI_HEIGHT;
+            int actualWidth = GraphicsDevice?.PresentationParameters.BackBufferWidth ?? width;
+            int actualHeight = GraphicsDevice?.PresentationParameters.BackBufferHeight ?? height;
+            if (actualWidth <= 0 || actualHeight <= 0)
+            {
+                actualWidth = width;
+                actualHeight = height;
+            }
+
+            if (GraphicsDevice != null)
+            {
+                GraphicsDevice.Viewport = new Viewport(0, 0, actualWidth, actualHeight);
+            }
+
+            // Full-screen adaptive virtual resolution: matches any phone/tablet/foldable aspect ratio
+            // (16:9, 18:9, 19.5:9, 20:9, 21:9, 4:3, foldable) with zero black bars and ~1:1 uniform scale.
+            UiScaler.ConfigureAdaptive(actualWidth, actualHeight);
+            Camera.Instance.AspectRatio = (float)actualWidth / actualHeight;
+            GraphicsManager.Instance?.UpdateRenderScale();
+            NotifyScreenSizeChanged();
         }
 
         public void ApplyGraphicsConfiguration(GraphicsSettings graphics)
@@ -2087,10 +2100,11 @@ namespace Client.Main
             {
                 int targetWidth = Math.Max(1, graphics.Width);
                 int targetHeight = Math.Max(1, graphics.Height);
+                var adapter = GraphicsDevice?.Adapter ?? GraphicsAdapter.DefaultAdapter;
+                var displayMode = adapter?.CurrentDisplayMode;
 
                 if (!graphics.IsFullScreen)
                 {
-                    var displayMode = GraphicsDevice?.Adapter?.CurrentDisplayMode ?? GraphicsAdapter.DefaultAdapter.CurrentDisplayMode;
                     if (displayMode != null && displayMode.Width > 0 && displayMode.Height > 0)
                     {
                         int maxW = Math.Max(640, displayMode.Width - 64);
@@ -2103,14 +2117,39 @@ namespace Client.Main
                         }
                     }
                 }
+                else if (displayMode != null && displayMode.Width > 0 && displayMode.Height > 0)
+                {
+                    // In fullscreen mode, if the configured resolution isn't natively supported by the display,
+                    // fall back to the monitor's native resolution so ultrawide/16:10/4:3 displays fill the screen cleanly.
+                    bool modeSupported = false;
+                    foreach (var mode in adapter.SupportedDisplayModes)
+                    {
+                        if (mode.Width == targetWidth && mode.Height == targetHeight)
+                        {
+                            modeSupported = true;
+                            break;
+                        }
+                    }
+
+                    if (!modeSupported)
+                    {
+                        targetWidth = displayMode.Width;
+                        targetHeight = displayMode.Height;
+                        graphics.Width = targetWidth;
+                        graphics.Height = targetHeight;
+                    }
+                }
 
                 _graphics.PreferredBackBufferWidth = targetWidth;
                 _graphics.PreferredBackBufferHeight = targetHeight;
                 _graphics.IsFullScreen = graphics.IsFullScreen;
 
-                // In fullscreen mode, we need HardwareModeSwitch = true to actually change resolution.
-                // In windowed/borderless mode, keep it false to avoid exclusive fullscreen.
-                _graphics.HardwareModeSwitch = graphics.IsFullScreen;
+                // In fullscreen mode, use borderless desktop fullscreen when matching native desktop size
+                // or hardware mode switch when requesting a different resolution.
+                bool matchesNativeDesktop = displayMode != null &&
+                    targetWidth == displayMode.Width &&
+                    targetHeight == displayMode.Height;
+                _graphics.HardwareModeSwitch = graphics.IsFullScreen && !matchesNativeDesktop;
 
                 _graphics.ApplyChanges();
 
@@ -2121,15 +2160,11 @@ namespace Client.Main
                 // Update viewport to match actual back buffer size (required for correct mouse ray casting)
                 GraphicsDevice.Viewport = new Viewport(0, 0, actualWidth, actualHeight);
 
-                UiScaler.Configure(
-                    actualWidth,
-                    actualHeight,
-                    Math.Max(1, graphics.UiVirtualWidth),
-                    Math.Max(1, graphics.UiVirtualHeight),
-                    ScaleMode.Uniform);
+                UiScaler.ConfigureAdaptive(actualWidth, actualHeight);
 
                 // Update camera aspect ratio after resolution change
                 Camera.Instance.AspectRatio = (float)actualWidth / actualHeight;
+                NotifyScreenSizeChanged();
             }
 
             _scaleFactor = UiScaler.Scale;

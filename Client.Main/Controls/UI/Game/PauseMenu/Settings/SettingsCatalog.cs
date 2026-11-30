@@ -56,7 +56,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 {
                     Label = "分辨率",
                     Persist = false,
-                    Description = "窗口或屏幕尺寸，16:9 比例可保持最佳界面观感。",
+                    Description = "窗口或全屏分辨率，已支持 16:9 / 16:10 / 21:9 等全比例自适应满屏。",
                     Choices = labels,
                     GetIndex = () => resolutions.FindIndex(r => r.X == settings.Width && r.Y == settings.Height),
                     SetIndex = i => SettingsActions.SetResolution(resolutions[i].X, resolutions[i].Y)

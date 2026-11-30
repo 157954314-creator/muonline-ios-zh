@@ -20,8 +20,30 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             var current = adapter.CurrentDisplayMode;
             var result = new List<Point>();
 
-            // Standard 16:9 resolutions only, to keep the UI aspect ratio.
-            foreach (var candidate in new[] { new Point(1280, 720), new Point(1600, 900), new Point(1920, 1080), new Point(2560, 1440), new Point(3840, 2160) })
+            // Support 16:9, 16:10, 21:9, 4:3, and the monitor's own native resolution for full-screen adaptation.
+            var candidates = new List<Point>
+            {
+                new(1280, 720),
+                new(1280, 800),
+                new(1440, 900),
+                new(1600, 900),
+                new(1680, 1050),
+                new(1920, 1080),
+                new(1920, 1200),
+                new(2560, 1080),
+                new(2560, 1440),
+                new(2560, 1600),
+                new(3440, 1440),
+                new(3840, 2160)
+            };
+
+            var native = new Point(current.Width, current.Height);
+            if (native.X >= 800 && native.Y >= 600 && !candidates.Contains(native))
+                candidates.Add(native);
+
+            candidates.Sort((a, b) => a.X != b.X ? a.X.CompareTo(b.X) : a.Y.CompareTo(b.Y));
+
+            foreach (var candidate in candidates)
             {
                 bool supported;
                 if (!fullscreen)
@@ -41,9 +63,12 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     }
                 }
 
-                if (supported)
+                if (supported && !result.Contains(candidate))
                     result.Add(candidate);
             }
+
+            if (result.Count == 0 && native.X > 0 && native.Y > 0)
+                result.Add(native);
 
             return result;
         }

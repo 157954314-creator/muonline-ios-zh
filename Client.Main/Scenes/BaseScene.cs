@@ -41,6 +41,18 @@ namespace Client.Main.Scenes
         public virtual void OnActivated()
         {
             World?.ActivateDeferredCamera();
+            if (ViewSize != UiScaler.VirtualSize)
+            {
+                NotifyScreenSizeChanged();
+            }
+        }
+
+        public void NotifyScreenSizeChanged()
+        {
+            Point virtualSize = UiScaler.VirtualSize;
+            ControlSize = virtualSize;
+            ViewSize = virtualSize;
+            PropagateScreenSizeChanged();
         }
 
         public CursorControl Cursor { get; }

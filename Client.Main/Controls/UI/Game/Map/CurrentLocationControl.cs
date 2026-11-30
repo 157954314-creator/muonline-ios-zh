@@ -64,6 +64,7 @@ namespace Client.Main.Controls.UI.Game.Map
         {
             base.OnScreenSizeChanged();
             _lastVirtualSize = Point.Zero;
+            RefreshLayout();
         }
 
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
@@ -153,7 +154,7 @@ namespace Client.Main.Controls.UI.Game.Map
                 ? Math.Clamp(MathF.Min(scaleX, scaleY), 0.90f, 1.20f)
                 : Math.Clamp(MathF.Min(scaleX, scaleY), 0.82f, 1.35f);
 
-            X = ScaleValue(IsSeason6 ? 16 : BaseX, scale);
+            X = ScaleValue(IsSeason6 ? 16 : BaseX, scale) + UiScaler.SafeInsetLeft;
             Y = ScaleValue(IsSeason6 ? 16 : BaseY, scale);
 
             int baseW = IsSeason6 ? 320 : BaseWidth;

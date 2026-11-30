@@ -58,6 +58,8 @@ namespace Client.Main.Controls.UI.Game
         {
             if (_basicEffect == null || Progress <= 0f) return; // Don't draw if no progress or effect not ready
 
+            _basicEffect.Projection = Matrix.CreateOrthographicOffCenter(0, UiScaler.VirtualSize.X, UiScaler.VirtualSize.Y, 0, 0, 1);
+
             var gd = GraphicsManager.Instance.GraphicsDevice;
             int barWidth = UiScaler.VirtualSize.X - (ProgressBarMargin * 2);
             int barX = ProgressBarMargin;

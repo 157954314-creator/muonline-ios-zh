@@ -34,6 +34,8 @@ namespace MuAndroid
     {
         private Client.Main.MuGame _game;
         private View _view;
+        private int _lastAppliedWidth;
+        private int _lastAppliedHeight;
 
         /// <summary>
         /// Gets the current MainActivity instance.
@@ -245,6 +247,7 @@ namespace MuAndroid
             // Set window flags that don't require InsetsController
             Window.AddFlags(WindowManagerFlags.KeepScreenOn);
             Window.AddFlags(WindowManagerFlags.Fullscreen);
+            EnableEdgeToEdgeCutout();
             RequestLegacyWritePermission();
 
             // IMPORTANT: Determine screen size BEFORE creating the game
@@ -287,8 +290,9 @@ namespace MuAndroid
                 _view = (View)_game.Services.GetService(typeof(View));
                 var rootContainer = new Android.Widget.FrameLayout(this);
                 rootContainer.SetBackgroundColor(Android.Graphics.Color.Black);
-                var (initW, initH) = ComputeCinema16x9Size(ScreenWidth, ScreenHeight);
-                var lp = new Android.Widget.FrameLayout.LayoutParams(initW, initH, GravityFlags.Center);
+                var lp = new Android.Widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MatchParent,
+                    ViewGroup.LayoutParams.MatchParent);
                 rootContainer.AddView(_view, lp);
                 rootContainer.LayoutChange += (_, e) =>
                 {
@@ -296,23 +300,16 @@ namespace MuAndroid
                     int availH = e.Bottom - e.Top;
                     if (availW <= 0 || availH <= 0 || _view == null)
                         return;
-                    var (cw, ch) = ComputeCinema16x9Size(availW, availH);
-                    var cur = _view.LayoutParameters;
-                    if (cur == null || cur.Width != cw || cur.Height != ch)
-                    {
-                        _view.LayoutParameters = new Android.Widget.FrameLayout.LayoutParams(cw, ch, GravityFlags.Center);
-                        _view.RequestLayout();
-                    }
-                    if (_game != null)
-                    {
-                        Client.Main.MuGame.ScheduleOnMainThread(() => _game.ApplyMobileDisplaySize(cw, ch));
-                    }
+                    UpdateDisplayCutoutInsets(rootContainer);
+                    ApplyFullscreenDisplaySize(availW, availH);
                 };
                 SetContentView(rootContainer);
 
                 // IMPORTANT: Configure immersive mode AFTER SetContentView
                 // This ensures the DecorView is fully initialized
                 HideSystemUI();
+                UpdateDisplayCutoutInsets(rootContainer);
+                ApplyFullscreenDisplaySize(ScreenWidth, ScreenHeight);
 
                 // Check for newer APK release in background (non-blocking)
                 AndroidAutoUpdater.CheckInBackground(this);
@@ -330,11 +327,73 @@ namespace MuAndroid
             }
         }
 
+        private void EnableEdgeToEdgeCutout()
+        {
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.P && Window?.Attributes != null)
+            {
+                var attrs = Window.Attributes;
+                attrs.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
+                Window.Attributes = attrs;
+            }
+        }
+
+        private void UpdateDisplayCutoutInsets(View anchorView)
+        {
+            try
+            {
+                int leftInset = 0;
+                int rightInset = 0;
+                if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
+                {
+                    var cutout = anchorView?.RootWindowInsets?.DisplayCutout
+                        ?? Window?.DecorView?.RootWindowInsets?.DisplayCutout;
+                    if (cutout != null)
+                    {
+                        leftInset = cutout.SafeInsetLeft;
+                        rightInset = cutout.SafeInsetRight;
+                    }
+                }
+                bool changed = Client.Main.Controllers.UiScaler.SetSafeInsets(leftInset, rightInset);
+                if (changed && _game != null)
+                {
+                    Client.Main.MuGame.ScheduleOnMainThread(() => _game.NotifyScreenSizeChanged());
+                }
+            }
+            catch
+            {
+                // Ignore cutout query errors on custom ROMs.
+            }
+        }
+
+        private void ApplyFullscreenDisplaySize(int width, int height)
+        {
+            if (width <= 0 || height <= 0)
+                return;
+
+            ScreenWidth = width;
+            ScreenHeight = height;
+
+            if (_lastAppliedWidth == width && _lastAppliedHeight == height)
+                return;
+
+            _lastAppliedWidth = width;
+            _lastAppliedHeight = height;
+
+            if (_game != null)
+            {
+                int w = width;
+                int h = height;
+                Client.Main.MuGame.ScheduleOnMainThread(() => _game.ApplyMobileDisplaySize(w, h));
+            }
+        }
+
         /// <summary>
         /// Configures immersive fullscreen mode. Must be called after SetContentView.
         /// </summary>
         private void HideSystemUI()
         {
+            EnableEdgeToEdgeCutout();
+
             if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
             {
                 Window.SetDecorFitsSystemWindows(false);
@@ -363,22 +422,13 @@ namespace MuAndroid
             }
         }
 
-        private static (int Width, int Height) ComputeCinema16x9Size(int screenW, int screenH)
+        public override void OnWindowFocusChanged(bool hasFocus)
         {
-            if (screenW <= 0 || screenH <= 0)
-                return (1280, 720);
-
-            const float targetAspect = 16f / 9f;
-            float currentAspect = (float)screenW / screenH;
-            if (currentAspect > targetAspect)
+            base.OnWindowFocusChanged(hasFocus);
+            if (hasFocus)
             {
-                int w = Math.Max(320, (int)MathF.Round(screenH * targetAspect));
-                return (w, screenH);
-            }
-            else
-            {
-                int h = Math.Max(180, (int)MathF.Round(screenW / targetAspect));
-                return (screenW, h);
+                HideSystemUI();
+                UpdateDisplayCutoutInsets(_view);
             }
         }
 
@@ -387,16 +437,10 @@ namespace MuAndroid
             base.OnConfigurationChanged(newConfig);
             DetermineScreenSize();
             HideSystemUI();
+            UpdateDisplayCutoutInsets(_view);
             if (_view != null && ScreenWidth > 0 && ScreenHeight > 0)
             {
-                var (cw, ch) = ComputeCinema16x9Size(ScreenWidth, ScreenHeight);
-                var lp = new Android.Widget.FrameLayout.LayoutParams(cw, ch, GravityFlags.Center);
-                _view.LayoutParameters = lp;
-                _view.RequestLayout();
-                if (_game != null)
-                {
-                    Client.Main.MuGame.ScheduleOnMainThread(() => _game.ApplyMobileDisplaySize(cw, ch));
-                }
+                ApplyFullscreenDisplaySize(ScreenWidth, ScreenHeight);
             }
         }
 

@@ -123,6 +123,79 @@ namespace Client.Main.Controllers
             (MathF.Round(virtualPosition.Y * ScaleY + Offset.Y) - Offset.Y) * InverseScaleY);
         public static ScaleMode Mode { get; private set; } = ScaleMode.Uniform;
 
+        private static int _safeInsetLeftPx;
+        private static int _safeInsetRightPx;
+
+        /// <summary>
+        /// Horizontal safe inset on the left edge in virtual UI units (for mobile display cutouts / rounded corners).
+        /// </summary>
+        public static int SafeInsetLeft { get; private set; }
+
+        /// <summary>
+        /// Horizontal safe inset on the right edge in virtual UI units (for mobile display cutouts / rounded corners).
+        /// </summary>
+        public static int SafeInsetRight { get; private set; }
+
+        /// <summary>
+        /// Sets physical pixel display-cutout safe insets reported by the platform (e.g., Android notch/punch-hole).
+        /// Returns true if the virtual safe insets changed.
+        /// </summary>
+        public static bool SetSafeInsets(int leftPixels, int rightPixels)
+        {
+            int prevLeft = SafeInsetLeft;
+            int prevRight = SafeInsetRight;
+            _safeInsetLeftPx = Math.Max(0, leftPixels);
+            _safeInsetRightPx = Math.Max(0, rightPixels);
+            RecomputeVirtualSafeInsets();
+            return SafeInsetLeft != prevLeft || SafeInsetRight != prevRight;
+        }
+
+        private static void RecomputeVirtualSafeInsets()
+        {
+            float invX = InverseScaleX > 0f ? InverseScaleX : 1f;
+            // Cap to 40 virtual units so corner HUDs stay clear of notches/rounded edges without crowding center UI.
+            SafeInsetLeft = Math.Clamp((int)MathF.Round(_safeInsetLeftPx * invX), 0, 40);
+            SafeInsetRight = Math.Clamp((int)MathF.Round(_safeInsetRightPx * invX), 0, 40);
+        }
+
+        /// <summary>
+        /// Computes a virtual UI resolution whose aspect ratio matches the physical screen while keeping
+        /// the base 1280x720 design scale (widening virtual width on 18:9~21:9 screens and height on 16:10/4:3/foldables).
+        /// </summary>
+        public static Point ComputeAdaptiveVirtualSize(int actualWidth, int actualHeight)
+        {
+            if (actualWidth <= 0 || actualHeight <= 0)
+                return new Point(Constants.BASE_UI_WIDTH, Constants.BASE_UI_HEIGHT);
+
+            float screenAspect = (float)actualWidth / actualHeight;
+            float baseAspect = (float)Constants.BASE_UI_WIDTH / Constants.BASE_UI_HEIGHT;
+
+            if (screenAspect >= baseAspect)
+            {
+                int virtualH = Constants.BASE_UI_HEIGHT;
+                int virtualW = Math.Max(Constants.BASE_UI_WIDTH, (int)MathF.Round(virtualH * screenAspect));
+                return new Point(virtualW, virtualH);
+            }
+            else
+            {
+                int virtualW = Constants.BASE_UI_WIDTH;
+                int virtualH = Math.Max(Constants.BASE_UI_HEIGHT, (int)MathF.Round(virtualW / screenAspect));
+                return new Point(virtualW, virtualH);
+            }
+        }
+
+        /// <summary>
+        /// Configures edge-to-edge adaptive scaling with zero black bars and virtually 1:1 uniform scale (ScaleX ≈ ScaleY).
+        /// </summary>
+        public static void ConfigureAdaptive(int actualWidth, int actualHeight)
+        {
+            if (actualWidth <= 0 || actualHeight <= 0)
+                return;
+
+            Point virtualSize = ComputeAdaptiveVirtualSize(actualWidth, actualHeight);
+            Configure(actualWidth, actualHeight, virtualSize.X, virtualSize.Y, ScaleMode.Stretch);
+        }
+
         /// <summary>
         /// Indicates if UiScaler has been properly configured with valid screen dimensions.
         /// </summary>
@@ -151,6 +224,7 @@ namespace Client.Main.Controllers
                     break;
             }
 
+            RecomputeVirtualSafeInsets();
             IsConfigured = true;
         }
 
