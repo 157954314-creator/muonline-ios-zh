@@ -46,11 +46,13 @@ namespace Client.Main.Controls.UI.Game.Hud
         private bool _active;
         private bool _isFloatingOrigin;
         private int _activeTouchId = -1; // Dedicated multi-touch finger ID on mobile (-1 = mouse fallback)
+        private static int _globalActiveTouchId = -1;
         private Vector2 _center;        // Active base center in virtual UI coordinates.
         private Vector2 _floatingCenter;
         private Vector2 _knob;          // Current knob position in virtual UI coordinates.
 
         public bool IsActive => _active;
+        public static int ActiveTouchId => _globalActiveTouchId;
         public Vector2 CurrentWorldDirection { get; private set; }
 
         public VirtualJoystickControl()
@@ -139,6 +141,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             _active = false;
             _isFloatingOrigin = false;
             _activeTouchId = -1;
+            _globalActiveTouchId = -1;
             _knob = Vector2.Zero;
             CurrentWorldDirection = Vector2.Zero;
             _lastDx = _lastDy = 0;
@@ -209,7 +212,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                     {
                         if (t.State == TouchLocationState.Pressed || t.State == TouchLocationState.Moved)
                         {
-                            var vp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                            var vp = MuGame.Instance.ConvertTouchToVirtual(t.Position);
                             p = new Vector2(vp.X, vp.Y);
                             pointerDown = true;
                         }
@@ -225,12 +228,13 @@ namespace Client.Main.Controls.UI.Game.Hud
                     if (t.State != TouchLocationState.Pressed && t.State != TouchLocationState.Moved)
                         continue;
 
-                    var vp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                    var vp = MuGame.Instance.ConvertTouchToVirtual(t.Position);
                     var tp = new Vector2(vp.X, vp.Y);
                     if (CanActivateAt(tp, out bool floating))
                     {
                         _active = true;
                         _activeTouchId = t.Id;
+                        _globalActiveTouchId = t.Id;
                         _isFloatingOrigin = floating;
                         if (floating) _floatingCenter = tp;
                         _center = floating ? tp : Center;

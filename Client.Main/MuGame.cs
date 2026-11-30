@@ -148,6 +148,9 @@ namespace Client.Main
         private ulong _lastMouseRayCameraVersion = ulong.MaxValue;
         private int _mobileViewWidth;
         private int _mobileViewHeight;
+        private int _mobileSurfaceWidth;
+        private int _mobileSurfaceHeight;
+        private Rectangle _lastSyncedClientBounds;
         private int _lastSlowFrameEventFrame = -1000;
         private int _lastHighAllocationEventFrame = -1000;
         // Black-frame diagnostics: throttled frame indexes of the last logged
@@ -178,6 +181,7 @@ namespace Client.Main
         public KeyboardState Keyboard { get; private set; }
         public TouchCollection PrevTouchState { get; private set; }
         public TouchCollection Touch { get; private set; }
+        public TouchLocation PrimaryTouch { get; private set; }
         public Point UiTouchPosition { get; private set; }
         public Ray MouseRay { get; private set; }
         /// <summary>
@@ -499,18 +503,28 @@ namespace Client.Main
         {
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
             {
-                // Prefer actual SurfaceView / backbuffer dimensions (supports 16:9 cinema letterbox & foldables)
-                var pp = base.GraphicsDevice?.PresentationParameters;
-                if (pp != null && pp.BackBufferWidth > 0 && pp.BackBufferHeight > 0)
-                {
-                    return new Point(pp.BackBufferWidth, pp.BackBufferHeight);
-                }
-
+                // On MonoGame Android, CurrentDisplayMode reports the live SurfaceView pixel size
+                // (GameView.Width x GameView.Height). Prefer it over PresentationParameters so we
+                // never lock onto MonoGame's initial 16:9 letterboxed backbuffer from constructor.
                 var adapter = base.GraphicsDevice?.Adapter ?? GraphicsAdapter.DefaultAdapter;
                 if (adapter != null)
                 {
                     var displayMode = adapter.CurrentDisplayMode;
-                    return new Point(displayMode.Width, displayMode.Height);
+                    if (displayMode.Width > 0 && displayMode.Height > 0)
+                    {
+                        return new Point(displayMode.Width, displayMode.Height);
+                    }
+                }
+
+                if (_mobileViewWidth > 0 && _mobileViewHeight > 0)
+                {
+                    return new Point(_mobileViewWidth, _mobileViewHeight);
+                }
+
+                var pp = base.GraphicsDevice?.PresentationParameters;
+                if (pp != null && pp.BackBufferWidth > 0 && pp.BackBufferHeight > 0)
+                {
+                    return new Point(pp.BackBufferWidth, pp.BackBufferHeight);
                 }
 
                 return new Point(_graphics.PreferredBackBufferWidth, _graphics.PreferredBackBufferHeight);
@@ -1651,6 +1665,11 @@ namespace Client.Main
 
         private void UpdateInputInfo(GameTime gameTime)
         {
+            if (OperatingSystem.IsAndroid())
+            {
+                EnsureMobileDisplaySynced();
+            }
+
             var mouseState = Microsoft.Xna.Framework.Input.Mouse.GetState();
             var touchState = TouchPanel.GetState();
 
@@ -1696,7 +1715,10 @@ namespace Client.Main
                 // Map touch into exact back buffer pixel coordinates immediately on frame 1 so
                 // 3D ground picking (WalkableWorldControl), MouseRay (NPC/monster hover), and UI
                 // all see the exact same current-frame pointer instead of a 1-frame stale Mouse.GetState().
-                var touch = Touch[0];
+                // When steering with the virtual joystick on one thumb and tapping with the other,
+                // follow the non-joystick touch so the cursor tracks the active tap/target finger.
+                var touch = SelectPrimaryTouch(Touch);
+                PrimaryTouch = touch;
                 var touchBackBufferPos = ConvertTouchToBackBuffer(touch.Position, backBufferWidth, backBufferHeight);
                 int bbX = (int)MathF.Round(touchBackBufferPos.X);
                 int bbY = (int)MathF.Round(touchBackBufferPos.Y);
@@ -1814,6 +1836,36 @@ namespace Client.Main
             }
         }
 
+        private static TouchLocation SelectPrimaryTouch(TouchCollection touches)
+        {
+            if (touches.Count <= 1)
+                return touches[0];
+
+            int joystickTouchId = Controls.UI.Game.Hud.VirtualJoystickControl.ActiveTouchId;
+            if (joystickTouchId >= 0)
+            {
+                for (int i = 0; i < touches.Count; i++)
+                {
+                    if (touches[i].Id != joystickTouchId)
+                        return touches[i];
+                }
+            }
+
+            return touches[0];
+        }
+
+        /// <summary>
+        /// Converts a MonoGame <see cref="TouchLocation.Position"/> into virtual UI coordinates
+        /// using the exact same backbuffer mapping as <see cref="UiMouseState"/> and <see cref="CursorControl"/>.
+        /// </summary>
+        public Point ConvertTouchToVirtual(Vector2 touchPos)
+        {
+            int backBufferWidth = GraphicsDevice?.PresentationParameters.BackBufferWidth ?? Math.Max(1, Width);
+            int backBufferHeight = GraphicsDevice?.PresentationParameters.BackBufferHeight ?? Math.Max(1, Height);
+            Vector2 bbPos = ConvertTouchToBackBuffer(touchPos, backBufferWidth, backBufferHeight);
+            return UiScaler.ToVirtual(new Point((int)MathF.Round(bbPos.X), (int)MathF.Round(bbPos.Y)));
+        }
+
         private Vector2 ConvertTouchToBackBuffer(Vector2 touchPos, int backBufferWidth, int backBufferHeight)
         {
             int touchDisplayW = TouchPanel.DisplayWidth > 0 ? TouchPanel.DisplayWidth : backBufferWidth;
@@ -1823,23 +1875,48 @@ namespace Client.Main
             float bbY;
             if (OperatingSystem.IsAndroid())
             {
-                // MonoGame Android's AndroidTouchEventManager subtracts Window.ClientBounds.X/Y and
-                // TouchPanelState multiplies by (TouchPanel.DisplayWidth / ClientBounds.Width).
-                // On notch/cutout or immersive edge-to-edge layouts where MonoGame's ClientBounds
-                // lags behind or is letterboxed relative to DisplayMode, recover the exact raw
-                // SurfaceView pixel coordinates and map them directly onto the BackBuffer.
                 var clientBounds = Window.ClientBounds;
                 int cbW = clientBounds.Width > 0 ? clientBounds.Width : touchDisplayW;
                 int cbH = clientBounds.Height > 0 ? clientBounds.Height : touchDisplayH;
 
-                float viewX = touchPos.X * ((float)cbW / touchDisplayW) + clientBounds.X;
-                float viewY = touchPos.Y * ((float)cbH / touchDisplayH) + clientBounds.Y;
-
                 int viewW = _mobileViewWidth > 0 ? _mobileViewWidth : cbW;
                 int viewH = _mobileViewHeight > 0 ? _mobileViewHeight : cbH;
 
-                bbX = viewX * ((float)backBufferWidth / viewW);
-                bbY = viewY * ((float)backBufferHeight / viewH);
+                // Fast exact 1:1 path guaranteed by EnsureMobileDisplaySynced():
+                // ClientBounds == (0, 0, bbW, bbH) == SurfaceView == TouchPanel.Display.
+                if (clientBounds.X == 0 && clientBounds.Y == 0 &&
+                    cbW == backBufferWidth && cbH == backBufferHeight &&
+                    touchDisplayW == backBufferWidth && touchDisplayH == backBufferHeight &&
+                    viewW == backBufferWidth && viewH == backBufferHeight)
+                {
+                    bbX = touchPos.X;
+                    bbY = touchPos.Y;
+                }
+                else
+                {
+                    // Recover raw SurfaceView-local MotionEvent pixels by inverting MonoGame's
+                    // AndroidTouchEventManager (-ClientBounds.X/Y) and TouchPanelState (* Display / ClientBounds).
+                    float viewX = touchPos.X * ((float)cbW / touchDisplayW) + clientBounds.X;
+                    float viewY = touchPos.Y * ((float)cbH / touchDisplayH) + clientBounds.Y;
+
+                    bool surfaceHardwareScaled =
+                        _mobileSurfaceWidth > 0 && _mobileSurfaceHeight > 0 &&
+                        (_mobileSurfaceWidth != viewW || _mobileSurfaceHeight != viewH);
+
+                    if (surfaceHardwareScaled)
+                    {
+                        // OEM Game Booster / SurfaceFlinger stretches the smaller EGL surface across the full view.
+                        bbX = viewX * ((float)backBufferWidth / viewW);
+                        bbY = viewY * ((float)backBufferHeight / viewH);
+                    }
+                    else
+                    {
+                        // Default OpenGL ES framebuffer renders via GL.Viewport(0, 0, bbW, bbH) anchored
+                        // at the bottom-left of the view (X in [0..bbW], Y in [viewH - bbH .. viewH]).
+                        bbX = viewX;
+                        bbY = viewY - Math.Max(0, viewH - backBufferHeight);
+                    }
+                }
             }
             else
             {
@@ -2089,32 +2166,108 @@ namespace Client.Main
             _mobileViewHeight = height;
         }
 
+        public void OnMobileSurfaceChanged(int width, int height)
+        {
+            if (width <= 0 || height <= 0)
+                return;
+
+            _mobileSurfaceWidth = width;
+            _mobileSurfaceHeight = height;
+        }
+
+        private void EnsureMobileDisplaySynced()
+        {
+            if (GraphicsDevice == null || _graphics == null)
+                return;
+
+            var adapter = GraphicsDevice.Adapter ?? GraphicsAdapter.DefaultAdapter;
+            var displayMode = adapter?.CurrentDisplayMode;
+            int viewW = displayMode != null && displayMode.Width > 0 ? displayMode.Width : _mobileViewWidth;
+            int viewH = displayMode != null && displayMode.Height > 0 ? displayMode.Height : _mobileViewHeight;
+            if (viewW <= 0 || viewH <= 0)
+                return;
+
+            // Keep live SurfaceView dimensions up to date (MonoGame Android DisplayMode == GameView.Width x Height).
+            if (displayMode != null && displayMode.Width > 0 && displayMode.Height > 0)
+            {
+                _mobileViewWidth = displayMode.Width;
+                _mobileViewHeight = displayMode.Height;
+            }
+
+            int bbW = GraphicsDevice.PresentationParameters.BackBufferWidth;
+            int bbH = GraphicsDevice.PresentationParameters.BackBufferHeight;
+            var cb = Window.ClientBounds;
+
+            bool needsDisplayApply =
+                bbW != viewW ||
+                bbH != viewH ||
+                cb.X != 0 ||
+                cb.Y != 0 ||
+                cb.Width != bbW ||
+                cb.Height != bbH ||
+                UiScaler.ActualSize.X != bbW ||
+                UiScaler.ActualSize.Y != bbH;
+
+            if (needsDisplayApply)
+            {
+                ApplyMobileDisplaySize(viewW, viewH);
+                return;
+            }
+
+            if (TouchPanel.DisplayWidth != bbW ||
+                TouchPanel.DisplayHeight != bbH ||
+                cb != _lastSyncedClientBounds)
+            {
+                TouchPanel.DisplayWidth = bbW;
+                TouchPanel.DisplayHeight = bbH;
+                _lastSyncedClientBounds = cb;
+            }
+        }
+
         public void ApplyMobileDisplaySize(int width, int height)
         {
             if (width <= 0 || height <= 0)
                 return;
 
-            // Ensure landscape dimensions on mobile (width >= height) unless truly square/portrait.
-            if (OperatingSystem.IsAndroid() && height > width)
+            // On Android, MonoGame's ResetClientBounds() computes letterboxing by comparing
+            // PreferredBackBufferWidth/Height against GraphicsDevice.DisplayMode (GameView.Width x Height).
+            // Always align target dimensions to the actual SurfaceView when available so ClientBounds
+            // stays (0, 0, viewW, viewH) with zero offset and 1:1 touch-to-cursor accuracy.
+            if (OperatingSystem.IsAndroid())
             {
-                (width, height) = (height, width);
+                var displayMode = (GraphicsDevice?.Adapter ?? GraphicsAdapter.DefaultAdapter)?.CurrentDisplayMode;
+                if (displayMode != null && displayMode.Width > 0 && displayMode.Height > 0)
+                {
+                    width = displayMode.Width;
+                    height = displayMode.Height;
+                }
+                else if (height > width)
+                {
+                    (width, height) = (height, width);
+                }
             }
 
             _mobileViewWidth = width;
             _mobileViewHeight = height;
 
+            var cb = Window.ClientBounds;
             bool backBufferMatches =
                 GraphicsDevice != null &&
                 GraphicsDevice.PresentationParameters.BackBufferWidth == width &&
                 GraphicsDevice.PresentationParameters.BackBufferHeight == height;
+            bool clientBoundsMatches =
+                cb.X == 0 && cb.Y == 0 && cb.Width == width && cb.Height == height;
 
+            bool appliedChanges = false;
             if (_graphics != null && (!backBufferMatches ||
+                !clientBoundsMatches ||
                 _graphics.PreferredBackBufferWidth != width ||
                 _graphics.PreferredBackBufferHeight != height))
             {
                 _graphics.PreferredBackBufferWidth = width;
                 _graphics.PreferredBackBufferHeight = height;
                 _graphics.ApplyChanges();
+                appliedChanges = true;
             }
 
             int actualWidth = GraphicsDevice?.PresentationParameters.BackBufferWidth ?? width;
@@ -2130,15 +2283,26 @@ namespace Client.Main
                 GraphicsDevice.Viewport = new Viewport(0, 0, actualWidth, actualHeight);
             }
 
+            // Always assign TouchPanel.DisplayWidth/Height so MonoGame's TouchPanelState.UpdateTouchScale()
+            // recomputes _touchScale against the latest Window.ClientBounds (yielding exact 1:1 scaling).
             TouchPanel.DisplayWidth = actualWidth;
             TouchPanel.DisplayHeight = actualHeight;
+            _lastSyncedClientBounds = Window.ClientBounds;
 
-            // Full-screen adaptive virtual resolution: matches any phone/tablet/foldable aspect ratio
-            // (16:9, 18:9, 19.5:9, 20:9, 21:9, 4:3, foldable) with zero black bars and ~1:1 uniform scale.
-            UiScaler.ConfigureAdaptive(actualWidth, actualHeight);
-            Camera.Instance.AspectRatio = (float)actualWidth / actualHeight;
-            GraphicsManager.Instance?.UpdateRenderScale();
-            NotifyScreenSizeChanged();
+            bool uiSizeChanged =
+                !UiScaler.IsConfigured ||
+                UiScaler.ActualSize.X != actualWidth ||
+                UiScaler.ActualSize.Y != actualHeight;
+
+            if (uiSizeChanged || appliedChanges)
+            {
+                // Full-screen adaptive virtual resolution: matches any phone/tablet/foldable aspect ratio
+                // (16:9, 18:9, 19.5:9, 20:9, 21:9, 4:3, foldable) with zero black bars and ~1:1 uniform scale.
+                UiScaler.ConfigureAdaptive(actualWidth, actualHeight);
+                Camera.Instance.AspectRatio = (float)actualWidth / actualHeight;
+                GraphicsManager.Instance?.UpdateRenderScale();
+                NotifyScreenSizeChanged();
+            }
         }
 
         public void ApplyGraphicsConfiguration(GraphicsSettings graphics)

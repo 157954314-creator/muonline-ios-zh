@@ -179,7 +179,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                     for (int i = 0; i < touches.Count; i++)
                     {
                         var t = touches[i];
-                        var tp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                        var tp = MuGame.Instance.ConvertTouchToVirtual(t.Position);
                         if (!hitRect.Contains(tp))
                             continue;
 
@@ -211,7 +211,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                             continue;
 
                         found = true;
-                        var tp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                        var tp = MuGame.Instance.ConvertTouchToVirtual(t.Position);
                         _lastTouchPos = tp;
                         if (t.State == TouchLocationState.Released || t.State == TouchLocationState.Invalid)
                         {

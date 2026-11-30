@@ -293,7 +293,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                     if (t.State != TouchLocationState.Pressed && t.State != TouchLocationState.Moved)
                         continue;
 
-                    var tp = UiScaler.ToVirtual(new Point((int)t.Position.X, (int)t.Position.Y));
+                    var tp = MuGame.Instance.ConvertTouchToVirtual(t.Position);
                     int skillIdx = -1;
                     for (int i = 0; i < _skillRects.Length && i < visible; i++)
                     {

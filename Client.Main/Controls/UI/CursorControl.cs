@@ -135,7 +135,7 @@ public class CursorControl : SpriteControl
         // If touches are available, we use them - standard input on Android
         if (MuGame.Instance.Touch.Count > 0)
         {
-            var touch = MuGame.Instance.Touch[0];
+            var touch = MuGame.Instance.PrimaryTouch;
 
             // Use converted UI touch position instead of raw coordinates
             var uiTouchPos = MuGame.Instance.UiTouchPosition;

@@ -34,8 +34,26 @@ namespace MuAndroid
     {
         private Client.Main.MuGame _game;
         private View _view;
-        private int _lastAppliedWidth;
-        private int _lastAppliedHeight;
+        private MobileSurfaceSizeCallback _surfaceSizeCallback;
+
+        private sealed class MobileSurfaceSizeCallback : Java.Lang.Object, ISurfaceHolderCallback
+        {
+            private readonly MainActivity _activity;
+
+            public MobileSurfaceSizeCallback(MainActivity activity)
+            {
+                _activity = activity;
+            }
+
+            public void SurfaceCreated(ISurfaceHolder holder) { }
+
+            public void SurfaceDestroyed(ISurfaceHolder holder) { }
+
+            public void SurfaceChanged(ISurfaceHolder holder, Android.Graphics.Format format, int width, int height)
+            {
+                _activity.OnMobileSurfaceChanged(width, height);
+            }
+        }
 
         /// <summary>
         /// Gets the current MainActivity instance.
@@ -288,6 +306,11 @@ namespace MuAndroid
                     Directory.CreateDirectory(Client.Main.Constants.DataPath);
 
                 _view = (View)_game.Services.GetService(typeof(View));
+                if (_view is SurfaceView surfaceView)
+                {
+                    _surfaceSizeCallback = new MobileSurfaceSizeCallback(this);
+                    surfaceView.Holder?.AddCallback(_surfaceSizeCallback);
+                }
                 var rootContainer = new Android.Widget.FrameLayout(this);
                 rootContainer.SetBackgroundColor(Android.Graphics.Color.Black);
                 var lp = new Android.Widget.FrameLayout.LayoutParams(
@@ -301,6 +324,7 @@ namespace MuAndroid
                     if (viewW > 0 && viewH > 0 && _game != null)
                     {
                         _game.UpdateMobileViewSize(viewW, viewH);
+                        ApplyFullscreenDisplaySize(viewW, viewH);
                     }
                 };
                 rootContainer.LayoutChange += (_, e) =>
@@ -310,7 +334,9 @@ namespace MuAndroid
                     if (availW <= 0 || availH <= 0 || _view == null)
                         return;
                     UpdateDisplayCutoutInsets(rootContainer);
-                    ApplyFullscreenDisplaySize(availW, availH);
+                    int targetW = _view.Width > 0 ? _view.Width : availW;
+                    int targetH = _view.Height > 0 ? _view.Height : availH;
+                    ApplyFullscreenDisplaySize(targetW, targetH);
                 };
                 SetContentView(rootContainer);
 
@@ -374,6 +400,19 @@ namespace MuAndroid
             }
         }
 
+        private void OnMobileSurfaceChanged(int surfaceWidth, int surfaceHeight)
+        {
+            if (surfaceWidth <= 0 || surfaceHeight <= 0 || _game == null)
+                return;
+
+            int viewW = _view != null && _view.Width > 0 ? _view.Width : surfaceWidth;
+            int viewH = _view != null && _view.Height > 0 ? _view.Height : surfaceHeight;
+
+            _game.OnMobileSurfaceChanged(surfaceWidth, surfaceHeight);
+            _game.UpdateMobileViewSize(viewW, viewH);
+            ApplyFullscreenDisplaySize(viewW, viewH);
+        }
+
         private void ApplyFullscreenDisplaySize(int width, int height)
         {
             if (width <= 0 || height <= 0)
@@ -381,12 +420,6 @@ namespace MuAndroid
 
             ScreenWidth = width;
             ScreenHeight = height;
-
-            if (_lastAppliedWidth == width && _lastAppliedHeight == height)
-                return;
-
-            _lastAppliedWidth = width;
-            _lastAppliedHeight = height;
 
             if (_game != null)
             {
@@ -438,6 +471,12 @@ namespace MuAndroid
             {
                 HideSystemUI();
                 UpdateDisplayCutoutInsets(_view);
+                int targetW = _view != null && _view.Width > 0 ? _view.Width : ScreenWidth;
+                int targetH = _view != null && _view.Height > 0 ? _view.Height : ScreenHeight;
+                if (targetW > 0 && targetH > 0)
+                {
+                    ApplyFullscreenDisplaySize(targetW, targetH);
+                }
             }
         }
 
@@ -447,9 +486,11 @@ namespace MuAndroid
             DetermineScreenSize();
             HideSystemUI();
             UpdateDisplayCutoutInsets(_view);
-            if (_view != null && ScreenWidth > 0 && ScreenHeight > 0)
+            int targetW = _view != null && _view.Width > 0 ? _view.Width : ScreenWidth;
+            int targetH = _view != null && _view.Height > 0 ? _view.Height : ScreenHeight;
+            if (_view != null && targetW > 0 && targetH > 0)
             {
-                ApplyFullscreenDisplaySize(ScreenWidth, ScreenHeight);
+                ApplyFullscreenDisplaySize(targetW, targetH);
             }
         }
 
