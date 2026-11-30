@@ -106,6 +106,16 @@ namespace Client.Main.Controls.UI
         }
         public event EventHandler ValueChanged;
         public event EventHandler EnterKeyPressed;
+        public event EventHandler TabKeyPressed;
+
+#if !ANDROID && !IOS
+        private readonly Queue<(char Character, Keys Key)> _pendingTextInputs = new();
+        private readonly Queue<Keys> _pendingKeyDowns = new();
+        private bool _windowEventsSubscribed;
+        private bool _eventCtrlDown;
+        private bool _eventShiftDown;
+        private bool _eventAltDown;
+#endif
 
         protected TextFieldControl()
         {
@@ -174,6 +184,9 @@ namespace Client.Main.Controls.UI
             _cursorBlinkTimer = 0;
             if (Scene != null) Scene.FocusControl = this;
 
+#if !ANDROID && !IOS
+            SubscribeWindowInput();
+#endif
             _logger?.LogDebug("TextFieldControl: OnFocus called.");
         }
 
@@ -185,8 +198,18 @@ namespace Client.Main.Controls.UI
             _showCursor = false;
             _cursorBlinkTimer = 0;
 
+#if !ANDROID && !IOS
+            UnsubscribeWindowInput();
+#endif
             _logger?.LogDebug("TextFieldControl: OnBlur called. Unsubscribing from TextInput.");
+        }
 
+        public override void Dispose()
+        {
+#if !ANDROID && !IOS
+            UnsubscribeWindowInput();
+#endif
+            base.Dispose();
         }
 
         public new void Focus() => OnFocus();
@@ -275,19 +298,52 @@ namespace Client.Main.Controls.UI
 
             if (!IsFocused || !Visible) return;
 
-#if !ANDROID
-            // On non-Android platforms (Windows, Linux, Mac), use keyboard polling
+#if !ANDROID && !IOS
+            // On desktop (Windows/Linux/Mac), consume OS TextInput + KeyDown events first so
+            // remote-control tools (ToDesk / Sunlogin / TeamViewer / RDP / mobile virtual keyboards),
+            // Unicode SendInput, sub-frame synthetic taps, IME, and Ctrl+V paste all work reliably.
+            KeyboardState keyboard = MuGame.Instance.Keyboard;
+            KeyboardState previousKeyboard = MuGame.Instance.PrevKeyboard;
+            bool shift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift) || _eventShiftDown;
+            bool ctrl = keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl) || _eventCtrlDown;
+            bool alt = keyboard.IsKeyDown(Keys.LeftAlt) || keyboard.IsKeyDown(Keys.RightAlt) || _eventAltDown;
+            bool capsLock = System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows) && Console.CapsLock;
+
+            if (!_windowEventsSubscribed)
+                SubscribeWindowInput();
+
+            if (_windowEventsSubscribed)
+            {
+                DrainDesktopInputEvents(shift, ctrl, alt, capsLock);
+            }
+            else
+            {
+                // Headless/no-window fallback: legacy keyboard polling
+                Keys[] inputKeys = DesktopTextInputKeys.All;
+                for (int i = 0; i < inputKeys.Length; i++)
+                {
+                    Keys key = inputKeys[i];
+                    if (keyboard.IsKeyDown(key) && previousKeyboard.IsKeyUp(key))
+                        ProcessKey(key, shift, capsLock);
+                }
+
+                if (EnableCaretNavigation)
+                    ProcessCaretKeys(keyboard, previousKeyboard);
+            }
+
+            EnsureScrollOffsetCurrent();
+#elif !ANDROID
+            // Non-Android mobile fallback (iOS without window events)
             KeyboardState keyboard = MuGame.Instance.Keyboard;
             KeyboardState previousKeyboard = MuGame.Instance.PrevKeyboard;
             bool shift = keyboard.IsKeyDown(Keys.LeftShift) || keyboard.IsKeyDown(Keys.RightShift);
-            bool capsLock = System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows) ? Console.CapsLock : false;
 
             Keys[] inputKeys = DesktopTextInputKeys.All;
             for (int i = 0; i < inputKeys.Length; i++)
             {
                 Keys key = inputKeys[i];
                 if (keyboard.IsKeyDown(key) && previousKeyboard.IsKeyUp(key))
-                    ProcessKey(key, shift, capsLock);
+                    ProcessKey(key, shift, false);
             }
 
             if (EnableCaretNavigation)
@@ -305,6 +361,313 @@ namespace Client.Main.Controls.UI
         }
 
 #if !ANDROID
+#if !IOS
+        private void SubscribeWindowInput()
+        {
+            if (_windowEventsSubscribed)
+                return;
+
+            var window = MuGame.Instance?.Window;
+            if (window == null)
+                return;
+
+            _pendingTextInputs.Clear();
+            _pendingKeyDowns.Clear();
+            _eventCtrlDown = false;
+            _eventShiftDown = false;
+            _eventAltDown = false;
+
+            window.TextInput += OnWindowTextInput;
+            window.KeyDown += OnWindowKeyDown;
+            window.KeyUp += OnWindowKeyUp;
+            _windowEventsSubscribed = true;
+        }
+
+        private void UnsubscribeWindowInput()
+        {
+            if (!_windowEventsSubscribed)
+                return;
+
+            var window = MuGame.Instance?.Window;
+            if (window != null)
+            {
+                window.TextInput -= OnWindowTextInput;
+                window.KeyDown -= OnWindowKeyDown;
+                window.KeyUp -= OnWindowKeyUp;
+            }
+
+            _pendingTextInputs.Clear();
+            _pendingKeyDowns.Clear();
+            _eventCtrlDown = false;
+            _eventShiftDown = false;
+            _eventAltDown = false;
+            _windowEventsSubscribed = false;
+        }
+
+        private void OnWindowTextInput(object sender, TextInputEventArgs e)
+        {
+            if (!IsFocused || !Visible || Status == GameControlStatus.Disposed)
+                return;
+
+            _pendingTextInputs.Enqueue((e.Character, e.Key));
+        }
+
+        private void OnWindowKeyDown(object sender, InputKeyEventArgs e)
+        {
+            if (!IsFocused || !Visible || Status == GameControlStatus.Disposed)
+                return;
+
+            if (e.Key is Keys.LeftControl or Keys.RightControl)
+            {
+                _eventCtrlDown = true;
+                return;
+            }
+            if (e.Key is Keys.LeftShift or Keys.RightShift)
+            {
+                _eventShiftDown = true;
+                return;
+            }
+            if (e.Key is Keys.LeftAlt or Keys.RightAlt)
+            {
+                _eventAltDown = true;
+                return;
+            }
+
+            _pendingKeyDowns.Enqueue(e.Key);
+        }
+
+        private void OnWindowKeyUp(object sender, InputKeyEventArgs e)
+        {
+            if (e.Key is Keys.LeftControl or Keys.RightControl)
+                _eventCtrlDown = false;
+            else if (e.Key is Keys.LeftShift or Keys.RightShift)
+                _eventShiftDown = false;
+            else if (e.Key is Keys.LeftAlt or Keys.RightAlt)
+                _eventAltDown = false;
+        }
+
+        private void DrainDesktopInputEvents(bool shift, bool ctrl, bool alt, bool capsLock)
+        {
+            bool receivedPrintableText = false;
+            int textBackCount = 0;
+            int textEnterCount = 0;
+            int textTabCount = 0;
+            int textDeleteCount = 0;
+            bool handledPaste = false;
+
+            while (_pendingTextInputs.Count > 0)
+            {
+                var (ch, _) = _pendingTextInputs.Dequeue();
+                if (ch == '\b')
+                {
+                    textBackCount++;
+                    ApplyBackspace();
+                }
+                else if (ch == '\r' || ch == '\n')
+                {
+                    textEnterCount++;
+                    EnterKeyPressed?.Invoke(this, EventArgs.Empty);
+                    ValueChanged?.Invoke(this, EventArgs.Empty);
+                    if (!IsFocused || !Visible)
+                        break;
+                }
+                else if (ch == '\t')
+                {
+                    textTabCount++;
+                    TabKeyPressed?.Invoke(this, EventArgs.Empty);
+                    if (!IsFocused || !Visible)
+                        break;
+                }
+                else if (ch == '\x7f')
+                {
+                    textDeleteCount++;
+                    ApplyDeleteAtCaret();
+                }
+                else if (ch == '\x16')
+                {
+                    if (!handledPaste)
+                    {
+                        handledPaste = true;
+                        PasteFromClipboard();
+                    }
+                }
+                else if (ch >= 0x20)
+                {
+                    receivedPrintableText = true;
+                    InsertCharacter(ch);
+                }
+            }
+
+            if (!IsFocused || !Visible)
+            {
+                _pendingTextInputs.Clear();
+                _pendingKeyDowns.Clear();
+                return;
+            }
+
+            int keyBackCount = 0;
+            int keyEnterCount = 0;
+            int keyTabCount = 0;
+            int keyDeleteCount = 0;
+
+            while (_pendingKeyDowns.Count > 0)
+            {
+                Keys key = _pendingKeyDowns.Dequeue();
+
+                if ((ctrl && key == Keys.V) || (shift && key == Keys.Insert))
+                {
+                    if (!handledPaste)
+                    {
+                        handledPaste = true;
+                        PasteFromClipboard();
+                    }
+                    continue;
+                }
+
+                if (ctrl && key == Keys.Back)
+                {
+                    if (_inputText.Length > 0)
+                    {
+                        _inputText.Clear();
+                        _caret = 0;
+                        MarkTextChanged();
+                        MoveCursorToEnd();
+                        ValueChanged?.Invoke(this, EventArgs.Empty);
+                    }
+                    continue;
+                }
+
+                if (key == Keys.Back)
+                {
+                    keyBackCount++;
+                    if (keyBackCount > textBackCount)
+                        ApplyBackspace();
+                    continue;
+                }
+
+                if (key == Keys.Enter)
+                {
+                    keyEnterCount++;
+                    if (keyEnterCount > textEnterCount)
+                    {
+                        EnterKeyPressed?.Invoke(this, EventArgs.Empty);
+                        ValueChanged?.Invoke(this, EventArgs.Empty);
+                        if (!IsFocused || !Visible)
+                            break;
+                    }
+                    continue;
+                }
+
+                if (key == Keys.Tab)
+                {
+                    keyTabCount++;
+                    if (keyTabCount > textTabCount)
+                    {
+                        TabKeyPressed?.Invoke(this, EventArgs.Empty);
+                        if (!IsFocused || !Visible)
+                            break;
+                    }
+                    continue;
+                }
+
+                if (key == Keys.Delete)
+                {
+                    keyDeleteCount++;
+                    if (keyDeleteCount > textDeleteCount)
+                        ApplyDeleteAtCaret();
+                    continue;
+                }
+
+                if (EnableCaretNavigation && (key == Keys.Left || key == Keys.Right || key == Keys.Home || key == Keys.End))
+                {
+                    int caret = CaretIndex;
+                    if (key == Keys.Left) caret--;
+                    else if (key == Keys.Right) caret++;
+                    else if (key == Keys.Home) caret = 0;
+                    else if (key == Keys.End) caret = _inputText.Length;
+                    _caret = Math.Clamp(caret, 0, _inputText.Length);
+                    _showCursor = true;
+                    continue;
+                }
+
+                // Fallback for remote-control drivers that inject WM_KEYDOWN without WM_CHAR.
+                if (!receivedPrintableText && !ctrl && !alt)
+                {
+                    char character = KeyToChar(key, shift, capsLock);
+                    if (character != '\0')
+                        InsertCharacter(character);
+                }
+            }
+        }
+
+        private void InsertCharacter(char character)
+        {
+            if (EnableCaretNavigation)
+            {
+                InsertAtCaret(character.ToString());
+                return;
+            }
+
+            _inputText.Append(character);
+            _caret = _inputText.Length;
+            MarkTextChanged();
+            MoveCursorToEnd();
+            ValueChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void PasteFromClipboard()
+        {
+            string pasted = DesktopClipboard.TryGetSingleLineText();
+            if (string.IsNullOrEmpty(pasted))
+                return;
+
+            InsertAtCaret(pasted);
+            MoveCursorToEnd();
+        }
+
+        private void ApplyBackspace()
+        {
+            if (EnableCaretNavigation)
+            {
+                int caret = CaretIndex;
+                if (caret > 0)
+                {
+                    _inputText.Remove(caret - 1, 1);
+                    _caret = caret - 1;
+                    MarkTextChanged();
+                    UpdateScrollOffset();
+                    ValueChanged?.Invoke(this, EventArgs.Empty);
+                }
+                return;
+            }
+
+            if (_inputText.Length > 0)
+            {
+                _inputText.Remove(_inputText.Length - 1, 1);
+                _caret = _inputText.Length;
+                MarkTextChanged();
+                MoveCursorToEnd();
+                ValueChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        private void ApplyDeleteAtCaret()
+        {
+            if (!EnableCaretNavigation)
+                return;
+
+            int caret = CaretIndex;
+            if (caret < _inputText.Length)
+            {
+                _inputText.Remove(caret, 1);
+                _caret = Math.Clamp(caret, 0, _inputText.Length);
+                MarkTextChanged();
+                UpdateScrollOffset();
+                ValueChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+#endif
+
         // Keyboard input processing for Windows/Desktop platforms
         private void ProcessCaretKeys(KeyboardState keyboard, KeyboardState previousKeyboard)
         {
@@ -415,8 +778,8 @@ namespace Client.Main.Controls.UI
             return key switch
             {
                 Keys.Space => ' ',
-                Keys.OemComma => ',',
-                Keys.OemPeriod => '.',
+                Keys.OemComma => shift ? '<' : ',',
+                Keys.OemPeriod => shift ? '>' : '.',
                 Keys.OemMinus => shift ? '_' : '-',
                 Keys.OemPlus => shift ? '+' : '=',
                 Keys.OemQuestion => shift ? '?' : '/',

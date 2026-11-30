@@ -125,7 +125,10 @@ namespace Client.Main.Controls.UI.Login
             _passwordInput.MaskValue = true;
             _passwordInput.Skin = TextFieldSkin.NineSlice;
 
-            _passwordInput.ValueChanged += PasswordInput_EnterPressed; // Use dedicated method
+            _userInput.EnterKeyPressed += UserInput_EnterPressed;
+            _passwordInput.EnterKeyPressed += PasswordInput_EnterPressed;
+            _userInput.TabKeyPressed += (s, e) => SwitchFocusToPassword();
+            _passwordInput.TabKeyPressed += (s, e) => SwitchFocusToUsername();
             Controls.Add(_userInput);
             Controls.Add(_passwordInput);
 
@@ -325,19 +328,11 @@ namespace Client.Main.Controls.UI.Login
 
         public override void Update(GameTime gameTime)
         {
-            // Handle Tab key to switch focus between input fields
-            if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Tab) && MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Tab))
+            // Handle Tab key when neither input box is currently focused (focused boxes handle Tab via TabKeyPressed)
+            if (!_userInput.IsFocused && !_passwordInput.IsFocused &&
+                MuGame.Instance.Keyboard.IsKeyDown(Keys.Tab) && MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Tab))
             {
-                if (_userInput.IsFocused)
-                {
-                    _userInput.OnBlur();
-                    _passwordInput.OnFocus();
-                }
-                else if (_passwordInput.IsFocused)
-                {
-                    _passwordInput.OnBlur();
-                    _userInput.OnFocus();
-                }
+                SwitchFocusToUsername();
             }
             // Allow pressing Enter directly when credentials are already pre-filled
             else if (Visible &&
@@ -351,6 +346,26 @@ namespace Client.Main.Controls.UI.Login
                 AttemptLogin();
             }
             base.Update(gameTime);
+        }
+
+        private void SwitchFocusToPassword()
+        {
+            _userInput.OnBlur();
+            _passwordInput.OnFocus();
+        }
+
+        private void SwitchFocusToUsername()
+        {
+            _passwordInput.OnBlur();
+            _userInput.OnFocus();
+        }
+
+        private void UserInput_EnterPressed(object sender, EventArgs e)
+        {
+            if (string.IsNullOrEmpty(_passwordInput.Value))
+                SwitchFocusToPassword();
+            else
+                AttemptLogin();
         }
 
         // Protected Methods
@@ -377,15 +392,7 @@ namespace Client.Main.Controls.UI.Login
         // Method called after pressing Enter in the password field
         private void PasswordInput_EnterPressed(object sender, EventArgs e)
         {
-            // ValueChanged is also invoked on text change,
-            // so we check if Enter was just pressed.
-            bool enterPressed = MuGame.Instance.Keyboard.IsKeyDown(Keys.Enter) &&
-                                MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Enter);
-
-            if (enterPressed)
-            {
-                AttemptLogin();
-            }
+            AttemptLogin();
         }
 
         // Invokes the LoginAttempt event

@@ -6,6 +6,7 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using System;
+using System.Collections.Generic;
 using System.Text;
 
 namespace Client.Main.Controls.UI.Common
@@ -24,6 +25,13 @@ namespace Client.Main.Controls.UI.Common
         private bool _textCacheDirty;
         private string _placeholderText = string.Empty;
         private string _normalizedPlaceholderText = string.Empty;
+#if !ANDROID && !IOS
+        private readonly Queue<char> _pendingTextInputs = new();
+        private readonly Queue<Keys> _pendingKeyDowns = new();
+        private bool _windowEventsSubscribed;
+        private bool _eventCtrlDown;
+        private bool _eventShiftDown;
+#endif
         
         public string Text
         {
@@ -83,17 +91,189 @@ namespace Client.Main.Controls.UI.Common
 
                 // Handle keyboard input
                 var currentKeyboardState = Keyboard.GetState();
-                Keys[] inputKeys = DesktopTextInputKeys.All;
-                for (int i = 0; i < inputKeys.Length; i++)
+#if !ANDROID && !IOS
+                if (!_windowEventsSubscribed)
+                    SubscribeWindowInput();
+
+                if (_windowEventsSubscribed)
                 {
-                    Keys key = inputKeys[i];
-                    if (currentKeyboardState.IsKeyDown(key) && _previousKeyboardState.IsKeyUp(key))
-                        HandleKeyPress(key, currentKeyboardState);
+                    DrainDesktopEvents(currentKeyboardState);
+                }
+                else
+#endif
+                {
+                    Keys[] inputKeys = DesktopTextInputKeys.All;
+                    for (int i = 0; i < inputKeys.Length; i++)
+                    {
+                        Keys key = inputKeys[i];
+                        if (currentKeyboardState.IsKeyDown(key) && _previousKeyboardState.IsKeyUp(key))
+                            HandleKeyPress(key, currentKeyboardState);
+                    }
                 }
 
                 _previousKeyboardState = currentKeyboardState;
             }
+#if !ANDROID && !IOS
+            else if (_windowEventsSubscribed)
+            {
+                UnsubscribeWindowInput();
+            }
+#endif
         }
+
+#if !ANDROID && !IOS
+        private void SubscribeWindowInput()
+        {
+            if (_windowEventsSubscribed)
+                return;
+
+            var window = MuGame.Instance?.Window;
+            if (window == null)
+                return;
+
+            _pendingTextInputs.Clear();
+            _pendingKeyDowns.Clear();
+            _eventCtrlDown = false;
+            _eventShiftDown = false;
+
+            window.TextInput += OnWindowTextInput;
+            window.KeyDown += OnWindowKeyDown;
+            window.KeyUp += OnWindowKeyUp;
+            _windowEventsSubscribed = true;
+        }
+
+        private void UnsubscribeWindowInput()
+        {
+            if (!_windowEventsSubscribed)
+                return;
+
+            var window = MuGame.Instance?.Window;
+            if (window != null)
+            {
+                window.TextInput -= OnWindowTextInput;
+                window.KeyDown -= OnWindowKeyDown;
+                window.KeyUp -= OnWindowKeyUp;
+            }
+
+            _pendingTextInputs.Clear();
+            _pendingKeyDowns.Clear();
+            _eventCtrlDown = false;
+            _eventShiftDown = false;
+            _windowEventsSubscribed = false;
+        }
+
+        private void OnWindowTextInput(object sender, TextInputEventArgs e)
+        {
+            if (!_isFocused || !Visible || Status == GameControlStatus.Disposed)
+                return;
+            _pendingTextInputs.Enqueue(e.Character);
+        }
+
+        private void OnWindowKeyDown(object sender, InputKeyEventArgs e)
+        {
+            if (!_isFocused || !Visible || Status == GameControlStatus.Disposed)
+                return;
+            if (e.Key is Keys.LeftControl or Keys.RightControl) { _eventCtrlDown = true; return; }
+            if (e.Key is Keys.LeftShift or Keys.RightShift) { _eventShiftDown = true; return; }
+            _pendingKeyDowns.Enqueue(e.Key);
+        }
+
+        private void OnWindowKeyUp(object sender, InputKeyEventArgs e)
+        {
+            if (e.Key is Keys.LeftControl or Keys.RightControl) _eventCtrlDown = false;
+            else if (e.Key is Keys.LeftShift or Keys.RightShift) _eventShiftDown = false;
+        }
+
+        private void DrainDesktopEvents(KeyboardState keyboardState)
+        {
+            bool shift = keyboardState.IsKeyDown(Keys.LeftShift) || keyboardState.IsKeyDown(Keys.RightShift) || _eventShiftDown;
+            bool ctrl = keyboardState.IsKeyDown(Keys.LeftControl) || keyboardState.IsKeyDown(Keys.RightControl) || _eventCtrlDown;
+            bool receivedPrintable = false;
+            int textBack = 0;
+            bool handledPaste = false;
+
+            while (_pendingTextInputs.Count > 0)
+            {
+                char ch = _pendingTextInputs.Dequeue();
+                if (ch == '\b')
+                {
+                    textBack++;
+                    if (_text.Length > 0) { _text.Remove(_text.Length - 1, 1); MarkTextChanged(); }
+                }
+                else if (ch == '\r' || ch == '\n')
+                {
+                    _isFocused = false;
+                    UnsubscribeWindowInput();
+                    return;
+                }
+                else if (ch == '\x16' && !handledPaste)
+                {
+                    handledPaste = true;
+                    AppendPastedText();
+                }
+                else if (ch >= 0x20 && ch != '\x7f' && _text.Length < MaxLength)
+                {
+                    receivedPrintable = true;
+                    _text.Append(ch);
+                    MarkTextChanged();
+                }
+            }
+
+            int keyBack = 0;
+            while (_pendingKeyDowns.Count > 0)
+            {
+                Keys key = _pendingKeyDowns.Dequeue();
+                if ((ctrl && key == Keys.V) || (shift && key == Keys.Insert))
+                {
+                    if (!handledPaste) { handledPaste = true; AppendPastedText(); }
+                    continue;
+                }
+                if (key == Keys.Back)
+                {
+                    keyBack++;
+                    if (keyBack > textBack && _text.Length > 0) { _text.Remove(_text.Length - 1, 1); MarkTextChanged(); }
+                    continue;
+                }
+                if (key == Keys.Delete)
+                {
+                    _text.Clear();
+                    MarkTextChanged();
+                    continue;
+                }
+                if (key == Keys.Enter || key == Keys.Escape)
+                {
+                    _isFocused = false;
+                    UnsubscribeWindowInput();
+                    return;
+                }
+                if (!receivedPrintable && !ctrl && _text.Length < MaxLength)
+                {
+                    char? c = KeyToChar(key, shift);
+                    if (c.HasValue) { _text.Append(c.Value); MarkTextChanged(); }
+                }
+            }
+        }
+
+        private void AppendPastedText()
+        {
+            string pasted = DesktopClipboard.TryGetSingleLineText();
+            if (string.IsNullOrEmpty(pasted))
+                return;
+
+            int remaining = MaxLength - _text.Length;
+            if (remaining <= 0)
+                return;
+
+            _text.Append(pasted.Length > remaining ? pasted.Substring(0, remaining) : pasted);
+            MarkTextChanged();
+        }
+
+        public override void Dispose()
+        {
+            UnsubscribeWindowInput();
+            base.Dispose();
+        }
+#endif
 
         private void HandleKeyPress(Keys key, KeyboardState keyboardState)
         {
