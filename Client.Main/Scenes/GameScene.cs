@@ -506,7 +506,6 @@ namespace Client.Main.Scenes
             _miniMap = new MiniMapControl(this);
             Controls.Add(_miniMap);
             Controls.Add(new MiniMapToggleButtonControl(_miniMap));
-            Controls.Add(new WarpToggleButtonControl(_moveCommandWindow));
             _partyPanel = new PartyPanelControl();
             Controls.Add(_partyPanel);
 
