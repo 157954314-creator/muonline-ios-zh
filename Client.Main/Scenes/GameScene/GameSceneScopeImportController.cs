@@ -48,8 +48,11 @@ namespace Client.Main.Scenes
             int slice = 0;
             while (ScopeHandler.HasPendingNpcSpawnWork)
             {
-                ScopeHandler.PumpNpcSpawnQueue(world, maxPerFrame: 8);
+                ScopeHandler.PumpNpcSpawnQueue(world, maxPerFrame: 32);
                 slice++;
+
+                if (!ScopeHandler.HasPendingNpcSpawnWork)
+                    break;
 
                 if (Stopwatch.GetElapsedTime(started) > TimeSpan.FromSeconds(10))
                 {

@@ -2262,31 +2262,22 @@ namespace Client.Main.Controls.Terrain
             if (!NeedsTerrainVertexBufferRebuild(alphaMap))
                 return;
 
-            var baseVertices = await Task.Run(
-                () => BuildTerrainVertexUploadData(false, alphaMap, total)).ConfigureAwait(false);
+            var baseTask = Task.Run(() => BuildTerrainVertexUploadData(false, alphaMap, total));
+            var alphaTask = Task.Run(() => BuildTerrainVertexUploadData(true, alphaMap, total));
+            await Task.WhenAll(baseTask, alphaTask).ConfigureAwait(false);
+            var baseVertices = baseTask.Result;
+            var alphaVertices = alphaTask.Result;
             try
             {
                 await MuGame.YieldToNextFrameAsync(
-                    $"{phaseName}.BaseVertexUpload",
+                    $"{phaseName}.TerrainVertexUpload",
                     MainThreadDispatcher.WorkPriority.High);
                 UploadTerrainVertexBuffer(alphaLayer: false, baseVertices, total);
-            }
-            finally
-            {
-                ArrayPool<TerrainVertexPositionColorNormalTexture>.Shared.Return(baseVertices);
-            }
-
-            var alphaVertices = await Task.Run(
-                () => BuildTerrainVertexUploadData(true, alphaMap, total)).ConfigureAwait(false);
-            try
-            {
-                await MuGame.YieldToNextFrameAsync(
-                    $"{phaseName}.AlphaVertexUpload",
-                    MainThreadDispatcher.WorkPriority.High);
                 UploadTerrainVertexBuffer(alphaLayer: true, alphaVertices, total);
             }
             finally
             {
+                ArrayPool<TerrainVertexPositionColorNormalTexture>.Shared.Return(baseVertices);
                 ArrayPool<TerrainVertexPositionColorNormalTexture>.Shared.Return(alphaVertices);
             }
 

@@ -129,15 +129,18 @@ namespace Client.Main.Scenes
             }
 
             _isChangingWorld = true;
+            MuGame.BeginFastLoading();
             WorldControl previousWorld = _scene.World;
             WorldControl nextWorld = null;
 
             try
             {
-                // End the network-handler/respawn dispatcher action before any scene mutation.
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.Begin",
-                    MainThreadDispatcher.WorkPriority.Critical);
+                if (!MuGame.IsMainThread)
+                {
+                    await MuGame.YieldToNextFrameAsync(
+                        $"MapChange.{worldType.Name}.Begin",
+                        MainThreadDispatcher.WorkPriority.Critical);
+                }
 
                 // The old world keeps updating until the new one is shown; its area audio (pubs, buildings,
                 // rain, looping objects) would follow the hero's new coordinates and override the new map's.
@@ -146,22 +149,13 @@ namespace Client.Main.Scenes
 
                 _scopeImportController?.ClearObjectTracking();
                 EnsureLoadingScreen("Loading world...");
-                _loadingScreen.Progress = 0f;
+                _loadingScreen.Progress = 0.05f;
                 _loadingView?.SetDestination(worldType);
-                await LoadingScreenView.PreloadAsync(_loadingView?.Art);
+                _ = LoadingScreenView.PreloadAsync(_loadingView?.Art);
                 _hud.Visible = false;
-
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.PrepareHero",
-                    MainThreadDispatcher.WorkPriority.Critical);
 
                 _scene.Hero.Hidden = true;
                 _scene.Hero.Reset();
-                _loadingScreen.Progress = 0.05f;
-
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.CreateWorld",
-                    MainThreadDispatcher.WorkPriority.Critical);
 
                 nextWorld = (WorldControl)Activator.CreateInstance(worldType);
                 nextWorld.Visible = false;
@@ -186,6 +180,7 @@ namespace Client.Main.Scenes
                 _scene.Controls.Add(nextWorld);
                 _loadingScreen.Progress = 0.1f;
 
+                // Yield once so the loading screen paints immediately before heavy world initialization.
                 await MuGame.YieldToNextFrameAsync(
                     $"MapChange.{worldType.Name}.InitializeWorld",
                     MainThreadDispatcher.WorkPriority.Critical);
@@ -193,9 +188,12 @@ namespace Client.Main.Scenes
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: Initializing hidden world...", worldType.Name);
                 await nextWorld.Initialize();
 
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.AttachHiddenWorld",
-                    MainThreadDispatcher.WorkPriority.Critical);
+                if (!MuGame.IsMainThread)
+                {
+                    await MuGame.YieldToNextFrameAsync(
+                        $"MapChange.{worldType.Name}.AttachHiddenWorld",
+                        MainThreadDispatcher.WorkPriority.Critical);
+                }
 
                 // Make imports target the hidden replacement world, but keep rendering on the
                 // loading screen until all available objects and resources have been prepared.
@@ -211,17 +209,18 @@ namespace Client.Main.Scenes
                 // and reset its world-local spawn/interpolation state for the destination map.
                 await _scene.Hero.RestoreEquippedHelperAfterWorldChangeAsync();
 
+                if (!MuGame.IsMainThread)
+                {
+                    await MuGame.YieldToNextFrameAsync(
+                        $"MapChange.{worldType.Name}.AfterHelper",
+                        MainThreadDispatcher.WorkPriority.Critical);
+                }
+
                 if (nextWorld.Status == GameControlStatus.Ready)
                 {
                     _loadingScreen.Progress = 0.45f;
                     await (_scopeImportController?.ImportPendingRemotePlayersAsync() ?? Task.CompletedTask);
-                    await MuGame.YieldToNextFrameAsync(
-                        $"MapChange.{worldType.Name}.ImportNpcs",
-                        MainThreadDispatcher.WorkPriority.High);
                     await (_scopeImportController?.ImportPendingNpcsMonstersAsync() ?? Task.CompletedTask);
-                    await MuGame.YieldToNextFrameAsync(
-                        $"MapChange.{worldType.Name}.ImportDrops",
-                        MainThreadDispatcher.WorkPriority.High);
                     await (_scopeImportController?.ImportPendingDroppedItemsAsync() ?? Task.CompletedTask);
                 }
                 else
@@ -231,15 +230,27 @@ namespace Client.Main.Scenes
                         nextWorld.Status);
                 }
 
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.PrepareResources",
-                    MainThreadDispatcher.WorkPriority.Critical);
+                if (!MuGame.IsMainThread)
+                {
+                    await MuGame.YieldToNextFrameAsync(
+                        $"MapChange.{worldType.Name}.PrepareResources",
+                        MainThreadDispatcher.WorkPriority.Critical);
+                }
+
                 nextWorld.PrepareInitialVisibilitySnapshot();
                 await nextWorld.PrepareInitialRenderResourcesAsync(
                     $"MapChange.{worldType.Name}.PrewarmModel");
+
+                if (!MuGame.IsMainThread)
+                {
+                    await MuGame.YieldToNextFrameAsync(
+                        $"MapChange.{worldType.Name}.HeroPrewarm",
+                        MainThreadDispatcher.WorkPriority.Critical);
+                }
+
                 _scene.Hero.PrepareRenderResourcesForFirstFrame();
 
-                _loadingScreen.Progress = 0.7f;
+                _loadingScreen.Progress = 0.85f;
                 await _scene.QueueWorldActivationAfterLoadingFrame(() =>
                 {
                     // Re-sample the destination terrain at the exact activation point. This
@@ -251,9 +262,12 @@ namespace Client.Main.Scenes
                     CharacterSpawnEffect.Start(_scene.Hero);
                 }, $"MapChange.{worldType.Name}.Activate", cleanupLoadingUi: false);
 
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.DisposePrevious",
-                    MainThreadDispatcher.WorkPriority.High);
+                if (!MuGame.IsMainThread)
+                {
+                    await MuGame.YieldToNextFrameAsync(
+                        $"MapChange.{worldType.Name}.Finalize",
+                        MainThreadDispatcher.WorkPriority.Critical);
+                }
 
                 if (previousWorld != null)
                 {
@@ -262,32 +276,25 @@ namespace Client.Main.Scenes
                     previousWorld = null;
                     _logger?.LogDebug("GameScene.ChangeMap: Disposed previous world.");
                 }
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.NotifyReady",
-                    MainThreadDispatcher.WorkPriority.High);
 
-                _loadingScreen.Progress = 0.95f;
-                await MuGame.Network.SendClientReadyAfterMapChangeAsync();
-
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.Finalize",
-                    MainThreadDispatcher.WorkPriority.Critical);
+                _loadingScreen.Progress = 1f;
+                // Notify the server immediately without stalling main-thread cleanup on socket I/O.
+                _ = MuGame.Network.SendClientReadyAfterMapChangeAsync();
 
                 nextWorld.PrepareInitialVisibilitySnapshot();
                 _scene.ScheduleMapNameUpdateNextFrame($"MapChange.{worldType.Name}.UpdateMapName");
                 _ = _scene.RefreshMiniMapAsync();
                 MuGame.ResetFramePerformanceWindow($"world {nextWorld.WorldIndex} ready");
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: ChangeMap completed.", worldType.Name);
-
-                // Break the nested async continuation chain before the cleanup/final caller
-                // continuations can run inside MapChange.*.Finalize.
-                await Task.Yield();
             }
             catch
             {
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.Rollback",
-                    MainThreadDispatcher.WorkPriority.Critical);
+                if (!MuGame.IsMainThread)
+                {
+                    await MuGame.YieldToNextFrameAsync(
+                        $"MapChange.{worldType.Name}.Rollback",
+                        MainThreadDispatcher.WorkPriority.Critical);
+                }
 
                 if (previousWorld != null)
                 {
@@ -327,15 +334,19 @@ namespace Client.Main.Scenes
             }
             finally
             {
-                await MuGame.YieldToNextFrameAsync(
-                    $"MapChange.{worldType.Name}.Cleanup",
-                    MainThreadDispatcher.WorkPriority.Critical);
+                if (!MuGame.IsMainThread)
+                {
+                    await MuGame.YieldToNextFrameAsync(
+                        $"MapChange.{worldType.Name}.Cleanup",
+                        MainThreadDispatcher.WorkPriority.Critical);
+                }
 
                 DisposeLoadingScreen();
                 if (_loadingView != null)
                     _loadingView.Visible = false;
                 _hud.Visible = true;
                 _isChangingWorld = false;
+                MuGame.EndFastLoading();
             }
         }
 

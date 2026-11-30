@@ -813,41 +813,32 @@ namespace Client.Main.Controls
             if (Terrain != null)
             {
                 await Terrain.PrepareInitialRenderResourcesAsync($"{phaseName}.Terrain");
-                await MuGame.YieldToNextFrameAsync(
-                    $"{phaseName}.Models",
-                    MainThreadDispatcher.WorkPriority.High);
             }
 
+            // Full-screen loading is active: use a generous frame slice (up to 48 models / 20ms)
+            // instead of gameplay-sized 4-model / 2ms slices so map warps finish in a few frames.
+            const int MaxModelsPerSlice = 48;
+            const double MaxSliceMs = 20d;
             long sliceStarted = Stopwatch.GetTimestamp();
             int preparedInSlice = 0;
             int preparedTotal = 0;
-#if ANDROID
-            // Map BMD loading decodes CPU assets only. Warm placed models while the
-            // loading screen is still up, including those outside the initial view,
-            // so walking does not trigger their first texture/buffer upload in Draw.
-            IReadOnlyList<WorldObject> modelsToPrepare = Objects.GetSnapshotArray();
-#else
-            var modelsToPrepare = _visibleObjects;
-#endif
-            for (int i = 0; i < modelsToPrepare.Count; i++)
+
+            // 1. Always prewarm every initially visible model for a hitch-free first frame.
+            var warmedBmds = new HashSet<Client.Data.BMD.BMD>();
+            for (int i = 0; i < _visibleObjects.Count; i++)
             {
-                if (modelsToPrepare[i] is not ModelObject model ||
-                    model.Status != GameControlStatus.Ready || model.Hidden)
+                if (_visibleObjects[i] is not ModelObject model ||
+                    model.Status != GameControlStatus.Ready || model.Hidden || !model.Visible)
                     continue;
-#if ANDROID
-                if (!model.Visible && !model.IsMapPlacementObject)
-                    continue;
-#else
-                if (!model.Visible)
-                    continue;
-#endif
 
                 model.PrepareRenderResourcesForFirstFrame();
+                if (model.Model != null)
+                    warmedBmds.Add(model.Model);
                 preparedInSlice++;
                 preparedTotal++;
 
-                if (preparedInSlice < 4 &&
-                    Stopwatch.GetElapsedTime(sliceStarted).TotalMilliseconds < 2d)
+                if (preparedInSlice < MaxModelsPerSlice &&
+                    Stopwatch.GetElapsedTime(sliceStarted).TotalMilliseconds < MaxSliceMs)
                 {
                     continue;
                 }
@@ -858,6 +849,40 @@ namespace Client.Main.Controls
                     MainThreadDispatcher.WorkPriority.High);
                 sliceStarted = Stopwatch.GetTimestamp();
             }
+
+#if ANDROID
+            // 2. On Android, warm at most ONE representative per remaining unique BMD model across
+            // the map so all shared GPU textures are uploaded once, without looping over 1000+
+            // duplicate trees/walls (previously ~300 frames = 5-10s per warp).
+            var allObjects = Objects.GetSnapshotArray();
+            for (int i = 0; i < allObjects.Count; i++)
+            {
+                if (allObjects[i] is not ModelObject model ||
+                    model.Status != GameControlStatus.Ready || model.Hidden ||
+                    (!model.Visible && !model.IsMapPlacementObject))
+                    continue;
+
+                var bmd = model.Model;
+                if (bmd != null && !warmedBmds.Add(bmd))
+                    continue;
+
+                model.PrepareRenderResourcesForFirstFrame();
+                preparedInSlice++;
+                preparedTotal++;
+
+                if (preparedInSlice < MaxModelsPerSlice &&
+                    Stopwatch.GetElapsedTime(sliceStarted).TotalMilliseconds < MaxSliceMs)
+                {
+                    continue;
+                }
+
+                preparedInSlice = 0;
+                await MuGame.YieldToNextFrameAsync(
+                    $"{phaseName}.Unique.{preparedTotal}",
+                    MainThreadDispatcher.WorkPriority.High);
+                sliceStarted = Stopwatch.GetTimestamp();
+            }
+#endif
         }
 
         private bool QueueObjectInitialization(WorldObject obj)

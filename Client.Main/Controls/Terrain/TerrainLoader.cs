@@ -20,7 +20,8 @@ namespace Client.Main.Controls.Terrain
     /// </summary>
     public class TerrainLoader
     {
-        private const int MaxTextureUploadsPerDispatch = 1;
+        private const int MaxTextureUploadsPerDispatch = 12;
+        private const double MaxUploadBatchMs = 14d;
         private const int WaterCausticsFrameCount = 32;
 
         private readonly short _worldIndex;
@@ -54,6 +55,7 @@ namespace Client.Main.Controls.Terrain
             {
                 try
                 {
+                    long batchStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     int uploadedThisDispatch = 0;
                     while (_nextEntry < _entries.Length && uploadedThisDispatch < MaxTextureUploadsPerDispatch)
                     {
@@ -75,6 +77,8 @@ namespace Client.Main.Controls.Terrain
                         }
 
                         uploadedThisDispatch++;
+                        if (System.Diagnostics.Stopwatch.GetElapsedTime(batchStart).TotalMilliseconds >= MaxUploadBatchMs)
+                            break;
                     }
 
                     if (_nextEntry < _entries.Length)

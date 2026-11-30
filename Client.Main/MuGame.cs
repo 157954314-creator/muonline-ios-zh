@@ -66,7 +66,21 @@ namespace Client.Main
 
         private const int MaxMainThreadActionsPerFrame = 96;
         private static readonly TimeSpan MaxMainThreadActionTimePerFrame = TimeSpan.FromMilliseconds(2);
+        private const int FastLoadingMaxMainThreadActionsPerFrame = 256;
+        private static readonly TimeSpan FastLoadingMaxMainThreadActionTimePerFrame = TimeSpan.FromMilliseconds(22);
+        private static int _fastLoadingDepth;
         private static readonly TimeSpan SimulationFixedStep = TimeSpan.FromSeconds(1.0 / 60.0);
+
+        public static bool IsFastLoadingActive => Volatile.Read(ref _fastLoadingDepth) > 0;
+
+        public static void BeginFastLoading() => Interlocked.Increment(ref _fastLoadingDepth);
+
+        public static void EndFastLoading()
+        {
+            int next = Interlocked.Decrement(ref _fastLoadingDepth);
+            if (next < 0)
+                Interlocked.Exchange(ref _fastLoadingDepth, 0);
+        }
         private const int SimulationMaxStepsPerFrame = 4;
         private static readonly TimeSpan SimulationMaxAcceptedElapsed = TimeSpan.FromMilliseconds(250);
         // Static Fields
@@ -855,7 +869,10 @@ namespace Client.Main
         private void ProcessMainThreadActions()
         {
             _taskScheduler?.BeginFrame();
-            _mainThreadDispatcher.ProcessPending();
+            if (IsFastLoadingActive)
+                _mainThreadDispatcher.ProcessPending(FastLoadingMaxMainThreadActionsPerFrame, FastLoadingMaxMainThreadActionTimePerFrame);
+            else
+                _mainThreadDispatcher.ProcessPending();
             _taskScheduler?.EndFrame(_mainThreadDispatcher.LastProcessDurationMs);
         }
 
