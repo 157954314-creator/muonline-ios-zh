@@ -295,6 +295,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private readonly List<LayoutInfo> _layoutInfos = new();
         private readonly Dictionary<string, TextureRectData> _textureRectLookup = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<byte, EquipSlotLayout> _equipSlots = new();
+        private CharacterClassNumber? _equipSlotsBuiltForClass;
         private Vector2 _layoutScale = Vector2.One;
 
         private static InventoryControl _instance;
@@ -475,6 +476,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             ForceAlignNow();
             Align = ControlAlign.None; // Prevent auto-realignment
             UpdateZenFromNetwork();
+            EnsureEquipSlotsMatchCurrentClass();
             RefreshInventoryContent();
 
             Visible = true;
@@ -629,6 +631,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
             }
 
+            EnsureEquipSlotsMatchCurrentClass();
             base.Update(gameTime);
 
             // Window dragging works in screen units; hit tests in layout units.
@@ -1087,9 +1090,30 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _beamRect = Rectangle.Empty;
         }
 
+        private bool IsEquipSlotEnabledForCurrentClass(byte slot)
+        {
+            var cls = (_networkManager ?? MuGame.Network)?.GetCharacterState()?.Class;
+            if (slot == 2 && cls is CharacterClassNumber.MagicGladiator or CharacterClassNumber.DuelMaster)
+                return false; // Magic Gladiator / Duel Master has no Helm slot
+            if (slot == 5 && cls is CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster)
+                return false; // Rage Fighter / Fist Master has no Gloves slot
+            return true;
+        }
+
+        private void EnsureEquipSlotsMatchCurrentClass()
+        {
+            var currentClass = (_networkManager ?? MuGame.Network)?.GetCharacterState()?.Class;
+            if (currentClass == _equipSlotsBuiltForClass && _equipSlots.Count > 0)
+                return;
+
+            BuildEquipSlots();
+            InvalidateStaticSurface();
+        }
+
         private void BuildEquipSlots()
         {
             _equipSlots.Clear();
+            _equipSlotsBuiltForClass = (_networkManager ?? MuGame.Network)?.GetCharacterState()?.Class;
 
             if (!IsSeason6)
             {
@@ -1146,6 +1170,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private void AddEquipSlot(byte slot, Rectangle rect, string ghostLabel, bool accentRed = false)
         {
+            if (!IsEquipSlotEnabledForCurrentClass(slot))
+                return;
+
             var size = new Point(
                 Math.Max(1, (int)MathF.Round(rect.Width / (float)INVENTORY_SQUARE_WIDTH)),
                 Math.Max(1, (int)MathF.Round(rect.Height / (float)INVENTORY_SQUARE_HEIGHT)));
@@ -2397,6 +2424,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             targetSlot = (byte)def.EquipSlot;
+            if (!IsEquipSlotEnabledForCurrentClass(targetSlot))
+                return false;
             return true;
         }
 
@@ -3359,6 +3388,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             byte toSlot = equipSlot;
+            if (!IsEquipSlotEnabledForCurrentClass(toSlot))
+            {
+                RestorePickedItemToOriginalLocation();
+                return true;
+            }
 
             // If moving to the same slot, just put it back without sending request
             if (fromSlot == toSlot)
