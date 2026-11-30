@@ -1702,8 +1702,32 @@ namespace Client.Main.Networking.Services
         /// </summary>
         /// <param name="fromSlot">Source slot index (including server offset).</param>
         /// <param name="toSlot">Destination slot index (including server offset).</param>
+        private static bool ShouldUseExtendedItemMovePacket(byte[] itemData)
+        {
+            // OpenMU Season 6 Extended (ClientVersion >= 2.04, mapped to 106.3) ALWAYS expects
+            // ItemMoveRequestExtended (no inline item bytes). Sending legacy ItemMoveRequest
+            // when extended itemData reaches 12-15 bytes (e.g. socketed items) corrupts ToStorage/ToSlot.
+            string clientVersion = MuGame.AppSettings?.ClientVersion;
+            if (!string.IsNullOrWhiteSpace(clientVersion))
+            {
+                string digits = new string(clientVersion.Where(char.IsDigit).ToArray());
+                if (digits.Length >= 3 && int.TryParse(digits.Substring(0, 3), out int ver) && ver >= 204)
+                {
+                    return true;
+                }
+            }
+
+            if (itemData == null || itemData.Length < 12)
+            {
+                return true;
+            }
+
+            // Also detect 12-15 byte extended payloads (e.g. socketed gear) by structure.
+            return Client.Main.Core.Utilities.ItemDataParser.TryParseExactExtendedItemData(itemData, out _);
+        }
+
         /// <param name="version">Target protocol version.</param>
-        /// <param name="itemData">Raw item data for Season6 (12 bytes expected). Optional for other versions.</param>
+        /// <param name="itemData">Raw item data for legacy Season6 (12 bytes). Ignored on extended Season6 (106.3+).</param>
         public async Task SendItemMoveRequestAsync(byte fromSlot, byte toSlot, TargetProtocolVersion version, byte[] itemData)
         {
             if (!_connectionManager.IsConnected)
@@ -1719,9 +1743,8 @@ namespace Client.Main.Networking.Services
                 switch (version)
                 {
                     case TargetProtocolVersion.Season6:
-                        if (itemData == null || itemData.Length < 12)
+                        if (ShouldUseExtendedItemMovePacket(itemData))
                         {
-                            _logger.LogWarning("Season6 item move missing 12-byte item data. Falling back to extended packet.");
                             await _connectionManager.Connection.SendAsync(() =>
                                 PacketBuilder.BuildItemMoveRequestExtendedPacket(
                                     _connectionManager.Connection.Output, store, fromSlot, store, toSlot));
@@ -1773,12 +1796,12 @@ namespace Client.Main.Networking.Services
                 switch (version)
                 {
                     case TargetProtocolVersion.Season6:
-                        bool hasItemData = itemData != null && itemData.Length >= 12;
+                        bool useExtended = ShouldUseExtendedItemMovePacket(itemData);
                         _logger.LogDebug("Storage move (S6) using {PacketType}: {FromStore}[{From}] -> {ToStore}[{To}]",
-                            hasItemData ? "ItemMoveRequest" : "ItemMoveRequestExtended",
+                            useExtended ? "ItemMoveRequestExtended" : "ItemMoveRequest",
                             fromStorage, fromSlot, toStorage, toSlot);
 
-                        if (!hasItemData)
+                        if (useExtended)
                         {
                             await _connectionManager.Connection.SendAsync(() =>
                                 PacketBuilder.BuildItemMoveRequestExtendedPacket(

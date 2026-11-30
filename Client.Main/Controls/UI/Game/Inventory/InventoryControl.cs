@@ -261,6 +261,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private double _mobilePressElapsedSec;
         private bool _mobileLongPressTriggered;
         private InventoryItem _mobileLastTapItem;
+        private int _mobileLastTapEquipSlot = -1;
         private double _mobileLastTapTimeSec;
 
         internal void ClearMobilePreview()
@@ -2286,8 +2287,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 if (!_mobileLongPressTriggered && tappedItem != null)
                 {
                     double nowSec = gameTime.TotalGameTime.TotalSeconds;
-                    bool isDoubleTap = _mobileLastTapItem == tappedItem && (nowSec - _mobileLastTapTimeSec) <= MobileDoubleTapSeconds;
+                    bool sameTarget = (eqSlot >= 0 && _mobileLastTapEquipSlot == eqSlot) ||
+                                      (eqSlot < 0 && _mobileLastTapEquipSlot < 0 && _mobileLastTapItem == tappedItem);
+                    bool isDoubleTap = sameTarget && (nowSec - _mobileLastTapTimeSec) <= MobileDoubleTapSeconds;
                     _mobileLastTapItem = isDoubleTap ? null : tappedItem;
+                    _mobileLastTapEquipSlot = isDoubleTap ? -1 : eqSlot;
                     _mobileLastTapTimeSec = nowSec;
 
                     if (isDoubleTap)
@@ -2463,8 +2467,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (!_equippedItems.TryGetValue(equipSlot, out var eqItem) || eqItem?.Definition == null)
                 return false;
 
-            var gridCopy = BuildOccupancyGridCopy(null, Point.Zero, 0, 0);
-            if (!TryReserveFreeGrid(gridCopy, Math.Max(1, eqItem.Definition.Width), Math.Max(1, eqItem.Definition.Height), out Point destGrid))
+            var state = _networkManager.GetCharacterState();
+            if (state == null || state.IsPlayerShopOpen)
+                return false;
+
+            int itemW = Math.Max(1, eqItem.Definition.Width);
+            int itemH = Math.Max(1, eqItem.Definition.Height);
+            var candidates = CollectFreeBagCandidates(itemW, itemH, maxCandidates: 6);
+            if (candidates.Count == 0)
             {
                 ShowInventoryNotice("背包空间不足，无法卸下该装备。");
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
@@ -2472,25 +2482,105 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             ClearMobilePreview();
-            byte toBagSlot = (byte)(InventorySlotOffsetConstant + (destGrid.Y * Columns) + destGrid.X);
+            _isSwappingEquip = true;
+
+            Point firstDest = candidates[0];
             _equippedItems.Remove(equipSlot);
-            eqItem.GridPosition = destGrid;
+            eqItem.GridPosition = firstDest;
             AddItem(eqItem);
             SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
 
             var svc = _networkManager.GetCharacterService();
             var version = _networkManager.TargetVersion;
-            var raw = eqItem.RawData ?? Array.Empty<byte>();
-            var state = _networkManager.GetCharacterState();
-            state.StashPendingInventoryMove(equipSlot, toBagSlot);
+            var fallbackRaw = eqItem.RawData ?? Array.Empty<byte>();
+
             _ = Task.Run(async () =>
             {
-                await svc.SendItemMoveRequestAsync(equipSlot, toBagSlot, version, raw);
-                await Task.Delay(1200);
-                if (_networkManager != null && state.IsInventoryMovePending(equipSlot, toBagSlot))
-                    MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+                bool succeeded = false;
+                try
+                {
+                    foreach (var destGrid in candidates)
+                    {
+                        if (_networkManager == null || !_networkManager.IsConnected)
+                            break;
+
+                        var items = state.GetInventoryItems();
+                        if (!items.TryGetValue(equipSlot, out var raw) || raw == null || raw.Length == 0)
+                        {
+                            // Already unequipped on server
+                            succeeded = true;
+                            break;
+                        }
+
+                        byte toBagSlot = (byte)(InventorySlotOffsetConstant + (destGrid.Y * Columns) + destGrid.X);
+                        var ackTask = state.BeginPendingInventoryMove(equipSlot, toBagSlot);
+                        await svc.SendItemMoveRequestAsync(equipSlot, toBagSlot, version, raw ?? fallbackRaw).ConfigureAwait(false);
+                        var completed = await Task.WhenAny(ackTask, Task.Delay(1800)).ConfigureAwait(false);
+                        if (completed == ackTask && ackTask.Result)
+                        {
+                            succeeded = true;
+                            break;
+                        }
+                        state.ClearPendingInventoryMove();
+                    }
+                }
+                catch
+                {
+                    state.ClearPendingInventoryMove();
+                }
+                finally
+                {
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        _isSwappingEquip = false;
+                        _networkManager?.GetCharacterState()?.RaiseInventoryChanged();
+                        if (!succeeded)
+                        {
+                            ShowInventoryNotice("无法卸下该装备，请先整理背包空出足够位置后重试。");
+                        }
+                    });
+                }
             });
             return true;
+        }
+
+        private List<Point> CollectFreeBagCandidates(int width, int height, int maxCandidates)
+        {
+            var result = new List<Point>(maxCandidates);
+            var baseOcc = BuildOccupancyGridCopy(null, Point.Zero, 0, 0);
+
+            // First pass: collect non-overlapping free rectangles so if one bag cell is stale/blocked
+            // on the server, the retry jumps to a completely distinct clean region of the inventory.
+            var distinctOcc = (bool[,])baseOcc.Clone();
+            while (result.Count < maxCandidates && TryReserveFreeGrid(distinctOcc, width, height, out Point pt))
+            {
+                result.Add(pt);
+            }
+
+            // Second pass: if fewer than maxCandidates non-overlapping spots exist, also add remaining valid origins.
+            if (result.Count < maxCandidates)
+            {
+                for (int y = 0; y <= Rows - height && result.Count < maxCandidates; y++)
+                {
+                    for (int x = 0; x <= Columns - width && result.Count < maxCandidates; x++)
+                    {
+                        var candidate = new Point(x, y);
+                        if (result.Contains(candidate))
+                            continue;
+
+                        bool free = true;
+                        for (int dy = 0; dy < height && free; dy++)
+                            for (int dx = 0; dx < width && free; dx++)
+                                if (baseOcc[x + dx, y + dy])
+                                    free = false;
+
+                        if (free)
+                            result.Add(candidate);
+                    }
+                }
+            }
+
+            return result;
         }
 
         private bool[,] BuildOccupancyGridCopy(InventoryItem ignoreClientItem, Point serverOccupiedOrigin, int serverOccupiedW, int serverOccupiedH)
@@ -2503,6 +2593,42 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     var cell = _itemGrid[x, y];
                     if (cell != null && !ReferenceEquals(cell, ignoreClientItem))
                         occ[x, y] = true;
+                }
+            }
+
+            // Also fold in authoritative CharacterState inventory items so client occupancy never drifts
+            // from the server's 8x8 storage grid.
+            var stateItems = _networkManager?.GetCharacterState()?.GetInventoryItems();
+            if (stateItems != null)
+            {
+                byte ignoreSlot = ignoreClientItem != null && ignoreClientItem.GridPosition.X >= 0 && ignoreClientItem.GridPosition.Y >= 0
+                    ? (byte)(InventorySlotOffsetConstant + (ignoreClientItem.GridPosition.Y * Columns) + ignoreClientItem.GridPosition.X)
+                    : (byte)0xFF;
+
+                foreach (var kv in stateItems)
+                {
+                    if (kv.Key < InventorySlotOffsetConstant || kv.Key == ignoreSlot)
+                        continue;
+
+                    int adj = kv.Key - InventorySlotOffsetConstant;
+                    int ox = adj % Columns;
+                    int oy = adj / Columns;
+                    if (ox < 0 || ox >= Columns || oy < 0 || oy >= Rows)
+                        continue;
+
+                    var def = ItemDatabase.GetItemDefinition(kv.Value);
+                    int w = Math.Max(1, def?.Width ?? 1);
+                    int h = Math.Max(1, def?.Height ?? 1);
+                    for (int dy = 0; dy < h; dy++)
+                    {
+                        for (int dx = 0; dx < w; dx++)
+                        {
+                            int cx = ox + dx;
+                            int cy = oy + dy;
+                            if (cx >= 0 && cx < Columns && cy >= 0 && cy < Rows)
+                                occ[cx, cy] = true;
+                        }
+                    }
                 }
             }
 
