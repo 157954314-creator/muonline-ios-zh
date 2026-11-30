@@ -92,6 +92,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private const int HitPickupExtra = FirstHitId + 59;
         private const int HitAddExtraItem = FirstHitId + 60;
         private const int HitDeleteExtraItem = FirstHitId + 61;
+        private const int HitExtraInputField = FirstHitId + 69;
         private const int HitPresetBase = FirstHitId + 62;      // 62..67 (6 presets)
         private const int HitExtraRowBase = FirstHitId + 70;    // 70..75 (6 visible rows)
         private const int HitExtraDelBase = FirstHitId + 76;    // 76..81 (row X buttons)
@@ -176,6 +177,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             _extraItemField = TextFieldControl.Create();
             OrnateWidgets.StyleTextField(_extraItemField, 12f);
+            _extraItemField.Label = "拾取指定物品";
+            _extraItemField.Placeholder = "输入中文或英文关键词（如：祝福、灵魂、玛雅）";
             _extraItemField.AutoViewSize = false;
             _extraItemField.X = 36;
             _extraItemField.Y = 292;
@@ -634,6 +637,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (PickExcCheckRect.Contains(p)) return HitPickupExcellent;
             if (PickExtraCheckRect.Contains(p)) return HitPickupExtra;
 
+            if (ExtraInputFrameRect.Contains(p)) return HitExtraInputField;
             if (AddExtraBtnRect.Contains(p)) return HitAddExtraItem;
             if (DelExtraBtnRect.Contains(p)) return HitDeleteExtraItem;
 
@@ -818,6 +822,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 case HitPickupZen: cfg.PickupZen = !cfg.PickupZen; cfg.PickupAll = false; break;
                 case HitPickupExcellent: cfg.PickupExcellent = !cfg.PickupExcellent; cfg.PickupAll = false; break;
                 case HitPickupExtra: cfg.PickupExtraEnabled = !cfg.PickupExtraEnabled; cfg.PickupAll = false; break;
+                case HitExtraInputField: _extraItemField.Focus(); return;
                 case HitAddExtraItem: AddExtraItemFromField(); return;
                 case HitDeleteExtraItem:
                     if (_selectedExtraIndex >= 0 && _selectedExtraIndex < cfg.ExtraPickupKeywords.Count)

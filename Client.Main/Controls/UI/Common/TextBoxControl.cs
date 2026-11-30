@@ -140,6 +140,7 @@ namespace Client.Main.Controls.UI.Common
             window.KeyDown += OnWindowKeyDown;
             window.KeyUp += OnWindowKeyUp;
             _windowEventsSubscribed = true;
+            DesktopImeHelper.BeginTextInput(DisplayRectangle);
         }
 
         private void UnsubscribeWindowInput()
@@ -160,6 +161,7 @@ namespace Client.Main.Controls.UI.Common
             _eventCtrlDown = false;
             _eventShiftDown = false;
             _windowEventsSubscribed = false;
+            DesktopImeHelper.EndTextInput();
         }
 
         private void OnWindowTextInput(object sender, TextInputEventArgs e)
@@ -219,10 +221,14 @@ namespace Client.Main.Controls.UI.Common
                 }
             }
 
+            DesktopImeHelper.UpdateTextInputRect(DisplayRectangle);
+            bool imeComposing = DesktopImeHelper.IsImeComposing();
             int keyBack = 0;
             while (_pendingKeyDowns.Count > 0)
             {
                 Keys key = _pendingKeyDowns.Dequeue();
+                if (imeComposing)
+                    continue;
                 if ((ctrl && key == Keys.V) || (shift && key == Keys.Insert))
                 {
                     if (!handledPaste) { handledPaste = true; AppendPastedText(); }
@@ -246,7 +252,8 @@ namespace Client.Main.Controls.UI.Common
                     UnsubscribeWindowInput();
                     return;
                 }
-                if (!receivedPrintable && !ctrl && _text.Length < MaxLength)
+                // Do not convert raw KeyDown to ASCII when Chinese/CJK IME is active.
+                if (!receivedPrintable && !ctrl && !DesktopImeHelper.IsNativeImeOpen() && _text.Length < MaxLength)
                 {
                     char? c = KeyToChar(key, shift);
                     if (c.HasValue) { _text.Append(c.Value); MarkTextChanged(); }

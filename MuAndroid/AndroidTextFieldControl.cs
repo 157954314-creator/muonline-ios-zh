@@ -58,37 +58,53 @@ namespace MuAndroid
                         Hint = hint,
                         InputType = isPassword
                             ? (InputTypes.ClassText | InputTypes.TextVariationPassword)
-                            : (InputTypes.ClassText | InputTypes.TextFlagNoSuggestions)
+                            : InputTypes.ClassText
                     };
                     editText.SetTextColor(Android.Graphics.Color.White);
                     editText.SetHintTextColor(Android.Graphics.Color.Rgb(165, 175, 190));
                     editText.SetBackgroundColor(Android.Graphics.Color.Rgb(30, 35, 46));
                     editText.SetPadding(innerPad, innerPad, innerPad, innerPad);
                     editText.SetSingleLine(true);
+                    editText.ImeOptions = ImeAction.Done;
                     editText.SetSelection(editText.Text?.Length ?? 0);
                     container.AddView(editText, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MatchParent,
                         ViewGroup.LayoutParams.WrapContent));
 
+                    AlertDialog? dialog = null;
+                    void CommitAndClose(bool triggerEnter)
+                    {
+                        string entered = editText.Text ?? string.Empty;
+                        dialog?.Dismiss();
+                        MuGame.ScheduleOnMainThread(() =>
+                        {
+                            Value = entered;
+                            OnValueChanged();
+                            if (triggerEnter && !string.IsNullOrWhiteSpace(entered))
+                                OnEnterKeyPressed();
+                            OnBlur();
+                        });
+                    }
+
                     var builder = new AlertDialog.Builder(activity, Android.Resource.Style.ThemeDeviceDefaultDialogAlert)
                         .SetTitle(title)
                         .SetView(container)
                         .SetCancelable(true)
-                        .SetPositiveButton("确定", (_, _) =>
-                        {
-                            string entered = editText.Text ?? string.Empty;
-                            MuGame.ScheduleOnMainThread(() =>
-                            {
-                                Value = entered;
-                                OnBlur();
-                            });
-                        })
+                        .SetPositiveButton("确定", (_, _) => CommitAndClose(triggerEnter: false))
                         .SetNegativeButton("取消", (_, _) =>
                         {
                             MuGame.ScheduleOnMainThread(OnBlur);
                         });
 
-                    var dialog = builder.Create()!;
+                    dialog = builder.Create()!;
+                    editText.EditorAction += (_, args) =>
+                    {
+                        if (args.ActionId is ImeAction.Done or ImeAction.Send or ImeAction.Go or ImeAction.Search)
+                        {
+                            args.Handled = true;
+                            CommitAndClose(triggerEnter: true);
+                        }
+                    };
                     dialog.DismissEvent += (_, _) => Interlocked.Exchange(ref _dialogOpen, 0);
                     dialog.Window?.SetSoftInputMode(SoftInput.StateAlwaysVisible);
                     dialog.Show();

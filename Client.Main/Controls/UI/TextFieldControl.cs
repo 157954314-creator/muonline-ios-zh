@@ -381,6 +381,8 @@ namespace Client.Main.Controls.UI
             window.KeyDown += OnWindowKeyDown;
             window.KeyUp += OnWindowKeyUp;
             _windowEventsSubscribed = true;
+
+            DesktopImeHelper.BeginTextInput(DisplayRectangle);
         }
 
         private void UnsubscribeWindowInput()
@@ -402,6 +404,8 @@ namespace Client.Main.Controls.UI
             _eventShiftDown = false;
             _eventAltDown = false;
             _windowEventsSubscribed = false;
+
+            DesktopImeHelper.EndTextInput();
         }
 
         private void OnWindowTextInput(object sender, TextInputEventArgs e)
@@ -505,6 +509,9 @@ namespace Client.Main.Controls.UI
                 return;
             }
 
+            DesktopImeHelper.UpdateTextInputRect(DisplayRectangle);
+
+            bool imeComposing = !MaskValue && DesktopImeHelper.IsImeComposing();
             int keyBackCount = 0;
             int keyEnterCount = 0;
             int keyTabCount = 0;
@@ -513,6 +520,11 @@ namespace Client.Main.Controls.UI
             while (_pendingKeyDowns.Count > 0)
             {
                 Keys key = _pendingKeyDowns.Dequeue();
+
+                // While Windows IME is actively composing Chinese/CJK characters, let the IME
+                // own Backspace/Enter/Space/Digits/Arrows so it never edits or submits early.
+                if (imeComposing)
+                    continue;
 
                 if ((ctrl && key == Keys.V) || (shift && key == Keys.Insert))
                 {
@@ -590,8 +602,10 @@ namespace Client.Main.Controls.UI
                     continue;
                 }
 
-                // Fallback for remote-control drivers that inject WM_KEYDOWN without WM_CHAR.
-                if (!receivedPrintableText && !ctrl && !alt)
+                // Fallback for remote-control drivers (ToDesk/Sunlogin) that inject WM_KEYDOWN without WM_CHAR.
+                // RESTRICTED to password fields (MaskValue == true) so Chinese/CJK IME Pinyin keystrokes
+                // (which produce SDL KeyDown without TextInput during composition) are NEVER dumped as raw English!
+                if (MaskValue && !receivedPrintableText && !ctrl && !alt)
                 {
                     char character = KeyToChar(key, shift, capsLock);
                     if (character != '\0')
