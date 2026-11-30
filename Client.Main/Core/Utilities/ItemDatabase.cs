@@ -269,7 +269,7 @@ namespace Client.Main.Core.Utilities
         {
             if (itemData.IsEmpty) return null;
 
-            if (ItemDataParser.TryParseExtendedItemData(itemData, out var ext) && ext.Length <= itemData.Length)
+            if (ItemDataParser.TryParseExactExtendedItemData(itemData, out var ext))
             {
                 var def = GetItemDefinition(ext.Group, ext.Number);
                 if (def != null)
@@ -288,7 +288,7 @@ namespace Client.Main.Core.Utilities
         {
             if (itemData.IsEmpty) return 0;
 
-            if (ItemDataParser.TryParseExtendedItemData(itemData, out var ext) && ext.Length <= itemData.Length)
+            if (ItemDataParser.TryParseExactExtendedItemData(itemData, out var ext))
             {
                 return ext.Group;
             }
@@ -343,7 +343,7 @@ namespace Client.Main.Core.Utilities
             var d = new ItemDetails();
             if (itemData.IsEmpty || itemData.Length < 3) return d;
 
-            if (ItemDataParser.TryParseExtendedItemData(itemData, out var ext) && ext.Length <= itemData.Length)
+            if (ItemDataParser.TryParseExactExtendedItemData(itemData, out var ext))
             {
                 d.Level = ext.Level;
                 d.HasSkill = ext.HasSkill;

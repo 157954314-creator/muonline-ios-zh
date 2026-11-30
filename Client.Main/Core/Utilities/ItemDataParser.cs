@@ -255,9 +255,55 @@ namespace Client.Main.Core.Utilities
             return true;
         }
 
+        /// <summary>
+        /// Parses extended item data only when the decoded extended item consumes the entire buffer.
+        /// Prevents fixed-length classic 12-byte items (e.g. Apple/Small Axe/Short Bow whose bytes 0,1,4 are 0)
+        /// or oversized uninitialized buffers from being mis-decoded as a 5-byte Kris (Group=0, Number=0).
+        /// </summary>
+        public static bool TryParseExactExtendedItemData(ReadOnlySpan<byte> data, out ExtendedItemData item)
+        {
+            if (TryParseExtendedItemData(data, out item) && item.Length == data.Length)
+            {
+                return true;
+            }
+
+            item = default;
+            return false;
+        }
+
+        /// <summary>
+        /// Validates that a standalone item byte buffer represents a well-formed extended or classic item payload
+        /// rather than an empty, truncated, or uninitialized/all-zero server buffer.
+        /// </summary>
+        public static bool IsValidItemData(ReadOnlySpan<byte> data, bool allowAllZeroFiveByte = false)
+        {
+            if (data.Length < ExtendedItemMinLength)
+            {
+                return false;
+            }
+
+            bool hasNonZero = false;
+            for (int i = 0; i < data.Length; i++)
+            {
+                if (data[i] != 0)
+                {
+                    hasNonZero = true;
+                    break;
+                }
+            }
+
+            if (TryParseExactExtendedItemData(data, out _))
+            {
+                return hasNonZero || (allowAllZeroFiveByte && data.Length == ExtendedItemMinLength);
+            }
+
+            // Classic fixed-length formats: 0.75 (7 bytes), 0.97 (11 bytes), Season 6 GMO (12 bytes).
+            return hasNonZero && (data.Length == 12 || data.Length == 11 || data.Length == 7);
+        }
+
         public static bool TryGetDurability(ReadOnlySpan<byte> data, out byte durability)
         {
-            if (TryParseExtendedItemData(data, out var ext) && ext.Length <= data.Length)
+            if (TryParseExactExtendedItemData(data, out var ext))
             {
                 durability = ext.Durability;
                 return true;
@@ -275,7 +321,7 @@ namespace Client.Main.Core.Utilities
 
         public static bool TrySetDurability(Span<byte> data, byte durability)
         {
-            if (TryParseExtendedItemData(data, out var ext) && ext.Length <= data.Length)
+            if (TryParseExactExtendedItemData(data, out _))
             {
                 if (data.Length > 3)
                 {
@@ -294,7 +340,7 @@ namespace Client.Main.Core.Utilities
 
         public static bool TryGetExcellentFlags(ReadOnlySpan<byte> data, out byte flags)
         {
-            if (TryParseExtendedItemData(data, out var ext) && ext.Length <= data.Length)
+            if (TryParseExactExtendedItemData(data, out var ext))
             {
                 flags = ext.ExcellentFlags;
                 return true;
@@ -315,7 +361,7 @@ namespace Client.Main.Core.Utilities
             group = 0;
             number = 0;
 
-            if (TryParseExtendedItemData(data, out var ext) && ext.Length <= data.Length)
+            if (TryParseExactExtendedItemData(data, out var ext))
             {
                 group = ext.Group;
                 number = ext.Number;

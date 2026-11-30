@@ -94,7 +94,7 @@ public sealed partial class SourceItemTooltip
         ip.HasSkill = d.HasSkill;
         ip.OptionLevel = d.OptionLevel;
         var raw = item.RawData ?? Array.Empty<byte>();
-        if (ItemDataParser.TryParseExtendedItemData(raw, out var ext) && ext.Length <= raw.Length)
+        if (ItemDataParser.TryParseExactExtendedItemData(raw, out var ext))
         {
             ip.OptionType = ext.OptionType;
             ip.ExcellentFlags = ext.ExcellentFlags;

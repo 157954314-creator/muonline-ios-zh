@@ -491,6 +491,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 byte slot = bought.InventorySlot;
                 var data = bought.ItemData.ToArray();
 
+                if (slot == 0xFF || !ItemDataParser.IsValidItemData(data))
+                {
+                    _logger.LogWarning("ItemBought (0x32) had invalid slot ({Slot}) or item payload ({Hex}). Ignoring.", slot, Convert.ToHexString(data));
+                    return Task.CompletedTask;
+                }
+
                 _characterState.AddOrUpdateInventoryItem(slot, data);
                 _logger.LogInformation("Item bought to inventory slot {Slot}: {Name}", slot, ItemDatabase.GetItemName(data) ?? "Item");
             }

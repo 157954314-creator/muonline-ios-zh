@@ -247,12 +247,19 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                     ReadOnlySpan<byte> itemDataSpan = packet.Span.Slice(itemDataOffset);
                     int itemLen;
-                    if (!ItemDataParser.TryGetExtendedItemLength(itemDataSpan, out itemLen) || itemDataOffset + itemLen > packet.Length)
+                    if (!ItemDataParser.TryGetExtendedItemLength(itemDataSpan, out itemLen) || itemDataOffset + itemLen != packet.Length)
                     {
                         itemLen = Math.Min(itemDataSpan.Length, 12);
                     }
 
                     var itemData = itemDataSpan.Slice(0, itemLen).ToArray();
+                    if (!ItemDataParser.IsValidItemData(itemData))
+                    {
+                        _logger.LogWarning("Item pick-up (slot {Slot}) had invalid/empty item payload ({Hex}). Ignoring to prevent ghost item.", targetSlot, Convert.ToHexString(itemData));
+                        _characterState.ClearPendingPickedItem();
+                        ResetPendingPickupObject();
+                        return Task.CompletedTask;
+                    }
                     _characterState.AddOrUpdateInventoryItem(targetSlot, itemData);
                     _characterState.ClearPendingPickedItem();
                     string itemName = ItemDatabase.GetItemName(itemData) ?? "Item";
@@ -407,7 +414,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     return Task.CompletedTask;
                 }
 
-                bool isFailed = span[0] == 0xC3 && span.Length >= 4 && span[3] == 0xFF;
+                bool isFailed = (span[0] == 0xC3 || span[0] == 0xC1) && span.Length >= 4 && span[3] == 0xFF;
                 if (isFailed)
                 {
                     if (_characterState.TryFinishPlayerShopMove(null, out byte failedShopFrom))
@@ -419,12 +426,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     }
                     var failed = new ItemMoveRequestFailed(packet);
                     var itemData = failed.ItemData.ToArray();
-                    bool hasValidItemData = itemData.Length >= 7 && Array.Exists(itemData, b => b != 0);
+                    bool hasValidItemData = ItemDataParser.IsValidItemData(itemData, allowAllZeroFiveByte: false);
                     // First, try restore inventory<->inventory failed move
                     if (_characterState.TryConsumePendingInventoryMove(out var fromSlot, out _))
                     {
-                        // Restore the item at original location only when server supplied non-empty item bytes
-                        if (hasValidItemData)
+                        // Never conjure a phantom item into an empty slot from a failed-move packet (e.g. OpenMU
+                        // ItemMoveFailedAsync(null) leaves PipeWriter bytes uninitialized). Only refresh an existing slot.
+                        if (hasValidItemData && _characterState.HasInventoryItem(fromSlot))
                         {
                             _characterState.AddOrUpdateInventoryItem(fromSlot, itemData);
                         }
@@ -442,10 +450,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     else if (_characterState.TryConsumePendingVaultMove(out var vFrom, out var vTo))
                     {
                         // If the move originated from vault -> inventory, vFrom represents the vault slot and vTo == 0xFF
-                        // Restore the item back into the vault at its original slot.
-                        _characterState.AddOrUpdateVaultItem(vFrom, itemData);
+                        // Restore the item back into the vault only if server supplied valid data for an existing slot.
+                        if (hasValidItemData && _characterState.HasVaultItem(vFrom))
+                        {
+                            _characterState.AddOrUpdateVaultItem(vFrom, itemData);
+                        }
                         _characterState.RaiseVaultItemsChanged();
-                        _logger.LogWarning("Storage move failed. Restored vault item at slot {From}", vFrom);
+                        _logger.LogWarning("Storage move failed. Restored vault item at slot {From} (validData={Valid})", vFrom, hasValidItemData);
 
                         // As a best-effort, also refresh inventory UI so any temporary visuals get reset.
                         MuGame.ScheduleOnMainThread(() =>
@@ -458,9 +469,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     // Chaos machine storage move failed
                     else if (_characterState.TryConsumePendingChaosMachineMove(out var cFrom, out var cTo))
                     {
-                        _characterState.AddOrUpdateChaosMachineItem(cFrom, itemData);
+                        if (hasValidItemData && _characterState.HasChaosMachineItem(cFrom))
+                        {
+                            _characterState.AddOrUpdateChaosMachineItem(cFrom, itemData);
+                        }
                         _characterState.RaiseChaosMachineItemsChanged();
-                        _logger.LogWarning("Chaos machine move failed. Restored item at slot {From}", cFrom);
+                        _logger.LogWarning("Chaos machine move failed. Restored item at slot {From} (validData={Valid})", cFrom, hasValidItemData);
 
                         MuGame.ScheduleOnMainThread(() =>
                         {
@@ -485,6 +499,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     var targetStore = moved.TargetStorageType;
                     byte toSlot = moved.TargetSlot;
                     var itemData = moved.ItemData.ToArray();
+
+                    if (!ItemDataParser.IsValidItemData(itemData, allowAllZeroFiveByte: true))
+                    {
+                        _logger.LogWarning("ItemMoved (0x24) for store {Store} slot {Slot} contained invalid item data ({Hex}). Ignoring.", targetStore, toSlot, Convert.ToHexString(itemData));
+                        _characterState.ClearPendingInventoryMove();
+                        _characterState.RaiseInventoryChanged();
+                        return Task.CompletedTask;
+                    }
 
                     if (_characterState.IsPlayerShopMovePending &&
                         (targetStore == ItemStorageKind.Inventory || targetStore == ItemStorageKind.PlayerShop) &&
@@ -707,12 +729,17 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                     ReadOnlySpan<byte> itemSpan = packet.Span.Slice(itemDataOffset);
                     int itemLen;
-                    if (!ItemDataParser.TryGetExtendedItemLength(itemSpan, out itemLen) || itemDataOffset + itemLen > packet.Length)
+                    if (!ItemDataParser.TryGetExtendedItemLength(itemSpan, out itemLen) || itemDataOffset + itemLen != packet.Length)
                     {
                         itemLen = Math.Min(itemSpan.Length, 12);
                     }
 
                     var data = itemSpan.Slice(0, itemLen).ToArray();
+                    if (!ItemDataParser.IsValidItemData(data))
+                    {
+                        _logger.LogWarning("InventoryItemUpgraded (slot {Slot}) contained invalid item payload ({Hex}). Ignoring.", slot, Convert.ToHexString(data));
+                        return Task.CompletedTask;
+                    }
                     _characterState.AddOrUpdateInventoryItem(slot, data);
                     string itemName = ItemDatabase.GetItemName(data) ?? "Unknown Item";
                     _logger.LogInformation("Item upgraded in slot {Slot}: {ItemName}", slot, itemName);

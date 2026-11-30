@@ -1951,6 +1951,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _logger.LogDebug("Received ItemsDropped (S6+): {Count} items.", itemCount);
 
                 int offset = PrefixSize;
+                bool fixedClassicLength = !_useExtendedCharacterScopeFormat
+                                          && itemCount > 0
+                                          && (packet.Length - PrefixSize) == itemCount * (4 + 12);
                 for (int i = 0; i < itemCount; i++)
                 {
                     if (offset + 4 > packet.Length)
@@ -1973,7 +1976,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     }
 
                     ReadOnlySpan<byte> itemSpan = packet.Span.Slice(itemDataOffset);
-                    if (!ItemDataParser.TryGetExtendedItemLength(itemSpan, out int itemLen) || itemDataOffset + itemLen > packet.Length)
+                    int itemLen;
+                    if (fixedClassicLength)
+                    {
+                        itemLen = Math.Min(itemSpan.Length, 12);
+                    }
+                    else if (!ItemDataParser.TryGetExtendedItemLength(itemSpan, out itemLen) || itemDataOffset + itemLen > packet.Length)
                     {
                         itemLen = Math.Min(itemSpan.Length, 12);
                     }

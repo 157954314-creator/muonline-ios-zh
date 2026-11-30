@@ -869,6 +869,8 @@ namespace Client.Main.Core.Client
             _logger.LogTrace("VaultItemsChanged raised after ClearVaultItems.");
         }
 
+        public bool HasVaultItem(byte slot) => _vaultItems.ContainsKey(slot);
+
         public void AddOrUpdateVaultItem(byte slot, byte[] itemData)
         {
             _vaultItems[slot] = itemData;
@@ -899,6 +901,8 @@ namespace Client.Main.Core.Client
             ChaosMachineItemsChanged?.Invoke();
             _logger.LogTrace("ChaosMachineItemsChanged raised after ClearChaosMachineItems.");
         }
+
+        public bool HasChaosMachineItem(byte slot) => _chaosMachineItems.ContainsKey(slot);
 
         public void AddOrUpdateChaosMachineItem(byte slot, byte[] itemData)
         {
@@ -2195,7 +2199,7 @@ namespace Client.Main.Core.Client
 
             var details = new StringBuilder();
 
-            if (ItemDataParser.TryParseExtendedItemData(itemData, out var ext) && ext.Length <= dataLength)
+            if (ItemDataParser.TryParseExactExtendedItemData(itemData, out var ext))
             {
                 if (ext.Level > 0) details.Append($" +{ext.Level}");
                 if (ext.HasSkill) details.Append(" +Skill");
