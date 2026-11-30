@@ -854,7 +854,7 @@ namespace Client.Main.Controls
             // 2. On Android, warm at most ONE representative per remaining unique BMD model across
             // the map so all shared GPU textures are uploaded once, without looping over 1000+
             // duplicate trees/walls (previously ~300 frames = 5-10s per warp).
-            var allObjects = Objects.GetSnapshotArray();
+            IReadOnlyList<WorldObject> allObjects = Objects.GetSnapshotArray();
             for (int i = 0; i < allObjects.Count; i++)
             {
                 if (allObjects[i] is not ModelObject model ||
