@@ -22,6 +22,7 @@ namespace Client.Main.Controls.UI.Game.Map
         private Point _lastVirtualSize = Point.Zero;
         private SpriteFont? _font;
         private string _mapName = string.Empty;
+        private Rectangle _warpBadgeRect;
 
         private float _mapScale = 0.55f;
         private float _coordsScale = 0.48f;
@@ -34,13 +35,14 @@ namespace Client.Main.Controls.UI.Game.Map
         private const int PadY = 5;
 
         private bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         public CurrentLocationControl(CharacterState characterState)
         {
             _characterState = characterState;
 
             AutoViewSize = false;
-            Interactive = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            Interactive = true;
             BackgroundColor = Color.Transparent;
             BorderColor = Color.Transparent;
             BorderThickness = 0;
@@ -81,7 +83,10 @@ namespace Client.Main.Controls.UI.Game.Map
             {
                 var mouse = MuGame.Instance.UiMouseState;
                 var prev = MuGame.Instance.PrevUiMouseState;
-                if (IsMouseOver && DisplayRectangle.Contains(mouse.Position) &&
+                bool hitTarget = IsMobile
+                    ? DisplayRectangle.Contains(mouse.Position)
+                    : (_warpBadgeRect.Width > 0 && _warpBadgeRect.Contains(mouse.Position));
+                if (IsMouseOver && hitTarget &&
                     mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed &&
                     prev.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released)
                 {
@@ -151,8 +156,15 @@ namespace Client.Main.Controls.UI.Game.Map
             X = ScaleValue(IsSeason6 ? 16 : BaseX, scale);
             Y = ScaleValue(IsSeason6 ? 16 : BaseY, scale);
 
-            int width = ScaleValue(IsSeason6 ? 320 : BaseWidth, scale);
-            int height = ScaleValue(IsSeason6 ? 32 : BaseHeight, scale);
+            int baseW = IsSeason6 ? 320 : BaseWidth;
+            int baseH = IsSeason6 ? 32 : BaseHeight;
+            if (IsMobile)
+            {
+                baseW += 54;
+                baseH = Math.Max(baseH, 34);
+            }
+            int width = ScaleValue(baseW, scale);
+            int height = ScaleValue(baseH, scale);
             ControlSize = new Point(width, height);
             ViewSize = ControlSize;
 
@@ -193,11 +205,43 @@ namespace Client.Main.Controls.UI.Game.Map
             float wScale = Math.Max(0.82f, ViewSize.X / (float)BaseWidth);
             int padX = ScaleValue(PadX, wScale);
 
-            bool showWarpTag = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
-            string warpPrefix = showWarpTag ? (Localization.Loc.IsChinese ? "[传送] " : "[WARP] ") : string.Empty;
-            string coords = $"{warpPrefix}X:{_characterState.PositionX}  Y:{_characterState.PositionY}";
+            // Draw prominent golden "传送" pill badge on the right side of the location bar on mobile
+            int rightContentEdge = rect.Right - padX;
+            if (IsMobile)
+            {
+                string badgeText = Localization.Loc.IsChinese ? "传送" : "Warp";
+                float badgeScale = Math.Max(_coordsScale, 0.80f);
+                Vector2 badgeTextSize = _font!.MeasureString(badgeText) * badgeScale;
+                int badgeW = Math.Max(46, (int)MathF.Ceiling(badgeTextSize.X) + 16);
+                int badgeH = Math.Max(20, rect.Height - 8);
+                _warpBadgeRect = new Rectangle(
+                    rect.Right - badgeW - 5,
+                    rect.Y + (rect.Height - badgeH) / 2,
+                    badgeW,
+                    badgeH);
+
+                UiDrawHelper.DrawVerticalGradient(spriteBatch, _warpBadgeRect,
+                    new Color(204, 142, 34, 240) * Alpha,
+                    new Color(128, 76, 14, 240) * Alpha);
+                UiDrawHelper.DrawBorder(spriteBatch, _warpBadgeRect, new Color(255, 220, 108) * Alpha, 1);
+
+                float bx = _warpBadgeRect.X + (_warpBadgeRect.Width - badgeTextSize.X) * 0.5f;
+                float by = _warpBadgeRect.Y + (_warpBadgeRect.Height - badgeTextSize.Y) * 0.5f;
+                spriteBatch.DrawString(_font, badgeText, new Vector2(bx + 1f, by + 1f),
+                    new Color(24, 12, 4, 220) * Alpha, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
+                spriteBatch.DrawString(_font, badgeText, new Vector2(bx, by),
+                    Color.White * Alpha, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
+
+                rightContentEdge = _warpBadgeRect.X - 8;
+            }
+            else
+            {
+                _warpBadgeRect = Rectangle.Empty;
+            }
+
+            string coords = $"X:{_characterState.PositionX}  Y:{_characterState.PositionY}";
             Vector2 coordsSize = _font!.MeasureString(coords) * _coordsScale;
-            float coordsX = rect.Right - padX - coordsSize.X;
+            float coordsX = rightContentEdge - coordsSize.X;
             float coordsY = rect.Y + (rect.Height - coordsSize.Y) / 2f;
 
             spriteBatch.DrawString(_font, coords, new Vector2(coordsX + 1, coordsY + 1),

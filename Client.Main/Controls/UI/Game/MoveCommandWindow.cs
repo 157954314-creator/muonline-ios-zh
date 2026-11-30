@@ -45,20 +45,33 @@ namespace Client.Main.Controls.UI.Game
 
         // Modern theme: ornate window drawn immediate-mode (no child controls), layout relative to the window.
         private const int ORNATE_WIDTH = 360;
-        private const int ORNATE_HEIGHT = 480;
+        private const int ORNATE_HEIGHT = 520;
         private const int ORNATE_PAD = 20;
         private const int ORNATE_HEADER_Y = 58;
         private const int ORNATE_LIST_Y = 82;
-        private const int ORNATE_ROW_HEIGHT = 24;
+        private const int ORNATE_ROW_HEIGHT = 28;
+        private const int ORNATE_PAGER_HEIGHT = 30;
         private const int ORNATE_FOOTER_HEIGHT = 30;
-        private const int ORNATE_SCROLL_WIDTH = 6;
+        private const int ORNATE_SCROLL_WIDTH = 12;
+        private const int ORNATE_SCROLL_HIT_WIDTH = 28;
         private const int ORNATE_LEVEL_COLUMN = 64;
         private const int ORNATE_ZEN_COLUMN = 84;
+        private const int DRAG_THRESHOLD_PX = 10;
 
         private static bool IsModern => UiThemeManager.CurrentId == UiThemeId.Modern;
         private bool? _appliedModern;
         private bool _ornateCloseHovered;
+        private bool _ornatePrevHovered;
+        private bool _ornateNextHovered;
         private int _ornateHoveredRow = -1;
+
+        // Touch / mouse drag-to-scroll state (shared cleanly across Modern & Classic themes)
+        private bool _isDraggingList;
+        private bool _isDraggingScrollbar;
+        private bool _dragMoved;
+        private int _dragStartY;
+        private int _dragStartOffset;
+        private int _classicPressedRow = -1;
 
 
         private LabelControl _titleLabel;
@@ -70,6 +83,8 @@ namespace Client.Main.Controls.UI.Game
 
         private ScrollBarControl _scrollBar;
         private ButtonControl _closeButton;
+        private ButtonControl _classicPrevButton;
+        private ButtonControl _classicNextButton;
 
         private List<MoveCommandInfo> _availableMapsFullList;
         private List<MoveCommandInfo> _currentlyDisplayableMaps;
@@ -141,13 +156,33 @@ namespace Client.Main.Controls.UI.Game
             _scrollBar.ValueChanged += (s, e) => OnScrollChanged();
             Controls.Add(_scrollBar);
 
+            int btnY = ControlSize.Y - PADDING_BOTTOM - (ITEM_HEIGHT + 6);
+            int btnH = ITEM_HEIGHT + 6;
+            _classicPrevButton = new ButtonControl
+            {
+                Text = Localization.Loc.IsChinese ? "< 上页" : "< Prev",
+                X = 14,
+                Y = btnY,
+                ViewSize = new Point(66, btnH),
+                ControlSize = new Point(66, btnH),
+                FontSize = 9.5f,
+                TextColor = Color.Gold,
+                BackgroundColor = new Color(0.14f, 0.12f, 0.18f, 0.9f),
+                HoverBackgroundColor = new Color(0.24f, 0.20f, 0.30f, 0.95f),
+                PressedBackgroundColor = new Color(0.08f, 0.07f, 0.12f, 0.95f),
+                BorderColor = new Color(165, 130, 62),
+                BorderThickness = 1,
+            };
+            _classicPrevButton.Click += (s, e) => ScrollClassicBy(-Math.Max(1, _maxVisibleItems - 2));
+            Controls.Add(_classicPrevButton);
+
             _closeButton = new ButtonControl
             {
                 Text = "关闭",
                 X = (ControlSize.X - 60) / 2,
-                Y = ControlSize.Y - PADDING_BOTTOM - (ITEM_HEIGHT + 2), // Na samym dole
-                ViewSize = new Point(60, ITEM_HEIGHT + 2),
-                ControlSize = new Point(60, ITEM_HEIGHT + 2),
+                Y = btnY,
+                ViewSize = new Point(60, btnH),
+                ControlSize = new Point(60, btnH),
                 FontSize = 9.5f,
                 TextColor = Color.WhiteSmoke,
                 BackgroundColor = new Color(0.1f, 0.1f, 0.2f, 0.8f), // Ciemne tło
@@ -158,6 +193,24 @@ namespace Client.Main.Controls.UI.Game
             };
             _closeButton.Click += (s, e) => ToggleVisibility();
             Controls.Add(_closeButton);
+
+            _classicNextButton = new ButtonControl
+            {
+                Text = Localization.Loc.IsChinese ? "下页 >" : "Next >",
+                X = ControlSize.X - 66 - 14,
+                Y = btnY,
+                ViewSize = new Point(66, btnH),
+                ControlSize = new Point(66, btnH),
+                FontSize = 9.5f,
+                TextColor = Color.Gold,
+                BackgroundColor = new Color(0.14f, 0.12f, 0.18f, 0.9f),
+                HoverBackgroundColor = new Color(0.24f, 0.20f, 0.30f, 0.95f),
+                PressedBackgroundColor = new Color(0.08f, 0.07f, 0.12f, 0.95f),
+                BorderColor = new Color(165, 130, 62),
+                BorderThickness = 1,
+            };
+            _classicNextButton.Click += (s, e) => ScrollClassicBy(Math.Max(1, _maxVisibleItems - 2));
+            Controls.Add(_classicNextButton);
 
             await base.Load();
             ApplyTheme();
@@ -175,16 +228,31 @@ namespace Client.Main.Controls.UI.Game
             _appliedModern = modern;
             ControlSize = modern ? new Point(ORNATE_WIDTH, ORNATE_HEIGHT) : new Point(WINDOW_TARGET_WIDTH, WINDOW_TARGET_HEIGHT);
             ViewSize = ControlSize;
-            Y = modern ? 80 : WINDOW_Y_OFFSET_FROM_TOP; // below the location box, room for the title plaque
+            Y = modern ? 60 : WINDOW_Y_OFFSET_FROM_TOP; // below the location box, clear of bottom HUD on mobile
             BackgroundColor = modern ? Color.Transparent : new Color(15, 15, 25, 220);
             if (_titleLabel != null) _titleLabel.Visible = !modern;
             if (_closeButton != null) _closeButton.Visible = !modern;
+            if (_classicPrevButton != null) _classicPrevButton.Visible = !modern;
+            if (_classicNextButton != null) _classicNextButton.Visible = !modern;
             if (modern && _scrollBar != null) _scrollBar.Visible = false;
             _maxVisibleItems = modern
-                ? Math.Max(1, (ORNATE_HEIGHT - ORNATE_LIST_Y - ORNATE_FOOTER_HEIGHT - 34) / ORNATE_ROW_HEIGHT)
+                ? Math.Max(1, (ORNATE_HEIGHT - ORNATE_LIST_Y - ORNATE_PAGER_HEIGHT - ORNATE_FOOTER_HEIGHT - 66) / ORNATE_ROW_HEIGHT)
                 : Math.Max(1, (WINDOW_TARGET_HEIGHT - (PADDING_TITLE_TOP + (TITLE_AREA_HEIGHT - PADDING_TITLE_TOP) + PADDING_LIST_TOP_FROM_TITLE)
                     - CLOSE_BUTTON_AREA_HEIGHT - PADDING_BOTTOM) / ITEM_HEIGHT);
             _currentScrollOffset = 0;
+        }
+
+        private void ScrollClassicBy(int delta)
+        {
+            int max = Math.Max(0, _currentlyDisplayableMaps.Count - _maxVisibleItems);
+            int target = Math.Clamp(_currentScrollOffset + delta, 0, max);
+            if (_scrollBar != null && _scrollBar.Visible)
+                _scrollBar.Value = target;
+            else if (_currentScrollOffset != target)
+            {
+                _currentScrollOffset = target;
+                RefreshMapListUI();
+            }
         }
 
         private void LoadMapData()
@@ -392,6 +460,10 @@ namespace Client.Main.Controls.UI.Game
         public void ToggleVisibility()
         {
             Visible = !Visible;
+            _isDraggingList = false;
+            _isDraggingScrollbar = false;
+            _dragMoved = false;
+            _classicPressedRow = -1;
             if (Visible)
             {
                 _logger.LogDebug("MoveCommandWindow toggled ON. Refreshing map data.");
@@ -449,17 +521,80 @@ namespace Client.Main.Controls.UI.Game
             int oldHoveredMapIndex = _hoveredMapIndex;
             _hoveredMapIndex = -1;
 
+            var prevMouse = MuGame.Instance.PrevUiMouseState;
+            bool leftDown = mouse.LeftButton == ButtonState.Pressed;
+            bool leftJustPressed = leftDown && prevMouse.LeftButton == ButtonState.Released;
+            bool leftJustReleased = !leftDown && prevMouse.LeftButton == ButtonState.Pressed;
+
+            int listAreaY = PADDING_TOP_CONTENT;
+            int listAreaH = _maxVisibleItems * ITEM_HEIGHT;
+            var classicListBounds = new Rectangle(
+                DisplayPosition.X + PADDING_LEFT,
+                DisplayPosition.Y + listAreaY,
+                ControlSize.X - PADDING_LEFT - PADDING_RIGHT - (_scrollBar.Visible ? SCROLLBAR_THUMB_WIDTH + PADDING_SCROLLBAR_RIGHT : 0),
+                listAreaH);
+
+            if (leftJustPressed && classicListBounds.Contains(mouse.Position))
+            {
+                _isDraggingList = true;
+                _dragMoved = false;
+                _dragStartY = mouse.Position.Y;
+                _dragStartOffset = _currentScrollOffset;
+                _classicPressedRow = -1;
+                for (int i = 0; i < _mapClickAreas.Count; i++)
+                {
+                    if (_mapClickAreas[i].Contains(mouse.Position))
+                    {
+                        _classicPressedRow = i;
+                        break;
+                    }
+                }
+                Scene?.SetMouseInputConsumed();
+            }
+            else if (_isDraggingList && leftDown)
+            {
+                int dy = _dragStartY - mouse.Position.Y;
+                if (Math.Abs(dy) >= DRAG_THRESHOLD_PX)
+                    _dragMoved = true;
+
+                if (_dragMoved)
+                {
+                    int maxScroll = Math.Max(0, _currentlyDisplayableMaps.Count - _maxVisibleItems);
+                    int target = Math.Clamp(_dragStartOffset + (int)MathF.Round(dy / (float)ITEM_HEIGHT), 0, maxScroll);
+                    if (target != _currentScrollOffset)
+                    {
+                        if (_scrollBar != null && _scrollBar.Visible)
+                            _scrollBar.Value = target;
+                        else
+                        {
+                            _currentScrollOffset = target;
+                            RefreshMapListUI();
+                        }
+                    }
+                }
+                Scene?.SetMouseInputConsumed();
+            }
+            else if (_isDraggingList && leftJustReleased)
+            {
+                bool wasDrag = _dragMoved;
+                int pressedRow = _classicPressedRow;
+                _isDraggingList = false;
+                _dragMoved = false;
+                _classicPressedRow = -1;
+                Scene?.SetMouseInputConsumed();
+
+                if (!wasDrag && pressedRow >= 0 && pressedRow < _mapClickAreas.Count && _mapClickAreas[pressedRow].Contains(mouse.Position))
+                {
+                    OnMapClicked(pressedRow);
+                    return;
+                }
+            }
+
             for (int i = 0; i < _mapClickAreas.Count; i++)
             {
                 if (_mapClickAreas[i].Contains(mouse.Position))
                 {
                     _hoveredMapIndex = _currentScrollOffset + i;
-                    if (mouse.LeftButton == ButtonState.Pressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released)
-                    {
-                        OnMapClicked(i);
-                        if (Scene is BaseScene baseScene) baseScene.SetMouseInputConsumed(); // signal consumption
-                        return;
-                    }
                     break;
                 }
             }
@@ -561,7 +696,52 @@ namespace Client.Main.Controls.UI.Game
             {
                 Rectangle list = OrnateListRect;
                 bool scroll = _currentlyDisplayableMaps.Count > _maxVisibleItems;
-                return new Rectangle(list.X, list.Y, list.Width - (scroll ? ORNATE_SCROLL_WIDTH + 6 : 0), list.Height);
+                return new Rectangle(list.X, list.Y, list.Width - (scroll ? ORNATE_SCROLL_WIDTH + 10 : 0), list.Height);
+            }
+        }
+
+        private Rectangle OrnateScrollTrackRect
+        {
+            get
+            {
+                Rectangle list = OrnateListRect;
+                return new Rectangle(list.Right - ORNATE_SCROLL_WIDTH, list.Y, ORNATE_SCROLL_WIDTH, list.Height);
+            }
+        }
+
+        private Rectangle OrnateScrollHitRect
+        {
+            get
+            {
+                Rectangle list = OrnateListRect;
+                return new Rectangle(list.Right - ORNATE_SCROLL_HIT_WIDTH, list.Y - 4, ORNATE_SCROLL_HIT_WIDTH + 6, list.Height + 8);
+            }
+        }
+
+        private Rectangle OrnatePagerRect
+        {
+            get
+            {
+                Rectangle list = OrnateListRect;
+                return new Rectangle(list.X, list.Bottom + 10, list.Width, ORNATE_PAGER_HEIGHT);
+            }
+        }
+
+        private Rectangle OrnatePrevPageRect
+        {
+            get
+            {
+                Rectangle pager = OrnatePagerRect;
+                return new Rectangle(pager.X, pager.Y, 96, pager.Height);
+            }
+        }
+
+        private Rectangle OrnateNextPageRect
+        {
+            get
+            {
+                Rectangle pager = OrnatePagerRect;
+                return new Rectangle(pager.Right - 96, pager.Y, 96, pager.Height);
             }
         }
 
@@ -577,6 +757,22 @@ namespace Client.Main.Controls.UI.Game
             _currentScrollOffset = Math.Clamp(_currentScrollOffset + delta, 0, max);
         }
 
+        private void ScrollOrnateToTrackY(int pointerY)
+        {
+            int max = Math.Max(0, _currentlyDisplayableMaps.Count - _maxVisibleItems);
+            if (max <= 0)
+            {
+                _currentScrollOffset = 0;
+                return;
+            }
+
+            Rectangle track = OrnateScrollTrackRect;
+            float t = track.Height > 1
+                ? MathHelper.Clamp((pointerY - track.Y) / (float)track.Height, 0f, 1f)
+                : 0f;
+            _currentScrollOffset = Math.Clamp((int)MathF.Round(t * max), 0, max);
+        }
+
         private void UpdateOrnate(MouseState mouse, CharacterState playerState)
         {
             for (int i = 0; i < _currentlyDisplayableMaps.Count; i++)
@@ -588,13 +784,90 @@ namespace Client.Main.Controls.UI.Game
 
             OrnatePointer ornatePointer = OrnatePointer.Capture();
             Point pointer = PointerForHitTest(ornatePointer.Position);
+            bool hasScroll = _currentlyDisplayableMaps.Count > _maxVisibleItems;
+            int maxScroll = Math.Max(0, _currentlyDisplayableMaps.Count - _maxVisibleItems);
+
+            // 1. Handle active scrollbar drag or list swipe-drag
+            if (ornatePointer.Pressed)
+            {
+                if (hasScroll && OrnateScrollHitRect.Contains(pointer))
+                {
+                    _isDraggingScrollbar = true;
+                    _isDraggingList = false;
+                    _dragMoved = true;
+                    ScrollOrnateToTrackY(pointer.Y);
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+                else if (OrnateRowsRect.Contains(pointer))
+                {
+                    _isDraggingList = true;
+                    _isDraggingScrollbar = false;
+                    _dragMoved = false;
+                    _dragStartY = pointer.Y;
+                    _dragStartOffset = _currentScrollOffset;
+                    Scene?.SetMouseInputConsumed();
+                }
+            }
+            else if (ornatePointer.Down)
+            {
+                if (_isDraggingScrollbar)
+                {
+                    ScrollOrnateToTrackY(pointer.Y);
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+                else if (_isDraggingList)
+                {
+                    int dy = _dragStartY - pointer.Y;
+                    if (Math.Abs(dy) >= DRAG_THRESHOLD_PX)
+                        _dragMoved = true;
+
+                    if (_dragMoved && maxScroll > 0)
+                    {
+                        int deltaRows = (int)MathF.Round(dy / (float)ORNATE_ROW_HEIGHT);
+                        _currentScrollOffset = Math.Clamp(_dragStartOffset + deltaRows, 0, maxScroll);
+                    }
+                    Scene?.SetMouseInputConsumed();
+                }
+            }
+
             bool clicked = ornatePointer.Released;
+            if (clicked)
+            {
+                bool wasDragged = _dragMoved || _isDraggingScrollbar;
+                _isDraggingList = false;
+                _isDraggingScrollbar = false;
+                _dragMoved = false;
+                if (wasDragged)
+                {
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+            }
 
             _ornateCloseHovered = OrnateCloseRect.Contains(pointer);
             if (_ornateCloseHovered && clicked)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
                 ToggleVisibility();
+                Scene?.SetMouseInputConsumed();
+                return;
+            }
+
+            _ornatePrevHovered = hasScroll && OrnatePrevPageRect.Contains(pointer);
+            _ornateNextHovered = hasScroll && OrnateNextPageRect.Contains(pointer);
+            if (clicked && _ornatePrevHovered && _currentScrollOffset > 0)
+            {
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                ScrollOrnate(-Math.Max(1, _maxVisibleItems - 2));
+                Scene?.SetMouseInputConsumed();
+                return;
+            }
+            if (clicked && _ornateNextHovered && _currentScrollOffset < maxScroll)
+            {
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                ScrollOrnate(Math.Max(1, _maxVisibleItems - 2));
                 Scene?.SetMouseInputConsumed();
                 return;
             }
@@ -679,17 +952,66 @@ namespace Client.Main.Controls.UI.Game
 
             if (_currentlyDisplayableMaps.Count > _maxVisibleItems)
             {
-                var track = new Rectangle(list.Right - ORNATE_SCROLL_WIDTH, list.Y, ORNATE_SCROLL_WIDTH, list.Height);
+                Rectangle track = OrnateScrollTrackRect;
                 OrnateWidgets.Scrollbar(sb, track, _currentScrollOffset, _maxVisibleItems, _currentlyDisplayableMaps.Count, alpha);
+
+                // Touch-friendly page buttons + range indicator below the map list
+                int maxScroll = Math.Max(0, _currentlyDisplayableMaps.Count - _maxVisibleItems);
+                bool canPrev = _currentScrollOffset > 0;
+                bool canNext = _currentScrollOffset < maxScroll;
+                Rectangle prevRect = OrnatePrevPageRect;
+                Rectangle nextRect = OrnateNextPageRect;
+                Rectangle pager = OrnatePagerRect;
+
+                DrawOrnatePagerButton(sb, prevRect, Localization.Loc.IsChinese ? "< 上一页" : "< Prev", _ornatePrevHovered, !canPrev, alpha);
+                DrawOrnatePagerButton(sb, nextRect, Localization.Loc.IsChinese ? "下一页 >" : "Next >", _ornateNextHovered, !canNext, alpha);
+
+                int from = _currentScrollOffset + 1;
+                int to = Math.Min(_currentlyDisplayableMaps.Count, _currentScrollOffset + _maxVisibleItems);
+                string rangeText = $"{from}-{to} / {_currentlyDisplayableMaps.Count}";
+                OrnateDraw.TextCentered(sb, rangeText, pager, 11.5f, OrnateStyle.GoldDim, alpha, bold: true);
             }
 
             // Footer: the character's Zen.
             var zenField = OrnateAt(ORNATE_PAD, ORNATE_HEIGHT - ORNATE_PAD - ORNATE_FOOTER_HEIGHT, ORNATE_WIDTH - ORNATE_PAD * 2, ORNATE_FOOTER_HEIGHT);
-            OrnateDraw.Divider(sb, new Rectangle(frame.X + 40, zenField.Y - 18, frame.Width - 80, 14), alpha);
+            OrnateDraw.Divider(sb, new Rectangle(frame.X + 40, zenField.Y - 14, frame.Width - 80, 12), alpha);
             OrnateItemUi.ZenField(sb, zenField, state?.InventoryZen ?? 0, alpha, "金币");
 
             OrnateWidgets.CloseButton(sb, OrnateCloseRect, _ornateCloseHovered, alpha);
             OrnateDraw.TitlePlaque(sb, Localization.Loc.IsChinese ? "地图传送" : "Warp", frame.Center.X, frame.Y + 2, 40, alpha);
+        }
+
+        private static void DrawOrnatePagerButton(SpriteBatch sb, Rectangle rect, string label, bool hover, bool disabled, float alpha)
+        {
+            Texture2D pixel = GraphicsManager.Instance?.Pixel;
+            if (pixel != null)
+            {
+                Color top = disabled
+                    ? new Color(24, 22, 20, 170) * alpha
+                    : hover
+                        ? new Color(110, 78, 28, 235) * alpha
+                        : new Color(64, 46, 20, 225) * alpha;
+                Color bot = disabled
+                    ? new Color(14, 13, 12, 170) * alpha
+                    : hover
+                        ? new Color(72, 48, 16, 235) * alpha
+                        : new Color(36, 26, 12, 225) * alpha;
+                Color border = disabled
+                    ? new Color(70, 62, 50, 150) * alpha
+                    : hover
+                        ? new Color(255, 226, 124) * alpha
+                        : new Color(196, 154, 72) * alpha;
+
+                UiDrawHelper.DrawVerticalGradient(sb, rect, top, bot);
+                UiDrawHelper.DrawBorder(sb, rect, border, 1);
+            }
+
+            Color textColor = disabled
+                ? OrnateStyle.TextDisabled
+                : hover
+                    ? Color.White
+                    : OrnateStyle.Gold;
+            OrnateDraw.TextCentered(sb, label, rect, 12f, textColor, alpha, bold: !disabled);
         }
 
         public void ProcessKeyInput(Keys key, bool isRepeated)
