@@ -122,10 +122,26 @@ namespace Client.Main.Controls
                 return;
             }
 
-            // Clicking/tapping the ground while the NPC shop is open closes the shop (and paired inventory)
-            // cleanly instead of silently ignoring the click.
+            // Clicking/tapping the ground while the map warp window ("地图传送") is open closes it cleanly
+            // without walking the character on that same tap.
             bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
                                    MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
+            if (leftJustPressed &&
+                !Scene.IsMouseInputConsumedThisFrame &&
+                (Scene.MouseControl == this || Scene.MouseControl == World) &&
+                Scene is Client.Main.Scenes.GameScene warpGameScene &&
+                warpGameScene.MoveCommandWindow?.Visible == true)
+            {
+                warpGameScene.MoveCommandWindow.ToggleVisibility();
+                warpGameScene.SetMouseInputConsumed();
+                _suppressClickUntilRelease = true;
+                _cursorNextMoveTime = 250f;
+                base.Update(time);
+                return;
+            }
+
+            // Clicking/tapping the ground while the NPC shop is open closes the shop (and paired inventory)
+            // cleanly instead of silently ignoring the click.
             if (leftJustPressed &&
                 !Scene.IsMouseInputConsumedThisFrame &&
                 (Scene.MouseControl == this || Scene.MouseControl == World) &&
