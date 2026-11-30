@@ -50,21 +50,23 @@ namespace Client.Main.Controls.UI.Game.Inventory
         // WINDOW DIMENSIONS - REDESIGNED
         // ═══════════════════════════════════════════════════════════════
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
-        private static int WINDOW_WIDTH => IsSeason6 ? Hud.InventoryLayout.PanelW : 396;
-        private static int WINDOW_HEIGHT => IsSeason6 ? Hud.InventoryLayout.PanelH : 700;
+        private static int WINDOW_WIDTH => IsSeason6 ? Hud.InventoryLayout.PanelW : 720;
+        private static int WINDOW_HEIGHT => IsSeason6 ? Hud.InventoryLayout.PanelH : 496;
 
-        private static int HEADER_HEIGHT => IsSeason6 ? Hud.InventoryLayout.DragBarH : 52;
+        private static int HEADER_HEIGHT => IsSeason6 ? Hud.InventoryLayout.DragBarH : 50;
         private const int SECTION_SPACING = 16;
-        private const int PANEL_PADDING = 12;
-        private const int EQUIP_SECTION_HEIGHT = 270;
+        private const int PANEL_PADDING = 14;
+        private const int EQUIP_SECTION_HEIGHT = 366;
 
         // The window is drawn at this fraction of its layout. Layout, item rects and hit tests stay in layout units
         // around the window's top-left (LayoutRectangle, ToLayout); UiScaler.PushLocalScale shrinks the drawing.
         // Enlarged on mobile touch devices so equipment and inventory grid slots are comfortable to tap.
-        private static float WindowScale => IsMobileTouch ? 0.94f : 0.85f;
+        private static float WindowScale => IsMobileTouch ? 0.94f : 0.90f;
 
         public const int INVENTORY_SQUARE_WIDTH = 34;
         public const int INVENTORY_SQUARE_HEIGHT = 34;
+        private static int GridCellWidth => IsSeason6 ? INVENTORY_SQUARE_WIDTH : 42;
+        private static int GridCellHeight => IsSeason6 ? INVENTORY_SQUARE_HEIGHT : 42;
 
         public static int Columns => IsSeason6 ? Hud.InventoryLayout.GridCols : 8;
         public static int Rows => IsSeason6 ? Hud.InventoryLayout.GridRows : 8;
@@ -520,9 +522,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 Y = (Parent.DisplaySize.Y / 2) - (DisplaySize.Y / 2);
 
             if (Align.HasFlag(ControlAlign.Left))
-                X = padding;
+                X = Math.Max(padding, UiScaler.SafeInsetLeft + 8);
             else if (Align.HasFlag(ControlAlign.Right))
-                X = Parent.DisplaySize.X - DisplaySize.X - (IsMobileTouch ? 12 : padding);
+                X = Math.Max(8, Parent.DisplaySize.X - DisplaySize.X - (IsMobileTouch ? Math.Max(12, UiScaler.SafeInsetRight + 8) : padding));
             else if (Align.HasFlag(ControlAlign.HorizontalCenter))
                 X = (Parent.DisplaySize.X / 2) - (DisplaySize.X / 2);
         }
@@ -1044,47 +1046,35 @@ namespace Client.Main.Controls.UI.Game.Inventory
             // Header
             _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
 
-            // Equipment panel - centered, fixed height
-            int equipPanelWidth = WINDOW_WIDTH - PANEL_PADDING * 2;
-            int equipPanelTop = HEADER_HEIGHT + 8;
-            _paperdollPanelRect = new Rectangle(PANEL_PADDING, equipPanelTop, equipPanelWidth, EQUIP_SECTION_HEIGHT);
+            // Wide side-by-side layout: Equipment paperdoll on the left, enlarged 8x8 bag grid on the right.
+            const int equipPanelWidth = 336;
+            int contentTop = HEADER_HEIGHT + 8;
+            _paperdollPanelRect = new Rectangle(PANEL_PADDING, contentTop, equipPanelWidth, EQUIP_SECTION_HEIGHT);
 
-            // Grid section - positioned BELOW equipment with proper spacing
-            int gridTotalWidth = Columns * INVENTORY_SQUARE_WIDTH;
-            int gridTotalHeight = Rows * INVENTORY_SQUARE_HEIGHT;
-            int gridX = (WINDOW_WIDTH - gridTotalWidth) / 2;
-            int minGridY = _paperdollPanelRect.Bottom + 20; // room for the divider between the sections
-            int gridY = minGridY;
-
-            int footerHeight = 50;
-            int footerTop = WINDOW_HEIGHT - footerHeight - 10;
-
-            // Ensure grid section does not overlap footer
-            int availableBottom = footerTop - SECTION_SPACING;
-            int maxGridY = Math.Max(minGridY, availableBottom - gridTotalHeight - 8);
-            gridY = Math.Min(gridY, maxGridY);
-            if (gridY < minGridY)
-            {
-                gridY = minGridY;
-            }
+            int gridTotalWidth = Columns * GridCellWidth;
+            int gridTotalHeight = Rows * GridCellHeight;
+            int gridX = _paperdollPanelRect.Right + 18;
+            int gridY = contentTop + (EQUIP_SECTION_HEIGHT - gridTotalHeight) / 2;
 
             _gridRect = new Rectangle(gridX, gridY, gridTotalWidth, gridTotalHeight);
             _gridFrameRect = new Rectangle(gridX - 8, gridY - 8, gridTotalWidth + 16, gridTotalHeight + 16);
 
-            // Footer - at bottom
+            // Footer - full width along the bottom
+            int footerHeight = 48;
+            int footerTop = WINDOW_HEIGHT - footerHeight - 12;
             _footerRect = new Rectangle(PANEL_PADDING, footerTop,
                                          WINDOW_WIDTH - PANEL_PADDING * 2, footerHeight);
 
             // Zen display (coin drawn inside the field)
-            _zenFieldRect = new Rectangle(_footerRect.X, _footerRect.Y + 10, 112, 30);
+            _zenFieldRect = new Rectangle(_footerRect.X + 4, _footerRect.Y + 8, 176, 32);
             _zenIconRect = Rectangle.Empty;
 
             // Buttons: close in the header, sort + personal shop + repair in the footer
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 50, 14, 32, 32);
-            const int buttonWidth = 82, buttonHeight = 32;
-            _footerRightButtonRect = new Rectangle(_footerRect.Right - buttonWidth, _footerRect.Y + 9, buttonWidth, buttonHeight);
-            _footerLeftButtonRect = new Rectangle(_footerRightButtonRect.X - buttonWidth - 6, _footerRect.Y + 9, buttonWidth, buttonHeight);
-            _footerSortButtonRect = new Rectangle(_footerLeftButtonRect.X - buttonWidth - 6, _footerRect.Y + 9, buttonWidth, buttonHeight);
+            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 48, 12, 32, 32);
+            const int buttonWidth = 116, buttonHeight = 34;
+            _footerRightButtonRect = new Rectangle(_footerRect.Right - buttonWidth - 4, _footerRect.Y + 7, buttonWidth, buttonHeight);
+            _footerLeftButtonRect = new Rectangle(_footerRightButtonRect.X - buttonWidth - 10, _footerRect.Y + 7, buttonWidth, buttonHeight);
+            _footerSortButtonRect = new Rectangle(_footerLeftButtonRect.X - buttonWidth - 10, _footerRect.Y + 7, buttonWidth, buttonHeight);
 
             // Beam rect not used in new design
             _beamRect = Rectangle.Empty;
@@ -1117,28 +1107,45 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (!IsSeason6)
             {
-                int cell = INVENTORY_SQUARE_WIDTH;
-                int panelCenterX = WINDOW_WIDTH / 2;
-                int baseY = HEADER_HEIGHT + 20;
+                // Side-by-side paperdoll inside _paperdollPanelRect (X=14..350, Y=58..424, W=336, H=366).
+                const int equipCell = 37;
+                const int colW = equipCell * 2;   // 74
+                const int tallH = equipCell * 3;  // 111
+                const int rowGap = 10;
+                const int accSize = 34;
 
-                AddEquipSlot(8, new Rectangle(panelCenterX - cell * 4 - 24, baseY, cell * 2, cell * 2), "PET");
-                AddEquipSlot(0, new Rectangle(panelCenterX - cell * 4 - 24, baseY + cell * 2 + 8, cell * 2, cell * 3), "L.HAND");
-                AddEquipSlot(5, new Rectangle(panelCenterX - cell * 4 - 24, baseY + cell * 5 + 16, cell * 2, cell * 2), "GLOVES");
+                int panelLeft = PANEL_PADDING;
+                int panelTop = HEADER_HEIGHT + 8;
+                int totalEquipH = colW + rowGap + tallH + rowGap + colW; // 279
+                int baseY = panelTop + (EQUIP_SECTION_HEIGHT - totalEquipH) / 2;
 
-                int centerColX = panelCenterX - cell;
-                AddEquipSlot(2, new Rectangle(centerColX, baseY, cell * 2, cell * 2), "HELM");
-                AddEquipSlot(3, new Rectangle(centerColX, baseY + cell * 2 + 8, cell * 2, cell * 3), "ARMOR");
-                AddEquipSlot(4, new Rectangle(centerColX, baseY + cell * 5 + 16, cell * 2, cell * 2), "PANTS");
+                int leftColX = panelLeft + 10;         // 24..98
+                int leftAccX = leftColX + colW + 6;    // 104..138
+                int centerColX = leftAccX + accSize + 6; // 144..218
+                int rightAccX = centerColX + colW + 6; // 224..258
+                int rightColX = rightAccX + accSize + 6; // 264..338
 
-                int accessoryOffset = 6;
-                AddEquipSlot(9, new Rectangle(centerColX - cell - accessoryOffset, baseY + cell * 2 + 20, cell, cell), "PEND");
-                AddEquipSlot(10, new Rectangle(centerColX - cell - accessoryOffset, baseY + cell * 5 + 28, cell, cell), "RING");
-                AddEquipSlot(11, new Rectangle(centerColX + cell * 2 + accessoryOffset, baseY + cell * 5 + 28, cell, cell), "RING");
+                int row0Y = baseY;
+                int row1Y = baseY + colW + rowGap;
+                int row2Y = row1Y + tallH + rowGap;
 
-                int rightColX = panelCenterX + cell * 2 + 16;
-                AddEquipSlot(7, new Rectangle(rightColX - cell / 2, baseY - 4, cell * 3, cell * 2), "WINGS");
-                AddEquipSlot(1, new Rectangle(rightColX, baseY + cell * 2 + 8, cell * 2, cell * 3), "R.HAND");
-                AddEquipSlot(6, new Rectangle(rightColX, baseY + cell * 5 + 16, cell * 2, cell * 2), "BOOTS");
+                AddEquipSlot(8, new Rectangle(leftColX, row0Y, colW, colW), "PET");
+                AddEquipSlot(0, new Rectangle(leftColX, row1Y, colW, tallH), "L.HAND");
+                AddEquipSlot(5, new Rectangle(leftColX, row2Y, colW, colW), "GLOVES");
+
+                AddEquipSlot(2, new Rectangle(centerColX, row0Y, colW, colW), "HELM");
+                AddEquipSlot(3, new Rectangle(centerColX, row1Y, colW, tallH), "ARMOR");
+                AddEquipSlot(4, new Rectangle(centerColX, row2Y, colW, colW), "PANTS");
+
+                AddEquipSlot(9, new Rectangle(leftAccX, row1Y + 12, accSize, accSize), "PEND");
+                AddEquipSlot(10, new Rectangle(leftAccX, row2Y + (colW - accSize) / 2, accSize, accSize), "RING");
+                AddEquipSlot(11, new Rectangle(rightAccX, row2Y + (colW - accSize) / 2, accSize, accSize), "RING");
+
+                // Wings span cleanly across top-right (10px clear of HELM, right-aligned with R.HAND/BOOTS).
+                int wingsW = (rightColX + colW) - (centerColX + colW + 10); // 110
+                AddEquipSlot(7, new Rectangle(centerColX + colW + 10, row0Y, wingsW, colW), "WINGS");
+                AddEquipSlot(1, new Rectangle(rightColX, row1Y, colW, tallH), "R.HAND");
+                AddEquipSlot(6, new Rectangle(rightColX, row2Y, colW, colW), "BOOTS");
                 return;
             }
 
@@ -1488,10 +1495,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     _hoveredEquipSlot == layout.Slot, false, alpha);
             }
 
-            // Backpack: divider, then the slot grid (red rim while repair mode is on).
+            // Backpack: enlarged 8x8 slot grid on the right (red rim while repair mode is on) + footer divider.
             Rectangle grid = Translate(_gridRect);
-            OrnateDraw.Divider(spriteBatch, new Rectangle(frame.X + 40, paperdoll.Bottom + 3, frame.Width - 80, 14), alpha);
-            OrnateItemUi.Grid(spriteBatch, grid, Columns, Rows, INVENTORY_SQUARE_WIDTH, alpha);
+            OrnateItemUi.Grid(spriteBatch, grid, Columns, Rows, GridCellWidth, alpha);
+            OrnateDraw.Divider(spriteBatch, new Rectangle(frame.X + 32, paperdoll.Bottom + 4, frame.Width - 64, 12), alpha);
             if (_isRepairMode)
             {
                 Rectangle well = grid;
@@ -3785,10 +3792,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     continue;
 
                 Rectangle itemRect = new(
-                    gridTopLeft.X + item.GridPosition.X * INVENTORY_SQUARE_WIDTH,
-                    gridTopLeft.Y + item.GridPosition.Y * INVENTORY_SQUARE_HEIGHT,
-                    item.Definition.Width * INVENTORY_SQUARE_WIDTH,
-                    item.Definition.Height * INVENTORY_SQUARE_HEIGHT);
+                    gridTopLeft.X + item.GridPosition.X * GridCellWidth,
+                    gridTopLeft.Y + item.GridPosition.Y * GridCellHeight,
+                    item.Definition.Width * GridCellWidth,
+                    item.Definition.Height * GridCellHeight);
 
                 if (!IsSeason6)
                 {
@@ -3978,10 +3985,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     Color overlay = canPlace ? Color.GreenYellow * 0.5f : Color.Red * 0.6f;
 
                     Rectangle dropRect = new(
-                        gridRect.X + _hoveredSlot.X * INVENTORY_SQUARE_WIDTH,
-                        gridRect.Y + _hoveredSlot.Y * INVENTORY_SQUARE_HEIGHT,
-                        dragged.Definition.Width * INVENTORY_SQUARE_WIDTH,
-                        dragged.Definition.Height * INVENTORY_SQUARE_HEIGHT);
+                        gridRect.X + _hoveredSlot.X * GridCellWidth,
+                        gridRect.Y + _hoveredSlot.Y * GridCellHeight,
+                        dragged.Definition.Width * GridCellWidth,
+                        dragged.Definition.Height * GridCellHeight);
 
                     spriteBatch.Draw(pixel, dropRect, overlay);
                 }
@@ -3996,8 +4003,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     _gridRect,
                     _hoveredItem,
                     _hoveredSlot,
-                    INVENTORY_SQUARE_WIDTH,
-                    INVENTORY_SQUARE_HEIGHT,
+                    GridCellWidth,
+                    GridCellHeight,
                     Theme.SlotHover,
                     Theme.Secondary,
                     Alpha);
@@ -4430,10 +4437,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 Point gridTopLeft = Translate(_gridRect).Location;
                 hoveredItemRect = new Rectangle(
-                    gridTopLeft.X + _hoveredItem.GridPosition.X * INVENTORY_SQUARE_WIDTH,
-                    gridTopLeft.Y + _hoveredItem.GridPosition.Y * INVENTORY_SQUARE_HEIGHT,
-                    _hoveredItem.Definition.Width * INVENTORY_SQUARE_WIDTH,
-                    _hoveredItem.Definition.Height * INVENTORY_SQUARE_HEIGHT);
+                    gridTopLeft.X + _hoveredItem.GridPosition.X * GridCellWidth,
+                    gridTopLeft.Y + _hoveredItem.GridPosition.Y * GridCellHeight,
+                    _hoveredItem.Definition.Width * GridCellWidth,
+                    _hoveredItem.Definition.Height * GridCellHeight);
             }
 
             // The tooltip is drawn at full size outside the scaled window.
@@ -4601,7 +4608,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private Point GetSlotAtScreenPosition(Point screenPos)
         {
-            return ItemGridRenderHelper.GetSlotAtScreenPosition(LayoutRectangle, _gridRect, Columns, Rows, INVENTORY_SQUARE_WIDTH, INVENTORY_SQUARE_HEIGHT, screenPos);
+            return ItemGridRenderHelper.GetSlotAtScreenPosition(LayoutRectangle, _gridRect, Columns, Rows, GridCellWidth, GridCellHeight, screenPos);
         }
 
         private int GetEquipSlotAtScreenPosition(Point screenPos)

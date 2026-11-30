@@ -65,7 +65,10 @@ namespace Client.Main.Controls.UI.Game.Hud
             bool down = mouse.LeftButton == ButtonState.Pressed;
             bool prevDown = prev.LeftButton == ButtonState.Pressed;
             bool inside = DisplayRectangle.Contains(mouse.Position);
-            bool isTopmost = ReferenceEquals(Scene.MouseControl, this) && !Scene.IsMouseInputConsumedThisFrame;
+            // BaseScene already sets IsMouseInputConsumedThisFrame=true whenever any UI control
+            // (including this button) is pressed, so only check that THIS button is the topmost
+            // interactive control under the pointer (blocked automatically whenever Inventory covers it).
+            bool isTopmost = ReferenceEquals(Scene.MouseControl, this);
 
             if (inside && isTopmost && down && !prevDown)
             {
