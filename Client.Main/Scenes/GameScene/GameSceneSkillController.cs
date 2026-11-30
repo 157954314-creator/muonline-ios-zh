@@ -1191,7 +1191,15 @@ namespace Client.Main.Scenes
                 : hero.GetPacketSkillAnimation(skillId);
             animationId = hero.ApplySlashSwordCount(skillId, animationId);
             if (animationId > 0)
+            {
                 hero.BeginLocalCast(skillId, animationId);
+
+                // Delay server hit/death visuals until the cast animation actually releases the strike/spell,
+                // instead of showing damage the instant the server echo arrives (~1 RTT after the key press).
+                float releaseFraction = Core.Client.CombatImpactSync.IsMeleeSkillId(skillId) ? 0.42f : 0.28f;
+                double windupMs = hero.GetActionImpactDelayMs(animationId, releaseFraction);
+                Core.Client.CombatImpactSync.ApplyLocalCastWindup(windupMs);
+            }
         }
 
         /// <summary>

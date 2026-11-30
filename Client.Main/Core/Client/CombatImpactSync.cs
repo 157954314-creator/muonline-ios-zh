@@ -33,8 +33,14 @@ namespace Client.Main.Core.Client
             public double CastAtMs { get; init; }
             public ushort SkillId { get; init; }
             public bool IsRanged { get; init; }
+            public double WindupMs { get; init; }
         }
 
+        /// <summary>Upper bound for delaying server hit/death visuals behind local animations.</summary>
+        private const double MaxVisualDelayMs = 720d;
+
+        private static bool _castWindupPending;
+        private static ushort _pendingWindupTargetId;
         private static readonly Dictionary<ushort, TargetImpactEntry> _targetImpacts = new(32);
         private static readonly List<PendingVisualEvent> _pendingEvents = new(64);
         private static readonly List<ushort> _staleTargetIds = new(16);
@@ -76,31 +82,74 @@ namespace Client.Main.Core.Client
 
         /// <summary>
         /// Records a local hero basic attack (melee swing or bow/crossbow arrow).
+        /// <paramref name="windupMs"/> is the time from swing start until the weapon contact / arrow release frame.
         /// </summary>
         public static void RecordLocalBasicAttack(
             Vector2 heroTile,
             ushort targetId,
             Vector2 targetTile,
             bool isArrow,
-            double nowMs)
+            double nowMs,
+            double windupMs = 0d)
         {
             _lastLocalDispatchMs = nowMs;
+            _castWindupPending = false;
             if (targetId == 0)
                 return;
 
             float dist = Vector2.Distance(heroTile, targetTile);
+            double contactMs = Math.Clamp(windupMs, 75d, MaxVisualDelayMs);
             double travelMs = isArrow
-                ? Math.Clamp(65d + dist * 26d, 85d, 220d)
-                : 75d; // melee weapon swing apex
+                ? contactMs + Math.Clamp(40d + dist * 22d, 60d, 200d)
+                : contactMs; // melee weapon contact frame
 
             _targetImpacts[targetId] = new TargetImpactEntry
             {
                 ImpactAtMs = nowMs + travelMs,
-                ExpiresAtMs = nowMs + travelMs + 350d,
+                ExpiresAtMs = nowMs + travelMs + 450d,
                 SkillId = 0,
                 IsRanged = isArrow
             };
         }
+
+        /// <summary>
+        /// Shifts the impact time of the skill cast recorded just before by the caster's own
+        /// animation wind-up (frames until the strike/spell is released).
+        /// </summary>
+        public static void ApplyLocalCastWindup(double windupMs)
+        {
+            if (!_castWindupPending)
+                return;
+
+            _castWindupPending = false;
+            if (windupMs <= 0d)
+                return;
+
+            if (_pendingWindupTargetId != 0 && _targetImpacts.TryGetValue(_pendingWindupTargetId, out var entry))
+            {
+                _targetImpacts[_pendingWindupTargetId] = new TargetImpactEntry
+                {
+                    ImpactAtMs = entry.ImpactAtMs + windupMs,
+                    ExpiresAtMs = entry.ExpiresAtMs + windupMs,
+                    SkillId = entry.SkillId,
+                    IsRanged = entry.IsRanged
+                };
+            }
+
+            if (_hasLastAreaCast)
+            {
+                _lastAreaCast = new AreaCastEntry
+                {
+                    CasterTile = _lastAreaCast.CasterTile,
+                    CastAtMs = _lastAreaCast.CastAtMs,
+                    SkillId = _lastAreaCast.SkillId,
+                    IsRanged = _lastAreaCast.IsRanged,
+                    WindupMs = windupMs
+                };
+            }
+        }
+
+        internal static bool IsMeleeSkillId(ushort skillId) => IsMeleeSkill(skillId);
 
         /// <summary>
         /// Records a local hero targeted or area skill cast so incoming 0x11/0x17 visual feedback
@@ -116,6 +165,8 @@ namespace Client.Main.Core.Client
         {
             _lastLocalDispatchMs = nowMs;
             bool ranged = IsRangedProjectileSkill(skillId);
+            _castWindupPending = true;
+            _pendingWindupTargetId = targetId;
 
             if (targetId != 0)
             {
@@ -123,7 +174,7 @@ namespace Client.Main.Core.Client
                 _targetImpacts[targetId] = new TargetImpactEntry
                 {
                     ImpactAtMs = nowMs + travelMs,
-                    ExpiresAtMs = nowMs + travelMs + 380d,
+                    ExpiresAtMs = nowMs + travelMs + 450d,
                     SkillId = skillId,
                     IsRanged = ranged
                 };
@@ -136,7 +187,8 @@ namespace Client.Main.Core.Client
                     CasterTile = heroTile,
                     CastAtMs = nowMs,
                     SkillId = skillId,
-                    IsRanged = ranged
+                    IsRanged = ranged,
+                    WindupMs = 0d
                 };
                 _hasLastAreaCast = true;
             }
@@ -161,7 +213,7 @@ namespace Client.Main.Core.Client
                     isLocalAttack = true;
                     isRanged = entry.IsRanged;
                     double remaining = entry.ImpactAtMs - nowMs;
-                    return remaining > 8d ? Math.Min(remaining, 260d) : 0d;
+                    return remaining > 8d ? Math.Min(remaining, MaxVisualDelayMs) : 0d;
                 }
                 _targetImpacts.Remove(targetId);
             }
@@ -169,19 +221,19 @@ namespace Client.Main.Core.Client
             if (_hasLastAreaCast)
             {
                 double sinceCast = nowMs - _lastAreaCast.CastAtMs;
-                if (sinceCast >= 0d && sinceCast <= 450d)
+                if (sinceCast >= 0d && sinceCast <= 450d + _lastAreaCast.WindupMs)
                 {
                     float dist = Vector2.Distance(_lastAreaCast.CasterTile, targetTile);
                     if (dist <= 12.5f)
                     {
                         isLocalAttack = true;
                         isRanged = _lastAreaCast.IsRanged;
-                        double travelMs = ComputeSkillTravelMs(_lastAreaCast.SkillId, dist);
+                        double travelMs = _lastAreaCast.WindupMs + ComputeSkillTravelMs(_lastAreaCast.SkillId, dist);
                         double remaining = (_lastAreaCast.CastAtMs + travelMs) - nowMs;
-                        return remaining > 8d ? Math.Min(remaining, 260d) : 0d;
+                        return remaining > 8d ? Math.Min(remaining, MaxVisualDelayMs) : 0d;
                     }
                 }
-                else if (sinceCast > 600d)
+                else if (sinceCast > 600d + _lastAreaCast.WindupMs)
                 {
                     _hasLastAreaCast = false;
                 }

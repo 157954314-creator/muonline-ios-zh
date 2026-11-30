@@ -3487,12 +3487,14 @@ namespace Client.Main.Objects.Player
             PlayWeaponSwingSound();
 
             double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+            bool isArrowAttack = IsBowOrCrossbowAttackAction(attackAction);
             Core.Client.CombatImpactSync.RecordLocalBasicAttack(
                 Location,
                 target.NetworkId,
                 target.Location,
-                IsBowOrCrossbowAttackAction(attackAction),
-                nowMs);
+                isArrowAttack,
+                nowMs,
+                GetActionImpactDelayMs((int)attackAction, isArrowAttack ? 0.30f : 0.42f));
 
             // Map client dir → server dir
             byte clientDir = (byte)Direction;

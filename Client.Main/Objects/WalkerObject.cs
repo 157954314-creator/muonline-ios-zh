@@ -237,6 +237,23 @@ namespace Client.Main.Objects
             return true;
         }
 
+        /// <summary>
+        /// Milliseconds from the start of <paramref name="action"/> until the given fraction of its keyframes
+        /// has played, using the same fps formula as AnimationController (AnimationSpeed * PlaySpeed).
+        /// Used to land server hit/death visuals on the weapon contact / spell release frame.
+        /// </summary>
+        public double GetActionImpactDelayMs(int action, float fraction)
+        {
+            var actions = Model?.Actions;
+            if (actions == null || action < 0 || action >= actions.Length || actions[action] is not { } act)
+                return 0d;
+
+            float frames = Math.Max(act.NumAnimationKeys - 1, 1);
+            float mul = act.PlaySpeed == 0 ? 1f : act.PlaySpeed;
+            float fps = Math.Max(0.1f, AnimationSpeed * mul);
+            return Math.Clamp(frames * fraction / fps * 1000d, 0d, 900d);
+        }
+
         internal void NotifyOneShotAnimationCompleted()
         {
             _animationController.NotifyAnimationCompleted();
