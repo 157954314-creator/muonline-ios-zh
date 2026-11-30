@@ -474,7 +474,6 @@ namespace Client.Main.Controls.UI.Game.Inventory
             // Force correct position BEFORE first draw to prevent flash on wrong side
             ForceAlignNow();
             Align = ControlAlign.None; // Prevent auto-realignment
-            _networkManager?.GetCharacterState()?.ClearPendingInventoryMove(); // ensure no stale hides
             UpdateZenFromNetwork();
             RefreshInventoryContent();
 
@@ -1797,12 +1796,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     break;
             }
 
-            if (moves.Count == 0)
+            if (moves.Count == 0 || state.IsAnyInventoryMoveInFlight)
                 return;
 
             _isSortingInventory = true;
             ClearMobilePreview();
-            state.ClearPendingInventoryMove();
             var svc = _networkManager.GetCharacterService();
             var version = _networkManager.TargetVersion;
 
@@ -1827,18 +1825,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         await svc.SendItemMoveRequestAsync(m.FromSlot, m.ToSlot, version, freshRaw).ConfigureAwait(false);
 
                         // Wait strictly for server 0x24 ACK before issuing the next move so FromSlot is removed cleanly
-                        var completed = await Task.WhenAny(ackTask, Task.Delay(2000)).ConfigureAwait(false);
+                        var completed = await Task.WhenAny(ackTask, Task.Delay(2500)).ConfigureAwait(false);
                         bool ok = completed == ackTask && ackTask.Result;
                         if (!ok)
                         {
-                            state.ClearPendingInventoryMove();
+                            // Never wipe the FIFO queue on timeout; late server replies still remove FromSlot cleanly.
                             break;
                         }
                     }
                 }
                 catch
                 {
-                    state.ClearPendingInventoryMove();
+                    // Leave any already-sent moves in the FIFO queue so late server replies remain matched.
                 }
                 finally
                 {
@@ -2421,7 +2419,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool TryMobileEquipOrSwapItem(InventoryItem item)
         {
-            if (item == null || !_items.Contains(item))
+            if (_isSwappingEquip || _isSortingInventory || _networkManager == null || item == null || !_items.Contains(item))
+                return false;
+            var state = _networkManager.GetCharacterState();
+            if (state == null || state.IsPlayerShopOpen || state.IsAnyInventoryMoveInFlight)
                 return false;
             if (!TryResolveTargetEquipSlot(item, out byte targetSlot))
                 return false;
@@ -2433,27 +2434,35 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var conflicts = CollectConflictingEquipSlots(item.Definition, targetSlot);
             if (conflicts.Count == 0)
             {
-                // Direct 1-step equip into empty slot
+                // Direct 1-step equip into empty slot — locked & ACK-awaited to prevent rapid double-tap ghost clones.
+                _isSwappingEquip = true;
                 RemoveItemFromGrid(item);
                 _items.Remove(item);
                 _equippedItems[targetSlot] = item;
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
 
-                if (_networkManager != null)
+                var svc = _networkManager.GetCharacterService();
+                var version = _networkManager.TargetVersion;
+                var raw = item.RawData ?? Array.Empty<byte>();
+                _ = Task.Run(async () =>
                 {
-                    var svc = _networkManager.GetCharacterService();
-                    var version = _networkManager.TargetVersion;
-                    var raw = item.RawData ?? Array.Empty<byte>();
-                    var state = _networkManager.GetCharacterState();
-                    state.StashPendingInventoryMove(fromBagSlot, targetSlot);
-                    _ = Task.Run(async () =>
+                    try
                     {
-                        await svc.SendItemMoveRequestAsync(fromBagSlot, targetSlot, version, raw);
-                        await Task.Delay(1200);
-                        if (_networkManager != null && state.IsInventoryMovePending(fromBagSlot, targetSlot))
-                            MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
-                    });
-                }
+                        var ackTask = state.BeginPendingInventoryMove(fromBagSlot, targetSlot);
+                        await svc.SendItemMoveRequestAsync(fromBagSlot, targetSlot, version, raw).ConfigureAwait(false);
+                        // Wait for server 0x24 ACK without clearing the FIFO queue on timeout so late replies
+                        // still remove fromBagSlot cleanly and never create a phantom duplicate.
+                        await Task.WhenAny(ackTask, Task.Delay(2500)).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        MuGame.ScheduleOnMainThread(() =>
+                        {
+                            _isSwappingEquip = false;
+                            _networkManager?.GetCharacterState()?.RaiseInventoryChanged();
+                        });
+                    }
+                });
                 return true;
             }
 
@@ -2468,7 +2477,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
 
             var state = _networkManager.GetCharacterState();
-            if (state == null || state.IsPlayerShopOpen)
+            if (state == null || state.IsPlayerShopOpen || state.IsAnyInventoryMoveInFlight)
                 return false;
 
             int itemW = Math.Max(1, eqItem.Definition.Width);
@@ -2497,6 +2506,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _ = Task.Run(async () =>
             {
                 bool succeeded = false;
+                bool timedOut = false;
                 try
                 {
                     foreach (var destGrid in candidates)
@@ -2515,18 +2525,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         byte toBagSlot = (byte)(InventorySlotOffsetConstant + (destGrid.Y * Columns) + destGrid.X);
                         var ackTask = state.BeginPendingInventoryMove(equipSlot, toBagSlot);
                         await svc.SendItemMoveRequestAsync(equipSlot, toBagSlot, version, raw ?? fallbackRaw).ConfigureAwait(false);
-                        var completed = await Task.WhenAny(ackTask, Task.Delay(1800)).ConfigureAwait(false);
-                        if (completed == ackTask && ackTask.Result)
+                        var completed = await Task.WhenAny(ackTask, Task.Delay(2500)).ConfigureAwait(false);
+                        if (completed != ackTask)
+                        {
+                            // Do NOT clear the FIFO pending entry or send a second move on timeout:
+                            // the server may have already executed this move and the ACK is just delayed.
+                            timedOut = true;
+                            break;
+                        }
+
+                        if (ackTask.Result)
                         {
                             succeeded = true;
                             break;
                         }
-                        state.ClearPendingInventoryMove();
+                        // Explicit server rejection (ItemMoveRequestFailed): try next distinct free slot.
                     }
-                }
-                catch
-                {
-                    state.ClearPendingInventoryMove();
                 }
                 finally
                 {
@@ -2534,7 +2548,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     {
                         _isSwappingEquip = false;
                         _networkManager?.GetCharacterState()?.RaiseInventoryChanged();
-                        if (!succeeded)
+                        if (!succeeded && !timedOut)
                         {
                             ShowInventoryNotice("无法卸下该装备，请先整理背包空出足够位置后重试。");
                         }
@@ -2747,16 +2761,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
                         var ackTask = state.BeginPendingInventoryMove(step.EquipSlot, step.DestBagSlot);
                         await svc.SendItemMoveRequestAsync(step.EquipSlot, step.DestBagSlot, version, oldRaw).ConfigureAwait(false);
-                        var completed = await Task.WhenAny(ackTask, Task.Delay(2000)).ConfigureAwait(false);
+                        var completed = await Task.WhenAny(ackTask, Task.Delay(2500)).ConfigureAwait(false);
                         if (completed != ackTask || !ackTask.Result)
                         {
-                            state.ClearPendingInventoryMove();
+                            // Never clear the FIFO pending move on timeout so a delayed server ACK still removes
+                            // the source slot cleanly instead of leaving a client-side ghost duplicate.
                             return;
                         }
                         unequippedOk.Add(step);
                     }
 
                     // Step 2: Equip new item from bag into the now-empty equipment slot.
+                    bool step2TimedOut = false;
                     if (_networkManager != null && _networkManager.IsConnected)
                     {
                         var items = state.GetInventoryItems();
@@ -2764,10 +2780,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         {
                             var ackTask = state.BeginPendingInventoryMove(fromBagSlot, targetEquipSlot);
                             await svc.SendItemMoveRequestAsync(fromBagSlot, targetEquipSlot, version, newRaw).ConfigureAwait(false);
-                            var completed = await Task.WhenAny(ackTask, Task.Delay(2000)).ConfigureAwait(false);
-                            if (completed != ackTask || !ackTask.Result)
+                            var completed = await Task.WhenAny(ackTask, Task.Delay(2500)).ConfigureAwait(false);
+                            if (completed != ackTask)
                             {
-                                state.ClearPendingInventoryMove();
+                                // Do NOT clear FIFO or rollback on timeout — the server may have already equipped it.
+                                step2TimedOut = true;
+                            }
+                            else if (!ackTask.Result)
+                            {
                                 equipFailed = true;
                             }
                         }
@@ -2777,9 +2797,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         }
                     }
 
-                    // Auto-rollback: if the server rejected equipping the new item (e.g. stat/class/level mismatch),
-                    // put the player's previous equipment right back on so they are never left unequipped.
-                    if (equipFailed && _networkManager != null && _networkManager.IsConnected)
+                    // Auto-rollback ONLY on explicit server rejection (stat/class/level mismatch), never on timeout.
+                    if (equipFailed && !step2TimedOut && _networkManager != null && _networkManager.IsConnected)
                     {
                         for (int i = unequippedOk.Count - 1; i >= 0; i--)
                         {
@@ -2789,13 +2808,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
                                 continue;
                             var rbAck = state.BeginPendingInventoryMove(step.DestBagSlot, step.EquipSlot);
                             await svc.SendItemMoveRequestAsync(step.DestBagSlot, step.EquipSlot, version, rollbackRaw).ConfigureAwait(false);
-                            await Task.WhenAny(rbAck, Task.Delay(1500)).ConfigureAwait(false);
+                            await Task.WhenAny(rbAck, Task.Delay(2500)).ConfigureAwait(false);
                         }
                     }
                 }
                 catch
                 {
-                    state.ClearPendingInventoryMove();
+                    // Leave any already-sent moves in the FIFO queue so late server replies remain matched.
                 }
                 finally
                 {

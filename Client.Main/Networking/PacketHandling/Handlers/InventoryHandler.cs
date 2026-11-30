@@ -537,7 +537,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             }
                         }
                         // If the move originated from Inventory -> Vault, remove the source inventory slot now.
-                        if (_characterState.TryConsumePendingInventoryMove(out var invFrom, out var _))
+                        if (_characterState.TryConsumePendingInventoryMove(out var invFrom, out var _, succeeded: true))
                         {
                             _characterState.RemoveInventoryItem(invFrom);
                         }
@@ -558,7 +558,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         }
 
                         // If the move originated from Inventory -> ChaosMachine, remove the source inventory slot now.
-                        if (_characterState.TryConsumePendingInventoryMove(out var invFrom, out var _))
+                        if (_characterState.TryConsumePendingInventoryMove(out var invFrom, out var _, succeeded: true))
                         {
                             _characterState.RemoveInventoryItem(invFrom);
                         }
@@ -569,37 +569,34 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     }
                     else // Inventory or others -> inventory fallback
                     {
+                        bool fromExternalStorage = false;
                         // If we had a pending vault->inventory move, remove from vault
                         if (_characterState.TryConsumePendingVaultMove(out var vf, out var vt))
                         {
+                            fromExternalStorage = true;
                             _characterState.RemoveVaultItem(vf);
                             _characterState.RaiseVaultItemsChanged();
                         }
                         // If we had a pending chaos machine->inventory move, remove from chaos machine
                         if (_characterState.TryConsumePendingChaosMachineMove(out var cf, out var ct))
                         {
+                            fromExternalStorage = true;
                             _characterState.RemoveChaosMachineItem(cf);
                             _characterState.RaiseChaosMachineItemsChanged();
                         }
-                        if (_characterState.TryConsumePendingInventoryMove(out var fromSlot, out var pendingTo))
+
+                        if (!fromExternalStorage && _characterState.TryConsumePendingInventoryMoveForTarget(toSlot, out var fromSlot))
                         {
-                            if (fromSlot != toSlot)
-                            {
-                                _characterState.RemoveInventoryItem(fromSlot);
-                            }
-                            _characterState.AddOrUpdateInventoryItem(toSlot, itemData);
+                            _characterState.CommitInventoryItemMove(fromSlot, toSlot, itemData);
                             _logger.LogInformation("Item moved: {From} -> {To}", fromSlot, toSlot);
                         }
                         else
                         {
-                            // No pending move stashed; best effort update
+                            // External storage -> inventory, or fallback update
                             _characterState.AddOrUpdateInventoryItem(toSlot, itemData);
-                            _logger.LogInformation("Item moved to slot {To}, no pending move available.", toSlot);
+                            _characterState.RaiseInventoryChanged();
+                            _logger.LogInformation("Item moved to slot {To} (external={Ext}).", toSlot, fromExternalStorage);
                         }
-
-                        // Ensure inventory UI refreshes (e.g. when moving items from vault/chaos machine into inventory).
-                        _characterState.RaiseInventoryChanged();
-                        _characterState.CompletePendingInventoryMove(true);
                     }
                 }
             }

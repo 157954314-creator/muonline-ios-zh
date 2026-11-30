@@ -643,76 +643,261 @@ namespace Client.Main.Core.Client
             _logger.LogDebug("Transient session state reset after disconnect.");
         }
 
-        private TaskCompletionSource<bool> _pendingInventoryMoveTcs;
+        private sealed class PendingInventoryMove
+        {
+            public byte FromSlot { get; init; }
+            public byte ToSlot { get; init; }
+            public DateTime EnqueuedUtc { get; init; }
+            public TaskCompletionSource<bool> Tcs { get; init; }
+        }
+
+        private readonly object _pendingMoveLock = new();
+        private readonly List<PendingInventoryMove> _pendingInventoryMoves = new();
+        private static readonly TimeSpan PendingMoveRetention = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan PendingMoveInFlightWindow = TimeSpan.FromSeconds(2.5);
+
+        private void PruneExpiredPendingMovesLocked(DateTime nowUtc)
+        {
+            for (int i = _pendingInventoryMoves.Count - 1; i >= 0; i--)
+            {
+                if (nowUtc - _pendingInventoryMoves[i].EnqueuedUtc > PendingMoveRetention)
+                {
+                    _pendingInventoryMoves[i].Tcs?.TrySetResult(false);
+                    _pendingInventoryMoves.RemoveAt(i);
+                }
+            }
+        }
+
+        public bool IsAnyInventoryMoveInFlight
+        {
+            get
+            {
+                lock (_pendingMoveLock)
+                {
+                    var now = DateTime.UtcNow;
+                    PruneExpiredPendingMovesLocked(now);
+                    for (int i = 0; i < _pendingInventoryMoves.Count; i++)
+                    {
+                        if (now - _pendingInventoryMoves[i].EnqueuedUtc <= PendingMoveInFlightWindow)
+                            return true;
+                    }
+                    return false;
+                }
+            }
+        }
 
         public void StashPendingInventoryMove(byte fromSlot, byte toSlot)
         {
-            _pendingMoveFromSlot = fromSlot;
-            _pendingMoveToSlot = toSlot;
+            lock (_pendingMoveLock)
+            {
+                var now = DateTime.UtcNow;
+                PruneExpiredPendingMovesLocked(now);
+                _pendingInventoryMoves.Add(new PendingInventoryMove
+                {
+                    FromSlot = fromSlot,
+                    ToSlot = toSlot,
+                    EnqueuedUtc = now,
+                    Tcs = null
+                });
+                _pendingMoveFromSlot = fromSlot;
+                _pendingMoveToSlot = toSlot;
+            }
             _logger.LogTrace("Stashed pending inventory move: {From} -> {To}", fromSlot, toSlot);
         }
 
         /// <summary>
-        /// Stashes a pending inventory move and returns a Task that completes when the server replies
+        /// Enqueues a pending inventory move and returns a Task that completes when the server replies
         /// with ItemMoved (true) or ItemMoveRequestFailed (false).
         /// </summary>
         public Task<bool> BeginPendingInventoryMove(byte fromSlot, byte toSlot)
         {
             var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var prev = Interlocked.Exchange(ref _pendingInventoryMoveTcs, tcs);
-            prev?.TrySetResult(false);
-            StashPendingInventoryMove(fromSlot, toSlot);
+            lock (_pendingMoveLock)
+            {
+                var now = DateTime.UtcNow;
+                PruneExpiredPendingMovesLocked(now);
+                _pendingInventoryMoves.Add(new PendingInventoryMove
+                {
+                    FromSlot = fromSlot,
+                    ToSlot = toSlot,
+                    EnqueuedUtc = now,
+                    Tcs = tcs
+                });
+                _pendingMoveFromSlot = fromSlot;
+                _pendingMoveToSlot = toSlot;
+            }
+            _logger.LogTrace("Enqueued ACK-awaited inventory move: {From} -> {To}", fromSlot, toSlot);
             return tcs.Task;
         }
 
         /// <summary>
-        /// Completes the awaiting pending inventory move (if any).
+        /// Completes any legacy awaiting move (no-op when moves are consumed via the FIFO queue).
         /// </summary>
         public void CompletePendingInventoryMove(bool success)
         {
-            var tcs = Interlocked.Exchange(ref _pendingInventoryMoveTcs, null);
-            tcs?.TrySetResult(success);
+            // Individual move TCS instances are completed inside TryConsumePendingInventoryMove*.
         }
 
         /// <summary>
-        /// Tries to consume the stashed inventory move. Returns true if there was one.
+        /// Consumes the matching pending move for a confirmed server target slot (FIFO), completing its awaiter with true.
         /// </summary>
-        public bool TryConsumePendingInventoryMove(out byte fromSlot, out byte toSlot)
+        public bool TryConsumePendingInventoryMoveForTarget(byte targetSlot, out byte fromSlot)
         {
-            if (_pendingMoveFromSlot.HasValue && _pendingMoveToSlot.HasValue)
+            TaskCompletionSource<bool> tcs = null;
+            lock (_pendingMoveLock)
             {
-                fromSlot = _pendingMoveFromSlot.Value;
-                toSlot = _pendingMoveToSlot.Value;
-                _pendingMoveFromSlot = null;
-                _pendingMoveToSlot = null;
-                _logger.LogTrace("Consumed pending inventory move: {From} -> {To}", fromSlot, toSlot);
-                return true;
+                PruneExpiredPendingMovesLocked(DateTime.UtcNow);
+                int matchIdx = -1;
+                for (int i = 0; i < _pendingInventoryMoves.Count; i++)
+                {
+                    if (_pendingInventoryMoves[i].ToSlot == targetSlot)
+                    {
+                        matchIdx = i;
+                        break;
+                    }
+                }
+                if (matchIdx < 0 && _pendingInventoryMoves.Count > 0)
+                {
+                    matchIdx = 0;
+                }
+
+                if (matchIdx >= 0)
+                {
+                    var entry = _pendingInventoryMoves[matchIdx];
+                    _pendingInventoryMoves.RemoveAt(matchIdx);
+                    fromSlot = entry.FromSlot;
+                    tcs = entry.Tcs;
+                    if (_pendingInventoryMoves.Count == 0)
+                    {
+                        _pendingMoveFromSlot = null;
+                        _pendingMoveToSlot = null;
+                    }
+                    else
+                    {
+                        _pendingMoveFromSlot = _pendingInventoryMoves[0].FromSlot;
+                        _pendingMoveToSlot = _pendingInventoryMoves[0].ToSlot;
+                    }
+                }
+                else
+                {
+                    fromSlot = 0;
+                    return false;
+                }
             }
 
-            fromSlot = 0;
-            toSlot = 0;
-            return false;
+            tcs?.TrySetResult(true);
+            _logger.LogTrace("Consumed pending inventory move for target {To}: {From} -> {To}", targetSlot, fromSlot, targetSlot);
+            return true;
+        }
+
+        /// <summary>
+        /// Consumes the oldest pending inventory move (e.g. on ItemMoveRequestFailed or Vault/Chaos move),
+        /// completing its awaiter with <paramref name="succeeded"/>.
+        /// </summary>
+        public bool TryConsumePendingInventoryMove(out byte fromSlot, out byte toSlot, bool succeeded = false)
+        {
+            TaskCompletionSource<bool> tcs = null;
+            lock (_pendingMoveLock)
+            {
+                PruneExpiredPendingMovesLocked(DateTime.UtcNow);
+                if (_pendingInventoryMoves.Count > 0)
+                {
+                    var entry = _pendingInventoryMoves[0];
+                    _pendingInventoryMoves.RemoveAt(0);
+                    fromSlot = entry.FromSlot;
+                    toSlot = entry.ToSlot;
+                    tcs = entry.Tcs;
+                    if (_pendingInventoryMoves.Count == 0)
+                    {
+                        _pendingMoveFromSlot = null;
+                        _pendingMoveToSlot = null;
+                    }
+                    else
+                    {
+                        _pendingMoveFromSlot = _pendingInventoryMoves[0].FromSlot;
+                        _pendingMoveToSlot = _pendingInventoryMoves[0].ToSlot;
+                    }
+                }
+                else
+                {
+                    fromSlot = 0;
+                    toSlot = 0;
+                    return false;
+                }
+            }
+
+            tcs?.TrySetResult(succeeded);
+            _logger.LogTrace("Consumed oldest pending inventory move: {From} -> {To} (ok={Ok})", fromSlot, toSlot, succeeded);
+            return true;
+        }
+
+        /// <summary>
+        /// Atomically moves an item in local CharacterState from <paramref name="fromSlot"/> to <paramref name="toSlot"/>
+        /// and raises InventoryChanged/EquipmentChanged once to prevent mid-move ghost duplication or flicker.
+        /// </summary>
+        public void CommitInventoryItemMove(byte fromSlot, byte toSlot, byte[] itemData)
+        {
+            if (fromSlot != toSlot)
+            {
+                _inventoryItems.TryRemove(fromSlot, out _);
+            }
+            _inventoryItems[toSlot] = itemData;
+            InventoryChanged?.Invoke();
+
+            bool affectsEquip = fromSlot < 12 || toSlot < 12;
+            if (affectsEquip)
+            {
+                EquipmentChanged?.Invoke();
+                if (IsAttackSpeedAffectingSlot(fromSlot) || IsAttackSpeedAffectingSlot(toSlot))
+                {
+                    RecalculateAttackSpeedsFromEquipment();
+                }
+            }
         }
 
         /// <summary>
         /// Returns true if a pending inventory move matches the provided slots.
         /// </summary>
         public bool IsInventoryMovePending(byte fromSlot, byte toSlot)
-            => _pendingMoveFromSlot.HasValue && _pendingMoveToSlot.HasValue &&
-               _pendingMoveFromSlot.Value == fromSlot && _pendingMoveToSlot.Value == toSlot;
+        {
+            lock (_pendingMoveLock)
+            {
+                PruneExpiredPendingMovesLocked(DateTime.UtcNow);
+                for (int i = 0; i < _pendingInventoryMoves.Count; i++)
+                {
+                    if (_pendingInventoryMoves[i].FromSlot == fromSlot && _pendingInventoryMoves[i].ToSlot == toSlot)
+                        return true;
+                }
+                return false;
+            }
+        }
 
         /// <summary>
-        /// Clears any pending inventory move state. Useful when reopening UI to remove stale hides.
+        /// Clears any pending inventory move state. Only call on disconnect/inventory reset (NOT on short timeouts).
         /// </summary>
         public void ClearPendingInventoryMove()
         {
-            if (_pendingMoveFromSlot.HasValue || _pendingMoveToSlot.HasValue)
+            List<TaskCompletionSource<bool>> toFail = null;
+            lock (_pendingMoveLock)
             {
+                if (_pendingInventoryMoves.Count > 0)
+                {
+                    toFail = new List<TaskCompletionSource<bool>>(_pendingInventoryMoves.Count);
+                    for (int i = 0; i < _pendingInventoryMoves.Count; i++)
+                    {
+                        if (_pendingInventoryMoves[i].Tcs != null)
+                            toFail.Add(_pendingInventoryMoves[i].Tcs);
+                    }
+                    _pendingInventoryMoves.Clear();
+                }
                 _pendingMoveFromSlot = null;
                 _pendingMoveToSlot = null;
-                _logger.LogTrace("Cleared pending inventory move state.");
             }
-            CompletePendingInventoryMove(false);
+            if (toFail != null)
+            {
+                for (int i = 0; i < toFail.Count; i++)
+                    toFail[i].TrySetResult(false);
+            }
         }
 
         /// <summary>
@@ -1704,6 +1889,7 @@ namespace Client.Main.Core.Client
                 _pendingPlayerShopPrice = null;
             }
             SetPlayerShopOpen(false);
+            ClearPendingInventoryMove();
             _inventoryItems.Clear();
             InventoryChanged?.Invoke();
             _logger.LogDebug("Inventory cleared.");
