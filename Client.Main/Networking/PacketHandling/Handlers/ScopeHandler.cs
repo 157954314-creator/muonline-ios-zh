@@ -2352,10 +2352,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         if (objToMove != null)
                         {
                             if (maskedId == _characterState.Id &&
-                                objToMove.IsRecentSelfStopEcho(x, y) &&
-                                (objToMove.IsMoving || objToMove.MovementIntent))
+                                objToMove.IsRecentSelfStopEcho(x, y))
                             {
-                                // Ignore delayed echo of our own stop-sync once a newer walk has begun.
+                                // Ignore delayed echo of our own stop-sync so it never teleports us backward.
                                 return;
                             }
 

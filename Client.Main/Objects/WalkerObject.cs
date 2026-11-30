@@ -337,13 +337,23 @@ namespace Client.Main.Objects
             SyncInterruptedServerWalkToServer(_location);
         }
 
+        private static readonly SemaphoreSlim _movementSendLock = new(1, 1);
+        private static long _lastWalkDispatchTickMs;
+
         internal bool IsRecentSelfStopEcho(byte x, byte y)
         {
-            return IsMainWalker
-                && _lastStopSyncTickMs != 0
-                && (Environment.TickCount64 - _lastStopSyncTickMs) <= 1500
-                && (int)_lastStopSyncTile.X == x
-                && (int)_lastStopSyncTile.Y == y;
+            if (!IsMainWalker || _lastStopSyncTickMs == 0)
+                return false;
+
+            if ((Environment.TickCount64 - _lastStopSyncTickMs) > 1500)
+                return false;
+
+            if ((int)_lastStopSyncTile.X != x || (int)_lastStopSyncTile.Y != y)
+                return false;
+
+            // Ignore our own stop-sync echo whenever we are moving OR a newer walk has been dispatched
+            // since that stop-sync (even if the newer walk already finished before the echo arrived).
+            return IsMoving || MovementIntent || _lastWalkDispatchTickMs >= _lastStopSyncTickMs;
         }
 
         protected void SyncInterruptedServerWalkToServer(Vector2 stopTile)
@@ -360,11 +370,12 @@ namespace Client.Main.Objects
 
             _lastStopSyncTile = new Vector2(sx, sy);
             _lastStopSyncTickMs = Environment.TickCount64;
-            _ = Task.Run(() => SendStopSyncToServerSafelyAsync((byte)sx, (byte)sy));
+            _ = SendStopSyncToServerSafelyAsync((byte)sx, (byte)sy);
         }
 
         private static async Task SendStopSyncToServerSafelyAsync(byte x, byte y)
         {
+            await _movementSendLock.WaitAsync().ConfigureAwait(false);
             try
             {
                 var network = MuGame.Network;
@@ -376,6 +387,10 @@ namespace Client.Main.Objects
             catch (Exception ex)
             {
                 Debug.WriteLine($"[WalkerObject] Failed to send stop sync: {ex}");
+            }
+            finally
+            {
+                _movementSendLock.Release();
             }
         }
 
@@ -760,8 +775,9 @@ namespace Client.Main.Objects
                     stepLimit = Math.Min(path.Count, preparedDirections.Length);
                     _hasActiveServerWalk = true;
                     _serverWalkEndTile = path[stepLimit - 1];
+                    _lastWalkDispatchTickMs = Environment.TickCount64;
                     long sendScheduleStarted = Stopwatch.GetTimestamp();
-                    _ = Task.Run(() => SendWalkDirectionsToServerSafelyAsync(preparedDirections, start));
+                    _ = SendWalkDirectionsToServerSafelyAsync(preparedDirections, start);
                     LastPathSendScheduleMs = Stopwatch.GetElapsedTime(sendScheduleStarted).TotalMilliseconds;
                 }
                 else
@@ -867,8 +883,9 @@ namespace Client.Main.Objects
             return result;
         }
 
-        private async Task SendWalkDirectionsToServerSafelyAsync(byte[] directions, Vector2 startPos)
+        private static async Task SendWalkDirectionsToServerSafelyAsync(byte[] directions, Vector2 startPos)
         {
+            await _movementSendLock.WaitAsync().ConfigureAwait(false);
             try
             {
                 var network = MuGame.Network;
@@ -883,6 +900,10 @@ namespace Client.Main.Objects
             catch (Exception ex)
             {
                 Debug.WriteLine($"[WalkerObject] Failed to send walk path: {ex}");
+            }
+            finally
+            {
+                _movementSendLock.Release();
             }
         }
 

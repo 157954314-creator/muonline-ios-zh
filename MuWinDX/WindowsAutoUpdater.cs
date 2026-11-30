@@ -21,8 +21,8 @@ namespace MuWinDX;
 internal static class WindowsAutoUpdater
 {
     private const string DefaultManifestUrl = "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/version.json";
-    private const string LocalVersionFileName = "win_version.txt";
-    private const int EmbeddedBuildVersionCode = 51;
+    private const string LocalVersionFileName = "win_dx_version.txt";
+    private const int EmbeddedBuildVersionCode = 111;
 
     private sealed class RemoteVersionManifest
     {
@@ -32,14 +32,14 @@ internal static class WindowsAutoUpdater
         [JsonPropertyName("versionName")]
         public string? VersionName { get; set; }
 
-        [JsonPropertyName("winVersionCode")]
-        public int WinVersionCode { get; set; }
+        [JsonPropertyName("winDxVersionCode")]
+        public int WinDxVersionCode { get; set; }
 
-        [JsonPropertyName("winPatchUrl")]
-        public string? WinPatchUrl { get; set; }
+        [JsonPropertyName("winDxPatchUrl")]
+        public string? WinDxPatchUrl { get; set; }
 
-        [JsonPropertyName("winUrl")]
-        public string? WinUrl { get; set; }
+        [JsonPropertyName("winDxUrl")]
+        public string? WinDxUrl { get; set; }
 
         [JsonPropertyName("notes")]
         public string? Notes { get; set; }
@@ -76,10 +76,10 @@ internal static class WindowsAutoUpdater
             if (remote == null)
                 return false;
 
-            int remoteCode = remote.WinVersionCode > 0 ? remote.WinVersionCode : remote.VersionCode;
-            string? downloadUrl = !string.IsNullOrWhiteSpace(remote.WinPatchUrl)
-                ? remote.WinPatchUrl
-                : remote.WinUrl;
+            int remoteCode = remote.WinDxVersionCode;
+            string? downloadUrl = !string.IsNullOrWhiteSpace(remote.WinDxPatchUrl)
+                ? remote.WinDxPatchUrl
+                : remote.WinDxUrl;
 
             if (remoteCode <= localCode || string.IsNullOrWhiteSpace(downloadUrl))
                 return false;
