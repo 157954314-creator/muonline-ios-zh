@@ -825,8 +825,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                        GraphicsManager.GetQualityLinearSamplerState(),
                        transform: UiScaler.SpriteTransform))
             {
-                DrawMobileActionBar(spriteBatch);
                 DrawTooltip(spriteBatch);
+                DrawMobileActionBar(spriteBatch);
             }
         }
 
@@ -3749,45 +3749,68 @@ namespace Client.Main.Controls.UI.Game.Inventory
             // The tooltip is drawn at full size outside the scaled window.
             hoveredItemRect = ToScreen(hoveredItemRect);
 
+            // On mobile, dock tooltips outside the entire inventory frame (to its left, or right if near
+            // the left edge) so tall tooltips never cover inventory slots or the bottom Sell/Use action bar.
+            Rectangle windowRect = DisplayRectangle;
             if (!IsSeason6)
             {
                 Color rarity = _hoveredItem.Details.IsExcellent ? Theme.GlowExcellent :
                                _hoveredItem.Details.IsAncient ? Theme.GlowAncient :
                                _hoveredItem.Details.Level >= 7 ? OrnateStyle.Gold :
                                OrnateStyle.TextLight;
-                OrnateItemUi.Tooltip(spriteBatch, lines, rarity, hoveredItemRect, mousePosition);
+                if (IsMobileTouch)
+                {
+                    Rectangle mobileAvoid = new(windowRect.X, hoveredItemRect.Y, windowRect.Width, hoveredItemRect.Height);
+                    OrnateItemUi.Tooltip(spriteBatch, lines, rarity, mobileAvoid, near: null);
+                }
+                else
+                {
+                    OrnateItemUi.Tooltip(spriteBatch, lines, rarity, hoveredItemRect, mousePosition);
+                }
                 return;
             }
 
             // Tooltip positioning
-            Rectangle tooltipRect = new(mousePosition.X + 16, mousePosition.Y + 16, tooltipWidth, tooltipHeight);
             Rectangle screenBounds = new(0, 0, UiScaler.VirtualSize.X, UiScaler.VirtualSize.Y);
-
-            // Avoid overlapping the item
-            if (tooltipRect.Intersects(hoveredItemRect))
+            Rectangle tooltipRect;
+            if (IsMobileTouch)
             {
-                // Try left side
-                tooltipRect.X = hoveredItemRect.X - tooltipWidth - 8;
-                tooltipRect.Y = hoveredItemRect.Y;
-
-                if (tooltipRect.X < 10 || tooltipRect.Intersects(hoveredItemRect))
+                tooltipRect = new Rectangle(windowRect.X - tooltipWidth - 10, hoveredItemRect.Y, tooltipWidth, tooltipHeight);
+                if (tooltipRect.X < 10)
                 {
-                    // Try above
-                    tooltipRect.X = hoveredItemRect.X;
-                    tooltipRect.Y = hoveredItemRect.Y - tooltipHeight - 8;
+                    tooltipRect.X = windowRect.Right + 10;
+                }
+            }
+            else
+            {
+                tooltipRect = new Rectangle(mousePosition.X + 16, mousePosition.Y + 16, tooltipWidth, tooltipHeight);
 
-                    if (tooltipRect.Y < 10)
+                // Avoid overlapping the item
+                if (tooltipRect.Intersects(hoveredItemRect))
+                {
+                    // Try left side
+                    tooltipRect.X = hoveredItemRect.X - tooltipWidth - 8;
+                    tooltipRect.Y = hoveredItemRect.Y;
+
+                    if (tooltipRect.X < 10 || tooltipRect.Intersects(hoveredItemRect))
                     {
-                        // Under the item
+                        // Try above
                         tooltipRect.X = hoveredItemRect.X;
-                        tooltipRect.Y = hoveredItemRect.Bottom + 8;
+                        tooltipRect.Y = hoveredItemRect.Y - tooltipHeight - 8;
+
+                        if (tooltipRect.Y < 10)
+                        {
+                            // Under the item
+                            tooltipRect.X = hoveredItemRect.X;
+                            tooltipRect.Y = hoveredItemRect.Bottom + 8;
+                        }
                     }
                 }
             }
 
             // Clamp to screen bounds
-            tooltipRect.X = Math.Clamp(tooltipRect.X, 10, screenBounds.Right - tooltipRect.Width - 10);
-            tooltipRect.Y = Math.Clamp(tooltipRect.Y, 10, screenBounds.Bottom - tooltipRect.Height - 10);
+            tooltipRect.X = Math.Clamp(tooltipRect.X, 10, Math.Max(10, screenBounds.Right - tooltipRect.Width - 10));
+            tooltipRect.Y = Math.Clamp(tooltipRect.Y, 10, Math.Max(10, screenBounds.Bottom - tooltipRect.Height - 10));
 
             var pixel = GraphicsManager.Instance.Pixel;
             if (pixel == null) return;
