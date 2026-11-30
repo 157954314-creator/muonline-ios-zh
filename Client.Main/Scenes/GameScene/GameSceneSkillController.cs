@@ -754,6 +754,14 @@ namespace Client.Main.Scenes
             _logger?.LogInformation("Using targeted skill {SkillId} (Level {Level}) on target {TargetId}",
                 skill.SkillId, skill.SkillLevel, target.NetworkId);
 
+            Core.Client.CombatImpactSync.RecordLocalSkillCast(
+                skill.SkillId,
+                hero.Location,
+                target.NetworkId,
+                target.Location,
+                isAreaSkill: false,
+                nowMs: GetNowMs());
+
             _ = MuGame.Network.GetCharacterService().SendSkillRequestAsync(
                 skill.SkillId,
                 target.NetworkId);
@@ -955,6 +963,7 @@ namespace Client.Main.Scenes
             _logger?.LogInformation("Using self skill {SkillId} (Level {Level}) on player {TargetId}",
                 skill.SkillId, skill.SkillLevel, targetId);
 
+            Core.Client.CombatImpactSync.NoteLocalDispatch(GetNowMs());
             _ = MuGame.Network.GetCharacterService().SendSkillRequestAsync(skill.SkillId, targetId);
             StartLocalCastAnimation(skill.SkillId, hero);
             SpawnLocalSkillVisual(skill.SkillId, hero, targetId, hero.WorldPosition.Translation);
@@ -982,6 +991,7 @@ namespace Client.Main.Scenes
             _logger?.LogInformation("Using targeted skill {SkillId} (Level {Level}) on player {TargetId}",
                 skill.SkillId, skill.SkillLevel, target.NetworkId);
 
+            Core.Client.CombatImpactSync.NoteLocalDispatch(GetNowMs());
             _ = MuGame.Network.GetCharacterService().SendSkillRequestAsync(
                 skill.SkillId,
                 target.NetworkId);
@@ -1131,6 +1141,14 @@ namespace Client.Main.Scenes
                 rotation = (byte)Math.Clamp((int)MathF.Round(angleZ / MathHelper.TwoPi * 255f), 0, 255);
             }
 
+            Core.Client.CombatImpactSync.RecordLocalSkillCast(
+                skill.SkillId,
+                hero.Location,
+                extraTargetId,
+                aimTile,
+                isAreaSkill: true,
+                nowMs: GetNowMs());
+
             _ = MuGame.Network.GetCharacterService().SendAreaSkillRequestAsync(
                 skill.SkillId,
                 requestTargetX,
@@ -1204,11 +1222,17 @@ namespace Client.Main.Scenes
 
         private static uint GetEffectiveSkillRange(ushort skillId)
         {
-            // Dark Horse Earthshake (62/512/516): Skill.bmd stores diameter 10, while OpenMU hits radius < 5.
-            if (skillId is 62 or 512 or 516)
-                return 5u;
-
-            return SkillDatabase.GetSkillRange(skillId);
+            // Override skills whose Skill.bmd Distance is 0 (infinite!) or stores diameter instead of radius,
+            // so manual casts & touch auto-chase match OpenMU's actual server hit radius.
+            return skillId switch
+            {
+                62 or 512 or 516 => 5u, // Dark Horse Earthshake (BMD stores diameter 10; OpenMU radius is 5)
+                10 or 388 => 3u,        // Hellfire (BMD Distance=0; OpenMU AoE radius ~3)
+                14 or 381 or 486 => 4u, // Inferno (BMD Distance=0; OpenMU AoE radius ~4)
+                20 or 21 or 22 or 23 or 41 or 43 or 55 or 260 or 261 or 330 or 332 or 481 or 490 => 2u, // Melee weapon/spin skills
+                19 or 42 or 47 or 49 or 236 or 331 or 333 => 3u, // Short-range cleave / slam / flame strike
+                _ => SkillDatabase.GetSkillRange(skillId)
+            };
         }
 
         private MonsterObject FindNearCursorMonster(WalkableWorldControl walkable, float maxCursorTileRadius, uint allowedRange)
@@ -1296,14 +1320,18 @@ namespace Client.Main.Scenes
 
         private bool TryBeginSkillCast(Core.Client.SkillEntryState skill, PlayerObject hero)
         {
-            if (hero.IsAttackOrSkillAnimationPlaying())
+            var characterState = MuGame.Network?.GetCharacterState();
+            ushort effectiveSpeed = characterState != null
+                ? Math.Max(characterState.AttackSpeed, characterState.MagicSpeed)
+                : (ushort)0;
+
+            if (hero.IsAttackOrSkillBlockingNextAction(effectiveSpeed))
                 return false;
 
             if (!TryConsumeSkillDelay(skill.SkillId))
                 return false;
 
             // Check player resources and stat requirements (mirrors SourceMain CSkillManager checks)
-            var characterState = MuGame.Network?.GetCharacterState();
             if (characterState != null)
             {
                 ushort manaCost = SkillDatabase.GetSkillManaCost(skill.SkillId);

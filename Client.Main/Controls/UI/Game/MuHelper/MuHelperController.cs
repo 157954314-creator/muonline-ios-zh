@@ -753,11 +753,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private void TryAttackMonster(double now, Objects.Player.PlayerObject hero, MonsterObject target)
         {
-            // Never interrupt an active skill/attack animation or fall through to melee while casting!
-            if (hero.IsAttackOrSkillAnimationPlaying())
+            // Never interrupt an active skill/attack swing apex or exceed OpenMU's speedhack cadence.
+            ushort effectiveSpeed = Math.Max(_state.AttackSpeed, _state.MagicSpeed);
+            if (hero.IsAttackOrSkillBlockingNextAction(effectiveSpeed))
                 return;
 
-            if (now - _lastAttackTime < 0.20)
+            if (now - _lastAttackTime < 0.14)
                 return;
 
             float dist = Vector2.Distance(hero.Location, target.Location);
@@ -873,11 +874,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     return;
             }
 
-            // 3. Fallback: melee basic attack (if enabled or no active skill used)
+            // 3. Fallback: basic attack (uses equipped weapon range: ~1.75 melee, ~2.3 spear, ~6.2 bow)
             if (!Config.FallbackBasicAttack && Config.UseActiveSkill)
                 return;
 
-            if (dist > 2.2f)
+            float basicRange = Math.Clamp(hero.GetAttackRangeTiles() - 0.1f, 1.75f, 6.2f);
+            if (dist > basicRange)
             {
                 if (now - _chaseProgressTime > 4.0)
                 {
@@ -971,13 +973,15 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return Math.Clamp(skillDef.Distance - 0.15f, 1.8f, 7.5f);
 
             // Melee / self-centered spin skills (e.g. Twisting Slash 41, Rageful Blow 42, Death Stab 43)
-            // have Distance == 0 in Skill.bmd; keep them in melee range instead of casting at 5 tiles.
+            // have Distance == 0 in Skill.bmd; keep them in actual hit range instead of casting in empty air.
             return skillId switch
             {
-                9 or 10 or 14 or 38 or 39 or 40 or 237 or 381 or 385 or 387 or 388 or 486 or 487 => 5.8f, // Evil Spirit, Hellfire, Inferno, Decay, Ice Storm, Nova, Gigantic Storm & Master variants
-                56 or 482 => 4.8f, // Power Slash (玄月斩)
-                236 => 2.8f,       // Flame Strike (烈火斩)
-                _ => 2.2f
+                9 or 38 or 39 or 40 or 237 or 385 or 387 or 487 => 5.8f, // Evil Spirit, Decay, Ice Storm, Nova, Gigantic Storm & Master variants
+                14 or 381 or 486 => 3.6f, // Inferno & Master Inferno
+                10 or 388 => 2.8f,        // Hellfire & Master Hellfire
+                56 or 482 => 4.8f,        // Power Slash (玄月斩)
+                236 => 2.8f,              // Flame Strike (烈火斩)
+                _ => 1.85f
             };
         }
 

@@ -17,21 +17,26 @@ namespace Client.Main.Objects.Effects
     /// </summary>
     public sealed class MonsterHitSparkEffect : SourceParticleSystem
     {
-        private const int ParticleCount = 6;
+        private const int NormalParticleCount = 8;
+        private const int HeavyParticleCount = 14;
         private const float OriginalFps = 25f;
-        private const float LifeTime = 8f / OriginalFps;
+        private const float LifeTime = 9f / OriginalFps;
         private const string TexturePath = "Effect/Spark01.jpg";
 
         private Texture2D? _texture;
+        private readonly bool _isHeavyHit;
+        private readonly Vector3 _sparkLight;
 
         protected override Texture2D? ParticleTexture => _texture;
         protected override Vector2 ParticleTextureCenter => _texture == null
             ? Vector2.Zero
             : new Vector2(_texture.Width * 0.5f, _texture.Height * 0.5f);
 
-        public MonsterHitSparkEffect(Vector3 position)
-            : base(ParticleCount)
+        public MonsterHitSparkEffect(Vector3 position, bool isHeavyHit = false, Vector3? sparkLight = null)
+            : base(isHeavyHit ? HeavyParticleCount : NormalParticleCount)
         {
+            _isHeavyHit = isHeavyHit;
+            _sparkLight = sparkLight ?? (isHeavyHit ? new Vector3(1.0f, 0.92f, 0.55f) : new Vector3(0.95f, 0.85f, 0.6f));
             Position = position;
             BlendState = BlendState.Additive;
             IsTransparent = true;
@@ -40,12 +45,13 @@ namespace Client.Main.Objects.Effects
             MaxDistance = 2000f;
             ScaleGrowth = 0f;
 
-            for (int i = 0; i < ParticleCount; i++)
+            int count = isHeavyHit ? HeavyParticleCount : NormalParticleCount;
+            for (int i = 0; i < count; i++)
             {
                 var particlePosition = new Vector3(
-                    position.X + MuGame.Random.Next(-20, 20),
-                    position.Y + MuGame.Random.Next(-20, 20),
-                    position.Z + 60f + MuGame.Random.Next(0, 70));
+                    position.X + MuGame.Random.Next(-22, 22),
+                    position.Y + MuGame.Random.Next(-22, 22),
+                    position.Z + 60f + MuGame.Random.Next(0, 75));
 
                 CreateParticle(0, particlePosition, Vector3.Zero, Vector3.One);
             }
@@ -73,17 +79,17 @@ namespace Client.Main.Objects.Effects
 
         protected override void OnParticleCreated(ref SourceParticle particle)
         {
-            particle.LifeTime = LifeTime;
-            particle.MaxLifeTime = LifeTime;
-            particle.Scale = (MuGame.Random.Next(3) + 4) * 0.1f;
-            particle.Light = new Vector3(0.9f, 0.85f, 0.6f);
+            particle.LifeTime = _isHeavyHit ? LifeTime * 1.18f : LifeTime;
+            particle.MaxLifeTime = particle.LifeTime;
+            particle.Scale = (_isHeavyHit ? (MuGame.Random.Next(4) + 6) : (MuGame.Random.Next(3) + 4)) * 0.1f;
+            particle.Light = _sparkLight;
 
             double direction = MuGame.Random.NextDouble() * MathHelper.TwoPi;
-            float speed = MuGame.Random.Next(6, 18) * 0.1f * 10f;
+            float speed = (_isHeavyHit ? MuGame.Random.Next(10, 24) : MuGame.Random.Next(7, 19)) * 0.1f * 10f;
             particle.Velocity = new Vector3(
                 MathF.Cos((float)direction) * speed,
                 MathF.Sin((float)direction) * speed,
-                MuGame.Random.Next(-4, 12));
+                MuGame.Random.Next(-3, _isHeavyHit ? 16 : 12));
         }
 
         protected override void UpdateLiveParticle(ref SourceParticle particle, float dt)

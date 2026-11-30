@@ -208,6 +208,33 @@ namespace Client.Main.Objects
             return type == AnimationType.Attack || type == AnimationType.Skill;
         }
 
+        /// <summary>
+        /// Returns true while the hero's attack/skill animation should still block starting the next
+        /// attack or skill. Allows snappy chaining once the current strike passes ~74% completion
+        /// (skipping sluggish follow-through recovery frames) while strictly respecting the server's
+        /// speedhack interval floor.
+        /// </summary>
+        public bool IsAttackOrSkillBlockingNextAction(ushort effectiveSpeed)
+        {
+            double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+            if (!Core.Client.CombatImpactSync.CanDispatchLocalAttack(nowMs, effectiveSpeed))
+                return true;
+
+            if (!IsAttackOrSkillAnimationPlaying())
+                return false;
+
+            // Allow follow-through cancel once the swing/cast has clearly released (>= 74% of keys).
+            var actions = Model?.Actions;
+            if (actions != null && CurrentAction >= 0 && CurrentAction < actions.Length && actions[CurrentAction] is { } act)
+            {
+                int totalFrames = Math.Max(act.LockPositions ? act.NumAnimationKeys - 1 : act.NumAnimationKeys, 1);
+                if (totalFrames > 2 && AnimationFramePosition >= (totalFrames - 1) * 0.74d)
+                    return false;
+            }
+
+            return true;
+        }
+
         internal void NotifyOneShotAnimationCompleted()
         {
             _animationController.NotifyAnimationCompleted();
@@ -994,8 +1021,39 @@ namespace Client.Main.Objects
             _mainPlayerCameraController.Apply(position);
         }
 
+        private double _hitFlashUntilMs;
+        private Color _hitFlashTint = Color.White;
+
+        /// <summary>
+        /// Triggers a crisp combat hit-flash tint on this walker for visual impact feedback.
+        /// </summary>
+        public void TriggerHitFlash(Color flashTint, float durationSeconds = 0.085f)
+        {
+            double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+            _hitFlashTint = flashTint;
+            _hitFlashUntilMs = nowMs + Math.Clamp(durationSeconds, 0.04f, 0.18f) * 1000d;
+            _nextDebuffTintCheckMs = 0d;
+
+            if (_activeDebuffTint.PackedValue != flashTint.PackedValue)
+            {
+                _activeDebuffTint = flashTint;
+                ApplyTintRecursive(this, flashTint);
+                InvalidateBuffers(BufferFlagLighting);
+            }
+        }
+
         private void UpdateDebuffTint(double nowMs)
         {
+            bool flashActive = _hitFlashUntilMs > 0d;
+            if (flashActive)
+            {
+                if (nowMs < _hitFlashUntilMs)
+                    return;
+
+                _hitFlashUntilMs = 0d;
+                _nextDebuffTintCheckMs = 0d;
+            }
+
             if (nowMs < _nextDebuffTintCheckMs)
                 return;
 

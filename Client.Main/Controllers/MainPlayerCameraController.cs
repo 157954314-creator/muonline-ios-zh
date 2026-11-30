@@ -154,6 +154,24 @@ internal sealed class MainPlayerCameraController
         return _smoothedHeight;
     }
 
+    // Lightweight damped combat micro-shake (Crit / Excellent / Double hits)
+    private static float _shakeIntensity;
+    private static float _shakeRemaining;
+    private static float _shakeDuration;
+
+    public static void TriggerCombatShake(float intensity, float durationSeconds = 0.085f)
+    {
+        if (intensity <= 0f || durationSeconds <= 0f)
+            return;
+
+        if (intensity >= _shakeIntensity || _shakeRemaining <= 0f)
+        {
+            _shakeIntensity = MathF.Min(intensity, 7.5f);
+            _shakeDuration = MathF.Max(durationSeconds, 0.04f);
+            _shakeRemaining = _shakeDuration;
+        }
+    }
+
     public void Apply(Vector3 target)
     {
         target.Z = SmoothHeight(target.Z);
@@ -173,6 +191,21 @@ internal sealed class MainPlayerCameraController
             var toCamera = new Vector2(x, y);
             var right = toCamera.LengthSquared() > 1f ? Vector2.Normalize(new Vector2(-toCamera.Y, toCamera.X)) : Vector2.Zero;
             target += new Vector3(right * (ShowcaseSideOffset * blend), ShowcaseHeight * blend);
+        }
+
+        if (_shakeRemaining > 0f && blend < 0.05f)
+        {
+            float dt = (float)(MuGame.Instance?.GameTime?.ElapsedGameTime.TotalSeconds ?? 0.016);
+            _shakeRemaining = MathF.Max(0f, _shakeRemaining - dt);
+            float t = _shakeDuration > 0f ? (_shakeRemaining / _shakeDuration) : 0f;
+            float amp = _shakeIntensity * t * t;
+            if (amp > 0.05f)
+            {
+                float phase = _shakeRemaining * 165f;
+                target.X += MathF.Sin(phase) * amp;
+                target.Y += MathF.Cos(phase * 1.37f) * amp;
+                target.Z += MathF.Sin(phase * 0.83f) * (amp * 0.45f);
+            }
         }
 
         var cameraPosition = target + new Vector3(x, y, z);

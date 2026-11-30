@@ -133,6 +133,7 @@ namespace Client.Main.Scenes
         private bool _returnToLoginOnDisconnectTriggered;
         private UIControl _disconnectBackdrop;
         private RequestDialog _disconnectDialog;
+        private ushort _pendingBasicAttackTargetId;
 
         // Performance optimization fields - track object IDs for O(1) lookups
         // ───────────────────────── Properties ─────────────────────────
@@ -1103,12 +1104,15 @@ namespace Client.Main.Scenes
             long scopeStarted = UpdatePassProfiler.Start();
             if (World is WalkableWorldControl walkableWorld)
                 ScopeHandler.PumpNpcSpawnQueue(walkableWorld);
+            Core.Client.CombatImpactSync.Pump(gameTime.TotalGameTime.TotalMilliseconds);
             UpdatePassProfiler.AddGameScopePump(scopeStarted);
 
             if (World == null || World.Status != GameControlStatus.Ready)
             {
                 _playerMenuController?.ResetOnWorldUnavailable();
                 _skillController?.ClearPending();
+                _pendingBasicAttackTargetId = 0;
+                Core.Client.CombatImpactSync.Clear();
                 return;
             }
 
@@ -1122,15 +1126,22 @@ namespace Client.Main.Scenes
 
             long skillUpdateStarted = UpdatePassProfiler.Start();
             _skillController?.Update();
+            UpdatePendingBasicAttack();
             _muHelper?.Update(gameTime);
             UpdatePassProfiler.AddGameSkillUpdate(skillUpdateStarted);
 
             long attackInputStarted = UpdatePassProfiler.Start();
-            // Handle attack clicks on monsters with proper validation
+            bool leftDown = MuGame.Instance.Mouse.LeftButton == ButtonState.Pressed;
+            bool leftJustPressed = leftDown && MuGame.Instance.PrevMouseState.LeftButton == ButtonState.Released;
+            bool rightDown = MuGame.Instance.Mouse.RightButton == ButtonState.Pressed;
+
+            if (rightDown)
+                _pendingBasicAttackTargetId = 0;
+
+            // Handle attack clicks (and hold-to-attack / auto-chase) on monsters
             if (!IsMouseInputConsumedThisFrame &&
                 !WorldHoverSystem.IsAltPressed() &&
-                MuGame.Instance.Mouse.LeftButton == ButtonState.Pressed &&
-                MuGame.Instance.PrevMouseState.LeftButton == ButtonState.Released) // Fresh press
+                leftDown)
             {
                 MonsterObject hoveredAttackMonster = WorldHoverSystem.FindBestLiveMonster(
                     World.VisibleObjects,
@@ -1139,11 +1150,25 @@ namespace Client.Main.Scenes
 
                 if (hoveredAttackMonster != null &&
                     Hero != null &&
-                    !Hero.IsDead && // Don't attack if player is dead
-                    Vector2.Distance(Hero.Location, hoveredAttackMonster.Location) <= Hero.GetAttackRangeTiles()) // Check range
+                    !Hero.IsDead)
                 {
-                    Hero.Attack(hoveredAttackMonster);
-                    SetMouseInputConsumed(); // Consume the click
+                    if (Vector2.Distance(Hero.Location, hoveredAttackMonster.Location) <= Hero.GetAttackRangeTiles())
+                    {
+                        _pendingBasicAttackTargetId = 0;
+                        Hero.Attack(hoveredAttackMonster);
+                        SetMouseInputConsumed();
+                    }
+                    else if (leftJustPressed)
+                    {
+                        // Auto-chase into melee/bow range instead of ignoring the click
+                        _pendingBasicAttackTargetId = hoveredAttackMonster.NetworkId;
+                        Hero.MoveTo(hoveredAttackMonster.Location);
+                        SetMouseInputConsumed();
+                    }
+                }
+                else if (leftJustPressed)
+                {
+                    _pendingBasicAttackTargetId = 0;
                 }
             }
 
@@ -1194,6 +1219,39 @@ namespace Client.Main.Scenes
                 UpdateFpsLabel();
             }
             UpdatePassProfiler.AddGameHousekeeping(housekeepingStarted);
+        }
+
+        private void UpdatePendingBasicAttack()
+        {
+            if (_pendingBasicAttackTargetId == 0)
+                return;
+
+            if (Hero == null || Hero.IsDead || World is not WalkableWorldControl world || _muHelper?.IsRunning == true)
+            {
+                _pendingBasicAttackTargetId = 0;
+                return;
+            }
+
+            if (!world.TryGetWalkerById(_pendingBasicAttackTargetId, out var walker) ||
+                walker is not MonsterObject target ||
+                target.IsDead ||
+                target.IsSummoned ||
+                target.World != world)
+            {
+                _pendingBasicAttackTargetId = 0;
+                return;
+            }
+
+            float dist = Vector2.Distance(Hero.Location, target.Location);
+            if (dist <= Hero.GetAttackRangeTiles())
+            {
+                Hero.Attack(target);
+                _pendingBasicAttackTargetId = 0;
+            }
+            else if (!Hero.IsMoving)
+            {
+                Hero.MoveTo(target.Location);
+            }
         }
 
         internal void ScheduleMapNameUpdateNextFrame(string actionName)
@@ -1976,6 +2034,8 @@ namespace Client.Main.Scenes
         public override void Dispose()
         {
             _muHelper?.Stop();
+            _pendingBasicAttackTargetId = 0;
+            Core.Client.CombatImpactSync.Clear();
             _buffEffectController?.Dispose();
             _buffEffectController = null;
             UiThemeManager.ThemeChanged -= HandleUiThemeChanged;

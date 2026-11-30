@@ -1755,7 +1755,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     objectName, maskedId, healthDmg, shieldDmg, damageKind, isDoubleDamage, isTripleDamage
                 );
 
-                // Display floating damage text on the main thread
+                // Display floating damage text & hit feedback on the main thread
                 MuGame.ScheduleOnMainThread(() =>
                 {
                     if (MuGame.Instance.ActiveScene?.World is not WorldControl world)
@@ -1783,70 +1783,140 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         return;
                     }
 
-                    var headPos = target.WorldPosition.Translation
-                                + Vector3.UnitZ * (target.BoundingBoxWorld.Max.Z - target.WorldPosition.Translation.Z + 30f);
-
-                    if (target is MonsterObject monster)
+                    double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+                    double visualDelayMs = 0d;
+                    bool isLocalAttack = false;
+                    bool isRangedAttack = false;
+                    if (target is MonsterObject syncMonster)
                     {
-                        monster.UpdateHealthFractions(healthFraction, shieldFraction, healthDmg, shieldDmg);
+                        visualDelayMs = CombatImpactSync.GetImpactVisualDelayMs(
+                            maskedId,
+                            syncMonster.Location,
+                            nowMs,
+                            out isLocalAttack,
+                            out isRangedAttack);
                     }
-                    else if (totalDmg > 0 && target is PlayerObject hitPlayer &&
-                             world is WalkableWorldControl hitWorld && hitWorld.Walker != null &&
-                             !hitPlayer.SuppressesHitReaction)
-                    {
-                        PlayPlayerHitSound(hitPlayer, hitWorld);
-                    }
 
-                    // Use server-provided damage type for authentic MU Online colors
-                    Color dmgColor;
-                    string dmgText;
+                    void ApplyHitVisuals()
+                    {
+                        if (MuGame.Instance.ActiveScene?.World is not WorldControl currentWorld ||
+                            !ReferenceEquals(currentWorld, world))
+                            return;
 
-                    if (totalDmg == 0)
-                    {
-                        dmgColor = Color.White;
-                        dmgText = "Miss";
-                    }
-                    else
-                    {
-                        // Local player damage is always red, others use server-provided damage type colors
-                        if (maskedId == _characterState.Id)
+                        if (target.Status == GameControlStatus.Disposed)
+                            return;
+
+                        bool isCritOrExc = damageKind is DamageKind.CriticalBlue
+                                           or DamageKind.ExcellentLightGreen
+                                           or DamageKind.IgnoreDefenseCyan
+                                           || isDoubleDamage || isTripleDamage;
+
+                        if (target is MonsterObject monster)
                         {
-                            dmgColor = Color.Red;
+                            monster.UpdateHealthFractions(healthFraction, shieldFraction, healthDmg, shieldDmg);
+
+                            if (totalDmg > 0)
+                            {
+                                Vector3? sparkLight = damageKind switch
+                                {
+                                    DamageKind.CriticalBlue => new Vector3(0.45f, 0.85f, 1.0f),
+                                    DamageKind.ExcellentLightGreen => new Vector3(0.55f, 1.0f, 0.65f),
+                                    DamageKind.IgnoreDefenseCyan => new Vector3(0.55f, 1.0f, 1.0f),
+                                    _ => isDoubleDamage || isTripleDamage ? new Vector3(1.0f, 0.88f, 0.45f) : (Vector3?)null
+                                };
+                                monster.SpawnHitEffect(isCritOrExc, sparkLight);
+                                monster.OnReceiveDamage();
+
+                                Color flashTint = damageKind switch
+                                {
+                                    DamageKind.CriticalBlue => new Color(185, 225, 255),
+                                    DamageKind.ExcellentLightGreen => new Color(195, 255, 205),
+                                    DamageKind.IgnoreDefenseCyan => new Color(185, 255, 255),
+                                    _ => new Color(255, 220, 195)
+                                };
+                                monster.TriggerHitFlash(flashTint, isCritOrExc ? 0.105f : 0.08f);
+
+                                if (isLocalAttack && currentWorld is WalkableWorldControl impactWalkable && impactWalkable.Walker != null)
+                                {
+                                    PlayLocalHitImpactSound(isRangedAttack, isCritOrExc, monster.Position, impactWalkable.Walker.Position);
+                                    if (isCritOrExc)
+                                    {
+                                        float shake = (isTripleDamage || isDoubleDamage) ? 4.2f : 2.9f;
+                                        MainPlayerCameraController.TriggerCombatShake(shake, 0.085f);
+                                    }
+                                }
+
+                                // SourceMain5.2 SetPlayerShock keeps either normal attack playing.
+                                if (!monster.IsDead &&
+                                    monster.CurrentAction != (int)MonsterActionType.Attack1 &&
+                                    monster.CurrentAction != (int)MonsterActionType.Attack2 &&
+                                    monster.CurrentAction != (int)MonsterActionType.Shock)
+                                {
+                                    monster.PlayAction((byte)MonsterActionType.Shock);
+                                    _logger.LogDebug("Triggering hit animation for {Type} {Id:X4}", monster.GetType().Name, maskedId);
+                                }
+                            }
+                        }
+                        else if (totalDmg > 0 && target is PlayerObject hitPlayer &&
+                                 currentWorld is WalkableWorldControl hitWorld && hitWorld.Walker != null &&
+                                 !hitPlayer.SuppressesHitReaction)
+                        {
+                            PlayPlayerHitSound(hitPlayer, hitWorld);
+                        }
+
+                        // Use server-provided damage type for authentic MU Online colors
+                        Color dmgColor;
+                        string dmgText;
+
+                        if (totalDmg == 0)
+                        {
+                            dmgColor = Color.White;
+                            dmgText = "Miss";
                         }
                         else
                         {
-                            // Map DamageKind to colors for other players/monsters
-                            dmgColor = damageKind switch
+                            // Local player damage is always red, others use server-provided damage type colors
+                            if (maskedId == _characterState.Id)
                             {
-                                DamageKind.NormalRed => Color.Orange,
-                                DamageKind.IgnoreDefenseCyan => Color.Cyan,
-                                DamageKind.ExcellentLightGreen => Color.LightGreen,
-                                DamageKind.CriticalBlue => Color.DeepSkyBlue,
-                                DamageKind.LightPink => Color.LightPink,
-                                DamageKind.PoisonDarkGreen => Color.DarkGreen,
-                                DamageKind.ReflectedDarkPink => Color.DeepPink,
-                                DamageKind.White => Color.White,
-                                _ => Color.Red // fallback to normal red
-                            };
+                                dmgColor = Color.Red;
+                            }
+                            else
+                            {
+                                // Map DamageKind to colors for other players/monsters
+                                dmgColor = damageKind switch
+                                {
+                                    DamageKind.NormalRed => Color.Orange,
+                                    DamageKind.IgnoreDefenseCyan => Color.Cyan,
+                                    DamageKind.ExcellentLightGreen => Color.LightGreen,
+                                    DamageKind.CriticalBlue => Color.DeepSkyBlue,
+                                    DamageKind.LightPink => Color.LightPink,
+                                    DamageKind.PoisonDarkGreen => Color.DarkGreen,
+                                    DamageKind.ReflectedDarkPink => Color.DeepPink,
+                                    DamageKind.White => Color.White,
+                                    _ => Color.Red // fallback to normal red
+                                };
+                            }
+
+                            // Add damage multiplier indicators for double/triple damage
+                            string multiplier = "";
+                            if (isTripleDamage)
+                                multiplier = "!!!";
+                            else if (isDoubleDamage)
+                                multiplier = "!!";
+
+                            dmgText = $"{totalDmg}{multiplier}";
                         }
 
-                        // Add damage multiplier indicators for double/triple damage
-                        string multiplier = "";
-                        if (isTripleDamage)
-                            multiplier = "!!!";
-                        else if (isDoubleDamage)
-                            multiplier = "!!";
-
-                        dmgText = $"{totalDmg}{multiplier}";
+                        var txt = DamageTextObject.Rent(
+                            dmgText,
+                            maskedId,
+                            dmgColor
+                        );
+                        WorldMutationQueue.Add(currentWorld, txt);
+                        _logger.LogDebug("Spawned DamageTextObject '{Text}' for {Id:X4}", txt.Text, maskedId);
                     }
 
-                    var txt = DamageTextObject.Rent(
-                        dmgText,
-                        maskedId,
-                        dmgColor
-                    );
-            WorldMutationQueue.Add(world, txt);
-                    _logger.LogDebug("Spawned DamageTextObject '{Text}' for {Id:X4}", txt.Text, maskedId);
+                    CombatImpactSync.ScheduleOrRun(visualDelayMs, nowMs, ApplyHitVisuals);
                 });
 
                 // Update local player's health/shield
@@ -1888,30 +1958,6 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             }
                         });
                     }
-                }
-                else
-                {
-                    // Optionally trigger hit animation for NPCs/monsters
-                    MuGame.ScheduleOnMainThread(() =>
-                    {
-                        if (MuGame.Instance.ActiveScene?.World is WorldControl world
-                          && world.TryGetWalkerById(maskedId, out var walker) && walker is MonsterObject monster)
-                        {
-                            if (totalDmg > 0 && !monster.IsDead)
-                            {
-                                monster.SpawnHitEffect();
-                                monster.OnReceiveDamage();
-                                // SourceMain5.2 SetPlayerShock keeps either normal attack playing.
-                                if (monster.CurrentAction != (int)MonsterActionType.Attack1 &&
-                                    monster.CurrentAction != (int)MonsterActionType.Attack2 &&
-                                    monster.CurrentAction != (int)MonsterActionType.Shock)
-                                {
-                                    monster.PlayAction((byte)MonsterActionType.Shock);
-                                    _logger.LogDebug("Triggering hit animation for {Type} {Id:X4}", walker.GetType().Name, maskedId);
-                                }
-                            }
-                        }
-                    });
                 }
             }
             catch (Exception ex)
@@ -2588,17 +2634,33 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         // Handle monster death
                         else if (walker is MonsterObject monster)
                         {
-                            monster.PlayAction((byte)MonsterActionType.Die);
-                            monster.OnDeathAnimationStart();
-                            if (world is Client.Main.Worlds.ChaosCastleEventWorldBase chaosWorld && chaosWorld.Walker != null)
+                            double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+                            double deathDelayMs = CombatImpactSync.GetImpactVisualDelayMs(
+                                killed,
+                                monster.Location,
+                                nowMs,
+                                out bool isLocalKill,
+                                out _);
+
+                            if (isLocalKill && deathDelayMs > 0d)
                             {
-                                string sound = MuGame.Random.Next(2) == 0
-                                    ? "Sound/eMonsterBoom1.wav"
-                                    : "Sound/eMonsterBoom2.wav";
-                                SoundController.Instance.PlayBufferWithAttenuation(sound, monster.Position, chaosWorld.Walker.Position);
+                                // Immediately exclude from targeting/auto-hunt, but wait for the killing
+                                // projectile/swing to reach the monster before playing its death collapse!
+                                monster.MarkPendingDeath();
+                                CombatImpactSync.ScheduleOrRun(deathDelayMs + 8d, nowMs, () =>
+                                {
+                                    if (monster.Status == GameControlStatus.Disposed ||
+                                        MuGame.Instance.ActiveScene?.World is not WorldControl currentWorld ||
+                                        !ReferenceEquals(currentWorld, world))
+                                        return;
+
+                                    PlayMonsterDeathVisuals(monster, currentWorld, killed);
+                                });
                             }
-                            monster.StartDeathFade();
-                            _logger.LogDebug("💀 Monster {Id:X4} death animation started", killed);
+                            else
+                            {
+                                PlayMonsterDeathVisuals(monster, world, killed);
+                            }
                         }
                     }
                 });
@@ -2608,6 +2670,67 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _logger.LogError(ex, "Error processing ObjectGotKilled (0x17).");
             }
             return Task.CompletedTask;
+        }
+
+        private void PlayMonsterDeathVisuals(MonsterObject monster, WorldControl world, ushort killed)
+        {
+            monster.PlayAction((byte)MonsterActionType.Die);
+            monster.OnDeathAnimationStart();
+            if (world is Client.Main.Worlds.ChaosCastleEventWorldBase chaosWorld && chaosWorld.Walker != null)
+            {
+                string sound = MuGame.Random.Next(2) == 0
+                    ? "Sound/eMonsterBoom1.wav"
+                    : "Sound/eMonsterBoom2.wav";
+                SoundController.Instance.PlayBufferWithAttenuation(sound, monster.Position, chaosWorld.Walker.Position);
+            }
+            monster.StartDeathFade();
+            _logger.LogDebug("💀 Monster {Id:X4} death animation started", killed);
+        }
+
+        private static double _lastHitImpactSoundMs;
+
+        private static void PlayLocalHitImpactSound(bool isRanged, bool isCritOrExc, Vector3 targetPos, Vector3 listenerPos)
+        {
+            double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+            // Throttle AoE multi-target hit sound bursts to avoid audio clipping (1 crisp hit per 70ms).
+            if (nowMs - _lastHitImpactSoundMs < 70d)
+                return;
+            _lastHitImpactSoundMs = nowMs;
+
+            string sound;
+            if (isCritOrExc)
+            {
+                sound = MuGame.Random.Next(4) switch
+                {
+                    0 => "Sound/eBlow1.wav",
+                    1 => "Sound/eBlow2.wav",
+                    2 => "Sound/eBlow3.wav",
+                    _ => "Sound/eBlow4.wav"
+                };
+            }
+            else if (isRanged)
+            {
+                sound = MuGame.Random.Next(4) switch
+                {
+                    0 => "Sound/eMissileHit1.wav",
+                    1 => "Sound/eMissileHit2.wav",
+                    2 => "Sound/eMissileHit3.wav",
+                    _ => "Sound/eMissileHit4.wav"
+                };
+            }
+            else
+            {
+                sound = MuGame.Random.Next(5) switch
+                {
+                    0 => "Sound/eMeleeHit1.wav",
+                    1 => "Sound/eMeleeHit2.wav",
+                    2 => "Sound/eMeleeHit3.wav",
+                    3 => "Sound/eMeleeHit4.wav",
+                    _ => "Sound/eMeleeHit5.wav"
+                };
+            }
+
+            SoundController.Instance.PlayBufferWithAttenuation(sound, targetPos, listenerPos);
         }
 
         private static void PlayPlayerHitSound(PlayerObject player, WalkableWorldControl world)

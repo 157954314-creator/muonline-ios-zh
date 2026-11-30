@@ -126,7 +126,26 @@ namespace Client.Main.Objects
         /// Indicates whether the monster is in its death fade stage.
         /// While true the monster should no longer be considered alive.
         /// </summary>
-        public bool IsDead => _isFading;
+        private bool _pendingDeath;
+
+        /// <summary>
+        /// Marks the monster as logically dead immediately when 0x17 arrives so targeting and MU Helper
+        /// stop attacking it while the killing projectile finishes its visual flight.
+        /// </summary>
+        public void MarkPendingDeath()
+        {
+            if (_pendingDeath)
+                return;
+
+            _pendingDeath = true;
+            StopMovement();
+            Interactive = false;
+        }
+
+        /// <summary>
+        /// Indicates whether the monster is dead (dying/fading or awaiting projectile impact death).
+        /// </summary>
+        public bool IsDead => _isFading || _pendingDeath;
 
         // --- Public Methods ---
         public override void Update(GameTime gameTime)
@@ -336,7 +355,7 @@ namespace Client.Main.Objects
         /// Spawns the standard blood burst used by the original client when this monster is hit.
         /// Also emits melee impact sparks (SourceMain5.2 CreateSpark on weapon hits).
         /// </summary>
-        public void SpawnHitEffect()
+        public void SpawnHitEffect(bool isHeavyHit = false, Vector3? sparkLight = null)
         {
             if (World == null || Status != GameControlStatus.Ready || !SpawnsHitBlood)
                 return;
@@ -345,7 +364,7 @@ namespace Client.Main.Objects
             World.Objects.Add(effect);
             _ = effect.Load();
 
-            var spark = new Effects.MonsterHitSparkEffect(Position);
+            var spark = new Effects.MonsterHitSparkEffect(Position, isHeavyHit, sparkLight);
             World.Objects.Add(spark);
             _ = spark.Load();
         }

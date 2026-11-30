@@ -1461,123 +1461,130 @@ namespace Client.Main.Objects.Player
 
         private void ApplyAttackSpeedToActions(ushort attackSpeed, ushort magicSpeed)
         {
+            // Boost sluggish vanilla combat PlaySpeed so local hero swings/casts feel crisp and
+            // visibly outpace Lorencia/Devias monsters (actual dispatch cadence stays strictly
+            // guarded by CombatImpactSync.GetSafeMinAttackIntervalMs against OpenMU speedhack).
+            const float CombatAnimSpeedBoost = 1.28f;
+            void SetCombatSpeed(PlayerAction action, float speed) =>
+                SetActionSpeed(action, MathF.Min(1.60f, speed * CombatAnimSpeedBoost));
+
             float attackSpeed1 = attackSpeed * 0.004f;
             float magicSpeed1 = magicSpeed * 0.004f;
             float magicSpeed2 = magicSpeed * 0.002f;
             float rageAttackSpeed = attackSpeed * 0.002f;
 
-            SetActionSpeed(PlayerAction.PlayerAttackFist, 0.6f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackFist, 0.6f + attackSpeed1);
 
             for (int i = (int)PlayerAction.PlayerAttackSwordRight1; i <= (int)PlayerAction.PlayerAttackRideCrossbow; i++)
-                SetActionSpeed((PlayerAction)i, 0.25f + attackSpeed1);
+                SetCombatSpeed((PlayerAction)i, 0.25f + attackSpeed1);
 
-            SetActionSpeed(PlayerAction.PlayerAttackSkillSword1, 0.30f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackSkillSword2, 0.30f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackSkillSword3, 0.27f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackSkillSword4, 0.30f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackSkillSword5, 0.24f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackSkillWheel, 0.24f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackDeathstab, 0.25f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackSkillSpear, 0.30f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerSkillRider, 0.30f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerSkillRiderFly, 0.30f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackSkillSword1, 0.30f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackSkillSword2, 0.30f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackSkillSword3, 0.27f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackSkillSword4, 0.30f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackSkillSword5, 0.24f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackSkillWheel, 0.24f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackDeathstab, 0.25f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackSkillSpear, 0.30f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerSkillRider, 0.30f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerSkillRiderFly, 0.30f + attackSpeed1);
 
-            SetActionSpeed(PlayerAction.PlayerAttackTwoHandSwordTwo, 0.25f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackTwoHandSwordTwo, 0.25f + attackSpeed1);
 
             for (int i = (int)PlayerAction.PlayerAttackBow; i <= (int)PlayerAction.PlayerAttackFlyCrossbow; i++)
-                SetActionSpeed((PlayerAction)i, 0.30f + attackSpeed1);
+                SetCombatSpeed((PlayerAction)i, 0.30f + attackSpeed1);
             for (int i = (int)PlayerAction.PlayerAttackRideBow; i <= (int)PlayerAction.PlayerAttackRideCrossbow; i++)
-                SetActionSpeed((PlayerAction)i, 0.30f + attackSpeed1);
+                SetCombatSpeed((PlayerAction)i, 0.30f + attackSpeed1);
 
-            SetActionSpeed(PlayerAction.PlayerSkillElf1, 0.25f + magicSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerSkillElf1, 0.25f + magicSpeed1);
 
             for (int i = (int)PlayerAction.PlayerSkillHand1; i <= (int)PlayerAction.PlayerSkillWeapon2; i++)
-                SetActionSpeed((PlayerAction)i, 0.29f + magicSpeed2);
+                SetCombatSpeed((PlayerAction)i, 0.29f + magicSpeed2);
 
-            SetActionSpeed(PlayerAction.PlayerSkillTeleport, 0.30f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillFlash, 0.40f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillInferno, 0.60f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillHell, 0.50f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerRideSkill, 0.30f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillTeleport, 0.30f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillFlash, 0.40f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillInferno, 0.60f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillHell, 0.50f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerRideSkill, 0.30f + magicSpeed2);
 
             // Reference client applies an extra 0.5x multiplier to HELL_BEGIN playback.
-            SetActionSpeed(PlayerAction.PlayerSkillHellBegin, 0.25f + (magicSpeed2 * 0.5f));
-            SetActionSpeed(PlayerAction.PlayerAttackStrike, 0.25f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackRideStrike, 0.20f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackRideHorseSword, 0.25f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackRideAttackFlash, 0.40f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerAttackRideAttackMagic, 0.30f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillHellBegin, 0.25f + (magicSpeed2 * 0.5f));
+            SetCombatSpeed(PlayerAction.PlayerAttackStrike, 0.25f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackRideStrike, 0.20f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackRideHorseSword, 0.25f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackRideAttackFlash, 0.40f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerAttackRideAttackMagic, 0.30f + magicSpeed2);
 
-            SetActionSpeed(PlayerAction.PlayerFenrirAttack, 0.25f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackDarklordStrike, 0.20f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackDarklordSword, 0.25f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackDarklordFlash, 0.40f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackTwoSword, 0.25f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackMagic, 0.37f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackCrossbow, 0.30f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackSpear, 0.25f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackOneSword, 0.25f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackBow, 0.30f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttack, 0.25f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackDarklordStrike, 0.20f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackDarklordSword, 0.25f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackDarklordFlash, 0.40f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackTwoSword, 0.25f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackMagic, 0.37f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackCrossbow, 0.30f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackSpear, 0.25f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackOneSword, 0.25f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackBow, 0.30f + attackSpeed1);
 
             for (int i = (int)PlayerAction.PlayerAttackBowUp; i <= (int)PlayerAction.PlayerAttackRideCrossbowUp; i++)
-                SetActionSpeed((PlayerAction)i, 0.30f + attackSpeed1);
+                SetCombatSpeed((PlayerAction)i, 0.30f + attackSpeed1);
 
-            SetActionSpeed(PlayerAction.PlayerAttackOneFlash, 0.40f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackRush, 0.30f + attackSpeed1);
-            SetActionSpeed(PlayerAction.PlayerAttackDeathCannon, 0.20f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackOneFlash, 0.40f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackRush, 0.30f + attackSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerAttackDeathCannon, 0.20f + attackSpeed1);
 
-            SetActionSpeed(PlayerAction.PlayerSkillSleep, 0.30f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillSleepUni, 0.30f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillSleepDino, 0.30f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillSleepFenrir, 0.30f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillSleep, 0.30f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillSleepUni, 0.30f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillSleepDino, 0.30f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillSleepFenrir, 0.30f + magicSpeed2);
 
-            SetActionSpeed(PlayerAction.PlayerSkillLightningOrb, 0.40f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillLightningOrbUni, 0.25f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillLightningOrbDino, 0.25f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillLightningOrbFenrir, 0.25f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillLightningOrb, 0.40f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillLightningOrbUni, 0.25f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillLightningOrbDino, 0.25f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillLightningOrbFenrir, 0.25f + magicSpeed2);
 
-            SetActionSpeed(PlayerAction.PlayerSkillChainLightning, 0.25f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillChainLightningUni, 0.15f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillChainLightningDino, 0.15f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillChainLightningFenrir, 0.15f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillChainLightning, 0.25f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillChainLightningUni, 0.15f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillChainLightningDino, 0.15f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillChainLightningFenrir, 0.15f + magicSpeed2);
 
-            SetActionSpeed(PlayerAction.PlayerSkillDrainLife, 0.25f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillDrainLifeUni, 0.25f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillDrainLifeDino, 0.25f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillDrainLifeFenrir, 0.25f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillDrainLife, 0.25f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillDrainLifeUni, 0.25f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillDrainLifeDino, 0.25f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillDrainLifeFenrir, 0.25f + magicSpeed2);
 
-            SetActionSpeed(PlayerAction.PlayerSkillGiganticstorm, 0.55f + magicSpeed1);
-            SetActionSpeed(PlayerAction.PlayerSkillFlamestrike, 0.69f + magicSpeed2);
-            SetActionSpeed(PlayerAction.PlayerSkillLightningShock, 0.35f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillGiganticstorm, 0.55f + magicSpeed1);
+            SetCombatSpeed(PlayerAction.PlayerSkillFlamestrike, 0.69f + magicSpeed2);
+            SetCombatSpeed(PlayerAction.PlayerSkillLightningShock, 0.35f + magicSpeed2);
 
-            SetActionSpeed(PlayerAction.PlayerSkillSummon, 0.25f);
-            SetActionSpeed(PlayerAction.PlayerSkillSummonUni, 0.25f);
-            SetActionSpeed(PlayerAction.PlayerSkillSummonDino, 0.25f);
-            SetActionSpeed(PlayerAction.PlayerSkillSummonFenrir, 0.25f);
+            SetCombatSpeed(PlayerAction.PlayerSkillSummon, 0.25f);
+            SetCombatSpeed(PlayerAction.PlayerSkillSummonUni, 0.25f);
+            SetCombatSpeed(PlayerAction.PlayerSkillSummonDino, 0.25f);
+            SetCombatSpeed(PlayerAction.PlayerSkillSummonFenrir, 0.25f);
 
-            SetActionSpeed(PlayerAction.PlayerSkillBlowOfDestruction, 0.30f);
-            SetActionSpeed(PlayerAction.PlayerSkillRecovery, 0.33f);
-            SetActionSpeed(PlayerAction.PlayerSkillSwellOfMp, 0.20f);
+            SetCombatSpeed(PlayerAction.PlayerSkillBlowOfDestruction, 0.30f);
+            SetCombatSpeed(PlayerAction.PlayerSkillRecovery, 0.33f);
+            SetCombatSpeed(PlayerAction.PlayerSkillSwellOfMp, 0.20f);
 
-            SetActionSpeed(PlayerAction.PlayerAttackSkillFuryStrike, 0.38f);
-            SetActionSpeed(PlayerAction.PlayerSkillVitality, 0.34f);
-            SetActionSpeed(PlayerAction.PlayerSkillHellStart, 0.30f);
-            SetActionSpeed(PlayerAction.PlayerAttackTeleport, 0.28f);
-            SetActionSpeed(PlayerAction.PlayerAttackRideTeleport, 0.30f);
-            SetActionSpeed(PlayerAction.PlayerAttackDarkhorse, 0.30f);
-            SetActionSpeed(PlayerAction.PlayerFenrirAttackDarklordTeleport, 0.30f);
-            SetActionSpeed(PlayerAction.PlayerAttackRemoval, 0.28f);
+            SetCombatSpeed(PlayerAction.PlayerAttackSkillFuryStrike, 0.38f);
+            SetCombatSpeed(PlayerAction.PlayerSkillVitality, 0.34f);
+            SetCombatSpeed(PlayerAction.PlayerSkillHellStart, 0.30f);
+            SetCombatSpeed(PlayerAction.PlayerAttackTeleport, 0.28f);
+            SetCombatSpeed(PlayerAction.PlayerAttackRideTeleport, 0.30f);
+            SetCombatSpeed(PlayerAction.PlayerAttackDarkhorse, 0.30f);
+            SetCombatSpeed(PlayerAction.PlayerFenrirAttackDarklordTeleport, 0.30f);
+            SetCombatSpeed(PlayerAction.PlayerAttackRemoval, 0.28f);
 
-            SetActionSpeed(PlayerAction.PlayerSkillThrust, 0.40f + rageAttackSpeed);
-            SetActionSpeed(PlayerAction.PlayerSkillStamp, 0.40f + rageAttackSpeed);
-            SetActionSpeed(PlayerAction.PlayerSkillGiantswing, 0.40f + rageAttackSpeed);
-            SetActionSpeed(PlayerAction.PlayerSkillDarksideReady, 0.30f + rageAttackSpeed);
-            SetActionSpeed(PlayerAction.PlayerSkillDarksideAttack, 0.30f + rageAttackSpeed);
-            SetActionSpeed(PlayerAction.PlayerSkillDragonkick, 0.40f + rageAttackSpeed);
-            SetActionSpeed(PlayerAction.PlayerSkillDragonlore, 0.30f + rageAttackSpeed);
-            SetActionSpeed(PlayerAction.PlayerSkillAttUpOurforces, 0.35f);
-            SetActionSpeed(PlayerAction.PlayerSkillHpUpOurforces, 0.35f);
-            SetActionSpeed(PlayerAction.PlayerRageFenrirAttackRight, 0.25f + rageAttackSpeed);
+            SetCombatSpeed(PlayerAction.PlayerSkillThrust, 0.40f + rageAttackSpeed);
+            SetCombatSpeed(PlayerAction.PlayerSkillStamp, 0.40f + rageAttackSpeed);
+            SetCombatSpeed(PlayerAction.PlayerSkillGiantswing, 0.40f + rageAttackSpeed);
+            SetCombatSpeed(PlayerAction.PlayerSkillDarksideReady, 0.30f + rageAttackSpeed);
+            SetCombatSpeed(PlayerAction.PlayerSkillDarksideAttack, 0.30f + rageAttackSpeed);
+            SetCombatSpeed(PlayerAction.PlayerSkillDragonkick, 0.40f + rageAttackSpeed);
+            SetCombatSpeed(PlayerAction.PlayerSkillDragonlore, 0.30f + rageAttackSpeed);
+            SetCombatSpeed(PlayerAction.PlayerSkillAttUpOurforces, 0.35f);
+            SetCombatSpeed(PlayerAction.PlayerSkillHpUpOurforces, 0.35f);
+            SetCombatSpeed(PlayerAction.PlayerRageFenrirAttackRight, 0.25f + rageAttackSpeed);
         }
 
         // ───────────────────────────────── UPDATE LOOP ─────────────────────────────────
@@ -3452,10 +3459,8 @@ namespace Client.Main.Objects.Player
                 return;
             }
 
-            if (IsMoving)
-                return;
-
-            if (IsAttackOrSkillAnimationPlaying())
+            ushort effectiveAttackSpeed = _networkManager?.GetCharacterState()?.AttackSpeed ?? 0;
+            if (IsAttackOrSkillBlockingNextAction(effectiveAttackSpeed))
                 return;
 
             _currentPath?.Clear();
@@ -3481,6 +3486,14 @@ namespace Client.Main.Objects.Player
             // Play weapon swing sound based on equipped weapon type
             PlayWeaponSwingSound();
 
+            double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+            Core.Client.CombatImpactSync.RecordLocalBasicAttack(
+                Location,
+                target.NetworkId,
+                target.Location,
+                IsBowOrCrossbowAttackAction(attackAction),
+                nowMs);
+
             // Map client dir → server dir
             byte clientDir = (byte)Direction;
             byte serverDir = _networkManager?.GetDirectionMap()?.GetValueOrDefault(clientDir, clientDir) ?? clientDir;
@@ -3505,7 +3518,8 @@ namespace Client.Main.Objects.Player
                 return;
             }
 
-            if (IsAttackOrSkillAnimationPlaying())
+            ushort effectiveAttackSpeed = _networkManager?.GetCharacterState()?.AttackSpeed ?? 0;
+            if (IsAttackOrSkillBlockingNextAction(effectiveAttackSpeed))
                 return;
 
             _currentPath?.Clear();
@@ -3525,6 +3539,9 @@ namespace Client.Main.Objects.Player
             PlayAction((ushort)attackAction);
             ArrowProjectileSpawner.SpawnNormal(this, target.NetworkId);
             PlayWeaponSwingSound();
+
+            double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+            Core.Client.CombatImpactSync.NoteLocalDispatch(nowMs);
 
             byte clientDir = (byte)Direction;
             byte serverDir = _networkManager?.GetDirectionMap()?.GetValueOrDefault(clientDir, clientDir) ?? clientDir;
@@ -3980,21 +3997,37 @@ namespace Client.Main.Objects.Player
                 : "Sound/eSwingWeapon2.wav";
         }
 
+        private static bool IsBowOrCrossbowAttackAction(PlayerAction a) => a is
+            PlayerAction.PlayerAttackBow or
+            PlayerAction.PlayerAttackCrossbow or
+            PlayerAction.PlayerAttackFlyBow or
+            PlayerAction.PlayerAttackFlyCrossbow or
+            PlayerAction.PlayerAttackRideBow or
+            PlayerAction.PlayerAttackRideCrossbow or
+            PlayerAction.PlayerFenrirAttackBow or
+            PlayerAction.PlayerFenrirAttackCrossbow;
+
         private static float GetAttackRangeForAction(PlayerAction a) => a switch
         {
-            PlayerAction.PlayerAttackFist => 3f,
-            PlayerAction.PlayerAttackBow => 8f,
-            PlayerAction.PlayerAttackCrossbow => 8f,
-            PlayerAction.PlayerAttackFlyBow => 8f,
-            PlayerAction.PlayerAttackFlyCrossbow => 8f,
-            PlayerAction.PlayerAttackRideBow => 8f,
-            PlayerAction.PlayerAttackRideCrossbow => 8f,
-            PlayerAction.PlayerFenrirAttackBow => 8f,
-            PlayerAction.PlayerFenrirAttackCrossbow => 8f,
-            PlayerAction.PlayerAttackSpear1 => 3f,
+            PlayerAction.PlayerAttackFist => 1.85f,
+            PlayerAction.PlayerAttackBow => 6.5f,
+            PlayerAction.PlayerAttackCrossbow => 6.5f,
+            PlayerAction.PlayerAttackFlyBow => 6.5f,
+            PlayerAction.PlayerAttackFlyCrossbow => 6.5f,
+            PlayerAction.PlayerAttackRideBow => 6.5f,
+            PlayerAction.PlayerAttackRideCrossbow => 6.5f,
+            PlayerAction.PlayerFenrirAttackBow => 6.5f,
+            PlayerAction.PlayerFenrirAttackCrossbow => 6.5f,
+            PlayerAction.PlayerAttackSpear1 => 2.4f,
+            PlayerAction.PlayerAttackScythe1 => 2.4f,
+            PlayerAction.PlayerAttackScythe2 => 2.4f,
+            PlayerAction.PlayerAttackScythe3 => 2.4f,
+            PlayerAction.PlayerAttackRideSpear => 2.4f,
+            PlayerAction.PlayerAttackRideScythe => 2.4f,
+            PlayerAction.PlayerFenrirAttackSpear => 2.4f,
             PlayerAction.PlayerAttackSkillSword1 => 6f,
             PlayerAction.PlayerAttackSkillSpear => 6f,
-            _ => 3f
+            _ => 1.85f
         };
 
         // ────────────────────────────── CLASS → MODEL MAP ──────────────────────────────
