@@ -41,6 +41,26 @@ namespace Client.Main.Networking.PacketHandling.Handlers
         {
             var serverMsg = new ServerMessage(packet);
             string original = serverMsg.Message;
+
+            // Intercept mobile X-Shop silent state sync & structured status notices before chat rendering.
+            if (Client.Main.Controls.UI.Game.XShop.XShopState.TryApplySyncMessage(original))
+            {
+                return Task.CompletedTask;
+            }
+
+            if (Client.Main.Controls.UI.Game.XShop.XShopState.TryParseNoticeMessage(original, out _, out string xShopMsg))
+            {
+                MuGame.ScheduleOnMainThread(() =>
+                {
+                    if (MuGame.Instance?.ActiveScene is GameScene gs)
+                    {
+                        gs.ShowNotificationMessage(ServerMessage.MessageType.GoldenCenter, xShopMsg);
+                        gs.ChatLog?.AddMessage("System", xShopMsg, Client.Main.Models.MessageType.System);
+                    }
+                });
+                return Task.CompletedTask;
+            }
+
             string cleaned = Localization.ServerMessageTranslator.Translate(_leadingZerosRegex.Replace(original, ""));
             cleaned = Localization.Loc.TranslateServerMessage(cleaned);
 

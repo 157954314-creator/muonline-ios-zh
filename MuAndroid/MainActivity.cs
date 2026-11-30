@@ -204,6 +204,16 @@ namespace MuAndroid
         protected override void OnCreate(Bundle bundle)
         {
             base.OnCreate(bundle);
+            try
+            {
+                string androidId = Settings.Secure.GetString(ContentResolver, Settings.Secure.AndroidId);
+                if (!string.IsNullOrWhiteSpace(androidId))
+                    Client.Main.Core.Utilities.DeviceIdentity.SetPlatformHardwareId(androidId);
+            }
+            catch
+            {
+                // Fallback to persisted GUID file if AndroidId is unavailable.
+            }
             // Keep screen awake during gameplay and first-launch 1.77 GB Data.zip download/extract.
             Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
             MuGame.PlatformLoggerProvider = new AndroidLogcatLoggerProvider();

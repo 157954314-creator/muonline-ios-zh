@@ -101,6 +101,7 @@ namespace Client.Main.Scenes
         private MuHelperController _muHelper;
         private MuHelperBarControl _muHelperBar;
         private MuHelperWindow _muHelperWindow;
+        private Controls.UI.Game.XShop.XShopWindow _xShopWindow;
         private PartyWindow _partyWindow;
         private CommandWindow _commandWindow;
         private Client.Main.Effects.BuffEffectController _buffEffectController;
@@ -586,9 +587,16 @@ namespace Client.Main.Scenes
 
             _muHelper = new MuHelperController(this, characterState);
             _muHelperWindow = new MuHelperWindow(_muHelper);
-            _muHelperBar = new MuHelperBarControl(_muHelper, _currentLocationControl, () => _muHelperWindow.Toggle());
+            _xShopWindow = new Controls.UI.Game.XShop.XShopWindow(_muHelper);
+            _muHelperBar = new MuHelperBarControl(
+                _muHelper,
+                _currentLocationControl,
+                openSettings: () => _muHelperWindow.Toggle(),
+                startOffLevel: () => _xShopWindow.PromptStartOfflineLeveling(),
+                openXShop: () => _xShopWindow.Toggle());
             Controls.Add(_muHelperBar);
             Controls.Add(_muHelperWindow);
+            Controls.Add(_xShopWindow);
 
             _partyWindow = new PartyWindow();
             Controls.Add(_partyWindow);
@@ -676,6 +684,7 @@ namespace Client.Main.Scenes
             _currentLocationControl.BringToFront();
             _activeBuffsPanel.BringToFront();
             _muHelperBar.BringToFront();
+            _xShopWindow.BringToFront();
             duelHud.BringToFront();
             DevilSquareCountdownControl.Instance.BringToFront();
             DebugPanel.BringToFront();
@@ -686,7 +695,10 @@ namespace Client.Main.Scenes
             // controls such as the chat log and input box.
             UiThemeManager.ThemeChanged += HandleUiThemeChanged;
             if (MuGame.Network != null)
+            {
                 MuGame.Network.ConnectionStateChanged += HandleNetworkConnectionStateChanged;
+                MuGame.Network.LogoutResponseReceived += HandleNetworkLogoutResponse;
+            }
             _sceneShellInitialized = true;
             Report("Game interface prepared.", 0.04f);
 
@@ -1075,6 +1087,12 @@ namespace Client.Main.Scenes
             _buffEffectController?.EnsureLocalManaShield(this, _hero.NetworkId);
             MuGame.Network?.GetCharacterState()?.ExpireActiveBuffs();
             _hotkeys?.HandleGlobal(currentKeyboardState, previousKeyboardState);
+            if (!IsTextInputActive &&
+                currentKeyboardState.IsKeyDown(Keys.X) &&
+                previousKeyboardState.IsKeyUp(Keys.X))
+            {
+                _xShopWindow?.Toggle();
+            }
             UpdatePassProfiler.AddGameBuffs(buffsStarted);
 
             long notificationsStarted = UpdatePassProfiler.Start();
@@ -1308,6 +1326,8 @@ namespace Client.Main.Scenes
                     // Signal server that initial world loading & first-frame handoff completed
                     // so the server can safely shorten its initial login loading protection window.
                     _ = MuGame.Network?.SendClientReadyAfterMapChangeAsync();
+                    Client.Main.Controls.UI.Game.XShop.XShopState.Reset();
+                    Client.Main.Controls.UI.Game.XShop.XShopWindow.RequestSyncFromServer();
                 }
                 return;
             }
@@ -1876,6 +1896,47 @@ namespace Client.Main.Scenes
             public override bool OnClick() => true;
         }
 
+        private void HandleNetworkLogoutResponse(object sender, MUnique.OpenMU.Network.Packets.LogOutType type)
+        {
+            if (type != MUnique.OpenMU.Network.Packets.LogOutType.CloseGame || _isDisconnectedFromServer)
+                return;
+
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                if (_isDisconnectedFromServer || Status == GameControlStatus.Disposed)
+                    return;
+
+                _isDisconnectedFromServer = true;
+                _muHelper?.Stop();
+                _hero?.StopMovement();
+
+                if (_disconnectBackdrop == null)
+                {
+                    _disconnectBackdrop = new DisconnectBackdropControl
+                    {
+                        Interactive = true,
+                        AutoViewSize = false,
+                        X = 0,
+                        Y = 0,
+                        ControlSize = UiScaler.VirtualSize,
+                        ViewSize = UiScaler.VirtualSize,
+                        BackgroundColor = new Color(6, 8, 14, 175)
+                    };
+                    Controls.Add(_disconnectBackdrop);
+                }
+                _disconnectBackdrop.BringToFront();
+
+                _disconnectDialog = RequestDialog.Show(
+                    "已成功开启服务端离线挂机！\n角色将继续在服务器自动打怪升级。\n\n点击「切换账号」返回登录界面，可继续登录第 2、3 个账号（单台手机最多同时挂 3 个号）。",
+                    onAccept: ReturnToLoginAfterDisconnect,
+                    onReject: ReturnToLoginAfterDisconnect,
+                    acceptText: "切换账号",
+                    rejectText: "返回登录");
+                _disconnectDialog?.BringToFront();
+                Cursor?.BringToFront();
+            }, MainThreadDispatcher.WorkPriority.Critical, "GameScene.OffLevelLogout");
+        }
+
         private void ReturnToLoginAfterDisconnect()
         {
             if (_returnToLoginOnDisconnectTriggered)
@@ -1909,7 +1970,10 @@ namespace Client.Main.Scenes
             _buffEffectController = null;
             UiThemeManager.ThemeChanged -= HandleUiThemeChanged;
             if (MuGame.Network != null)
+            {
                 MuGame.Network.ConnectionStateChanged -= HandleNetworkConnectionStateChanged;
+                MuGame.Network.LogoutResponseReceived -= HandleNetworkLogoutResponse;
+            }
             if (_friendManager != null)
             {
                 _friendManager.FriendRequestReceived -= OnFriendRequestReceived;

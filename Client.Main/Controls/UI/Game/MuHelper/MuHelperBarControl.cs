@@ -28,6 +28,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private readonly MuHelperController _controller;
         private readonly CurrentLocationControl _locationBar;
         private readonly Action _openSettings;
+        private readonly Action? _startOffLevel;
+        private readonly Action? _openXShop;
 
         private Texture2D? _setupTex;
         private Texture2D? _startTex;
@@ -36,21 +38,31 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private Rectangle _settingsBtnRect;
         private Rectangle _toggleBtnRect;
+        private Rectangle _offLevelBtnRect;
+        private Rectangle _xShopBtnRect;
         private bool _hoverSettings;
         private bool _hoverToggle;
+        private bool _hoverOffLevel;
+        private bool _hoverXShop;
         private bool _pressSettings;
         private bool _pressToggle;
+        private bool _pressOffLevel;
+        private bool _pressXShop;
 
         private const int GapFromLocation = -1; // Seamlessly connect to CurrentLocationControl right edge
 
         public MuHelperBarControl(
             MuHelperController controller,
             CurrentLocationControl locationBar,
-            Action openSettings)
+            Action openSettings,
+            Action? startOffLevel = null,
+            Action? openXShop = null)
         {
             _controller = controller;
             _locationBar = locationBar;
             _openSettings = openSettings;
+            _startOffLevel = startOffLevel;
+            _openXShop = openXShop;
 
             AutoViewSize = false;
             Interactive = true;
@@ -76,8 +88,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             if (Status != GameControlStatus.Ready || !Visible)
             {
-                _hoverSettings = _hoverToggle = false;
-                _pressSettings = _pressToggle = false;
+                _hoverSettings = _hoverToggle = _hoverOffLevel = _hoverXShop = false;
+                _pressSettings = _pressToggle = _pressOffLevel = _pressXShop = false;
                 return;
             }
 
@@ -89,13 +101,23 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int hitPad = mobile ? 4 : 0;
             Rectangle settingsHit = new(_settingsBtnRect.X - hitPad, _settingsBtnRect.Y - hitPad, _settingsBtnRect.Width + hitPad * 2, _settingsBtnRect.Height + hitPad * 2);
             Rectangle toggleHit = new(_toggleBtnRect.X - hitPad, _toggleBtnRect.Y - hitPad, _toggleBtnRect.Width + hitPad * 2, _toggleBtnRect.Height + hitPad * 2);
+            Rectangle offHit = _startOffLevel != null
+                ? new(_offLevelBtnRect.X - hitPad, _offLevelBtnRect.Y - hitPad, _offLevelBtnRect.Width + hitPad * 2, _offLevelBtnRect.Height + hitPad * 2)
+                : Rectangle.Empty;
+            Rectangle xShopHit = _openXShop != null
+                ? new(_xShopBtnRect.X - hitPad, _xShopBtnRect.Y - hitPad, _xShopBtnRect.Width + hitPad * 2, _xShopBtnRect.Height + hitPad * 2)
+                : Rectangle.Empty;
 
-            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos));
+            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos));
             _hoverSettings = isTopmostHover && settingsHit.Contains(pos);
             _hoverToggle = isTopmostHover && toggleHit.Contains(pos);
+            _hoverOffLevel = isTopmostHover && !offHit.IsEmpty && offHit.Contains(pos);
+            _hoverXShop = isTopmostHover && !xShopHit.IsEmpty && xShopHit.Contains(pos);
             bool down = mouse.LeftButton == ButtonState.Pressed;
             _pressSettings = _hoverSettings && down;
             _pressToggle = _hoverToggle && down;
+            _pressOffLevel = _hoverOffLevel && down;
+            _pressXShop = _hoverXShop && down;
 
             bool freshClick = isTopmostHover
                 && down
@@ -115,6 +137,18 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     _controller.Toggle();
                     Scene?.SetMouseInputConsumed();
                 }
+                else if (_hoverOffLevel && _startOffLevel != null)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    _startOffLevel();
+                    Scene?.SetMouseInputConsumed();
+                }
+                else if (_hoverXShop && _openXShop != null)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    _openXShop();
+                    Scene?.SetMouseInputConsumed();
+                }
             }
         }
 
@@ -126,11 +160,16 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int barHeight = mobile ? 46 : Math.Max(30, baseLocHeight);
 
             int pad = mobile ? 5 : 3;
-            int gap = mobile ? 8 : 4;
+            int gap = mobile ? 6 : 4;
             int btnH = Math.Max(20, barHeight - pad * 2);
-            int settingsW = mobile ? 82 : Math.Max(34, (int)MathF.Round(btnH * (18f / 13f)));
-            int toggleW = mobile ? 88 : settingsW;
-            int width = pad * 2 + settingsW + toggleW + gap;
+            int settingsW = mobile ? 74 : Math.Max(34, (int)MathF.Round(btnH * (18f / 13f)));
+            int toggleW = mobile ? 78 : settingsW;
+            int offW = _startOffLevel != null ? (mobile ? 58 : 42) : 0;
+            int xShopW = _openXShop != null ? (mobile ? 58 : 42) : 0;
+
+            int width = pad * 2 + settingsW + gap + toggleW;
+            if (offW > 0) width += gap + offW;
+            if (xShopW > 0) width += gap + xShopW;
 
             X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 6 : GapFromLocation);
             Y = mobile
@@ -144,6 +183,24 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Rectangle rect = DisplayRectangle;
             _settingsBtnRect = new Rectangle(rect.X + pad, rect.Y + pad, settingsW, btnH);
             _toggleBtnRect = new Rectangle(_settingsBtnRect.Right + gap, rect.Y + pad, toggleW, btnH);
+            int nextX = _toggleBtnRect.Right;
+            if (offW > 0)
+            {
+                _offLevelBtnRect = new Rectangle(nextX + gap, rect.Y + pad, offW, btnH);
+                nextX = _offLevelBtnRect.Right;
+            }
+            else
+            {
+                _offLevelBtnRect = Rectangle.Empty;
+            }
+            if (xShopW > 0)
+            {
+                _xShopBtnRect = new Rectangle(nextX + gap, rect.Y + pad, xShopW, btnH);
+            }
+            else
+            {
+                _xShopBtnRect = Rectangle.Empty;
+            }
         }
 
         private Texture2D? EnsureButtonTexture(ref Texture2D? field, string path)
@@ -239,13 +296,45 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     }
                 }
 
+                // Offline-leveling & X-Shop quick buttons (both mobile and desktop)
+                if (_startOffLevel != null && !_offLevelBtnRect.IsEmpty)
+                {
+                    DrawLabeledButton(
+                        spriteBatch, pixel, null, _offLevelBtnRect,
+                        "离线", _hoverOffLevel, _pressOffLevel,
+                        topColor: new Color(34, 98, 158),
+                        botColor: new Color(18, 54, 96),
+                        borderColor: new Color(118, 202, 255),
+                        textColor: Color.White,
+                        scaleOverride: mobile ? 0.54f : 0.42f);
+                }
+                if (_openXShop != null && !_xShopBtnRect.IsEmpty)
+                {
+                    DrawLabeledButton(
+                        spriteBatch, pixel, null, _xShopBtnRect,
+                        "X店", _hoverXShop, _pressXShop,
+                        topColor: new Color(162, 114, 24),
+                        botColor: new Color(96, 62, 10),
+                        borderColor: new Color(255, 224, 122),
+                        textColor: new Color(255, 246, 206),
+                        scaleOverride: mobile ? 0.54f : 0.42f);
+                }
+
                 // Compact hover tooltip directly below the hovered icon (desktop)
-                if (!mobile && (_hoverSettings || _hoverToggle))
+                if (!mobile && (_hoverSettings || _hoverToggle || _hoverOffLevel || _hoverXShop))
                 {
                     string tip = _hoverSettings
                         ? "游戏助手设置 (Z)"
-                        : (running ? "停止挂机 (Home)" : "开始挂机 (Home)");
-                    DrawTooltip(spriteBatch, pixel, tip, _hoverSettings ? _settingsBtnRect : _toggleBtnRect);
+                        : _hoverToggle
+                            ? (running ? "停止挂机 (Home)" : "开始挂机 (Home)")
+                            : _hoverOffLevel
+                                ? "开启服务端离线挂机（单机限3号）"
+                                : "打开 X店 · 积分商城 (X)";
+                    Rectangle anchor = _hoverSettings ? _settingsBtnRect
+                        : _hoverToggle ? _toggleBtnRect
+                        : _hoverOffLevel ? _offLevelBtnRect
+                        : _xShopBtnRect;
+                    DrawTooltip(spriteBatch, pixel, tip, anchor);
                 }
             }
             finally
@@ -256,7 +345,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private void DrawLabeledButton(
             SpriteBatch sb, Texture2D pixel, Texture2D? tex, Rectangle dest, string label,
-            bool hover, bool pressed, Color topColor, Color botColor, Color borderColor, Color textColor)
+            bool hover, bool pressed, Color topColor, Color botColor, Color borderColor, Color textColor,
+            float scaleOverride = 0.56f)
         {
             if (pressed)
                 dest.Y += 1;
@@ -266,20 +356,20 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             UiDrawHelper.DrawVerticalGradient(sb, dest, top * Alpha, bot * Alpha, 8);
             UiDrawHelper.DrawBorder(sb, dest, (hover ? Color.White : borderColor) * Alpha);
 
-            int textX = dest.X + 6;
+            int textX = dest.X + 4;
             if (tex != null && tex.Width >= 18 && tex.Height >= 39)
             {
                 int frame = pressed ? 2 : (hover ? 1 : 0);
                 var src = new Rectangle(1, frame * 13 + 1, 16, 11);
-                var iconRect = new Rectangle(dest.X + 7, dest.Center.Y - 9, 24, 18);
+                var iconRect = new Rectangle(dest.X + 6, dest.Center.Y - 9, 22, 18);
                 sb.Draw(tex, iconRect, src, Color.White * Alpha);
-                textX = iconRect.Right + 5;
+                textX = iconRect.Right + 4;
             }
 
             _font ??= GraphicsManager.Instance.Font;
             if (_font != null)
             {
-                const float scale = 0.56f;
+                float scale = scaleOverride;
                 Vector2 sz = _font.MeasureString(label) * scale;
                 int availW = Math.Max(10, dest.Right - textX - 4);
                 var pos = new Vector2(textX + Math.Max(0, (availW - sz.X) * 0.5f), dest.Center.Y - sz.Y * 0.5f);
