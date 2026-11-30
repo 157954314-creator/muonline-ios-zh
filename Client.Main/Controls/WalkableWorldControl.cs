@@ -158,6 +158,26 @@ namespace Client.Main.Controls
                 return;
             }
 
+            // Clicking/tapping the ground while the Vault ("仓库") is open closes the vault (and paired inventory)
+            // cleanly without walking on that same tap or interrupting an item drag.
+            if (leftJustPressed &&
+                !Scene.IsMouseInputConsumedThisFrame &&
+                (Scene.MouseControl == this || Scene.MouseControl == World) &&
+                Client.Main.Controls.UI.Game.VaultControl.Instance?.Visible == true &&
+                Client.Main.Controls.UI.Game.VaultControl.Instance.GetDraggedItem() == null &&
+                Client.Main.Controls.UI.Game.Inventory.InventoryControl.Instance?.GetDraggedItem() == null)
+            {
+                Client.Main.Controls.UI.Game.VaultControl.Instance.CloseWindow();
+                if (Client.Main.Controls.UI.Game.Inventory.InventoryControl.Instance?.Visible == true)
+                    Client.Main.Controls.UI.Game.Inventory.InventoryControl.Instance.Hide();
+                if (Scene is Client.Main.Scenes.BaseScene bsVault)
+                    bsVault.SetMouseInputConsumed();
+                _suppressClickUntilRelease = true;
+                _cursorNextMoveTime = 250f;
+                base.Update(time);
+                return;
+            }
+
             // Handle click‐to‐move with a simple cooldown
             if (!Scene.IsMouseInputConsumedThisFrame && // check if UI already handled the click
                 (Scene.MouseControl == this || Scene.MouseControl == World) && // ensure this world or its base is the target
