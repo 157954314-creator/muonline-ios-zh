@@ -24,8 +24,7 @@
     <AndroidFullAot Condition="'$(AndroidFullAot)' == ''">true</AndroidFullAot>
     <AndroidUseLlvm Condition="'$(AndroidUseLlvm)' == ''">$(AndroidFullAot)</AndroidUseLlvm>
     <AndroidPackageFormats Condition="'$(AndroidPackageFormats)' == ''">apk</AndroidPackageFormats>
-    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' AND '$(AndroidPerformanceRelease)' == 'true'">android-arm64</RuntimeIdentifier>
-    <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == '' AND '$(AndroidPerformanceRelease)' != 'true'">android-arm64;android-x64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">android-arm64</RuntimeIdentifier>
 
     <!-- Release packages must contain assemblies and must never use Fast Deployment. -->
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>

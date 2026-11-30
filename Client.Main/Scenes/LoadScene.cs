@@ -308,7 +308,17 @@ namespace Client.Main.Scenes
         private sealed class ModularPatchManifest
         {
             public int schemaVersion { get; set; }
+            public ModularPatchArchive[] archives { get; set; }
             public ModularPatchPart[] parts { get; set; }
+        }
+
+        private sealed class ModularPatchArchive
+        {
+            public string id { get; set; }
+            public string markerFile { get; set; }
+            public string sha256 { get; set; }
+            public string url { get; set; }
+            public long size { get; set; }
         }
 
         private sealed class ModularPatchPart
@@ -321,23 +331,135 @@ namespace Client.Main.Scenes
         }
 
         /// <summary>
-        /// Downloads ONLY changed individual data/localization/UI files listed in patches.json,
-        /// verified by SHA-256. Never touches unmodified files and never re-downloads Data.zip.
+        /// Downloads ONLY changed archive bundles (e.g. ClientAssets.zip once) and individual
+        /// data/localization/UI files listed in patches.json, verified by SHA-256.
+        /// Never touches unmodified files and never re-downloads Data.zip.
         /// </summary>
         private async Task ApplyModularPartsPatchesAsync(string dataRoot, CancellationToken ct)
         {
             string manifestUrl = MuGame.AppSettings?.MobilePatchManifestUrl;
             if (string.IsNullOrWhiteSpace(manifestUrl))
-                return;
+                manifestUrl = "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/patches.json";
 
             try
             {
                 using var metaHttp = CreateMetadataClient();
-                metaHttp.Timeout = TimeSpan.FromSeconds(6);
+                metaHttp.Timeout = TimeSpan.FromSeconds(8);
                 string sep = manifestUrl.Contains('?') ? "&" : "?";
                 string json = await metaHttp.GetStringAsync($"{manifestUrl}{sep}t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}", ct).ConfigureAwait(false);
                 var manifest = System.Text.Json.JsonSerializer.Deserialize<ModularPatchManifest>(json);
-                if (manifest?.parts == null || manifest.parts.Length == 0)
+                if (manifest == null)
+                    return;
+
+                bool extractedAny = false;
+
+                // 1. Archive bundles (e.g. externalized UI/Remaster ClientAssets.zip — downloaded ONCE)
+                if (manifest.archives != null && manifest.archives.Length > 0)
+                {
+                    using var archHttp = CreateDownloadClient();
+                    foreach (var arch in manifest.archives)
+                    {
+                        if (arch == null || string.IsNullOrWhiteSpace(arch.url) || string.IsNullOrWhiteSpace(arch.markerFile))
+                            continue;
+
+                        string markerName = Path.GetFileName(arch.markerFile);
+                        string markerPath = Path.Combine(dataRoot, markerName);
+                        if (!string.IsNullOrWhiteSpace(arch.sha256) && File.Exists(markerPath))
+                        {
+                            string existing = File.ReadAllText(markerPath).Trim();
+                            if (string.Equals(existing, arch.sha256, StringComparison.OrdinalIgnoreCase))
+                                continue;
+                        }
+
+                        string tmpZip = Path.Combine(dataRoot, $".{markerName}.zip.part");
+                        UpdateProgress(p =>
+                        {
+                            p.IsDownloading = true;
+                            p.StatusText = Localization.Loc.IsChinese
+                                ? "首次下载界面与高清贴图包（仅下载一次）..."
+                                : "Downloading UI & texture pack (one-time)...";
+                            p.Progress = 0f;
+                        });
+
+                        using (var resp = await archHttp.GetAsync(arch.url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
+                        {
+                            resp.EnsureSuccessStatusCode();
+                            long total = resp.Content.Headers.ContentLength ?? arch.size;
+                            long got = 0;
+                            long lastTick = 0;
+                            await using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                            await using var dst = new FileStream(tmpZip, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true);
+                            byte[] buf = new byte[65536];
+                            int n;
+                            while ((n = await src.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+                            {
+                                await dst.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                                got += n;
+                                long now = Environment.TickCount64;
+                                if (total > 0 && now - lastTick >= 150)
+                                {
+                                    lastTick = now;
+                                    long snap = got;
+                                    UpdateProgress(p =>
+                                    {
+                                        p.Progress = Math.Clamp((float)snap / total, 0f, 0.95f);
+                                        p.StatusText = Localization.Loc.IsChinese
+                                            ? $"下载界面资源包 {snap / 1048576.0:F1} / {total / 1048576.0:F1} MB..."
+                                            : $"Downloading UI pack {snap / 1048576.0:F1} / {total / 1048576.0:F1} MB...";
+                                    });
+                                }
+                            }
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(arch.sha256))
+                        {
+                            string gotHash = ComputeFileSha256(tmpZip);
+                            if (!string.Equals(gotHash, arch.sha256, StringComparison.OrdinalIgnoreCase))
+                            {
+                                SafeDeleteFile(tmpZip);
+                                continue;
+                            }
+                        }
+
+                        UpdateProgress(p =>
+                        {
+                            p.IsDownloading = false;
+                            p.StatusText = Localization.Loc.IsChinese ? "正在解压界面资源包..." : "Extracting UI pack...";
+                            p.Progress = 0.96f;
+                        });
+
+                        using (var zip = ZipFile.OpenRead(tmpZip))
+                        {
+                            string fullRoot = Path.GetFullPath(dataRoot);
+                            foreach (var entry in zip.Entries)
+                            {
+                                if (string.IsNullOrEmpty(entry.Name))
+                                    continue;
+                                string relPath = entry.FullName.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
+                                string destPath = Path.GetFullPath(Path.Combine(fullRoot, relPath));
+                                if (!destPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+                                    continue;
+                                string destDir = Path.GetDirectoryName(destPath);
+                                if (!string.IsNullOrEmpty(destDir))
+                                    Directory.CreateDirectory(destDir);
+                                entry.ExtractToFile(destPath, overwrite: true);
+                            }
+                        }
+
+                        SafeDeleteFile(tmpZip);
+                        if (!string.IsNullOrWhiteSpace(arch.sha256))
+                            File.WriteAllText(markerPath, arch.sha256);
+                        extractedAny = true;
+                    }
+                }
+
+                if (extractedAny)
+                {
+                    Content.TextureLoader.Instance.RefreshExternalAssets();
+                    _ = LoadingScreenView.PreloadAsync();
+                }
+
+                if (manifest.parts == null || manifest.parts.Length == 0)
                     return;
 
                 var pending = new System.Collections.Generic.List<ModularPatchPart>();

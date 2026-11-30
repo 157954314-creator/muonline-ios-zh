@@ -73,6 +73,11 @@
     </PackageReference>
   </ItemGroup>
 
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">
+    <!-- Prevent .NET for Android from auto-globbing Client.Main/Assets/** as duplicate AndroidAssets. -->
+    <AndroidAsset Remove="Assets\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <EmbeddedResource Include="Controls\UI\Game\Layouts\*.json" />
     <EmbeddedResource Include="Data\S6\item.bmd" />
@@ -88,13 +93,6 @@
     <EmbeddedResource Include="Data\S6\socketitem_eng.bmd" />
     <EmbeddedResource Include="Data\bmd_blending_config.json" />
     <EmbeddedResource Include="Data\Localization\zh-Hans\*.json" />
-    <!-- Client-bundled UI art, laid out like the game's Data folder (used when Data has no such file). -->
-    <EmbeddedResource Include="Assets\Interface\**\*">
-      <LogicalName>BundledUi/Interface/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
-    </EmbeddedResource>
-    <EmbeddedResource Include="Assets\Remaster\**\*">
-      <LogicalName>Remaster/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
-    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

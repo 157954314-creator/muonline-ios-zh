@@ -42,8 +42,28 @@ namespace MuAndroid
             [JsonPropertyName("apkUrl")]
             public string? ApkUrl { get; set; }
 
+            [JsonPropertyName("apkSha256")]
+            public string? ApkSha256 { get; set; }
+
+            [JsonPropertyName("deltaFromVersionCode")]
+            public long DeltaFromVersionCode { get; set; }
+
+            [JsonPropertyName("deltaUrl")]
+            public string? DeltaUrl { get; set; }
+
+            [JsonPropertyName("deltaSize")]
+            public long DeltaSize { get; set; }
+
+            [JsonPropertyName("deltaSha256")]
+            public string? DeltaSha256 { get; set; }
+
             [JsonPropertyName("notes")]
             public string? Notes { get; set; }
+
+            [JsonPropertyName("changelog")]
+            public string? Changelog { get; set; }
+
+            public string? DisplayNotes => !string.IsNullOrWhiteSpace(Changelog) ? Changelog : Notes;
         }
 
         public static void CheckInBackground(Activity activity)
@@ -88,7 +108,7 @@ namespace MuAndroid
 
                     // Auto-start downloading the new version immediately on launch so players
                     // never have to manually open a browser or click through extra prompts.
-                    StartDownloadAndInstall(activity, remote);
+                    StartDownloadAndInstall(activity, currentCode, remote);
                 });
             }
             catch (Exception ex)
@@ -146,12 +166,12 @@ namespace MuAndroid
             builder.SetTitle(title);
             builder.SetMessage(message);
             builder.SetCancelable(true);
-            builder.SetPositiveButton("立即更新", (_, _) => StartDownloadAndInstall(activity, remote));
+            builder.SetPositiveButton("立即更新", (_, _) => StartDownloadAndInstall(activity, currentCode, remote));
             builder.SetNegativeButton("稍后再说", (_, _) => { });
             builder.Show();
         }
 
-        private static void StartDownloadAndInstall(Activity activity, RemoteVersionInfo remote)
+        private static void StartDownloadAndInstall(Activity activity, long currentCode, RemoteVersionInfo remote)
         {
             var cts = new CancellationTokenSource();
 
@@ -162,11 +182,12 @@ namespace MuAndroid
             int pad = (int)(20 * activity.Resources!.DisplayMetrics!.Density);
             container.SetPadding(pad, pad / 2, pad, pad / 2);
 
+            string? notesText = remote.DisplayNotes;
             var statusText = new TextView(activity)
             {
-                Text = string.IsNullOrWhiteSpace(remote.Notes)
+                Text = string.IsNullOrWhiteSpace(notesText)
                     ? "发现新版本，正在自动更新..."
-                    : $"{remote.Notes.Trim()}\n\n正在高速下载更新包（不会清除游戏资源）..."
+                    : $"{notesText.Trim()}\n\n正在高速下载更新包（不会清除游戏资源）..."
             };
             container.AddView(statusText);
 
@@ -198,6 +219,7 @@ namespace MuAndroid
                 string apkPath = Path.Combine(updateDir, "MuMono-update.apk");
                 string markerPath = Path.Combine(updateDir, "MuMono-update.ver");
                 string tempPath = apkPath + ".part";
+                string patchPath = Path.Combine(updateDir, "MuMono-update.apkpatch");
 
                 // If this exact versionCode was already downloaded, launch installer immediately without re-downloading!
                 if (File.Exists(apkPath) && File.Exists(markerPath) &&
@@ -217,46 +239,86 @@ namespace MuAndroid
                     using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
                     http.DefaultRequestHeaders.UserAgent.ParseAdd("MuMono-Android-Updater/1.0");
 
-                    string sep = remote.ApkUrl!.Contains('?') ? "&" : "?";
-                    string downloadUrl = $"{remote.ApkUrl}{sep}v={remote.VersionCode}";
-                    using var resp = await http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
-                    resp.EnsureSuccessStatusCode();
-
-                    long totalBytes = resp.Content.Headers.ContentLength ?? -1;
-                    await using var src = await resp.Content.ReadAsStreamAsync(cts.Token).ConfigureAwait(false);
-                    await using (var dst = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true))
+                    bool producedViaDelta = false;
+                    string? baseApkPath = activity.ApplicationInfo?.SourceDir;
+                    if (remote.DeltaFromVersionCode > 0 &&
+                        currentCode == remote.DeltaFromVersionCode &&
+                        !string.IsNullOrWhiteSpace(remote.DeltaUrl) &&
+                        !string.IsNullOrWhiteSpace(baseApkPath) &&
+                        File.Exists(baseApkPath))
                     {
-                        byte[] buffer = new byte[65536];
-                        long downloaded = 0;
-                        long lastUiTick = 0;
-                        int read;
-                        while ((read = await src.ReadAsync(buffer, cts.Token).ConfigureAwait(false)) > 0)
+                        try
                         {
-                            await dst.WriteAsync(buffer.AsMemory(0, read), cts.Token).ConfigureAwait(false);
-                            downloaded += read;
+                            string dSep = remote.DeltaUrl.Contains('?') ? "&" : "?";
+                            string deltaUrl = $"{remote.DeltaUrl}{dSep}v={remote.VersionCode}";
+                            await DownloadFileWithProgressAsync(
+                                http, deltaUrl, patchPath, remote.DeltaSize,
+                                activity, progressBar, statusText, "增量下载", cts.Token).ConfigureAwait(false);
 
-                            long now = System.Environment.TickCount64;
-                            if (now - lastUiTick >= 150)
+                            bool patchShaOk = true;
+                            if (!string.IsNullOrWhiteSpace(remote.DeltaSha256))
                             {
-                                lastUiTick = now;
-                                long dlSnapshot = downloaded;
+                                string gotDeltaSha = Convert.ToHexString(ApkDeltaPatcher.ComputeFileSha256Bytes(patchPath, cts.Token));
+                                patchShaOk = string.Equals(gotDeltaSha, remote.DeltaSha256.Trim(), StringComparison.OrdinalIgnoreCase);
+                            }
+
+                            if (patchShaOk)
+                            {
                                 activity.RunOnUiThread(() =>
                                 {
-                                    if (totalBytes > 0)
-                                    {
-                                        int pct = (int)Math.Clamp(dlSnapshot * 100L / totalBytes, 0, 100);
-                                        progressBar.Indeterminate = false;
-                                        progressBar.Progress = pct;
-                                        statusText.Text = $"已下载 {dlSnapshot / 1048576.0:F1} MB / {totalBytes / 1048576.0:F1} MB ({pct}%)";
-                                    }
-                                    else
-                                    {
-                                        progressBar.Indeterminate = true;
-                                        statusText.Text = $"已下载 {dlSnapshot / 1048576.0:F1} MB...";
-                                    }
+                                    progressBar.Indeterminate = false;
+                                    progressBar.Progress = 0;
+                                    statusText.Text = "正在本地合成安装包（省流增量更新）...";
                                 });
+
+                                producedViaDelta = ApkDeltaPatcher.TryApply(
+                                    baseApkPath,
+                                    patchPath,
+                                    tempPath,
+                                    remote.ApkSha256,
+                                    (written, total) =>
+                                    {
+                                        int pct = total > 0 ? (int)Math.Clamp(written * 100L / total, 0, 100) : 0;
+                                        activity.RunOnUiThread(() =>
+                                        {
+                                            progressBar.Progress = pct;
+                                            statusText.Text = $"正在合成安装包 ({pct}%)...";
+                                        });
+                                    },
+                                    cts.Token,
+                                    out string deltaErr);
+
+                                if (!producedViaDelta)
+                                    Log.Warn(Tag, $"Delta apply failed ({deltaErr}); falling back to full APK.");
+                            }
+                            else
+                            {
+                                Log.Warn(Tag, "Delta patch SHA-256 mismatch; falling back to full APK.");
                             }
                         }
+                        catch (System.OperationCanceledException)
+                        {
+                            throw;
+                        }
+                        catch (Exception deltaEx)
+                        {
+                            Log.Warn(Tag, $"Delta download/apply error ({deltaEx.Message}); falling back to full APK.");
+                            producedViaDelta = false;
+                        }
+                        finally
+                        {
+                            try { if (File.Exists(patchPath)) File.Delete(patchPath); } catch { }
+                        }
+                    }
+
+                    if (!producedViaDelta)
+                    {
+                        try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                        string sep = remote.ApkUrl!.Contains('?') ? "&" : "?";
+                        string downloadUrl = $"{remote.ApkUrl}{sep}v={remote.VersionCode}";
+                        await DownloadFileWithProgressAsync(
+                            http, downloadUrl, tempPath, -1,
+                            activity, progressBar, statusText, "已下载", cts.Token).ConfigureAwait(false);
                     }
 
                     if (File.Exists(apkPath))
@@ -273,6 +335,7 @@ namespace MuAndroid
                 catch (System.OperationCanceledException)
                 {
                     try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                    try { if (File.Exists(patchPath)) File.Delete(patchPath); } catch { }
                     activity.RunOnUiThread(() =>
                     {
                         try { dialog.Dismiss(); } catch { }
@@ -282,6 +345,7 @@ namespace MuAndroid
                 catch (Exception ex)
                 {
                     try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch { }
+                    try { if (File.Exists(patchPath)) File.Delete(patchPath); } catch { }
                     Log.Error(Tag, $"Update download failed: {ex}");
                     activity.RunOnUiThread(() =>
                     {
@@ -289,12 +353,62 @@ namespace MuAndroid
                         new AlertDialog.Builder(activity)
                             .SetTitle("更新下载失败")
                             .SetMessage($"下载新版本失败：{ex.Message}\n\n请检查网络后重试。")
-                            .SetPositiveButton("重试", (_, _) => StartDownloadAndInstall(activity, remote))
+                            .SetPositiveButton("重试", (_, _) => StartDownloadAndInstall(activity, currentCode, remote))
                             .SetNegativeButton("关闭", (_, _) => { })
                             .Show();
                     });
                 }
             });
+        }
+
+        private static async Task DownloadFileWithProgressAsync(
+            HttpClient http,
+            string url,
+            string destPath,
+            long fallbackTotalBytes,
+            Activity activity,
+            ProgressBar progressBar,
+            TextView statusText,
+            string labelPrefix,
+            CancellationToken ct)
+        {
+            using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+
+            long totalBytes = resp.Content.Headers.ContentLength ?? fallbackTotalBytes;
+            await using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            await using var dst = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 65536, true);
+            byte[] buffer = new byte[65536];
+            long downloaded = 0;
+            long lastUiTick = 0;
+            int read;
+            while ((read = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            {
+                await dst.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                downloaded += read;
+
+                long now = System.Environment.TickCount64;
+                if (now - lastUiTick >= 150)
+                {
+                    lastUiTick = now;
+                    long dlSnapshot = downloaded;
+                    activity.RunOnUiThread(() =>
+                    {
+                        if (totalBytes > 0)
+                        {
+                            int pct = (int)Math.Clamp(dlSnapshot * 100L / totalBytes, 0, 100);
+                            progressBar.Indeterminate = false;
+                            progressBar.Progress = pct;
+                            statusText.Text = $"{labelPrefix} {dlSnapshot / 1048576.0:F2} MB / {totalBytes / 1048576.0:F2} MB ({pct}%)";
+                        }
+                        else
+                        {
+                            progressBar.Indeterminate = true;
+                            statusText.Text = $"{labelPrefix} {dlSnapshot / 1048576.0:F2} MB...";
+                        }
+                    });
+                }
+            }
         }
 
         private static void LaunchPackageInstaller(Activity activity)

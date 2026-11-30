@@ -29,11 +29,80 @@ namespace Client.Main.Content
                 .ToDictionary(name => NormalizePathKey(name["BundledUi/".Length..]), name => name));
 
         // Remastered world textures (tools/texture_remaster.py, WebP, Assets/Remaster/<folder>/<name>.webp), used
-        // instead of the Data file of the same name.
+        // instead of the Data file of the same name. Supports both embedded resources and disk-extracted Data/Remaster/.
         private static readonly Lazy<Dictionary<string, string>> _remasterResources = new(() =>
             typeof(TextureLoader).Assembly.GetManifestResourceNames()
                 .Where(name => name.StartsWith("Remaster/", StringComparison.Ordinal))
                 .ToDictionary(name => RemasterKey(name["Remaster/".Length..]), name => name));
+
+        private readonly object _diskRemasterLock = new();
+        private Dictionary<string, string> _diskRemasterFiles;
+        private Dictionary<string, int[]> _diskRemasterSizes;
+        private string _diskRemasterScannedDataPath;
+
+        private (Dictionary<string, string> Files, Dictionary<string, int[]> Sizes) GetDiskRemasterCache()
+        {
+            string dataPath = Constants.DataPath ?? string.Empty;
+            var files = _diskRemasterFiles;
+            var sizes = _diskRemasterSizes;
+            if (files != null && sizes != null && string.Equals(_diskRemasterScannedDataPath, dataPath, StringComparison.OrdinalIgnoreCase))
+                return (files, sizes);
+
+            lock (_diskRemasterLock)
+            {
+                if (_diskRemasterFiles != null && _diskRemasterSizes != null &&
+                    string.Equals(_diskRemasterScannedDataPath, dataPath, StringComparison.OrdinalIgnoreCase))
+                    return (_diskRemasterFiles, _diskRemasterSizes);
+
+                var newFiles = new Dictionary<string, string>(StringComparer.Ordinal);
+                var newSizes = new Dictionary<string, int[]>(StringComparer.Ordinal);
+                try
+                {
+                    string remasterDir = Path.Combine(dataPath, "Remaster");
+                    if (Directory.Exists(remasterDir))
+                    {
+                        foreach (string fp in Directory.EnumerateFiles(remasterDir, "*.webp", SearchOption.AllDirectories))
+                        {
+                            string rel = Path.GetRelativePath(remasterDir, fp).Replace('\\', '/');
+                            newFiles[RemasterKey(rel)] = fp;
+                        }
+
+                        string sizesPath = Path.Combine(remasterDir, "sizes.json");
+                        if (File.Exists(sizesPath))
+                        {
+                            using var fs = File.OpenRead(sizesPath);
+                            var parsed = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, int[]>>(fs);
+                            if (parsed != null)
+                            {
+                                foreach (var pair in parsed)
+                                    newSizes[NormalizePathKey(pair.Key)] = pair.Value;
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                _diskRemasterFiles = newFiles;
+                _diskRemasterSizes = newSizes;
+                _diskRemasterScannedDataPath = dataPath;
+                return (newFiles, newSizes);
+            }
+        }
+
+        /// <summary>
+        /// Clears cached negative path resolutions and refreshes disk-based Remaster/Interface lookup
+        /// after LoadScene finishes extracting ClientAssets.zip or modular patches.
+        /// </summary>
+        public void RefreshExternalAssets()
+        {
+            _pathResolutionCache.Clear();
+            lock (_diskRemasterLock)
+            {
+                _diskRemasterFiles = null;
+                _diskRemasterSizes = null;
+                _diskRemasterScannedDataPath = null;
+            }
+        }
 
         // "<folder>/<name>" without extension: Data-relative paths ("Object1/x.jpg") and the absolute paths the terrain
         // uses (".../Data/World1/TileGround01.OZJ") both map to the same key.
@@ -214,12 +283,27 @@ namespace Client.Main.Content
 
                 string fullPath = FindTexturePath(dataPath, ext);
                 TextureData data;
+                string remasterKey = Constants.REMASTERED_TEXTURES ? RemasterKey(path) : null;
+                var (diskRemasters, diskRemasterSizes) = Constants.REMASTERED_TEXTURES ? GetDiskRemasterCache() : (null, null);
                 if (Constants.REMASTERED_TEXTURES &&
-                    _remasterResources.Value.TryGetValue(RemasterKey(path), out string remaster))
+                    diskRemasters != null &&
+                    diskRemasters.TryGetValue(remasterKey, out string diskRemasterPath))
+                {
+                    using var stream = File.OpenRead(diskRemasterPath);
+                    data = await _remasterReader.Load(stream).ConfigureAwait(false);
+                    if (data != null && diskRemasterSizes != null && diskRemasterSizes.TryGetValue(remasterKey, out int[] logical) && logical.Length == 2)
+                    {
+                        data.LogicalWidth = logical[0];
+                        data.LogicalHeight = logical[1];
+                    }
+                    fullPath = diskRemasterPath;
+                }
+                else if (Constants.REMASTERED_TEXTURES &&
+                    _remasterResources.Value.TryGetValue(remasterKey, out string remaster))
                 {
                     using var stream = typeof(TextureLoader).Assembly.GetManifestResourceStream(remaster);
                     data = await _remasterReader.Load(stream).ConfigureAwait(false);
-                    if (data != null && _remasterSizes.Value.TryGetValue(RemasterKey(path), out int[] logical) && logical.Length == 2)
+                    if (data != null && _remasterSizes.Value.TryGetValue(remasterKey, out int[] logical) && logical.Length == 2)
                     {
                         data.LogicalWidth = logical[0];
                         data.LogicalHeight = logical[1];

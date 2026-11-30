@@ -68,13 +68,6 @@
 /processorParam:TextureFormat=Color
 /build:ArialSmall.spritefont
 
-#begin NotoKR.spritefont
-/importer:FontDescriptionImporter
-/processor:FontDescriptionProcessor
-/processorParam:PremultiplyAlpha=True
-/processorParam:TextureFormat=Color
-/build:NotoKR.spritefont
-
 #begin NotoSC.spritefont
 /importer:FontDescriptionImporter
 /processor:FontDescriptionProcessor
