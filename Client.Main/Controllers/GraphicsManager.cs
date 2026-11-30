@@ -329,13 +329,17 @@ namespace Client.Main.Controllers
             PresentationParameters pp = _graphicsDevice.PresentationParameters;
             int backBufferWidth = Math.Max(1, pp.BackBufferWidth);
             int backBufferHeight = Math.Max(1, pp.BackBufferHeight);
-            int targetWidth = Math.Max(1, (int)MathF.Round(backBufferWidth * Constants.RENDER_SCALE));
-            int targetHeight = Math.Max(1, (int)MathF.Round(backBufferHeight * Constants.RENDER_SCALE));
-            SurfaceFormat renderTargetFormat = Constants.MSAA_ENABLED ? SurfaceFormat.Color : pp.BackBufferFormat;
+            bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            float effectiveRenderScale = isMobile
+                ? MathHelper.Clamp(Constants.RENDER_SCALE, 0.5f, 1.0f)
+                : Constants.RENDER_SCALE;
+            int targetWidth = Math.Max(1, (int)MathF.Round(backBufferWidth * effectiveRenderScale));
+            int targetHeight = Math.Max(1, (int)MathF.Round(backBufferHeight * effectiveRenderScale));
+            SurfaceFormat renderTargetFormat = (!isMobile && Constants.MSAA_ENABLED) ? SurfaceFormat.Color : pp.BackBufferFormat;
             // World glow resolves its own geometry target before writing the colour image here.
             bool glowCanRender = worldGlowHandlesMsaa && targetWidth >= SceneBloom.MinimumSceneDimension &&
                                  targetHeight >= SceneBloom.MinimumSceneDimension;
-            int sampleCount = Constants.MSAA_ENABLED && !glowCanRender ? Constants.MSAA_SAMPLES : 0;
+            int sampleCount = !isMobile && Constants.MSAA_ENABLED && !glowCanRender ? Constants.MSAA_SAMPLES : 0;
 
             bool recreateMain = !IsTargetValid(MainRenderTarget, targetWidth, targetHeight) ||
                                 (requireRecoveryTarget && !IsTargetValid(RecoveryRenderTarget, targetWidth, targetHeight)) ||
@@ -390,15 +394,31 @@ namespace Client.Main.Controllers
             SurfaceFormat format,
             int sampleCount)
         {
-            return new RenderTarget2D(
-                _graphicsDevice,
-                width,
-                height,
-                false,
-                format,
-                DepthFormat.Depth24,
-                sampleCount,
-                RenderTargetUsage.PreserveContents);
+            try
+            {
+                return new RenderTarget2D(
+                    _graphicsDevice,
+                    width,
+                    height,
+                    false,
+                    format,
+                    DepthFormat.Depth24,
+                    sampleCount,
+                    RenderTargetUsage.PreserveContents);
+            }
+            catch
+            {
+                // Graceful fallback on mobile/older GPUs if MSAA or PreserveContents FBO fails
+                return new RenderTarget2D(
+                    _graphicsDevice,
+                    width,
+                    height,
+                    false,
+                    SurfaceFormat.Color,
+                    DepthFormat.Depth24,
+                    0,
+                    RenderTargetUsage.DiscardContents);
+            }
         }
 
         private void InitializeSceneTarget(RenderTarget2D target, int width, int height)

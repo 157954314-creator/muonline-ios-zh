@@ -52,36 +52,52 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
         {
             var logger = MuGame.AppLoggerFactory?.CreateLogger("SettingsPersistence");
             JsonObject values = MuGame.ReadSettingsSection(Section);
-            if (values == null)
-                return;
-
-            foreach (var (key, option) in SettingsCatalog.AllOptions())
+            if (values != null)
             {
-                if (values[key] is not JsonValue value)
-                    continue;
-                try
+                foreach (var (key, option) in SettingsCatalog.AllOptions())
                 {
-                    switch (option)
+                    if (values[key] is not JsonValue value)
+                        continue;
+                    try
                     {
-                        case SettingToggle toggle when value.TryGetValue(out bool on) && toggle.Get() != on:
-                            toggle.Set(on);
-                            break;
-                        case SettingSlider slider when value.TryGetValue(out double number) &&
-                                                       MathF.Abs(slider.Get() - (float)number) > 0.0001f:
-                            slider.Set(slider.Quantize(Math.Clamp((float)number, slider.Min, slider.Max)));
-                            break;
-                        case SettingChoice choice when value.TryGetValue(out string label):
-                            int index = choice.Choices is { } choices ? IndexOf(choices, label) : -1;
-                            if (index >= 0 && index != choice.GetIndex())
-                                choice.SetIndex(index);
-                            break;
+                        switch (option)
+                        {
+                            case SettingToggle toggle when value.TryGetValue(out bool on) && toggle.Get() != on:
+                                toggle.Set(on);
+                                break;
+                            case SettingSlider slider when value.TryGetValue(out double number) &&
+                                                           MathF.Abs(slider.Get() - (float)number) > 0.0001f:
+                                slider.Set(slider.Quantize(Math.Clamp((float)number, slider.Min, slider.Max)));
+                                break;
+                            case SettingChoice choice when value.TryGetValue(out string label):
+                                int index = choice.Choices is { } choices ? IndexOf(choices, label) : -1;
+                                if (index >= 0 && index != choice.GetIndex())
+                                    choice.SetIndex(index);
+                                break;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        logger?.LogWarning(ex, "Failed to restore setting {Key}.", key);
                     }
                 }
-                catch (Exception ex)
-                {
-                    logger?.LogWarning(ex, "Failed to restore setting {Key}.", key);
-                }
             }
+
+            SanitizeMobileGraphicsSettings();
+        }
+
+        private static void SanitizeMobileGraphicsSettings()
+        {
+            if (!(OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()))
+                return;
+
+            // Auto-heal any desktop-only GPU features that could freeze/crash mobile OpenGL ES
+            Constants.MSAA_SAMPLES = 0;
+            Constants.ENABLE_SSAO = false;
+            Constants.ENABLE_WORLD_BLOOM = false;
+            Constants.ENABLE_SHADOW_MAPPING = false;
+            Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;
+            Constants.RENDER_SCALE = Math.Clamp(Constants.RENDER_SCALE, 0.5f, 1.0f);
         }
 
         private static int IndexOf(System.Collections.Generic.IReadOnlyList<string> choices, string label)

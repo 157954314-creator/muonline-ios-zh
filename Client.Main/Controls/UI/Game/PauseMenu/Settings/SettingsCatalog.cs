@@ -15,6 +15,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
     internal static class SettingsCatalog
     {
         private static readonly int[] MsaaSampleChoices = { 0, 2, 4, 8 };
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         /// <summary>Every option of every category, with its "Category/Label" key.</summary>
         public static IEnumerable<(string Key, SettingOption Option)> AllOptions()
@@ -47,7 +48,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             var list = new List<SettingOption> { new SettingHeader { Label = "屏幕" } };
 
             var settings = MuGame.AppSettings?.Graphics;
-            if (settings != null)
+            if (!IsMobile && settings != null)
             {
                 var resolutions = SettingsActions.SupportedResolutions(settings.IsFullScreen);
                 var labels = resolutions.ConvertAll(r => $"{r.X} x {r.Y}");
@@ -74,31 +75,38 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 });
             }
 
-            float[] scales = { 0.375f, 0.5f, 0.6f, 0.75f, 0.9f, 1f, 1.25f, 1.5f, 2f, 3f };
+            float[] scales = IsMobile
+                ? new[] { 0.5f, 0.6f, 0.75f, 0.85f, 1f }
+                : new[] { 0.375f, 0.5f, 0.6f, 0.75f, 0.9f, 1f, 1.25f, 1.5f, 2f, 3f };
             list.Add(new SettingChoice
             {
                 Label = "渲染比例",
-                Description = "内部 3D 渲染分辨率。低于 100% 更流畅，高于 100% 超采样更锐利。",
+                Description = IsMobile
+                    ? "内部 3D 渲染分辨率（手机端建议 60%~85%，过高会增加发热与显存占用）。"
+                    : "内部 3D 渲染分辨率。低于 100% 更流畅，高于 100% 超采样更锐利。",
                 Choices = Array.ConvertAll(scales, s => (s * 100f).ToString("0.#", CultureInfo.InvariantCulture) + "%"),
                 GetIndex = () => Array.FindIndex(scales, s => MathF.Abs(Constants.RENDER_SCALE - s) < 0.01f),
                 SetIndex = i => SettingsActions.SetRenderScale(scales[i])
             });
 
-            list.Add(new SettingHeader { Label = "帧率" });
-            list.Add(new SettingToggle
+            if (!IsMobile)
             {
-                Label = "垂直同步",
-                Description = "与显示器刷新率同步，消除画面撕裂。",
-                Get = () => !Constants.DISABLE_VSYNC,
-                Set = SettingsActions.SetVSync
-            });
-            list.Add(new SettingToggle
-            {
-                Label = "无上限帧率",
-                Description = "尽可能以最高帧率渲染（将关闭垂直同步）。",
-                Get = () => Constants.UNLIMITED_FPS,
-                Set = SettingsActions.SetUnlimitedFps
-            });
+                list.Add(new SettingHeader { Label = "帧率" });
+                list.Add(new SettingToggle
+                {
+                    Label = "垂直同步",
+                    Description = "与显示器刷新率同步，消除画面撕裂。",
+                    Get = () => !Constants.DISABLE_VSYNC,
+                    Set = SettingsActions.SetVSync
+                });
+                list.Add(new SettingToggle
+                {
+                    Label = "无上限帧率",
+                    Description = "尽可能以最高帧率渲染（将关闭垂直同步）。",
+                    Get = () => Constants.UNLIMITED_FPS,
+                    Set = SettingsActions.SetUnlimitedFps
+                });
+            }
             return list;
         }
 
@@ -111,14 +119,16 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 Constants.ShadowQuality.High, Constants.ShadowQuality.Ultra
             };
 
-            return new List<SettingOption>
+            var list = new List<SettingOption>
             {
                 new SettingHeader { Label = "画面质量" },
                 new SettingChoice
                 {
                     Label = "画质预设",
                     Persist = false,
-                    Description = "自动检测显卡；低 0.75x、中 0.90x、高 1.00x 渲染比例。",
+                    Description = IsMobile
+                        ? "手机端安全画质预设：低 65%、中 75%、高 85% 渲染比例，兼顾流畅与画质。"
+                        : "自动检测显卡；低 0.75x、中 0.90x、高 1.00x 渲染比例。",
                     Choices = new[] { "自动", "低", "中", "高" },
                     GetIndex = () => Array.IndexOf(presets, GraphicsQualityManager.UserPreset),
                     SetIndex = i => SettingsActions.ApplyQualityPreset(presets[i])
@@ -129,88 +139,109 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     Description = "为场景与角色启用全分辨率贴图。",
                     Get = () => Constants.HIGH_QUALITY_TEXTURES,
                     Set = v => Constants.HIGH_QUALITY_TEXTURES = v
-                },
-                new SettingToggle
+                }
+            };
+
+            // Remastered live texture reload, MSAA FBOs, Bloom/SSAO, and HalfSingle shadow maps can freeze or
+            // OOM mobile OpenGL ES drivers; expose them on desktop only so mobile players never hang.
+            if (!IsMobile)
+            {
+                list.Add(new SettingToggle
                 {
                     Label = "重制贴图",
                     Persist = false,
                     Description = "为建筑、墙面、地面和水体启用高精重制贴图；关闭则显示原版贴图。",
                     Get = () => Constants.REMASTERED_TEXTURES,
                     Set = SettingsActions.SetRemasteredTextures
-                },
-                new SettingToggle
-                {
-                    Label = "抗锯齿 (FXAA)",
-                    Description = "使用快速后处理滤镜平滑锯齿边缘。",
-                    Get = () => GraphicsManager.Instance.IsFXAAEnabled,
-                    Set = v => GraphicsManager.Instance.IsFXAAEnabled = v
-                },
-                new SettingChoice
+                });
+            }
+
+            list.Add(new SettingToggle
+            {
+                Label = "抗锯齿 (FXAA)",
+                Description = "使用快速后处理滤镜平滑锯齿边缘。",
+                Get = () => GraphicsManager.Instance.IsFXAAEnabled,
+                Set = v => GraphicsManager.Instance.IsFXAAEnabled = v
+            });
+
+            if (!IsMobile)
+            {
+                list.Add(new SettingChoice
                 {
                     Label = "多重采样抗锯齿 (MSAA)",
                     Description = "硬件级模型与地形边缘平滑，比 FXAA 更锐利；4x 性价比最佳，8x 显卡开销较高。",
                     Choices = new[] { "关闭", "2x", "4x", "8x" },
                     GetIndex = () => Array.IndexOf(MsaaSampleChoices, Constants.MSAA_SAMPLES),
                     SetIndex = i => Constants.MSAA_SAMPLES = MsaaSampleChoices[Math.Clamp(i, 0, MsaaSampleChoices.Length - 1)]
-                },
-                new SettingToggle
-                {
-                    Label = "地表草丛",
-                    Description = "在地形上绘制草丛细节。",
-                    Get = () => Constants.DRAW_GRASS,
-                    Set = SettingsActions.SetGrass
-                },
-                new SettingToggle
+                });
+            }
+
+            list.Add(new SettingToggle
+            {
+                Label = "地表草丛",
+                Description = "在地形上绘制草丛细节。",
+                Get = () => Constants.DRAW_GRASS,
+                Set = SettingsActions.SetGrass
+            });
+
+            if (!IsMobile)
+            {
+                list.Add(new SettingToggle
                 {
                     Label = "草丛阴影",
                     Description = "角色与建筑阴影同时投射到草叶上，而不仅在地面。",
                     Get = () => GroundShadowMask.Enabled,
                     Set = v => GroundShadowMask.Enabled = v,
                     IsAvailable = () => Constants.DRAW_GRASS
-                },
-                new SettingToggle
-                {
-                    Label = "地表防重复纹理",
-                    Description = "打散地面贴图的重复平铺感。",
-                    Get = () => Constants.TERRAIN_ANTI_TILING,
-                    Set = v => Constants.TERRAIN_ANTI_TILING = v
-                },
-                new SettingToggle
-                {
-                    Label = "武器拖尾特效",
-                    Description = "挥动武器时显示流光拖尾。",
-                    Get = () => Constants.ENABLE_WEAPON_TRAIL,
-                    Set = v => Constants.ENABLE_WEAPON_TRAIL = v
-                },
-                new SettingToggle
-                {
-                    Label = "菜单场景特效",
-                    Description = "登录和选角界面的辉光、水波、薄雾、萤火与星光特效。",
-                    Get = () => Constants.ENABLE_MENU_SCENE_EFFECTS,
-                    Set = v => Constants.ENABLE_MENU_SCENE_EFFECTS = v
-                },
-                new SettingToggle
+                });
+            }
+
+            list.Add(new SettingToggle
+            {
+                Label = "地表防重复纹理",
+                Description = "打散地面贴图的重复平铺感。",
+                Get = () => Constants.TERRAIN_ANTI_TILING,
+                Set = v => Constants.TERRAIN_ANTI_TILING = v
+            });
+            list.Add(new SettingToggle
+            {
+                Label = "武器拖尾特效",
+                Description = "挥动武器时显示流光拖尾。",
+                Get = () => Constants.ENABLE_WEAPON_TRAIL,
+                Set = v => Constants.ENABLE_WEAPON_TRAIL = v
+            });
+            list.Add(new SettingToggle
+            {
+                Label = "菜单场景特效",
+                Description = "登录和选角界面的辉光、水波、薄雾、萤火与星光特效。",
+                Get = () => Constants.ENABLE_MENU_SCENE_EFFECTS,
+                Set = v => Constants.ENABLE_MENU_SCENE_EFFECTS = v
+            });
+
+            if (!IsMobile)
+            {
+                list.Add(new SettingToggle
                 {
                     Label = "场景泛光 (Bloom)",
                     Description = "为火焰、魔法与灯火添加柔和泛光及轻度调色暗角。",
                     Get = () => Constants.ENABLE_WORLD_BLOOM,
                     Set = v => Constants.ENABLE_WORLD_BLOOM = v
-                },
-                new SettingToggle
+                });
+                list.Add(new SettingToggle
                 {
                     Label = "地图氛围调色",
                     Description = "按地图呈现专属色调（勇者大陆暖调、冰风谷冷调、亚特兰蒂斯青调等，需开启泛光）。",
                     Get = () => Constants.ENABLE_MAP_COLOR_GRADE,
                     Set = v => Constants.ENABLE_MAP_COLOR_GRADE = v
-                },
-                new SettingToggle
+                });
+                list.Add(new SettingToggle
                 {
                     Label = "环境光遮蔽 (SSAO)",
                     Description = "加深模型接缝与着地处暗部立体感（需开启泛光）。",
                     Get = () => Constants.ENABLE_SSAO,
                     Set = v => Constants.ENABLE_SSAO = v
-                },
-                new SettingSlider
+                });
+                list.Add(new SettingSlider
                 {
                     Label = "SSAO 强度",
                     Description = "控制环境光遮蔽的暗化程度，默认 100%，0% 将跳过计算。",
@@ -219,26 +250,31 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     Step = 10f,
                     Get = () => Constants.SSAO_STRENGTH * 100f,
                     Set = v => Constants.SSAO_STRENGTH = v / 100f
-                },
-                new SettingToggle
-                {
-                    Label = "高度雾效",
-                    Description = "在支持雾效的地图山谷与地牢中渲染低空薄雾。",
-                    Get = () => Constants.ENABLE_HEIGHT_FOG,
-                    Set = v => Constants.ENABLE_HEIGHT_FOG = v
-                },
-                new SettingSlider
-                {
-                    Label = "角色轮廓光",
-                    Description = "为角色和怪物边缘添加柔和轮廓光，使其在背景中更醒目。",
-                    Min = 0f,
-                    Max = 100f,
-                    Step = 5f,
-                    Get = () => Constants.RIM_LIGHT_STRENGTH * 100f,
-                    Set = v => Constants.RIM_LIGHT_STRENGTH = v / 100f
-                },
-                new SettingHeader { Label = "阴影" },
-                new SettingChoice
+                });
+            }
+
+            list.Add(new SettingToggle
+            {
+                Label = "高度雾效",
+                Description = "在支持雾效的地图山谷与地牢中渲染低空薄雾。",
+                Get = () => Constants.ENABLE_HEIGHT_FOG,
+                Set = v => Constants.ENABLE_HEIGHT_FOG = v
+            });
+            list.Add(new SettingSlider
+            {
+                Label = "角色轮廓光",
+                Description = "为角色和怪物边缘添加柔和轮廓光，使其在背景中更醒目。",
+                Min = 0f,
+                Max = 100f,
+                Step = 5f,
+                Get = () => Constants.RIM_LIGHT_STRENGTH * 100f,
+                Set = v => Constants.RIM_LIGHT_STRENGTH = v / 100f
+            });
+
+            if (!IsMobile)
+            {
+                list.Add(new SettingHeader { Label = "阴影" });
+                list.Add(new SettingChoice
                 {
                     Label = "阴影质量",
                     Description = "阴影贴图精度与距离：低 512px、中/高 1024px、极高 2048px。",
@@ -249,8 +285,8 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                         Constants.ApplyShadowQualityPreset(shadows[i]);
                         SettingsActions.OnShadowSettingChanged();
                     }
-                },
-                new SettingToggle
+                });
+                list.Add(new SettingToggle
                 {
                     Label = "实时阴影贴图",
                     Description = "启用太阳投射的实时阴影。若阴影原为关闭将自动切至中等。",
@@ -262,8 +298,8 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                             Constants.ApplyShadowQualityPreset(Constants.ShadowQuality.Medium);
                         SettingsActions.OnShadowSettingChanged();
                     }
-                },
-                new SettingToggle
+                });
+                list.Add(new SettingToggle
                 {
                     Label = "怪物完整模型阴影",
                     Persist = false,
@@ -278,8 +314,10 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                         MuGame.PersistMonsterShadowMode(v);
                         SettingsActions.OnShadowSettingChanged();
                     }
-                },
-            };
+                });
+            }
+
+            return list;
         }
 
         private static List<SettingOption> BuildLighting() => new()
@@ -362,7 +400,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 Description = "使用 GPU 着色器照亮地形（需先开启 GPU 光照着色器）。",
                 Get = () => Constants.ENABLE_TERRAIN_GPU_LIGHTING,
                 Set = v => Constants.ENABLE_TERRAIN_GPU_LIGHTING = v,
-                IsAvailable = () => Constants.ENABLE_DYNAMIC_LIGHTING_SHADER
+                IsAvailable = () => !IsMobile && Constants.ENABLE_DYNAMIC_LIGHTING_SHADER
             },
             new SettingToggle
             {
@@ -435,20 +473,59 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             },
         };
 
-        private static List<SettingOption> BuildInterface() => new()
+        private static List<SettingOption> BuildInterface()
         {
-            new SettingHeader { Label = "布局" },
-            new SettingChoice
+            var list = new List<SettingOption>();
+            if (IsMobile)
+            {
+                list.Add(new SettingHeader { Label = "移动摇杆（手机端）" });
+                list.Add(new SettingSlider
+                {
+                    Label = "摇杆大小",
+                    Description = "调整手机端左下角移动摇杆的尺寸大小（70%~160%），适应不同手型。",
+                    Min = 70f,
+                    Max = 160f,
+                    Step = 5f,
+                    Suffix = "%",
+                    Get = () => MathF.Round(Constants.MOBILE_JOYSTICK_SCALE * 100f),
+                    Set = v => Constants.MOBILE_JOYSTICK_SCALE = MathHelper.Clamp(v, 70f, 160f) / 100f
+                });
+                list.Add(new SettingSlider
+                {
+                    Label = "摇杆左右位置",
+                    Description = "向右移动手机端左下角摇杆，方便大屏单手拇指操控。",
+                    Min = -20f,
+                    Max = 180f,
+                    Step = 10f,
+                    Suffix = "px",
+                    Get = () => Constants.MOBILE_JOYSTICK_OFFSET_X,
+                    Set = v => Constants.MOBILE_JOYSTICK_OFFSET_X = MathHelper.Clamp(v, -20f, 180f)
+                });
+                list.Add(new SettingSlider
+                {
+                    Label = "摇杆上下位置",
+                    Description = "向上或向下微调手机端左下角摇杆的高度位置。",
+                    Min = -60f,
+                    Max = 160f,
+                    Step = 10f,
+                    Suffix = "px",
+                    Get = () => Constants.MOBILE_JOYSTICK_OFFSET_Y,
+                    Set = v => Constants.MOBILE_JOYSTICK_OFFSET_Y = MathHelper.Clamp(v, -60f, 160f)
+                });
+            }
+
+            list.Add(new SettingHeader { Label = "布局" });
+            list.Add(new SettingChoice
             {
                 Label = "界面风格",
-                    Persist = false,
+                Persist = false,
                 Description = "现代为新版高清界面，经典为传统复古底栏与窗口风格。",
                 Choices = new[] { "现代", "经典" },
                 GetIndex = () => UiThemeManager.CurrentId == UiThemeId.Classic ? 1 : 0,
                 SetIndex = i => UiThemeManager.SetTheme(i == 1 ? UiThemeId.Classic : UiThemeId.Modern)
-            },
-            new SettingHeader { Label = "移动与镜头" },
-            new SettingToggle
+            });
+            list.Add(new SettingHeader { Label = "移动与镜头" });
+            list.Add(new SettingToggle
             {
                 Label = "平滑移动",
                 Description = "角色沿平滑曲线行走而不每格停顿；关闭则为经典逐格移动。",
@@ -458,57 +535,23 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     Constants.SMOOTH_PATH_CORNERS = v;
                     Constants.CONTINUOUS_PATH_WALK = v;
                 }
-            },
-            new SettingToggle
+            });
+            list.Add(new SettingToggle
             {
                 Label = "镜头高度平滑",
                 Description = "镜头平滑跟随地形起伏，减少画面抖动。",
                 Get = () => Constants.SMOOTH_CAMERA_HEIGHT,
                 Set = v => Constants.SMOOTH_CAMERA_HEIGHT = v
-            },
-            new SettingToggle
+            });
+            list.Add(new SettingToggle
             {
                 Label = "背包镜头拉近",
                 Description = "在安全区打开背包时拉近镜头展示角色装备外观。",
                 Get = () => Constants.INVENTORY_CAMERA_SHOWCASE,
                 Set = v => Constants.INVENTORY_CAMERA_SHOWCASE = v
-            },
-            new SettingHeader { Label = "移动摇杆（手机端）" },
-            new SettingSlider
-            {
-                Label = "摇杆大小",
-                Description = "调整手机端左下角移动摇杆的尺寸大小（70%~160%），适应不同手型。",
-                Min = 70f,
-                Max = 160f,
-                Step = 5f,
-                Suffix = "%",
-                Get = () => MathF.Round(Constants.MOBILE_JOYSTICK_SCALE * 100f),
-                Set = v => Constants.MOBILE_JOYSTICK_SCALE = MathHelper.Clamp(v, 70f, 160f) / 100f
-            },
-            new SettingSlider
-            {
-                Label = "摇杆左右位置",
-                Description = "向右移动手机端左下角摇杆，方便大屏单手拇指操控。",
-                Min = -20f,
-                Max = 180f,
-                Step = 10f,
-                Suffix = "px",
-                Get = () => Constants.MOBILE_JOYSTICK_OFFSET_X,
-                Set = v => Constants.MOBILE_JOYSTICK_OFFSET_X = MathHelper.Clamp(v, -20f, 180f)
-            },
-            new SettingSlider
-            {
-                Label = "摇杆上下位置",
-                Description = "向上或向下微调手机端左下角摇杆的高度位置。",
-                Min = -60f,
-                Max = 160f,
-                Step = 10f,
-                Suffix = "px",
-                Get = () => Constants.MOBILE_JOYSTICK_OFFSET_Y,
-                Set = v => Constants.MOBILE_JOYSTICK_OFFSET_Y = MathHelper.Clamp(v, -60f, 160f)
-            },
-            new SettingHeader { Label = "信息" },
-            new SettingToggle
+            });
+            list.Add(new SettingHeader { Label = "信息" });
+            list.Add(new SettingToggle
             {
                 Label = "性能统计面板",
                 Description = "显示帧率与渲染性能统计信息面板。",
@@ -518,8 +561,9 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     Constants.SHOW_DEBUG_PANEL = v;
                     SettingsActions.ApplyDebugPanelSetting();
                 }
-            },
-        };
+            });
+            return list;
+        }
 
         private static List<SettingOption> BuildPerformance() => new()
         {

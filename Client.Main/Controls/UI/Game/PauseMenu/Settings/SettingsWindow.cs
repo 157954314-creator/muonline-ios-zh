@@ -32,6 +32,10 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
         private bool _rebuildRequested;
         private SettingSlider _dragSlider;
         private float _dragValue;
+        private bool _isDraggingScroll;
+        private bool _scrollDragMoved;
+        private int _scrollDragStartY;
+        private int _scrollDragStartOffset;
 
         public SettingsWindow() : base(new Point(WindowWidth, WindowHeight))
         {
@@ -91,19 +95,6 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
 
         // --- Input --------------------------------------------------------------------------------------
 
-        public override void Update(GameTime gameTime)
-        {
-            if (_rebuildRequested && Visible)
-            {
-                _rebuildRequested = false;
-                int scroll = _scroll;
-                _options = _categories[_category].Build();
-                _scroll = Math.Clamp(scroll, 0, MaxScroll);
-            }
-
-            base.Update(gameTime);
-        }
-
         protected override int HitTest(Point p)
         {
             if (ResumeBounds.Contains(p)) return HitResume;
@@ -148,30 +139,84 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
 
         protected override bool TryBeginDrag(int hit, in OrnatePointer pointer)
         {
-            if (!IsRow(hit) || RowPart(hit) != PartCenter || _options[RowIndex(hit)] is not SettingSlider slider || !slider.Available)
-                return false;
+            if (IsRow(hit) && RowPart(hit) == PartCenter && _options[RowIndex(hit)] is SettingSlider slider && slider.Available)
+            {
+                _dragSlider = slider;
+                _dragValue = slider.Get();
+                _isDraggingScroll = false;
+                DragTo(pointer.Position.X);
+                return true;
+            }
 
-            _dragSlider = slider;
-            _dragValue = slider.Get();
-            DragTo(pointer.Position.X);
-            return true;
+            if (MaxScroll > 0)
+            {
+                Rectangle rowsArea = At(ContentX, RowsTop, ContentRight - ContentX, VisibleRows * RowHeight);
+                if (rowsArea.Contains(pointer.Position))
+                {
+                    _isDraggingScroll = true;
+                    _scrollDragMoved = false;
+                    _scrollDragStartY = pointer.Position.Y;
+                    _scrollDragStartOffset = _scroll;
+                    return false; // Let normal click proceed unless finger actually drags vertically
+                }
+            }
+
+            return false;
         }
 
         protected override bool UpdateDrag(in OrnatePointer pointer)
         {
-            if (_dragSlider == null)
-                return false;
-
-            DragTo(pointer.Position.X);
-            if (!pointer.Down)
+            if (_dragSlider != null)
             {
-                if (_dragSlider.ApplyOnRelease)
-                    _dragSlider.Set(_dragValue);
-                if (_dragSlider.Persist)
-                    SettingsPersistence.Save();
-                _dragSlider = null;
+                DragTo(pointer.Position.X);
+                if (!pointer.Down)
+                {
+                    if (_dragSlider.ApplyOnRelease)
+                        _dragSlider.Set(_dragValue);
+                    if (_dragSlider.Persist)
+                        SettingsPersistence.Save();
+                    _dragSlider = null;
+                }
+                return true;
             }
-            return true;
+
+            return false;
+        }
+
+        public override void Update(GameTime gameTime)
+        {
+            if (_rebuildRequested && Visible)
+            {
+                _rebuildRequested = false;
+                int scroll = _scroll;
+                _options = _categories[_category].Build();
+                _scroll = Math.Clamp(scroll, 0, MaxScroll);
+            }
+
+            if (Visible && _isDraggingScroll && _dragSlider == null)
+            {
+                var p = OrnatePointer.Capture();
+                Point localPos = PointerForHitTest(p.Position);
+                if (p.Down)
+                {
+                    int dy = _scrollDragStartY - localPos.Y;
+                    if (Math.Abs(dy) >= 12)
+                    {
+                        _scrollDragMoved = true;
+                        Clicks.CancelPress();
+                        _scroll = Math.Clamp(_scrollDragStartOffset + (int)MathF.Round(dy / (float)RowHeight), 0, MaxScroll);
+                    }
+                }
+                else
+                {
+                    if (_scrollDragMoved)
+                        Clicks.CancelPress();
+                    _isDraggingScroll = false;
+                    _scrollDragMoved = false;
+                }
+            }
+
+            base.Update(gameTime);
         }
 
         private void DragTo(int mouseX)

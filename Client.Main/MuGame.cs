@@ -1630,10 +1630,12 @@ namespace Client.Main
             graphicsDeviceChangeRequired |= _graphics.PreferMultiSampling;
             _graphics.PreferMultiSampling = false;
 
-            // ApplyChanges recreates the backbuffer and render targets. Avoid doing that for
-            // no-op UI refreshes because it can produce a visible black frame.
+            // ApplyChanges recreates the backbuffer and render targets. Never invoke it mid-game on
+            // Android/iOS where resetting the EGL surface can hang or black-screen the GL thread.
+#if !(ANDROID || IOS)
             if (graphicsDeviceChangeRequired)
                 _graphics.ApplyChanges();
+#endif
         }
 
         private Task ChangeSceneAsync(Type sceneType)
