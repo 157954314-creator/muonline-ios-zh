@@ -197,7 +197,7 @@ jobs:
           $verCode = [int]"${{ github.run_number }}"
           if ($verCode -lt 2) { $verCode = 2 }
           $verName = "1.0.$verCode"
-          $notes = "MuMono Android ARM64 APK v$verName (Build $verCode, 鑷姩鏋勫缓浜?$(Get-Date -Format 'yyyy-MM-dd HH:mm') UTC)`n`n鐩存帴鐐瑰嚮涓嬫柟 **MuMono-Android-arm64.apk** 涓嬭浇瀹夎鍗冲彲锛堝厤瑙ｅ帇锛屾敮鎸?App 鍐呰嚜鍔ㄦ娴嬫洿鏂颁笌鏃犵紳瑕嗙洊瀹夎锛夈€?
+          $notes = "MuMono Android ARM64 APK v$verName (Build $verCode, 自动构建于 $(Get-Date -Format 'yyyy-MM-dd HH:mm') UTC)`n`n直接点击下方 **MuMono-Android-arm64.apk** 下载安装即可（免解压，支持 App 内自动检测更新与无缝覆盖安装）。"
           $exists = $true
           gh release view $tag 2>$null
           if ($LASTEXITCODE -ne 0) { $exists = $false }
