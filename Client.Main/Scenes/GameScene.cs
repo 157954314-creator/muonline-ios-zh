@@ -80,6 +80,7 @@ namespace Client.Main.Scenes
         private CharacterInfoWindowControl _characterInfoWindow;
         public CharacterInfoWindowControl CharacterInfoWindow => _characterInfoWindow;
         private MiniMapControl _miniMap;
+        private MiniMapToggleButtonControl _miniMapToggleButton;
         private ILogger _logger = MuGame.AppLoggerFactory?.CreateLogger<GameScene>() ?? NullLogger<GameScene>.Instance;
         private LabelControl _pingLabel; // Displays current ping
         private LabelControl _fpsLabel; // Displays current FPS independently of DebugPanel
@@ -507,7 +508,8 @@ namespace Client.Main.Scenes
             Controls.Add(_characterInfoWindow);
             _miniMap = new MiniMapControl(this);
             Controls.Add(_miniMap);
-            Controls.Add(new MiniMapToggleButtonControl(_miniMap));
+            _miniMapToggleButton = new MiniMapToggleButtonControl(_miniMap);
+            Controls.Add(_miniMapToggleButton);
             _partyPanel = new PartyPanelControl();
             Controls.Add(_partyPanel);
 
@@ -685,6 +687,7 @@ namespace Client.Main.Scenes
             _currentLocationControl.BringToFront();
             _activeBuffsPanel.BringToFront();
             _muHelperBar.BringToFront();
+            _miniMapToggleButton?.BringToFront();
             _xShopWindow.BringToFront();
             duelHud.BringToFront();
             DevilSquareCountdownControl.Instance.BringToFront();

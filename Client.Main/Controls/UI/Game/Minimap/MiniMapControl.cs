@@ -565,6 +565,11 @@ namespace Client.Main.Controls.UI.Game
 
         public void Show()
         {
+            if (Status == GameControlStatus.NonInitialized)
+            {
+                _ = Initialize();
+            }
+
             if (Visible)
             {
                 return;
@@ -573,7 +578,9 @@ namespace Client.Main.Controls.UI.Game
             Visible = true;
             BringToFront();
 
-            if (_terrainMapPixels == null && _gameScene.World != null)
+            if (_gameScene.World != null &&
+                (_terrainMapPixels == null ||
+                 !string.Equals(_worldName, _gameScene.World.Name, StringComparison.OrdinalIgnoreCase)))
             {
                 _ = LoadContentForWorld(_gameScene.World.WorldIndex);
             }
@@ -591,12 +598,14 @@ namespace Client.Main.Controls.UI.Game
 
         public override void Update(GameTime gameTime)
         {
+            // Must run base.Update BEFORE checking Status == Ready so GameControl can trigger
+            // Initialize() when MiniMapControl is added inside GameScene.BuildShell().
+            base.Update(gameTime);
+
             if (!Visible || Status != GameControlStatus.Ready)
             {
                 return;
             }
-
-            base.Update(gameTime);
 
             if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Escape) &&
                 MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Escape))
@@ -889,13 +898,21 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawOverlayCaption(SpriteBatch spriteBatch)
         {
+            _font ??= GraphicsManager.Instance?.Font;
             if (_font == null || string.IsNullOrWhiteSpace(_worldName))
             {
                 return;
             }
 
             const float scale = 0.36f;
-            string caption = _worldName.ToUpperInvariant();
+            string caption = Localization.Loc.IsChinese
+                ? Localization.Loc.MapName(_worldName)
+                : _worldName.ToUpperInvariant();
+            if (TryGetPlayer(out PlayerObject player))
+            {
+                Vector2 tile = GetPlayerTilePosition(player);
+                caption = $"{caption} ({(int)tile.X}, {(int)tile.Y})";
+            }
             Vector2 size = _font.MeasureString(caption) * scale;
             Rectangle mapRectangle = GetMapScreenRectangle();
             Vector2 position = new(
