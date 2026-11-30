@@ -22,6 +22,35 @@ namespace Client.Main.Networking.PacketHandling.Handlers
     {
         // ──────────────────────────── Fields ────────────────────────────
         internal static long LastJewelUpgradeSentUtcTicks;
+        private static readonly object s_jewelUpgradeWaitLock = new();
+        private static byte s_pendingJewelTargetSlot = 0xFF;
+        private static TaskCompletionSource<bool> s_pendingJewelUpgradeTcs;
+
+        internal static Task<bool> BeginPendingJewelUpgradeWait(byte targetSlot)
+        {
+            lock (s_jewelUpgradeWaitLock)
+            {
+                s_pendingJewelUpgradeTcs?.TrySetCanceled();
+                s_pendingJewelTargetSlot = targetSlot;
+                s_pendingJewelUpgradeTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                return s_pendingJewelUpgradeTcs.Task;
+            }
+        }
+
+        private static void CompletePendingJewelUpgradeWait(byte? slot, bool upgraded)
+        {
+            lock (s_jewelUpgradeWaitLock)
+            {
+                if (s_pendingJewelUpgradeTcs == null)
+                    return;
+                if (slot.HasValue && s_pendingJewelTargetSlot != 0xFF && slot.Value != s_pendingJewelTargetSlot)
+                    return;
+                var tcs = s_pendingJewelUpgradeTcs;
+                s_pendingJewelUpgradeTcs = null;
+                s_pendingJewelTargetSlot = 0xFF;
+                tcs.TrySetResult(upgraded);
+            }
+        }
         private readonly ILogger<InventoryHandler> _logger;
         private readonly CharacterState _characterState;
         private readonly NetworkManager _networkManager;
@@ -701,14 +730,15 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 if (lastJewelTicks > 0 && DateTime.UtcNow.Ticks - lastJewelTicks < TimeSpan.TicksPerSecond * 3)
                 {
                     System.Threading.Interlocked.Exchange(ref LastJewelUpgradeSentUtcTicks, 0);
+                    CompletePendingJewelUpgradeWait(null, upgraded: false);
                     MuGame.ScheduleOnMainThread(() =>
                     {
                         _characterState.RaiseInventoryChanged();
                         string msg = Localization.Loc.IsChinese
-                            ? "强化未生效：该装备当前无法使用此宝石（已穿戴装备请先卸下放入背包，或检查是否已达该宝石强化上限）。"
+                            ? "强化未生效：该装备当前无法使用此宝石（请检查强化上限或宝石类型）。"
                             : "Enhancement failed: this jewel cannot be applied to the selected item.";
                         var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
-                        gameScene?.ShowNotificationMessage(ServerMessage.MessageType.BlueNormal, msg);
+                        gameScene?.ShowNotificationMessage(ServerMessage.MessageType.GoldenCenter, msg);
                         gameScene?.ChatLog?.AddMessage("System", msg, MessageType.Error);
                     });
                 }
@@ -761,6 +791,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     System.Threading.Interlocked.Exchange(ref LastJewelUpgradeSentUtcTicks, 0);
 
                     _characterState.AddOrUpdateInventoryItem(slot, data);
+                    CompletePendingJewelUpgradeWait(slot, upgraded: true);
                     string itemName = ItemDatabase.GetItemName(data) ?? "Unknown Item";
                     _logger.LogInformation("Item upgraded in slot {Slot}: {ItemName}", slot, itemName);
                     string sound = GetModifiedItemSound(data);
@@ -790,11 +821,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         }
                         else if (!oldDetails.HasLuck && newDetails.HasLuck)
                             feedback = $"强化成功！{itemName} 已附加幸运属性";
+                        else if (newDetails.Durability > oldDetails.Durability)
+                            feedback = $"修复成功！{itemName} 耐久度已恢复";
 
                         if (!string.IsNullOrEmpty(feedback))
                         {
                             var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
-                            gameScene?.ShowNotificationMessage(ServerMessage.MessageType.BlueNormal, feedback);
+                            gameScene?.ShowNotificationMessage(ServerMessage.MessageType.GoldenCenter, feedback);
                             gameScene?.ChatLog?.AddMessage("System", feedback, msgType);
                         }
                     });

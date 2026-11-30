@@ -257,19 +257,19 @@ namespace Client.Main.Controls.UI.Game.Inventory
         }
 
         /// <summary>
-        /// Determines if the item is a custom Lucky Jewel (12/138, adds Luck to equipment).
+        /// Determines if the item is a crafting jewel used at NPCs (Chaos, Creation, Guardian) rather than direct drag-upgrade.
         /// </summary>
-        public bool IsLuckyJewel()
+        public bool IsCraftingJewel()
         {
-            return Group == 12 && Id == 138;
+            return (Group == 12 && Id == 15) || (Group == 14 && (Id == 22 || Id == 31));
         }
 
         /// <summary>
-        /// Determines if the item is an upgrade jewel (Bless, Soul, Life, Harmony, Refining Stone, or Lucky Jewel).
+        /// Determines if the item is an upgrade jewel (Bless, Soul, Life, Harmony, Lower/Higher Refining Stone).
         /// </summary>
         public bool IsUpgradeJewel()
         {
-            return (Group == 14 && s_upgradeJewelIds.Contains(Id)) || IsLuckyJewel();
+            return Group == 14 && s_upgradeJewelIds.Contains(Id);
         }
     }
 }
