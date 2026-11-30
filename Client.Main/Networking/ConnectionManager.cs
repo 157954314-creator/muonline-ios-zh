@@ -44,6 +44,35 @@ namespace Client.Main.Networking
         public bool IsConnected => _connection?.Connected ?? false;
 
         /// <summary>
+        /// Performs a non-blocking TCP health check (including FIN/RST half-close detection via Poll)
+        /// so dead sockets are detected promptly instead of letting the client run offline.
+        /// </summary>
+        public bool IsSocketAlive()
+        {
+            var conn = _connection;
+            var sockConn = _socketConnection;
+            if (conn == null || !conn.Connected || sockConn == null)
+                return false;
+
+            try
+            {
+                var raw = sockConn.Socket;
+                if (raw == null || !raw.Connected)
+                    return false;
+
+                // SelectRead returning true with Available == 0 indicates peer closed (FIN/RST).
+                if (raw.Poll(0, SelectMode.SelectRead) && raw.Available == 0)
+                    return false;
+
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="ConnectionManager"/> class.
         /// </summary>
         /// <param name="loggerFactory">The logger factory used to create loggers.</param>
@@ -103,6 +132,19 @@ namespace Client.Main.Networking
                 // Create new SocketConnection
                 var pipeOptions = new PipeOptions();
                 newSocketConn = await SocketConnection.ConnectAsync(endPoint, pipeOptions);
+                try
+                {
+                    var rawSocket = newSocketConn.Socket;
+                    rawSocket.NoDelay = true;
+                    rawSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                    rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 15);
+                    rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+                    rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+                }
+                catch (Exception keepAliveEx)
+                {
+                    _logger.LogDebug("Optional TCP KeepAlive tuning skipped: {Message}", keepAliveEx.Message);
+                }
                 _logger.LogInformation("✔️ Socket connected to {EndPoint}. Socket HashCode: {HashCode}", endPoint, newSocketConn.GetHashCode());
 
                 var connectionLogger = _loggerFactory.CreateLogger<Connection>();
@@ -166,7 +208,7 @@ namespace Client.Main.Networking
         /// Should only be called after ConnectAsync returns true.
         /// </summary>
         /// <param name="externalCancellationToken">Optional external cancellation token to link with the internal CTS.</param>
-        public void StartReceiving(CancellationToken externalCancellationToken = default)
+        public void StartReceiving(CancellationToken externalCancellationToken = default, Action onReceiveLoopEnded = null)
         {
             var currentConnection = _connection;
             var currentCts = _receiveCts;
@@ -183,7 +225,17 @@ namespace Client.Main.Networking
                 var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(currentCts.Token, externalCancellationToken);
                 _logger.LogDebug("Explicitly starting BeginReceiveAsync for Connection HashCode {HashCode} with linked CTS (Internal CTS HashCode: {CtsHash}).",
                     currentConnection.GetHashCode(), currentCts.GetHashCode());
-                _ = currentConnection.BeginReceiveAsync();
+                var receiveTask = currentConnection.BeginReceiveAsync();
+                if (onReceiveLoopEnded != null)
+                {
+                    _ = receiveTask.ContinueWith(_ =>
+                    {
+                        if (ReferenceEquals(_connection, currentConnection) && !currentCts.IsCancellationRequested)
+                        {
+                            try { onReceiveLoopEnded(); } catch { }
+                        }
+                    }, TaskScheduler.Default);
+                }
                 _logger.LogInformation("👂 Started listening for packets on connection (Connection HashCode: {ConnHash}).", currentConnection.GetHashCode());
             }
             catch (ObjectDisposedException odEx)

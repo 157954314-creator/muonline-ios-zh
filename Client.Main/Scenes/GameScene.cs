@@ -128,6 +128,10 @@ namespace Client.Main.Scenes
         private string _pendingWorldActivationName;
         private bool _initialWorldActivationCooldown;
         private bool _initialWorldLoadInProgress = true;
+        private bool _isDisconnectedFromServer;
+        private bool _returnToLoginOnDisconnectTriggered;
+        private UIControl _disconnectBackdrop;
+        private RequestDialog _disconnectDialog;
 
         // Performance optimization fields - track object IDs for O(1) lookups
         // ───────────────────────── Properties ─────────────────────────
@@ -681,6 +685,8 @@ namespace Client.Main.Scenes
             // this makes control layout updates finish before the scene repositions dependent
             // controls such as the chat log and input box.
             UiThemeManager.ThemeChanged += HandleUiThemeChanged;
+            if (MuGame.Network != null)
+                MuGame.Network.ConnectionStateChanged += HandleNetworkConnectionStateChanged;
             _sceneShellInitialized = true;
             Report("Game interface prepared.", 0.04f);
 
@@ -997,6 +1003,42 @@ namespace Client.Main.Scenes
             if (Status != GameControlStatus.Ready)
             {
                 _mapController?.UpdateLoading(gameTime);
+                return;
+            }
+
+            // Detect server disconnect immediately (even during map loading) and freeze local
+            // gameplay so the client never keeps walking, attacking, or running MU Helper out of sync.
+            var net = MuGame.Network;
+            if (!_isDisconnectedFromServer &&
+                !Client.Main.Diagnostics.StressHarness.Enabled &&
+                net != null &&
+                net.CurrentState == Core.Client.ClientConnectionState.Disconnected &&
+                !net.IsIntentionalLogout)
+            {
+                TriggerUnexpectedDisconnect();
+            }
+
+            if (_isDisconnectedFromServer)
+            {
+                if (_disconnectBackdrop != null)
+                {
+                    _disconnectBackdrop.ControlSize = UiScaler.VirtualSize;
+                    _disconnectBackdrop.ViewSize = UiScaler.VirtualSize;
+                }
+
+                // Keep BaseScene UI input & touch-to-mouse processing active so modal buttons work
+                // on both PC and Android, while completely skipping all local gameplay updates.
+                base.Update(gameTime);
+                _hero?.StopMovement();
+                _disconnectBackdrop?.BringToFront();
+                _disconnectDialog?.BringToFront();
+                Cursor?.BringToFront();
+
+                if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Enter) &&
+                    MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Enter))
+                {
+                    ReturnToLoginAfterDisconnect();
+                }
                 return;
             }
 
@@ -1754,12 +1796,104 @@ namespace Client.Main.Scenes
                 ChatLog?.AddMessage("System", $"Could not connect to the chat server ({host}).", Models.MessageType.Error);
         }
 
+        private void HandleNetworkConnectionStateChanged(object sender, Core.Client.ClientConnectionState newState)
+        {
+            if (newState != Core.Client.ClientConnectionState.Disconnected)
+                return;
+            if (Client.Main.Diagnostics.StressHarness.Enabled)
+                return;
+            if (MuGame.Network?.IsIntentionalLogout == true)
+                return;
+            if (!ReferenceEquals(MuGame.Instance?.ActiveScene, this))
+                return;
+
+            MuGame.ScheduleOnMainThread(TriggerUnexpectedDisconnect, MainThreadDispatcher.WorkPriority.Critical, "GameScene.Disconnect");
+        }
+
+        private void TriggerUnexpectedDisconnect()
+        {
+            if (_isDisconnectedFromServer || !ReferenceEquals(MuGame.Instance?.ActiveScene, this))
+                return;
+
+            _isDisconnectedFromServer = true;
+            _muHelper?.Stop();
+            _hero?.StopMovement();
+            _skillController?.ClearPending();
+            if (World != null)
+                World.Interactive = false;
+            if (MuGame.Network != null)
+                MuGame.Network.GetCharacterState().IsInGame = false;
+
+            if (_disconnectBackdrop == null)
+            {
+                _disconnectBackdrop = new DisconnectBackdropControl
+                {
+                    Interactive = true,
+                    AutoViewSize = false,
+                    ControlSize = UiScaler.VirtualSize,
+                    ViewSize = UiScaler.VirtualSize,
+                    BackgroundColor = new Color(0, 0, 0, 150),
+                    Visible = true
+                };
+                Controls.Add(_disconnectBackdrop);
+            }
+            _disconnectBackdrop.BringToFront();
+
+            string msg = Localization.Loc.IsChinese
+                ? "与服务器断开连接。\n已停止本地角色行动与挂机，避免数据不同步。\n\n请点击「重新连接」返回登录界面。"
+                : "Disconnected from server.\nLocal gameplay has been paused to prevent desync.\n\nClick Reconnect to return to login.";
+            string acceptLabel = Localization.Loc.IsChinese ? "重新连接" : "Reconnect";
+            string cancelLabel = Localization.Loc.IsChinese ? "返回登录" : "Back to Login";
+
+            _disconnectDialog = RequestDialog.Show(
+                msg,
+                onAccept: ReturnToLoginAfterDisconnect,
+                onReject: ReturnToLoginAfterDisconnect,
+                acceptText: acceptLabel,
+                rejectText: cancelLabel);
+            _disconnectDialog?.BringToFront();
+            Cursor?.BringToFront();
+        }
+
+        private sealed class DisconnectBackdropControl : UIControl
+        {
+            public override bool OnClick() => true;
+        }
+
+        private void ReturnToLoginAfterDisconnect()
+        {
+            if (_returnToLoginOnDisconnectTriggered)
+                return;
+            _returnToLoginOnDisconnectTriggered = true;
+            _disconnectDialog = null;
+            if (_disconnectBackdrop != null)
+            {
+                Controls.Remove(_disconnectBackdrop);
+                _disconnectBackdrop.Dispose();
+                _disconnectBackdrop = null;
+            }
+
+            try
+            {
+                var net = MuGame.Network;
+                if (net != null && !net.IsConnected)
+                {
+                    _ = net.ConnectToConnectServerAsync();
+                }
+            }
+            catch { }
+
+            MuGame.Instance.ChangeScene<LoginScene>();
+        }
+
         public override void Dispose()
         {
             _muHelper?.Stop();
             _buffEffectController?.Dispose();
             _buffEffectController = null;
             UiThemeManager.ThemeChanged -= HandleUiThemeChanged;
+            if (MuGame.Network != null)
+                MuGame.Network.ConnectionStateChanged -= HandleNetworkConnectionStateChanged;
             if (_friendManager != null)
             {
                 _friendManager.FriendRequestReceived -= OnFriendRequestReceived;

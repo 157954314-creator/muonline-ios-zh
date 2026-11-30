@@ -119,6 +119,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         public void Start()
         {
+            var net = MuGame.Network;
+            if (!Client.Main.Diagnostics.StressHarness.Enabled &&
+                (net == null || !net.IsConnected || net.CurrentState != Core.Client.ClientConnectionState.InGame))
+            {
+                if (IsRunning) Stop("已与服务器断开连接，游戏助手自动停止。");
+                return;
+            }
+
             var hero = _scene.Hero;
             if (hero == null || hero.IsDead)
             {
@@ -160,6 +168,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         {
             bool pkEscortOnly = !IsRunning && _scene.IsPkModeEnabled;
             if (!IsRunning && !pkEscortOnly) return;
+
+            var net = MuGame.Network;
+            if (!Client.Main.Diagnostics.StressHarness.Enabled &&
+                (net == null || !net.IsConnected || net.CurrentState != Core.Client.ClientConnectionState.InGame))
+            {
+                if (IsRunning) Stop("已与服务器断开连接，游戏助手自动停止。");
+                return;
+            }
 
             var hero = _scene.Hero;
             if (hero == null || _scene.World == null)

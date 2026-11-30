@@ -53,6 +53,9 @@ namespace Client.Main.Networking
 
         private ClientConnectionState _currentState = ClientConnectionState.Initial;
         private bool _isAuthenticated;
+        private volatile bool _isIntentionalLogout;
+        private long _lastPacketReceivedMs;
+        private CancellationTokenSource _watchdogCts;
         private List<ServerInfo> _serverList = new();
         private List<(string Name, CharacterClassNumber Class, ushort Level, byte[] Appearance)> _lastCharacterList;
         private CancellationTokenSource _managerCts;
@@ -73,6 +76,7 @@ namespace Client.Main.Networking
         // Properties
         public ClientConnectionState CurrentState => _currentState;
         public bool IsConnected => _connectionManager.IsConnected;
+        public bool IsIntentionalLogout => _isIntentionalLogout;
         public CharacterState GetCharacterState() => _characterState;
         public void UpdateBuffs() => _packetRouter.UpdateBuffs();
         public BuffManager GetBuffManager() => _packetRouter.BuffManager;
@@ -244,6 +248,8 @@ namespace Client.Main.Networking
             var cancellationToken = _managerCts.Token;
             if (cancellationToken.IsCancellationRequested) return;
 
+            _isIntentionalLogout = false;
+            StopGameServerWatchdog();
             UpdateState(ClientConnectionState.ConnectingToConnectServer);
             _packetRouter.SetRoutingMode(true); // Set routing to CS mode
 
@@ -628,6 +634,8 @@ namespace Client.Main.Networking
             await _connectionManager.DisconnectAsync();
 
             _logger.LogInformation("Connecting to Game Server {Host}:{Port}...", host, port);
+            _isIntentionalLogout = false;
+            StopGameServerWatchdog();
             UpdateState(ClientConnectionState.ConnectingToGameServer);
             _packetRouter.SetRoutingMode(false);
 
@@ -635,11 +643,13 @@ namespace Client.Main.Networking
             {
                 _currentHost = host;
                 _currentPort = port;
+                Volatile.Write(ref _lastPacketReceivedMs, Environment.TickCount64);
 
                 var gsConnection = _connectionManager.Connection;
                 gsConnection.PacketReceived += HandlePacketAsync;
                 gsConnection.Disconnected += HandleDisconnectAsync;
-                _connectionManager.StartReceiving(_managerCts.Token);
+                _connectionManager.StartReceiving(_managerCts.Token, () => NotifyTransportFault("Receive loop ended"));
+                StartGameServerWatchdog();
             }
             else
             {
@@ -717,6 +727,8 @@ namespace Client.Main.Networking
                     break;
 
                 case LogOutType.BackToServerSelection:
+                    _isIntentionalLogout = true;
+                    StopGameServerWatchdog();
                     try
                     {
                         await _connectionManager.DisconnectAsync();
@@ -730,6 +742,8 @@ namespace Client.Main.Networking
                     break;
 
                 case LogOutType.CloseGame:
+                    _isIntentionalLogout = true;
+                    StopGameServerWatchdog();
                     _logger.LogInformation("Logout type CloseGame received. No additional action taken by client.");
                     break;
             }
@@ -808,16 +822,119 @@ namespace Client.Main.Networking
         // Private Methods
         private ValueTask HandlePacketAsync(ReadOnlySequence<byte> sequence)
         {
+            Volatile.Write(ref _lastPacketReceivedMs, Environment.TickCount64);
             return new ValueTask(_packetRouter.RoutePacketAsync(sequence));
         }
 
         private ValueTask HandleDisconnectAsync()
         {
             var previousState = _currentState;
+            StopGameServerWatchdog();
+            _characterState.IsInGame = false;
             _logger.LogWarning("Connection lost. Previous state: {PreviousState}", previousState);
             UpdateState(ClientConnectionState.Disconnected);
 
             return new ValueTask(_packetRouter.OnDisconnected());
+        }
+
+        /// <summary>
+        /// Called when the keep-alive watchdog, receive loop, or a failed packet send detects
+        /// that the GameServer TCP connection has silently died. Forces cleanup and Disconnected state.
+        /// </summary>
+        public void NotifyTransportFault(string reason)
+        {
+            if (_currentState == ClientConnectionState.Disconnected ||
+                _currentState == ClientConnectionState.Initial ||
+                _currentState == ClientConnectionState.ConnectingToConnectServer ||
+                _currentState == ClientConnectionState.ConnectingToGameServer)
+                return;
+
+            _logger.LogWarning("Transport fault detected ({Reason}) in state {State}. Forcing disconnect.", reason, _currentState);
+            StopGameServerWatchdog();
+            _characterState.IsInGame = false;
+            UpdateState(ClientConnectionState.Disconnected);
+            _ = Task.Run(async () =>
+            {
+                try { await _connectionManager.DisconnectAsync().ConfigureAwait(false); } catch { }
+                try { await _packetRouter.OnDisconnected().ConfigureAwait(false); } catch { }
+            });
+        }
+
+        private void StartGameServerWatchdog()
+        {
+            StopGameServerWatchdog();
+            var cts = CancellationTokenSource.CreateLinkedTokenSource(_managerCts.Token);
+            _watchdogCts = cts;
+            var token = cts.Token;
+
+            _ = Task.Run(async () =>
+            {
+                long lastPingSentMs = Environment.TickCount64;
+                try
+                {
+                    while (!token.IsCancellationRequested)
+                    {
+                        await Task.Delay(3000, token).ConfigureAwait(false);
+                        if (token.IsCancellationRequested)
+                            break;
+
+                        var state = _currentState;
+                        if (state != ClientConnectionState.InGame &&
+                            state != ClientConnectionState.ConnectedToGameServer &&
+                            state != ClientConnectionState.SelectingCharacter &&
+                            state != ClientConnectionState.Authenticating)
+                            continue;
+
+                        if (!_connectionManager.IsSocketAlive())
+                        {
+                            NotifyTransportFault("TCP socket closed/dead (Poll check)");
+                            break;
+                        }
+
+                        long nowMs = Environment.TickCount64;
+                        if (state == ClientConnectionState.InGame && nowMs - lastPingSentMs >= 10000)
+                        {
+                            lastPingSentMs = nowMs;
+                            try
+                            {
+                                var conn = _connectionManager.Connection;
+                                uint tick = (uint)(nowMs & 0xFFFFFFFF);
+                                ushort atkSpeed = _characterState.AttackSpeed;
+                                await conn.SendAsync(() =>
+                                {
+                                    var span = conn.Output.GetSpan(MUnique.OpenMU.Network.Packets.ClientToServer.PingRef.Length)[..MUnique.OpenMU.Network.Packets.ClientToServer.PingRef.Length];
+                                    _ = new MUnique.OpenMU.Network.Packets.ClientToServer.PingRef(span)
+                                    {
+                                        TickCount = tick,
+                                        AttackSpeed = atkSpeed,
+                                    };
+                                    return span.Length;
+                                }).ConfigureAwait(false);
+                            }
+                            catch (Exception ex)
+                            {
+                                NotifyTransportFault($"Heartbeat ping send failed: {ex.Message}");
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug("GameServer watchdog exited: {Message}", ex.Message);
+                }
+            }, token);
+        }
+
+        private void StopGameServerWatchdog()
+        {
+            var cts = Interlocked.Exchange(ref _watchdogCts, null);
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch { }
+                try { cts.Dispose(); } catch { }
+            }
         }
 
         private static byte[] BuildClientVersionBytes(string clientVersion, ILogger logger)
@@ -1091,6 +1208,7 @@ namespace Client.Main.Networking
         public async ValueTask DisposeAsync()
         {
             _logger.LogInformation("Disposing NetworkManager...");
+            StopGameServerWatchdog();
             _managerCts.Cancel();
             _pingSender.Dispose();
             await _connectionManager.DisposeAsync();
