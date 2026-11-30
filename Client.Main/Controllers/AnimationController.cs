@@ -220,6 +220,7 @@ namespace Client.Main.Controllers
                 idle = _owner switch
                 {
                     PlayerObject p => p.GetCorrectIdleAction(),
+                    MonsterObject m when !m.IsDead && (m.IsMoving || m.MovementIntent) => (ushort)MonsterActionType.Walk,
                     _ => (ushort)MonsterActionType.Stop1
                 };
             }

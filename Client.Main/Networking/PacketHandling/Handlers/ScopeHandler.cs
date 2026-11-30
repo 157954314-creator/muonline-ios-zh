@@ -2466,7 +2466,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 }
                 else if (walker is MonsterObject)
                 {
-                    walker.PlayAction((ushort)MonsterActionType.Walk, fromServer: true);
+                    if ((walker.IsMoving || walker.MovementIntent) &&
+                        !walker.IsOneShotPlaying &&
+                        walker.CurrentAction != (int)MonsterActionType.Walk &&
+                        walker.CurrentAction != (int)MonsterActionType.Run)
+                    {
+                        walker.PlayAction((ushort)MonsterActionType.Walk, fromServer: true);
+                    }
                 }
                 else if (walker is NPCObject)
                 {

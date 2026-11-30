@@ -188,7 +188,9 @@ namespace Client.Main.Objects
         public float MoveSpeed { get; set; } = Constants.MOVE_SPEED;
         public bool IsMoving => Vector3.DistanceSquared(MoveTargetPosition, TargetPosition) > 0.0001f;
 
-        protected internal override bool AnimateEveryFrame => IsMainWalker || base.AnimateEveryFrame;
+        // Keep moving and combat walkers animating at full display FPS so legs never stutter at 23 FPS while
+        // the body translates smoothly at 60 FPS; idle standing monsters stay throttled to save CPU.
+        protected internal override bool AnimateEveryFrame => IsMainWalker || IsMoving || IsOneShotPlaying || base.AnimateEveryFrame;
         public new ushort NetworkId { get; set; }
 
         public ushort idanim = 0;
@@ -537,8 +539,17 @@ namespace Client.Main.Objects
             {
                 Vector2 s = source.Value;
                 float drift = MathF.Max(MathF.Abs((int)Location.X - s.X), MathF.Abs((int)Location.Y - s.Y));
-                if (drift > ServerWalkResyncTiles)
+                if (drift > 2.5f)
+                {
+                    // Large desync: snap cleanly to the authoritative start tile instead of sliding diagonally
+                    // across multiple tiles to catch up.
                     Location = s;
+                    SnapToTerrainHeight(updateCamera: false);
+                }
+                else if (drift > ServerWalkResyncTiles && this is not MonsterObject)
+                {
+                    Location = s;
+                }
             }
 
             if (target == Location && (serverPath == null || serverPath.Count == 0))
@@ -657,12 +668,14 @@ namespace Client.Main.Objects
                     _serverGlideRemaining = 0.55f;
                     return;
                 }
-                if (!IsMainWalker && tileDist <= 1.6f)
+                if (!IsMainWalker && tileDist <= 1.2f)
                 {
-                    // Tight fast settle for monsters/remote players to prevent floor-sliding desync.
+                    // Tight fast settle for monsters/remote players, facing the motion direction to prevent sideways sliding.
+                    if (tileDist > 0.05f)
+                        UpdateFacingFromVector(newTile - _location, immediate: this is MonsterObject);
                     _location = newTile;
                     _targetPositionDirty = true;
-                    _serverGlideRemaining = 0.12f;
+                    _serverGlideRemaining = this is MonsterObject ? 0.08f : 0.12f;
                     return;
                 }
             }
@@ -888,10 +901,12 @@ namespace Client.Main.Objects
                 Vector3 angleDifference = _targetAngle - Angle;
                 angleDifference.Z = MathHelper.WrapAngle(angleDifference.Z);
 
-                // Eases into the new facing (fast at first, gently at the end) instead of turning at a constant speed
-                // and stopping dead; still no faster than RotationSpeed.
-                float maxStep = RotationSpeed * localDeltaTime;
-                float eased = angleDifference.Z * (1f - MathF.Exp(-RotationEase * localDeltaTime));
+                // Monsters turn crisply so they always face the exact direction their feet are walking
+                // (slow turning makes monsters appear to crab-walk / slide sideways around corners).
+                float rotSpeed = this is MonsterObject ? 22f : RotationSpeed;
+                float rotEase = this is MonsterObject ? 28f : RotationEase;
+                float maxStep = rotSpeed * localDeltaTime;
+                float eased = angleDifference.Z * (1f - MathF.Exp(-rotEase * localDeltaTime));
                 float stepZ = MathHelper.Clamp(eased, -maxStep, maxStep);
 
                 Angle = new Vector3(Angle.X, Angle.Y, Angle.Z + stepZ);
@@ -966,7 +981,8 @@ namespace Client.Main.Objects
             float deltaTime = (float)time.ElapsedGameTime.TotalSeconds;
             float step = MoveSpeed * deltaTime;
             Vector3 position = MoveTargetPosition;
-            bool smooth = Constants.SMOOTH_PATH_CORNERS;
+            // Monsters follow crisp tile-to-tile paths without wide-arc corner drifting so feet match facing.
+            bool smooth = Constants.SMOOTH_PATH_CORNERS && this is not MonsterObject;
             for (int hop = 0; hop < 4 && step > 0.001f; hop++)
             {
                 Vector3 target = TargetPosition;

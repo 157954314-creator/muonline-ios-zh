@@ -81,7 +81,9 @@ namespace Client.Main.Objects
         public MonsterObject() : base()
         {
             Interactive = true;
-            AnimationSpeed = 6f;
+            // SourceMain5.2 runs at 25 FPS and SetActionSpeed doubles the source speed (2 * 12.5 = 25 FPS).
+            // Previously 6f ran monster walk legs at < 48% speed while MoveSpeed translated at 100%, causing sliding.
+            AnimationSpeed = 12.5f;
             // Align default monster speed with OpenMU standard 400ms/tile (100 world units / 0.4s = 250f).
             MoveSpeed = 250f;
             // SourceMain5.2 CreateCharacterPointer: o->Scale = 0.9f default for every
@@ -212,12 +214,24 @@ namespace Client.Main.Objects
             // If the monster just started moving
             else if (!wasMoving && IsMoving)
             {
+                if (!IsDead && !IsOneShotPlaying &&
+                    CurrentAction != (int)MonsterActionType.Walk &&
+                    CurrentAction != (int)MonsterActionType.Run)
+                {
+                    PlayAction((byte)MonsterActionType.Walk);
+                }
                 OnStartWalk();
                 _lastActionForIdleSound = -1;
             }
-            // If still moving, reset idle sound flag
+            // If still moving, ensure the monster never glides in a standing/idle pose (e.g. after Shock/Attack finishes)
             else if (IsMoving)
             {
+                if (!IsDead && !IsOneShotPlaying &&
+                    CurrentAction != (int)MonsterActionType.Walk &&
+                    CurrentAction != (int)MonsterActionType.Run)
+                {
+                    PlayAction((byte)MonsterActionType.Walk);
+                }
                 _lastActionForIdleSound = -1;
             }
             // If idle and sound not yet played
@@ -675,11 +689,39 @@ namespace Client.Main.Objects
         public override async Task LoadContent()
         {
             await base.LoadContent();
+            ApplyDefaultMonsterActionSpeeds();
 
             if (!string.IsNullOrEmpty(BrightOverlayTexturePath))
                 _brightOverlayTexture = await TextureLoader.Instance.PrepareAndGetTexture(BrightOverlayTexturePath);
             if (!string.IsNullOrEmpty(BrightOverlayTexturePath2))
                 _brightOverlayTexture2 = await TextureLoader.Instance.PrepareAndGetTexture(BrightOverlayTexturePath2);
+        }
+
+        private void ApplyDefaultMonsterActionSpeeds()
+        {
+            // Only apply SourceMain5.2 defaults to standard monster BMDs using 12.5f base speed
+            // (skip Player.bmd-based monsters with AnimationSpeed == 25f and subclasses that already set PlaySpeed).
+            if (Model?.Actions == null || MathF.Abs(AnimationSpeed - 12.5f) > 0.05f)
+                return;
+
+            void TryDefault(MonsterActionType actionType, float sourceSpeed)
+            {
+                int idx = (int)actionType;
+                if (IsValidAction(idx) && MathF.Abs(Model.Actions[idx].PlaySpeed - 1f) < 0.001f)
+                {
+                    Model.Actions[idx].PlaySpeed = sourceSpeed * 2f;
+                }
+            }
+
+            TryDefault(MonsterActionType.Stop1, 0.25f);
+            TryDefault(MonsterActionType.Stop2, 0.20f);
+            TryDefault(MonsterActionType.Walk, 0.34f);
+            TryDefault(MonsterActionType.Attack1, 0.33f);
+            TryDefault(MonsterActionType.Attack2, 0.33f);
+            TryDefault(MonsterActionType.Shock, 0.50f);
+            TryDefault(MonsterActionType.Die, 0.55f);
+            TryDefault(MonsterActionType.Appear, 0.30f);
+            TryDefault(MonsterActionType.Run, 0.34f);
         }
 
         public override void Draw(GameTime gameTime)
