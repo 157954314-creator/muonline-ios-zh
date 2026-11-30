@@ -788,7 +788,7 @@ _modelObj = model;
                 DisplayName,
                 anchor,
                 _labelColor,
-                Color.Black * 0.72f,
+                Color.Black * 0.42f,
                 Camera.Instance.Projection,
                 Camera.Instance.View,
                 (11f / 14f) * UiScaler.Scale * Constants.RENDER_SCALE);
