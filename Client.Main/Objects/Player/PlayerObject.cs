@@ -3729,6 +3729,13 @@ namespace Client.Main.Objects.Player
             if (cancellationToken.IsCancellationRequested)
                 return null;
 
+            // Always pick the SHORTEST walkable path into NPC interaction range (<= NpcInteractionRangeTiles)
+            // instead of blindly pathing to the NPC's own tile or a radius-1 tile on the far side of a wall.
+            // This prevents detouring out of buildings (e.g. Devias Wizard Izabel behind a counter against an outer wall).
+            var shortestInRangePath = FindShortestPathIntoNpcRange(start, npcTile, world, cancellationToken);
+            if (shortestInRangePath != null && shortestInRangePath.Count > 0)
+                return shortestInRangePath;
+
             var directPath = Pathfinding.FindPath(start, npcTile, world, cancellationToken);
             if (directPath != null && directPath.Count > 0)
             {
@@ -3736,10 +3743,6 @@ namespace Client.Main.Objects.Player
                 if (directPath.Count > 0)
                     return directPath;
             }
-
-            var nearbyPath = FindPathToNearbyNpcTile(start, npcTile, world, cancellationToken);
-            if (nearbyPath != null && nearbyPath.Count > 0)
-                return nearbyPath;
 
             var fallback = BuildDirectPathUntilBlocked(start, npcTile, world);
             return fallback?.Count > 0 ? fallback : null;
@@ -3753,45 +3756,93 @@ namespace Client.Main.Objects.Player
             }
         }
 
-        private static List<Vector2> FindPathToNearbyNpcTile(
+        private static List<Vector2> FindShortestPathIntoNpcRange(
             Vector2 start,
             Vector2 npcTile,
             WalkableWorldControl world,
             CancellationToken cancellationToken)
         {
-            // Collect walkable tiles around the NPC and try the ones CLOSEST to the player first
-            // so clicking an NPC never sends the player detouring around to the far side.
-            var candidates = new List<(Vector2 Tile, float DistSq)>();
-            for (int radius = 1; radius <= NpcApproachSearchRadius; radius++)
+            int interactRadius = (int)MathF.Floor(NpcInteractionRangeTiles);
+            float maxRangeSq = NpcInteractionRangeTiles * NpcInteractionRangeTiles;
+
+            // Pass 1: all walkable tiles within actual interaction range (<= 4 tiles from NPC).
+            // Pass 2 (only if none reachable): slightly wider approach ring (5..NpcApproachSearchRadius).
+            var inRangeCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpcSq)>();
+            var outerCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpcSq)>();
+
+            for (int dy = -NpcApproachSearchRadius; dy <= NpcApproachSearchRadius; dy++)
+            {
+                for (int dx = -NpcApproachSearchRadius; dx <= NpcApproachSearchRadius; dx++)
+                {
+                    if (dx == 0 && dy == 0)
+                        continue;
+
+                    var tile = new Vector2(npcTile.X + dx, npcTile.Y + dy);
+                    if (!IsWithinMapBounds(tile) || !world.IsWalkable(tile))
+                        continue;
+
+                    float distToNpcSq = (dx * dx) + (dy * dy);
+                    int chebyshevFromStart = Math.Max((int)MathF.Abs(tile.X - start.X), (int)MathF.Abs(tile.Y - start.Y));
+                    float distToPlayerSq = Vector2.DistanceSquared(start, tile);
+
+                    if (distToNpcSq <= maxRangeSq && Math.Max(Math.Abs(dx), Math.Abs(dy)) <= interactRadius)
+                        inRangeCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpcSq));
+                    else
+                        outerCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpcSq));
+                }
+            }
+
+            var best = FindShortestCandidatePath(start, inRangeCandidates, world, cancellationToken);
+            if (best != null && best.Count > 0)
+                return best;
+
+            return FindShortestCandidatePath(start, outerCandidates, world, cancellationToken);
+        }
+
+        private static List<Vector2> FindShortestCandidatePath(
+            Vector2 start,
+            List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpcSq)> candidates,
+            WalkableWorldControl world,
+            CancellationToken cancellationToken)
+        {
+            if (candidates.Count == 0)
+                return null;
+
+            // Sort by minimum possible steps from player first (then Euclidean distance to player, then closer to NPC)
+            candidates.Sort((a, b) =>
+            {
+                int cmp = a.LowerBoundSteps.CompareTo(b.LowerBoundSteps);
+                if (cmp != 0) return cmp;
+                cmp = a.DistToPlayerSq.CompareTo(b.DistToPlayerSq);
+                if (cmp != 0) return cmp;
+                return a.DistToNpcSq.CompareTo(b.DistToNpcSq);
+            });
+
+            List<Vector2> bestPath = null;
+            int bestSteps = int.MaxValue;
+            int evaluations = 0;
+            const int MaxCandidateEvaluations = 24;
+
+            for (int i = 0; i < candidates.Count && evaluations < MaxCandidateEvaluations; i++)
             {
                 if (cancellationToken.IsCancellationRequested)
                     return null;
 
-                candidates.Clear();
-                for (int dx = -radius; dx <= radius; dx++)
-                {
-                    var top = new Vector2(npcTile.X + dx, npcTile.Y + radius);
-                    var bot = new Vector2(npcTile.X + dx, npcTile.Y - radius);
-                    if (world.IsWalkable(top)) candidates.Add((top, Vector2.DistanceSquared(start, top)));
-                    if (world.IsWalkable(bot)) candidates.Add((bot, Vector2.DistanceSquared(start, bot)));
-                }
-                for (int dy = -radius + 1; dy <= radius - 1; dy++)
-                {
-                    var right = new Vector2(npcTile.X + radius, npcTile.Y + dy);
-                    var left = new Vector2(npcTile.X - radius, npcTile.Y + dy);
-                    if (world.IsWalkable(right)) candidates.Add((right, Vector2.DistanceSquared(start, right)));
-                    if (world.IsWalkable(left)) candidates.Add((left, Vector2.DistanceSquared(start, left)));
-                }
+                // Admissible lower-bound pruning: Chebyshev distance is the minimum possible 8-dir step count.
+                // Since candidates are sorted by LowerBoundSteps, no later candidate can beat bestSteps!
+                if (candidates[i].LowerBoundSteps >= bestSteps)
+                    break;
 
-                candidates.Sort((a, b) => a.DistSq.CompareTo(b.DistSq));
-                for (int i = 0; i < candidates.Count; i++)
+                evaluations++;
+                if (TryFindPathToCandidate(start, candidates[i].Tile, world, cancellationToken, out var path) &&
+                    path.Count < bestSteps)
                 {
-                    if (TryFindPathToCandidate(start, candidates[i].Tile, world, cancellationToken, out var path))
-                        return path;
+                    bestPath = path;
+                    bestSteps = path.Count;
                 }
             }
 
-            return null;
+            return bestPath;
         }
 
         private static bool TryFindPathToCandidate(
