@@ -44,8 +44,11 @@ namespace Client.Main.Networking
         public bool IsConnected => _connection?.Connected ?? false;
 
         /// <summary>
-        /// Performs a non-blocking TCP health check (including FIN/RST half-close detection via Poll)
-        /// so dead sockets are detected promptly instead of letting the client run offline.
+        /// Performs a non-blocking TCP health check without racing the active Pipelines receive loop.
+        /// Note: Never call <c>Socket.Poll(0, SelectRead) &amp;&amp; Socket.Available == 0</c> while
+        /// <see cref="SocketConnection"/> is concurrently reading — ReceiveAsync can drain incoming bytes
+        /// between Poll() and Available, causing false-positive disconnects on healthy active connections.
+        /// True peer FIN/RST closures are reported deterministically by <see cref="IConnection.BeginReceiveAsync"/>.
         /// </summary>
         public bool IsSocketAlive()
         {
@@ -56,12 +59,14 @@ namespace Client.Main.Networking
 
             try
             {
+                if (sockConn.ShutdownKind != PipeShutdownKind.None)
+                    return false;
+
                 var raw = sockConn.Socket;
                 if (raw == null || !raw.Connected)
                     return false;
 
-                // SelectRead returning true with Available == 0 indicates peer closed (FIN/RST).
-                if (raw.Poll(0, SelectMode.SelectRead) && raw.Available == 0)
+                if (raw.Poll(0, SelectMode.SelectError))
                     return false;
 
                 return true;
@@ -137,9 +142,9 @@ namespace Client.Main.Networking
                     var rawSocket = newSocketConn.Socket;
                     rawSocket.NoDelay = true;
                     rawSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
-                    rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 15);
-                    rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
-                    rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+                    rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 30);
+                    rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 10);
+                    rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 4);
                 }
                 catch (Exception keepAliveEx)
                 {

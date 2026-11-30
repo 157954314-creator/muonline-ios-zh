@@ -887,12 +887,12 @@ namespace Client.Main.Networking
 
                         if (!_connectionManager.IsSocketAlive())
                         {
-                            NotifyTransportFault("TCP socket closed/dead (Poll check)");
+                            NotifyTransportFault("TCP socket closed/dead (state check)");
                             break;
                         }
 
                         long nowMs = Environment.TickCount64;
-                        if (state == ClientConnectionState.InGame && nowMs - lastPingSentMs >= 10000)
+                        if (state == ClientConnectionState.InGame && nowMs - lastPingSentMs >= 15000)
                         {
                             lastPingSentMs = nowMs;
                             try
@@ -910,6 +910,10 @@ namespace Client.Main.Networking
                                     };
                                     return span.Length;
                                 }).ConfigureAwait(false);
+                            }
+                            catch (OperationCanceledException) when (token.IsCancellationRequested)
+                            {
+                                break;
                             }
                             catch (Exception ex)
                             {
