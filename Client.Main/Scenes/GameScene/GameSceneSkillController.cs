@@ -149,7 +149,7 @@ namespace Client.Main.Scenes
             }
 
             ClearPendingSkill();
-            uint allowedRange = SkillDatabase.GetSkillRange(skill.SkillId);
+            uint allowedRange = GetEffectiveSkillRange(skill.SkillId);
 
             if (skill.SkillId == TeleportSkillId)
             {
@@ -264,7 +264,7 @@ namespace Client.Main.Scenes
                 var mouseTile = new Vector2(walkableForSkills.MouseTileX, walkableForSkills.MouseTileY);
                 if (skillTarget == null)
                 {
-                    if (IsInSkillRange(mouseTile, allowedRange))
+                    if (IsDirectionalAreaSkill(skill.SkillId) || IsInSkillRange(mouseTile, allowedRange))
                     {
                         UseAreaSkill(skill, 0, mouseTile);
                     }
@@ -284,6 +284,14 @@ namespace Client.Main.Scenes
             }
             else
             {
+                // Generous cursor-tile fallback for targeted attack skills (e.g. Dark Lord Force 60,
+                // Fire Burst 61, Force Wave 66, Fire Blast 74) so slightly missing a moving monster's
+                // 3D bounding box still locks on and hits instead of silently doing nothing.
+                if (hoveredTarget == null)
+                {
+                    hoveredTarget = FindNearCursorMonster(walkableForSkills, maxCursorTileRadius: 2.5f, allowedRange);
+                }
+
                 if (hoveredTarget is MonsterObject targetMonster)
                 {
                     if (IsInSkillRange(targetMonster.Location, allowedRange))
@@ -786,7 +794,7 @@ namespace Client.Main.Scenes
             if (terrainFlags.HasFlag(TWFlags.SafeZone))
                 return false;
 
-            uint allowedRange = SkillDatabase.GetSkillRange(skill.SkillId);
+            uint allowedRange = GetEffectiveSkillRange(skill.SkillId);
 
             // Wizard Teleport (SkillId 6): blink in current joystick direction (or hero facing direction)
             if (skill.SkillId == TeleportSkillId)
@@ -1101,12 +1109,27 @@ namespace Client.Main.Scenes
                     skill.SkillId, skill.SkillLevel, requestTargetX, requestTargetY);
             }
 
-            float angleZ = MathHelper.WrapAngle(hero.Angle.Z);
-            if (angleZ < 0f)
+            // Match OpenMU's FrustumBasedTargetFilter angle convention (integer tile delta -> 0..255)
+            // so directional Dark Lord skills (Fire Scream 78, Electric Spike 65, Chaotic Diseier 238)
+            // never miss due to sub-tile WorldPosition lag or (byte)256 wrap-around.
+            Vector2 aimTile = resolvedTarget != null ? resolvedTarget.Location : new Vector2(targetX, targetY);
+            float aimDx = aimTile.X - hero.Location.X;
+            float aimDy = aimTile.Y - hero.Location.Y;
+            byte rotation;
+            if (MathF.Abs(aimDx) > 0.001f || MathF.Abs(aimDy) > 0.001f)
             {
-                angleZ += MathHelper.TwoPi;
+                float aimDeg = AngleUtils.CreateAngleDegrees(0f, 0f, aimDx, aimDy);
+                rotation = (byte)Math.Clamp((int)MathF.Round(aimDeg / 360f * 255f), 0, 255);
             }
-            byte rotation = (byte)(angleZ / MathHelper.TwoPi * 256f);
+            else
+            {
+                float angleZ = MathHelper.WrapAngle(hero.Angle.Z);
+                if (angleZ < 0f)
+                {
+                    angleZ += MathHelper.TwoPi;
+                }
+                rotation = (byte)Math.Clamp((int)MathF.Round(angleZ / MathHelper.TwoPi * 255f), 0, 255);
+            }
 
             _ = MuGame.Network.GetCharacterService().SendAreaSkillRequestAsync(
                 skill.SkillId,
@@ -1179,14 +1202,75 @@ namespace Client.Main.Scenes
             Objects.Effects.Skills.SkillVisualEffectRegistry.ReleaseAndPrimeImmediately(effect);
         }
 
+        private static uint GetEffectiveSkillRange(ushort skillId)
+        {
+            // Dark Horse Earthshake (62/512/516): Skill.bmd stores diameter 10, while OpenMU hits radius < 5.
+            if (skillId is 62 or 512 or 516)
+                return 5u;
+
+            return SkillDatabase.GetSkillRange(skillId);
+        }
+
+        private MonsterObject FindNearCursorMonster(WalkableWorldControl walkable, float maxCursorTileRadius, uint allowedRange)
+        {
+            var hero = _scene.Hero;
+            if (walkable?.Monsters == null || hero == null)
+                return null;
+
+            var cursorTile = new Vector2(walkable.MouseTileX, walkable.MouseTileY);
+            float maxCursorDistSq = maxCursorTileRadius * maxCursorTileRadius;
+            float allowedRangeSq = allowedRange > 0 ? allowedRange * allowedRange : float.MaxValue;
+
+            MonsterObject bestInRange = null;
+            float bestInRangeCursorDistSq = maxCursorDistSq;
+            MonsterObject bestAny = null;
+            float bestAnyCursorDistSq = maxCursorDistSq;
+
+            var monsters = walkable.Monsters;
+            for (int i = 0; i < monsters.Count; i++)
+            {
+                var m = monsters[i];
+                if (m == null || m.IsDead || m.IsSummoned || !m.Visible || m.World != walkable)
+                    continue;
+
+                float cursorDistSq = Vector2.DistanceSquared(cursorTile, m.Location);
+                if (cursorDistSq > maxCursorDistSq)
+                    continue;
+
+                if (cursorDistSq < bestAnyCursorDistSq)
+                {
+                    bestAnyCursorDistSq = cursorDistSq;
+                    bestAny = m;
+                }
+
+                if (Vector2.DistanceSquared(hero.Location, m.Location) <= allowedRangeSq &&
+                    cursorDistSq < bestInRangeCursorDistSq)
+                {
+                    bestInRangeCursorDistSq = cursorDistSq;
+                    bestInRange = m;
+                }
+            }
+
+            return bestInRange ?? bestAny;
+        }
+
         private static bool IsCasterCenteredAreaSkill(ushort skillId) =>
             skillId is HellFireSkillId or InfernoSkillId or EvilSpiritSkillId
                 or 41 or 330 or 332 or 481
+                or 62 or 512 or 516
                 or 381 or 385 or 388 or 486 or 487;
 
-        // These skills aim at the selected tile but send the caster's tile in the request.
+        // Directional cone/beam area skills that originate at the caster and fire along the facing angle
+        // (should fire immediately toward the cursor instead of walking to distant mouse tiles).
+        private static bool IsDirectionalAreaSkill(ushort skillId) =>
+            skillId is 12 or 24 or 52 or 55 or 56 or 65 or 78 or 235 or 238
+                or 414 or 416 or 418 or 482 or 484 or 490 or 518;
+
+        // These skills aim at the selected tile but send the caster's tile in the request
+        // (so OpenMU's GetAttackablesInRange(targetAreaCenter, range) covers the entire caster-anchored frustum/ring).
         private static bool UsesCasterTileForAreaRequest(ushort skillId) =>
-            skillId is TwisterSkillId or 41 or 330 or 332 or 481 or 236 or 237 or 76 or 230 or 456 or 24 or 52; // 41: Twisting Slash; 24 / 52: caster tile + angle + target key; 237: ZzzInterface.cpp:5516
+            skillId is TwisterSkillId or 41 or 330 or 332 or 481 or 236 or 237 or 76 or 230 or 456 or 24 or 52
+                or 62 or 512 or 516 or 65 or 78 or 518 or 238; // 41: Twisting Slash; 24/52/65/78/238/518: frustum from caster; 62/512/516: Earthshake around Dark Horse
 
         private static bool IsDrainLife(ushort skillId) => skillId is 214 or 458;
 

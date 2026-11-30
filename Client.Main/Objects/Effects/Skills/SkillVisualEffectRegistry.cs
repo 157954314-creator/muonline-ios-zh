@@ -252,9 +252,9 @@ namespace Client.Main.Objects.Effects.Skills
             Register(new GiganticStormSkillEffect(), 237);
 
             // Dark Lord / Siege / Fenrir
-            Register(new DarkLordForceSkillEffect(), 60, 66);
+            Register(new DarkLordForceSkillEffect(), 60, 66, 509);
             Register(new FireBurstSkillEffect(), 61, 508, 514);
-            Register(new DarkHorseEarthquakeSkillEffect(), 62, 515, 516, 517, 518, 519);
+            Register(new DarkHorseEarthquakeSkillEffect(), 62, 512, 515, 516, 517, 519);
             Register(new PartySummonSkillEffect(), 63);
             Register(new CriticalDamageSkillEffect(), 64);
             Register(new ElectricSpikeSkillEffect(), 65);
@@ -267,7 +267,7 @@ namespace Client.Main.Objects.Effects.Skills
             Register(new FireBlastSkillEffect(), 74);
             Register(new PlasmaStormSkillEffect(), 76);
             Register(new InfinityArrowSkillEffect(), 77);
-            Register(new FireScreamSkillEffect(), 78);
+            Register(new FireScreamSkillEffect(), 78, 518);
             Register(new DarkLordExplosionSkillEffect(), 79);
             Register(new ChaoticDiseierSkillEffect(), 238);
 

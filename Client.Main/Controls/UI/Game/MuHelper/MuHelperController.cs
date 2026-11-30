@@ -962,6 +962,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private static float ResolveHelperSkillRange(ushort skillId, Client.Data.BMD.SkillBMD? skillDef)
         {
+            // Dark Horse Earthshake (62/512/516) has Distance=10 (diameter) in Skill.bmd,
+            // but OpenMU's TargetAreaDiameter=10 uses radius 5.0 around the caster.
+            if (skillId is 62 or 512 or 516)
+                return 4.5f;
+
             if (skillDef != null && skillDef.Distance > 0)
                 return Math.Clamp(skillDef.Distance - 0.15f, 1.8f, 7.5f);
 
@@ -981,10 +986,13 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             skillId is 16 or 26 or 27 or 28 or 234; // Soul Barrier, Heal, Greater Defense, Greater Damage, Recovery
 
         /// <summary>
-        /// OpenMU Castle-Siege-only skills (cannot be cast in normal hunting maps; e.g. MG starter Spiral Slash 57 / Mana Rays 73).
+        /// True Castle-Siege-only non-hunting utility skills (Stun, Cancel Stun, Swell Mana,
+        /// Invisibility, Cancel Invisibility, Abolish Magic). OpenMU allows starter DirectHit
+        /// attack skills like Fire Blast (74), Spiral Slash (57), Mana Rays (73), Crescent Moon
+        /// Slash (44), Starfall (46), and Charge (269) on all hunting maps.
         /// </summary>
         internal static bool IsCastleSiegeOnlySkill(ushort skillId) =>
-            skillId is 44 or 45 or 46 or 57 or 67 or 68 or 69 or 70 or 71 or 72 or 73 or 74 or 269;
+            skillId is 67 or 68 or 69 or 70 or 71 or 72;
 
         internal static bool IsNonAttackUtilitySkill(ushort skillId) =>
             skillId is 6 or 15 or 30 or 31 or 32 or 33 or 34 or 35 or 36 or 58 or 120 or 121 or 122 or 123 ||

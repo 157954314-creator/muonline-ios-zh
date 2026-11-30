@@ -96,7 +96,7 @@ namespace Client.Data.BMD
             { 76, SkillType.Area },    // Plasma Storm
             { 77, SkillType.Self },    // Infinity Arrow
             { 78, SkillType.Area },    // Fire Scream
-            { 79, SkillType.Area },    // Explosion
+            { 79, SkillType.Target },  // Explosion (OpenMU SkillType=0 DirectHit)
 
             // ID 200-225: Summoner Skills
             { 200, SkillType.Self },   // Summon Monster
@@ -165,6 +165,7 @@ namespace Client.Data.BMD
             { 486, SkillType.Area },   // Inferno Strengthener (MG)
             { 487, SkillType.Area },   // Evil Spirit Strengthener (MG)
             { 490, SkillType.Area },   // Fire Slash / Blood Attack Strengthener (MG)
+            { 509, SkillType.Target }, // Force Wave Strengthener (DL)
             { 512, SkillType.Area },   // Earthshake Strengthener (DL)
 
             // Ice Storm master variants (Ice Up I-V)
@@ -287,10 +288,10 @@ namespace Client.Data.BMD
             Add(56, 145);   // Power Slash → PlayerAttackTwoHandSwordTwo
             Add(57, 136);   // Spiral Slash → PlayerAttackOneFlash
             Add(62, 87);    // Earthquake → PlayerAttackDarkhorse
+            Add(512, 87);   // Earthshake Strengthener → PlayerAttackDarkhorse
             Add(515, 87);   // Earth Shake I → PlayerAttackDarkhorse
-            Add(516, 87);   // Earth Shake II → PlayerAttackDarkhorse
+            Add(516, 87);   // Earthshake Mastery → PlayerAttackDarkhorse
             Add(517, 87);   // Earth Shake III → PlayerAttackDarkhorse
-            Add(518, 87);   // Earth Shake IV → PlayerAttackDarkhorse
             Add(519, 87);   // Earth Shake V → PlayerAttackDarkhorse
 
             // ELF SKILLS
@@ -391,16 +392,18 @@ namespace Client.Data.BMD
             // DARK LORD SKILLS
             map[60] = "Sound/sKnightSkill1.wav";         // Force (ID 60) – ReceiveMagic SOUND_SKILL_SWORD1
             map[66] = map[60];                             // Force Wave (ID 66)
+            map[509] = map[60];                            // Force Wave Strengthener (ID 509)
             map[62] = "Sound/sDarkEarthQuake.wav";       // Earthshake (ID 62)
+            map[512] = map[62];                            // Earthshake Strengthener (ID 512)
             map[515] = map[62];                            // Earth Shake I
-            map[516] = map[62];                            // Earth Shake II
+            map[516] = map[62];                            // Earthshake Mastery (ID 516)
             map[517] = map[62];                            // Earth Shake III
-            map[518] = map[62];                            // Earth Shake IV
             map[519] = map[62];                            // Earth Shake V
             map[61] = "Sound/eFirebust.wav";             // Fire Burst (ID 61)
             map[508] = "Sound/eFirebust.wav";            // Fire Burst Strength
             map[514] = "Sound/eFirebust.wav";            // Fire Burst Mastery
             map[78] = "Sound/Darklord_firescream.wav";   // Fire Scream (ID 78)
+            map[518] = map[78];                            // Fire Scream Strengthener (ID 518)
 
             // SUMMONER SKILLS
             map[219] = "Sound/SE_Ch_summoner_skill03_sleep.wav";          // Sleep (ID 219)

@@ -1810,7 +1810,7 @@ namespace Client.Main.Objects.Player
         /// </summary>
         public int GetPacketSkillAnimation(ushort skillId)
         {
-            if (skillId is 60 or 66 or 61 or 74 or 508 or 514 or 78 or 518 or 63 or 64 or 65 or 76 or 214 or 458 or 215 or 216 or 219 or 221 or 222 or (>= 67 and <= 72))
+            if (skillId is 60 or 66 or 509 or 61 or 74 or 508 or 514 or 78 or 518 or 63 or 64 or 65 or 76 or 214 or 458 or 215 or 216 or 219 or 221 or 222 or (>= 67 and <= 72))
             {
                 bool isInSafeZone = false;
                 if (World is WalkableWorldControl world)
@@ -1884,7 +1884,7 @@ namespace Client.Main.Objects.Player
             // PLAYER_FENRIR_ATTACK_DARKLORD_STRIKE for both skills (ZzzCharacter.cpp,
             // WSclient.cpp), which is why they are not part of the SkillDefinitions
             // animation table.
-            if (skillId is 60 or 66 or 61 or 74 or 508 or 514 or 78 or 518)
+            if (skillId is 60 or 66 or 509 or 61 or 74 or 508 or 514 or 78 or 518)
             {
                 if (_isRiding && !isInSafeZone)
                 {
