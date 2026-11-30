@@ -252,6 +252,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _mobileUseBtnRect;
         private Rectangle _mobileSellBtnRect;
         private Rectangle _mobileCloseBtnRect;
+        private bool _swallowReleaseAfterMobileBar;
         private InventoryItem _mobilePressItem;
         private int _mobilePressEquipSlot = -1;
         private Point _mobilePressStartPos;
@@ -664,10 +665,30 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 Y = screenMousePos.Y - _dragOffset.Y;
             }
 
-            if (IsMobileTouch && leftJustPressed && !_isDragging && HandleMobileActionBarClick(screenMousePos))
+            if (IsMobileTouch && _swallowReleaseAfterMobileBar)
             {
+                if (!leftPressed || leftJustReleased)
+                    _swallowReleaseAfterMobileBar = false;
                 Scene?.SetMouseInputConsumed();
                 return;
+            }
+
+            if (IsMobileTouch && !_isDragging)
+            {
+                ComputeMobileActionBarRects(out _, out _, out _);
+                if (!_mobileActionBarRect.IsEmpty && _mobileActionBarRect.Contains(screenMousePos))
+                {
+                    if (leftJustPressed)
+                    {
+                        HandleMobileActionBarClick(screenMousePos);
+                        _swallowReleaseAfterMobileBar = true;
+                    }
+                    if (leftJustPressed || leftPressed || leftJustReleased)
+                    {
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+                }
             }
 
             if (IsMouseOver && !_isDragging)
@@ -2342,14 +2363,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (!showUse && !showSell)
                 return;
 
-            const int barH = 40;
+            // Dock the mobile action bar INSIDE the bottom footer strip of InventoryControl.DisplayRectangle
+            // so it never overlaps ModernBottomHud (Character/Settings buttons) and never passes clicks through.
+            const int barH = 38;
             const int pad = 6;
             const int gap = 6;
-            int barW = Math.Max(220, DisplayRectangle.Width);
-            int barX = Math.Clamp(DisplayRectangle.X, 8, UiScaler.VirtualSize.X - barW - 8);
-            int barY = DisplayRectangle.Bottom + 6;
-            if (barY + barH > UiScaler.VirtualSize.Y - 8)
-                barY = Math.Max(8, DisplayRectangle.Y - barH - 6);
+            const int insetX = 8;
+            int barW = Math.Max(200, DisplayRectangle.Width - insetX * 2);
+            int barX = Math.Clamp(DisplayRectangle.X + insetX, 8, Math.Max(8, UiScaler.VirtualSize.X - barW - 8));
+            int barY = Math.Clamp(DisplayRectangle.Bottom - barH - 6, 8, Math.Max(8, UiScaler.VirtualSize.Y - barH - 8));
 
             _mobileActionBarRect = new Rectangle(barX, barY, barW, barH);
 
