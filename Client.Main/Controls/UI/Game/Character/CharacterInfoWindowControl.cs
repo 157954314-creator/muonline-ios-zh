@@ -3,8 +3,11 @@ using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Game.Hud;
+using Client.Main.Controls.UI.Game.Inventory;
 using Client.Main.Core.Client;
 using Client.Main.Core.Utilities;
+using Client.Main.Core.Utilities.ItemTooltip;
+using static Client.Main.Core.Utilities.ItemTooltip.SourceConstants;
 using Client.Main.Models;
 using Client.Main.Networking;
 using Microsoft.Extensions.Logging;
@@ -173,12 +176,17 @@ namespace Client.Main.Controls.UI.Game.Character
         private bool _closeHovered;
 
         private CharacterState _characterState;
+        private CharacterState _subscribedCharacterState;
         private NetworkManager _networkManager;
         private readonly ILogger<CharacterInfoWindowControl> _logger;
 
         private CharacterInfoSnapshot _cachedSnapshot;
         private bool _hasCachedSnapshot;
         private bool _lastIsDarkLordFamily;
+        private EquipmentCombatBonuses _cachedEquipmentBonuses;
+        private bool _equipmentBonusesDirty = true;
+        private ushort _equipmentBonusesLevel = ushort.MaxValue;
+        private CharacterClassNumber _equipmentBonusesClass;
 
         public CharacterInfoWindowControl()
         {
@@ -199,13 +207,25 @@ namespace Client.Main.Controls.UI.Game.Character
             }
             else
             {
-                // Subscribe to attack speed changes to refresh UI
-                var characterState = _networkManager.GetCharacterState();
-                if (characterState != null)
-                {
-                    characterState.AttackSpeedsChanged += OnAttackSpeedsChanged;
-                }
+                EnsureCharacterStateSubscribed(_networkManager.GetCharacterState());
             }
+        }
+
+        private void EnsureCharacterStateSubscribed(CharacterState state)
+        {
+            if (state == null || ReferenceEquals(_subscribedCharacterState, state))
+                return;
+
+            if (_subscribedCharacterState != null)
+            {
+                _subscribedCharacterState.AttackSpeedsChanged -= OnAttackSpeedsChanged;
+                _subscribedCharacterState.InventoryChanged -= OnInventoryChanged;
+            }
+
+            _subscribedCharacterState = state;
+            _subscribedCharacterState.AttackSpeedsChanged += OnAttackSpeedsChanged;
+            _subscribedCharacterState.InventoryChanged += OnInventoryChanged;
+            _equipmentBonusesDirty = true;
         }
 
         public IEnumerable<string> GetPreloadTexturePaths()
@@ -1048,12 +1068,21 @@ namespace Client.Main.Controls.UI.Game.Character
         {
             // Attack speeds changed - invalidate cached snapshot to force UI refresh
             _hasCachedSnapshot = false;
+            _equipmentBonusesDirty = true;
+        }
+
+        private void OnInventoryChanged()
+        {
+            // Equipment changed (equip/unequip/repair) - recompute item defense/attack/magic bonuses immediately
+            _equipmentBonusesDirty = true;
+            _hasCachedSnapshot = false;
         }
 
         private void UpdateDisplayData()
         {
             if (_characterState == null)
             {
+                _networkManager ??= MuGame.Network;
                 _characterState = _networkManager?.GetCharacterState();
             }
 
@@ -1062,7 +1091,19 @@ namespace Client.Main.Controls.UI.Game.Character
                 return;
             }
 
-            var snapshot = CharacterInfoSnapshot.Create(_characterState);
+            EnsureCharacterStateSubscribed(_characterState);
+
+            if (_equipmentBonusesDirty ||
+                _equipmentBonusesLevel != _characterState.Level ||
+                _equipmentBonusesClass != _characterState.Class)
+            {
+                _cachedEquipmentBonuses = ComputeEquipmentBonuses(_characterState);
+                _equipmentBonusesLevel = _characterState.Level;
+                _equipmentBonusesClass = _characterState.Class;
+                _equipmentBonusesDirty = false;
+            }
+
+            var snapshot = CharacterInfoSnapshot.Create(_characterState, _cachedEquipmentBonuses);
             if (_hasCachedSnapshot && snapshot.Equals(_cachedSnapshot))
             {
                 return;
@@ -1146,7 +1187,7 @@ namespace Client.Main.Controls.UI.Game.Character
             }
 
             _agiDetail1Text.Visible = true;
-            _agiDetail1Text.Text = $"Defense: +{snapshot.Defense}";
+            _agiDetail1Text.Text = $"Defense: {snapshot.Defense}";
             _agiDetail2Text.Visible = true;
             _agiDetail2Text.Text = $"Attack Rate: {snapshot.PvPAttackRate}%";
             _agiDetail3Text.Visible = true;
@@ -1328,6 +1369,7 @@ namespace Client.Main.Controls.UI.Game.Character
             _ornateHoldElapsed = 0f;
             _ornateHoldRepeatTimer = 0f;
             _hasCachedSnapshot = false;
+            _equipmentBonusesDirty = true;
             UpdateDisplayData();
 
             if (!IsSeason6 && !_ornateMoved)
@@ -1367,14 +1409,11 @@ namespace Client.Main.Controls.UI.Game.Character
 
         public override void Dispose()
         {
-            // Unsubscribe from attack speed changes
-            if (_networkManager != null)
+            if (_subscribedCharacterState != null)
             {
-                var characterState = _networkManager.GetCharacterState();
-                if (characterState != null)
-                {
-                    characterState.AttackSpeedsChanged -= OnAttackSpeedsChanged;
-                }
+                _subscribedCharacterState.AttackSpeedsChanged -= OnAttackSpeedsChanged;
+                _subscribedCharacterState.InventoryChanged -= OnInventoryChanged;
+                _subscribedCharacterState = null;
             }
 
             base.Dispose();
@@ -1426,9 +1465,250 @@ namespace Client.Main.Controls.UI.Game.Character
             InvalidateStaticSurface();
         }
 
+        private readonly struct EquipmentCombatBonuses
+        {
+            public readonly int ItemDefense;
+            public readonly int AdditionalDefense;
+            public readonly int FullSetDefenseBonusPercent;
+            public readonly int ShieldDefenseRate;
+            public readonly int AdditionalDefenseRate;
+            public readonly int DefenseRatePercent;
+            public readonly bool HasFullArmorSet;
+            public readonly int WeaponPhysicalMin;
+            public readonly int WeaponPhysicalMax;
+            public readonly int AdditionalPhysicalDamage;
+            public readonly int PhysicalDamagePercent;
+            public readonly int StaffMagicPowerPercent;
+            public readonly int AdditionalMagicalDamage;
+            public readonly int MagicalDamagePercent;
+
+            public EquipmentCombatBonuses(
+                int itemDefense,
+                int additionalDefense,
+                int fullSetDefenseBonusPercent,
+                int shieldDefenseRate,
+                int additionalDefenseRate,
+                int defenseRatePercent,
+                bool hasFullArmorSet,
+                int weaponPhysicalMin,
+                int weaponPhysicalMax,
+                int additionalPhysicalDamage,
+                int physicalDamagePercent,
+                int staffMagicPowerPercent,
+                int additionalMagicalDamage,
+                int magicalDamagePercent)
+            {
+                ItemDefense = itemDefense;
+                AdditionalDefense = additionalDefense;
+                FullSetDefenseBonusPercent = fullSetDefenseBonusPercent;
+                ShieldDefenseRate = shieldDefenseRate;
+                AdditionalDefenseRate = additionalDefenseRate;
+                DefenseRatePercent = defenseRatePercent;
+                HasFullArmorSet = hasFullArmorSet;
+                WeaponPhysicalMin = weaponPhysicalMin;
+                WeaponPhysicalMax = weaponPhysicalMax;
+                AdditionalPhysicalDamage = additionalPhysicalDamage;
+                PhysicalDamagePercent = physicalDamagePercent;
+                StaffMagicPowerPercent = staffMagicPowerPercent;
+                AdditionalMagicalDamage = additionalMagicalDamage;
+                MagicalDamagePercent = magicalDamagePercent;
+            }
+        }
+
+        private static EquipmentCombatBonuses ComputeEquipmentBonuses(CharacterState state)
+        {
+            if (state == null)
+                return default;
+
+            IReadOnlyDictionary<byte, byte[]> items;
+            try
+            {
+                items = state.GetInventoryItems();
+            }
+            catch
+            {
+                return default;
+            }
+
+            if (items == null || items.Count == 0)
+                return default;
+
+            // Ensure "+Level/20" excellent options resolve against the current character level.
+            ItemTooltipHero.SetCurrent(ItemTooltipHero.From(state));
+
+            int itemDefense = 0;
+            int additionalDefense = 0;
+            int shieldDefenseRate = 0;
+            int additionalDefenseRate = 0;
+            int defenseRatePercent = 0;
+            int additionalPhysicalDamage = 0;
+            int physicalDamagePercent = 0;
+            int staffMagicPowerPercent = 0;
+            int additionalMagicalDamage = 0;
+            int magicalDamagePercent = 0;
+
+            int physWeaponCount = 0;
+            int physMinSum = 0;
+            int physMaxSum = 0;
+
+            // Track armor slots 2..6 (Helm, Armor, Pants, Gloves, Boots) for full-set bonus detection.
+            Span<int> armorSetIds = stackalloc int[5];
+            Span<int> armorLevels = stackalloc int[5];
+            for (int i = 0; i < 5; i++)
+            {
+                armorSetIds[i] = -1;
+                armorLevels[i] = -1;
+            }
+
+            for (byte slot = 0; slot < 12; slot++)
+            {
+                if (!items.TryGetValue(slot, out var data) || data == null || data.Length == 0)
+                    continue;
+
+                var def = ItemDatabase.GetItemDefinition(data);
+                if (def == null)
+                    continue;
+
+                byte durability = ItemDatabase.GetItemDurability(data);
+                var invItem = new InventoryItem(def, Point.Zero, data, durability);
+                var ip = SourceItemTooltip.CreateSourceItem(invItem);
+                if (ip == null)
+                    continue;
+
+                // Defense from armor, shields, wings/capes, and pets/rings with defense.
+                if (ip.Defense > 0)
+                {
+                    itemDefense += ip.Defense;
+                }
+
+                // Shield PvM defense success rate (SuccessfulBlocking).
+                if (def.Group == 6 && ip.SuccessfulBlocking > 0)
+                {
+                    shieldDefenseRate += ip.SuccessfulBlocking;
+                }
+
+                // Track armor set pieces (slots 2..6 correspond to groups 7..11).
+                if (slot >= 2 && slot <= 6 && def.Group >= 7 && def.Group <= 11)
+                {
+                    int armorIdx = slot - 2;
+                    armorSetIds[armorIdx] = def.Id;
+                    armorLevels[armorIdx] = ip.Level;
+                }
+
+                // Weapon physical damage & staff wizardry rise (slots 0..1).
+                if (slot <= 1 && def.Group >= 0 && def.Group <= 5)
+                {
+                    bool isAmmo = def.Group == 4 && (def.Id == 7 || def.Id == 15);
+                    if (!isAmmo)
+                    {
+                        if (ip.DamageMin > 0 || ip.DamageMax > 0)
+                        {
+                            physWeaponCount++;
+                            physMinSum += ip.DamageMin;
+                            physMaxSum += ip.DamageMax;
+                        }
+
+                        if (def.Group == 5 && ip.MagicPower > staffMagicPowerPercent)
+                        {
+                            staffMagicPowerPercent = ip.MagicPower;
+                        }
+                    }
+                }
+
+                // Aggregate Jewel of Life / Excellent / Wing special options computed by SourceItemAttributes.
+                int specialCount = Math.Min(ip.SpecialNum, SourceItem.MAX_ITEM_SPECIAL);
+                for (int k = 0; k < specialCount; k++)
+                {
+                    int special = ip.Special[k];
+                    int value = ip.SpecialValue[k];
+                    switch (special)
+                    {
+                        case AT_IMPROVE_DEFENSE:
+                            additionalDefense += value;
+                            break;
+                        case AT_IMPROVE_BLOCKING:
+                            additionalDefenseRate += value;
+                            break;
+                        case AT_IMPROVE_BLOCKING_PERCENT:
+                            defenseRatePercent += 10;
+                            break;
+                        case AT_IMPROVE_DAMAGE:
+                        case AT_IMPROVE_DAMAGE_LEVEL:
+                            additionalPhysicalDamage += value;
+                            break;
+                        case AT_IMPROVE_DAMAGE_PERCENT:
+                            physicalDamagePercent += value;
+                            break;
+                        case AT_IMPROVE_MAGIC:
+                        case AT_IMPROVE_MAGIC_LEVEL:
+                            additionalMagicalDamage += value;
+                            break;
+                        case AT_IMPROVE_MAGIC_PERCENT:
+                            magicalDamagePercent += value;
+                            break;
+                    }
+                }
+            }
+
+            // Dual-wielding two 1-handed weapons grants 55% of each weapon's damage (110% average) in Season 6.
+            int weaponPhysicalMin = physWeaponCount >= 2 ? physMinSum * 55 / 100 : physMinSum;
+            int weaponPhysicalMax = physWeaponCount >= 2 ? physMaxSum * 55 / 100 : physMaxSum;
+
+            // Check full armor set bonus (MG has no helm slot; RF has no gloves slot).
+            bool requireHelm = state.Class is not (CharacterClassNumber.MagicGladiator or CharacterClassNumber.DuelMaster);
+            bool requireGloves = state.Class is not (CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster);
+
+            int commonSetId = -1;
+            int minSetLevel = int.MaxValue;
+            bool hasFullArmorSet = true;
+            for (int i = 0; i < 5; i++)
+            {
+                if (i == 0 && !requireHelm) continue;
+                if (i == 3 && !requireGloves) continue;
+
+                int pieceId = armorSetIds[i];
+                if (pieceId < 0)
+                {
+                    hasFullArmorSet = false;
+                    break;
+                }
+
+                if (commonSetId < 0)
+                    commonSetId = pieceId;
+                else if (commonSetId != pieceId)
+                {
+                    hasFullArmorSet = false;
+                    break;
+                }
+
+                if (armorLevels[i] < minSetLevel)
+                    minSetLevel = armorLevels[i];
+            }
+
+            int fullSetDefenseBonusPercent = hasFullArmorSet && minSetLevel >= 10
+                ? (minSetLevel - 9) * 5
+                : 0;
+
+            return new EquipmentCombatBonuses(
+                itemDefense,
+                additionalDefense,
+                fullSetDefenseBonusPercent,
+                shieldDefenseRate,
+                additionalDefenseRate,
+                defenseRatePercent,
+                hasFullArmorSet,
+                weaponPhysicalMin,
+                weaponPhysicalMax,
+                additionalPhysicalDamage,
+                physicalDamagePercent,
+                staffMagicPowerPercent,
+                additionalMagicalDamage,
+                magicalDamagePercent);
+        }
+
         private readonly struct CharacterInfoSnapshot : IEquatable<CharacterInfoSnapshot>
         {
-            public CharacterInfoSnapshot(CharacterState state)
+            public CharacterInfoSnapshot(CharacterState state, in EquipmentCombatBonuses equip)
             {
                 Name = state.Name ?? string.Empty;
                 Class = state.Class;
@@ -1461,11 +1741,11 @@ namespace Client.Main.Controls.UI.Game.Character
                 UsedNegativeFruitPoints = state.UsedNegativeFruitPoints;
                 MaxNegativeFruitPoints = state.MaxNegativeFruitPoints;
 
-                var phys = GetPhysicalDamage(state);
+                var phys = GetPhysicalDamage(state, equip);
                 PhysicalMin = phys.min;
                 PhysicalMax = phys.max;
 
-                var magic = GetMagicalDamage(state);
+                var magic = GetMagicalDamage(state, equip);
                 MagicalMin = magic.min;
                 MagicalMax = magic.max;
 
@@ -1473,18 +1753,18 @@ namespace Client.Main.Controls.UI.Game.Character
                 // (weapon speed, excellent options, wizard ring, etc.)
                 AttackSpeed = state.AttackSpeed;
 
-                // Use calculated values for other stats (server may not provide these)
-                Defense = GetDefense(state);
+                // Include both base stat formulas and all equipped armor/weapon/shield/wing/option bonuses.
+                Defense = GetDefense(state, equip);
                 PvPAttackRate = GetPvPAttackRate(state);
                 PvPDefenseRate = GetPvPDefenseRate(state);
                 PvMAttackRate = GetPvMAttackRate(state);
-                PvMDefenseRate = GetPvMDefenseRate(state);
+                PvMDefenseRate = GetPvMDefenseRate(state, equip);
 
                 IsDarkLordFamily = state.Class == CharacterClassNumber.DarkLord || state.Class == CharacterClassNumber.LordEmperor;
                 CanBeMaster = IsMasterClass(state.Class);
             }
 
-            public static CharacterInfoSnapshot Create(CharacterState state) => new(state);
+            public static CharacterInfoSnapshot Create(CharacterState state, in EquipmentCombatBonuses equip) => new(state, equip);
 
             public readonly string Name;
             public readonly CharacterClassNumber Class;
@@ -1628,7 +1908,7 @@ namespace Client.Main.Controls.UI.Game.Character
             };
         }
 
-        private static (int min, int max) GetPhysicalDamage(CharacterState state)
+        private static (int min, int max) GetPhysicalDamage(CharacterState state, in EquipmentCombatBonuses equip)
         {
             if (state == null) return (0, 0);
 
@@ -1636,7 +1916,7 @@ namespace Client.Main.Controls.UI.Game.Character
             var agi = state.TotalAgility;
             var ene = state.TotalEnergy;
 
-            return state.Class switch
+            var (baseMin, baseMax) = state.Class switch
             {
                 CharacterClassNumber.DarkKnight or CharacterClassNumber.BladeKnight or CharacterClassNumber.BladeMaster =>
                     (str / 6, str / 4),
@@ -1650,15 +1930,27 @@ namespace Client.Main.Controls.UI.Game.Character
                     (str / 6 + state.TotalVitality / 10, str / 4 + state.TotalVitality / 8),
                 _ => (0, 0)
             };
+
+            if (baseMin == 0 && baseMax == 0)
+                return (0, 0);
+
+            int min = baseMin + equip.WeaponPhysicalMin + equip.AdditionalPhysicalDamage;
+            int max = baseMax + equip.WeaponPhysicalMax + equip.AdditionalPhysicalDamage;
+            if (equip.PhysicalDamagePercent > 0)
+            {
+                min += min * equip.PhysicalDamagePercent / 100;
+                max += max * equip.PhysicalDamagePercent / 100;
+            }
+            return (min, max);
         }
 
-        private static (int min, int max) GetMagicalDamage(CharacterState state)
+        private static (int min, int max) GetMagicalDamage(CharacterState state, in EquipmentCombatBonuses equip)
         {
             if (state == null) return (0, 0);
 
             var ene = state.TotalEnergy;
 
-            return state.Class switch
+            var (baseMin, baseMax) = state.Class switch
             {
                 CharacterClassNumber.DarkWizard or CharacterClassNumber.SoulMaster or CharacterClassNumber.GrandMaster =>
                     (ene / 9, ene / 4),
@@ -1668,15 +1960,28 @@ namespace Client.Main.Controls.UI.Game.Character
                     (ene / 5, ene / 2),
                 _ => (0, 0)
             };
+
+            if (baseMin == 0 && baseMax == 0)
+                return (0, 0);
+
+            int min = baseMin + equip.AdditionalMagicalDamage;
+            int max = baseMax + equip.AdditionalMagicalDamage;
+            int totalMagicPct = equip.StaffMagicPowerPercent + equip.MagicalDamagePercent;
+            if (totalMagicPct > 0)
+            {
+                min += min * totalMagicPct / 100;
+                max += max * totalMagicPct / 100;
+            }
+            return (min, max);
         }
 
-        private static int GetDefense(CharacterState state)
+        private static int GetDefense(CharacterState state, in EquipmentCombatBonuses equip)
         {
             if (state == null) return 0;
 
             var agi = state.TotalAgility;
 
-            return state.Class switch
+            int baseDefense = state.Class switch
             {
                 CharacterClassNumber.DarkKnight or CharacterClassNumber.BladeKnight or CharacterClassNumber.BladeMaster =>
                     agi / 3,
@@ -1694,6 +1999,14 @@ namespace Client.Main.Controls.UI.Game.Character
                     agi / 7,
                 _ => 0
             };
+
+            int total = baseDefense + equip.ItemDefense + equip.AdditionalDefense;
+            if (equip.FullSetDefenseBonusPercent > 0)
+            {
+                total += total * equip.FullSetDefenseBonusPercent / 100;
+            }
+
+            return total;
         }
 
         private static int GetPvPAttackRate(CharacterState state)
@@ -1759,13 +2072,13 @@ namespace Client.Main.Controls.UI.Game.Character
             };
         }
 
-        private static int GetPvMDefenseRate(CharacterState state)
+        private static int GetPvMDefenseRate(CharacterState state, in EquipmentCombatBonuses equip)
         {
             if (state == null) return 0;
 
             var agi = state.TotalAgility;
 
-            return state.Class switch
+            int baseRate = state.Class switch
             {
                 CharacterClassNumber.FairyElf or CharacterClassNumber.MuseElf or CharacterClassNumber.HighElf =>
                     agi / 4,
@@ -1773,6 +2086,14 @@ namespace Client.Main.Controls.UI.Game.Character
                     agi / 7,
                 _ => agi / 3
             };
+
+            int total = baseRate + equip.ShieldDefenseRate + equip.AdditionalDefenseRate;
+            int bonusPct = (equip.HasFullArmorSet ? 10 : 0) + equip.DefenseRatePercent;
+            if (bonusPct > 0)
+            {
+                total += total * bonusPct / 100;
+            }
+            return total;
         }
     }
 }

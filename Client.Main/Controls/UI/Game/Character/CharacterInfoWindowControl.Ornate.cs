@@ -126,7 +126,7 @@ namespace Client.Main.Controls.UI.Game.Character
                         }
                         break;
                     case 1:
-                        card.Details.Add((zh ? "防御力" : "Defense", "+" + s.Defense));
+                        card.Details.Add((zh ? "防御力" : "Defense", s.Defense.ToString()));
                         card.Details.Add((zh ? "攻击率" : "Attack rate", s.PvPAttackRate + "%"));
                         card.Details.Add((zh ? "防御率" : "Defense rate", s.PvPDefenseRate + "%"));
                         break;
