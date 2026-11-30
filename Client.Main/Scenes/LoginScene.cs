@@ -37,6 +37,9 @@ namespace Client.Main.Scenes
         private ILogger<LoginScene> _logger;
         private bool _uiInitialized = false; // Flag for one-time UI initialization
         private bool _loginSubmitted = false;
+        private bool _isReconnecting = false;
+        private RequestDialog _reconnectDialog;
+        private double _disconnectedIdleSeconds;
 
         // Constructors
         public LoginScene()
@@ -148,7 +151,7 @@ namespace Client.Main.Scenes
                 _networkManager.CurrentState == ClientConnectionState.Disconnected)
             {
                 _logger.LogInformation("LoginScene loaded, initiating connection to Connect Server...");
-                _ = _networkManager.ConnectToConnectServerAsync(); // Fire and forget
+                _ = RetryConnectToServerAsync();
             }
             else if (_networkManager.CurrentState >= ClientConnectionState.ConnectedToConnectServer)
             {
@@ -333,7 +336,7 @@ namespace Client.Main.Scenes
                         _loginSubmitted = false;
                         ResetServerSelectionUI();
                         hideAll = true;
-                        if (_previousStateHandled >= ClientConnectionState.ConnectingToConnectServer && _previousStateHandled < ClientConnectionState.InGame)
+                        if (newState == ClientConnectionState.Disconnected && !_isReconnecting)
                         {
                             showErrorAndExit = true;
                         }
@@ -341,47 +344,171 @@ namespace Client.Main.Scenes
                         break;
                 }
 
+                if (newState >= ClientConnectionState.ConnectedToConnectServer && newState < ClientConnectionState.Disconnected)
+                {
+                    _disconnectedIdleSeconds = 0;
+                    DismissReconnectDialog();
+                }
+
                 UpdateUIVisibility(showServerSelectionUi, showLoginDialog, hideAll);
 
                 if (showErrorAndExit)
                 {
-                    string lostText = Localization.Loc.IsChinese
-                        ? "与服务器断开连接，点击确定重新连接。"
-                        : "Connection lost to the server.";
-                    if (!Controls.OfType<MessageWindow>().Any(mw => mw.Text.Contains("Connection lost") || mw.Text.Contains("断开连接")))
-                    {
-                        MessageWindow msg = MessageWindow.Show(lostText);
-                        if (msg != null)
-                        {
-                            msg.Closed += (s, e) =>
-                            {
-                                if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
-                                {
-                                    _logger.LogInformation("Reconnecting to Connect Server after disconnect on mobile.");
-                                    _ = _networkManager.ConnectToConnectServerAsync();
-                                }
-                                else
-                                {
-                                    _logger.LogInformation("Closing game after connection lost message.");
-#if !IOS
-                                    MuGame.ScheduleOnMainThread(() => MuGame.Instance.Exit());
-#endif
-                                }
-                            };
-                        }
-                        else
-                        {
-                            _logger.LogError("Failed to show MessageWindow for connection lost. Exiting game directly.");
-#if !IOS
-                            MuGame.ScheduleOnMainThread(() => MuGame.Instance.Exit());
-#endif
-                        }
-                    }
+                    ShowReconnectOrExitDialog();
                 }
 
                 _previousStateHandled = newState;
                 _logger.LogDebug("<<< HandleConnectionStateChange (UI Thread): Finished applying visibility. State handled: {NewState}", newState);
             });
+        }
+
+        private void DismissReconnectDialog()
+        {
+            if (_reconnectDialog != null)
+            {
+                Controls.Remove(_reconnectDialog);
+                _reconnectDialog.Dispose();
+                _reconnectDialog = null;
+            }
+        }
+
+        private void ShowReconnectOrExitDialog(string reason = null)
+        {
+            if (MuGame.Instance?.ActiveScene != this || Status == GameControlStatus.Disposed)
+                return;
+
+            // Avoid stacking duplicate reconnect dialogs while one is already visible.
+            if (_reconnectDialog != null && _reconnectDialog.Visible && Controls.Contains(_reconnectDialog))
+            {
+                _reconnectDialog.BringToFront();
+                Cursor?.BringToFront();
+                return;
+            }
+
+            DismissReconnectDialog();
+
+            // Close any stray non-actionable MessageWindow so the user sees one clean choice.
+            foreach (var mw in Controls.OfType<MessageWindow>().ToList())
+            {
+                Controls.Remove(mw);
+                mw.Dispose();
+            }
+
+            string text = string.IsNullOrWhiteSpace(reason)
+                ? (Localization.Loc.IsChinese
+                    ? "与服务器断开连接，或重连失败。\n请检查网络状态或稍后重试。"
+                    : "Disconnected from server or reconnect failed.\nPlease check your connection and try again.")
+                : (Localization.Loc.IsChinese
+                    ? $"连接服务器失败：\n{reason}\n\n请选择重新连接或退出游戏。"
+                    : $"Connection failed:\n{reason}\n\nChoose Reconnect or Exit.");
+
+            string retryLabel = Localization.Loc.IsChinese ? "重新连接" : "Reconnect";
+            string exitLabel = Localization.Loc.IsChinese ? "退出游戏" : "Exit";
+
+            _reconnectDialog = RequestDialog.Show(
+                text,
+                onAccept: () =>
+                {
+                    _reconnectDialog = null;
+                    _ = RetryConnectToServerAsync();
+                },
+                onReject: () =>
+                {
+                    _reconnectDialog = null;
+                    ExitApplication();
+                },
+                acceptText: retryLabel,
+                rejectText: exitLabel);
+            _reconnectDialog?.BringToFront();
+            Cursor?.BringToFront();
+        }
+
+        private async Task RetryConnectToServerAsync()
+        {
+            if (_isReconnecting || _networkManager == null)
+                return;
+
+            _isReconnecting = true;
+            _disconnectedIdleSeconds = 0;
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                DismissReconnectDialog();
+                if (_statusLabel != null)
+                    _statusLabel.Text = Localization.Loc.IsChinese ? "状态：正在重新连接登录服..." : "Status: Reconnecting...";
+            });
+
+            string failureReason = null;
+            try
+            {
+                await _networkManager.ConnectToConnectServerAsync();
+            }
+            catch (Exception ex)
+            {
+                failureReason = ex.Message;
+                _logger.LogWarning(ex, "RetryConnectToServerAsync failed.");
+            }
+            finally
+            {
+                _isReconnecting = false;
+            }
+
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                if (MuGame.Instance?.ActiveScene != this || Status == GameControlStatus.Disposed)
+                    return;
+
+                if (_networkManager.CurrentState == ClientConnectionState.Disconnected ||
+                    _networkManager.CurrentState == ClientConnectionState.Initial)
+                {
+                    UpdateStatusLabel(ClientConnectionState.Disconnected);
+                    ShowReconnectOrExitDialog(failureReason);
+                }
+            });
+        }
+
+        private static void ExitApplication()
+        {
+#if !IOS
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                MuGame.Instance?.Exit();
+                if (OperatingSystem.IsAndroid())
+                    Environment.Exit(0);
+            });
+#endif
+        }
+
+        public override void Update(GameTime gameTime)
+        {
+            base.Update(gameTime);
+
+            if (Status != GameControlStatus.Ready || _networkManager == null)
+                return;
+
+            bool isDisconnected = _networkManager.CurrentState == ClientConnectionState.Disconnected;
+            bool hasVisibleDialog =
+                (_reconnectDialog != null && _reconnectDialog.Visible && Controls.Contains(_reconnectDialog)) ||
+                Controls.OfType<RequestDialog>().Any(d => d.Visible) ||
+                Controls.OfType<MessageWindow>().Any(m => m.Visible);
+            bool hasVisibleLoginUi =
+                (_loginDialog != null && _loginDialog.Visible) ||
+                (_nonEventGroup != null && _nonEventGroup.Visible) ||
+                (_eventGroup != null && _eventGroup.Visible) ||
+                (_serverList != null && _serverList.Visible);
+
+            if (isDisconnected && !_isReconnecting && !hasVisibleDialog && !hasVisibleLoginUi)
+            {
+                _disconnectedIdleSeconds += gameTime.ElapsedGameTime.TotalSeconds;
+                if (_disconnectedIdleSeconds >= 1.2)
+                {
+                    _disconnectedIdleSeconds = 0;
+                    ShowReconnectOrExitDialog();
+                }
+            }
+            else
+            {
+                _disconnectedIdleSeconds = 0;
+            }
         }
 
         private void UpdateUIVisibility(bool showServerSelectionUi, bool showLoginDialog, bool hideAll)
@@ -605,8 +732,8 @@ namespace Client.Main.Scenes
             {
                 _loginSubmitted = false;
                 _logger.LogError("UI received NetworkError: {Error}", errorMessage);
-                MessageWindow.Show(Localization.Loc.IsChinese ? $"网络错误：{errorMessage}" : $"Network Error: {errorMessage}");
-                UpdateStatusLabel(ClientConnectionState.Disconnected); // This will trigger UI updates via HandleConnectionStateChange
+                UpdateStatusLabel(ClientConnectionState.Disconnected);
+                ShowReconnectOrExitDialog(errorMessage);
             });
         }
 

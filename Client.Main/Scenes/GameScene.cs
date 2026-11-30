@@ -1876,15 +1876,25 @@ namespace Client.Main.Scenes
             _disconnectBackdrop.BringToFront();
 
             string msg = Localization.Loc.IsChinese
-                ? "与服务器断开连接。\n已停止本地角色行动与挂机，避免数据不同步。\n\n请点击「重新连接」返回登录界面。"
-                : "Disconnected from server.\nLocal gameplay has been paused to prevent desync.\n\nClick Reconnect to return to login.";
+                ? "与服务器断开连接。\n已停止本地角色行动与挂机，避免数据不同步。\n\n请选择「重新连接」返回登录界面，或「退出游戏」。"
+                : "Disconnected from server.\nLocal gameplay has been paused to prevent desync.\n\nChoose Reconnect or Exit.";
             string acceptLabel = Localization.Loc.IsChinese ? "重新连接" : "Reconnect";
-            string cancelLabel = Localization.Loc.IsChinese ? "返回登录" : "Back to Login";
+            string cancelLabel = Localization.Loc.IsChinese ? "退出游戏" : "Exit";
 
             _disconnectDialog = RequestDialog.Show(
                 msg,
                 onAccept: ReturnToLoginAfterDisconnect,
-                onReject: ReturnToLoginAfterDisconnect,
+                onReject: () =>
+                {
+#if !IOS
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        MuGame.Instance?.Exit();
+                        if (OperatingSystem.IsAndroid())
+                            Environment.Exit(0);
+                    });
+#endif
+                },
                 acceptText: acceptLabel,
                 rejectText: cancelLabel);
             _disconnectDialog?.BringToFront();
