@@ -4,7 +4,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
 {
     public class ItemDefinition
     {
-        private static readonly HashSet<int> s_upgradeJewelIds = new() { 13, 14, 16 };
+        // Group 14 upgrade jewels: Bless (13), Soul (14), Life (16), Harmony (42), Lower/Higher Refining Stone (43, 44).
+        private static readonly HashSet<int> s_upgradeJewelIds = new() { 13, 14, 16, 42, 43, 44 };
         private static readonly HashSet<int> s_quickSlotConsumablePotionIds = new()
         {
             // SourceMain5.2 reference: CanRegisterItemHotKey (ITEM_POTION + id)
@@ -145,11 +146,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
         /// </summary>
         public bool IsJewel()
         {
-            // Group 14 jewels: Bless (13), Soul (14), Life (16), Creation (22), Guardian (31), etc.
-            // Group 12 jewels: Chaos (15), etc.
-            if (Group == 14 && (Id == 13 || Id == 14 || Id == 16 || Id == 22 || Id == 31))
+            // Group 14 jewels: Bless (13), Soul (14), Life (16), Creation (22), Guardian (31), Harmony (42), Refining Stones (43/44).
+            // Group 12 jewels: Chaos (15), Lucky Jewel (138).
+            if (Group == 14 && (Id == 13 || Id == 14 || Id == 16 || Id == 22 || Id == 31 || Id == 42 || Id == 43 || Id == 44))
                 return true;
-            if (Group == 12 && Id == 15)
+            if (Group == 12 && (Id == 15 || Id == 138))
                 return true;
             return false;
         }
@@ -256,11 +257,19 @@ namespace Client.Main.Controls.UI.Game.Inventory
         }
 
         /// <summary>
-        /// Determines if the item is an upgrade jewel (Bless, Soul, Life).
+        /// Determines if the item is a custom Lucky Jewel (12/138, adds Luck to equipment).
+        /// </summary>
+        public bool IsLuckyJewel()
+        {
+            return Group == 12 && Id == 138;
+        }
+
+        /// <summary>
+        /// Determines if the item is an upgrade jewel (Bless, Soul, Life, Harmony, Refining Stone, or Lucky Jewel).
         /// </summary>
         public bool IsUpgradeJewel()
         {
-            return Group == 14 && s_upgradeJewelIds.Contains(Id);
+            return (Group == 14 && s_upgradeJewelIds.Contains(Id)) || IsLuckyJewel();
         }
     }
 }

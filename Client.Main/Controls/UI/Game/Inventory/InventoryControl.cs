@@ -256,6 +256,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _mobileSellBtnRect;
         private Rectangle _mobileCloseBtnRect;
         private bool _swallowReleaseAfterMobileBar;
+        private bool _mobileJewelTapMode;
         private bool _isSwappingEquip;
         private InventoryItem _mobilePressItem;
         private int _mobilePressEquipSlot = -1;
@@ -714,6 +715,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 HandleInventoryInteraction(mousePos, leftJustPressed, leftJustReleased);
             }
+            else if (IsMobileTouch && leftJustPressed && !_isDragging && _mobileJewelTapMode)
+            {
+                RestorePickedItemToOriginalLocation();
+            }
             else if (IsMobileTouch && leftJustPressed && !_isDragging && _pickedItemRenderer.Item == null)
             {
                 ClearMobilePreview();
@@ -747,25 +752,25 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (leftJustReleased && _pickedItemRenderer.Item != null && !_isDragging)
             {
-                // Simple click without moving should keep the item picked up; only place after a drag.
-                if (!_itemDragMoved)
+                // Simple click without moving (or mobile tap-to-enhance mode) keeps the item picked up;
+                // only place/use on release after an actual drag gesture.
+                if (!_itemDragMoved || _mobileJewelTapMode)
                 {
                     return;
                 }
 
-                if (IsMobileTouch)
+                // Support drag-and-release onto bag grid slots (both PC and Mobile) so dragging a
+                // Jewel of Bless/Soul/Life onto bag equipment or moving items works immediately on drop.
+                Point dropGrid = GetSlotAtScreenPosition(mousePos);
+                if (dropGrid.X >= 0)
                 {
-                    Point dropGrid = GetSlotAtScreenPosition(mousePos);
-                    if (dropGrid.X >= 0)
+                    if (TryPlacePickedItemIntoGridSlot(dropGrid))
                     {
-                        if (TryPlacePickedItemIntoGridSlot(dropGrid))
-                        {
-                            return;
-                        }
-                        if (TryUsePickedJewelOnInventory(dropGrid))
-                        {
-                            return;
-                        }
+                        return;
+                    }
+                    if (TryUsePickedJewelOnInventory(dropGrid))
+                    {
+                        return;
                     }
                 }
 
@@ -786,7 +791,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 }
             }
 
-            if (_pickedItemRenderer.Item != null && !_itemDragMoved)
+            if (_pickedItemRenderer.Item != null && !_itemDragMoved && !_mobileJewelTapMode)
             {
                 // _pickedAtMousePos is in layout units (hit-test space): compare in the same space, otherwise a
                 // scaled window counts a plain click as a drag and drops an equipped item straight back.
@@ -2131,6 +2136,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         return;
                     }
 
+                    // Right-click moves item directly into Chaos Machine when Chaos Goblin is open (+10~+15).
+                    if (ChaosMixControl.Instance?.Visible == true && TryQuickMoveItemToChaosMachine(_hoveredItem))
+                    {
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+
                     if (TryUseEventTicket(_hoveredItem))
                     {
                         Scene?.SetMouseInputConsumed();
@@ -2962,7 +2974,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 if (!_items.Contains(_mobilePreviewItem))
                     return;
 
-                if (CanMobileConsumeItem(_mobilePreviewItem))
+                if (ChaosMixControl.Instance?.Visible == true)
+                {
+                    showUse = true;
+                    useLabel = "放入合成";
+                }
+                else if (_mobilePreviewItem.Definition?.IsUpgradeJewel() == true)
+                {
+                    showUse = true;
+                    useLabel = "强化装备";
+                }
+                else if (CanMobileConsumeItem(_mobilePreviewItem))
                 {
                     showUse = true;
                     if (_mobilePreviewItem.Definition?.IsSkillLearningConsumable() == true)
@@ -3016,7 +3038,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool HandleMobileActionBarClick(Point screenPos)
         {
-            ComputeMobileActionBarRects(out bool showUse, out _, out bool showSell);
+            ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSell);
             if (_mobileActionBarRect.IsEmpty || !_mobileActionBarRect.Contains(screenPos))
                 return false;
 
@@ -3027,6 +3049,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 if (previewEquipSlot >= 0)
                 {
                     TryUnequipToBag((byte)previewEquipSlot);
+                }
+                else if (useLabel == "放入合成")
+                {
+                    if (TryQuickMoveItemToChaosMachine(target))
+                        ClearMobilePreview();
+                }
+                else if (useLabel == "强化装备" && target != null && _items.Contains(target))
+                {
+                    BeginMobileJewelEnhanceMode(target);
                 }
                 else if (!TryMobileUseOrLearnItem(target))
                 {
@@ -3313,6 +3344,128 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool _network_manager_exists() => _networkManager != null;
 
+        private void BeginMobileJewelEnhanceMode(InventoryItem jewel)
+        {
+            if (jewel == null || !IsUpgradeJewel(jewel) || !_items.Contains(jewel))
+                return;
+
+            _pickedItemRenderer.PickUpItem(jewel);
+            _pickedItemOriginalGrid = jewel.GridPosition;
+            _pickedFromEquipSlot = -1;
+            _pickedAtMousePos = ToLayout(MuGame.Instance.UiMouseState.Position);
+            _itemDragMoved = false;
+            _mobileJewelTapMode = true;
+            RemoveItemFromGrid(jewel);
+            _items.Remove(jewel);
+            ClearMobilePreview();
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            ShowInventoryNotice(jewel.Definition?.IsLuckyJewel() == true
+                ? "请点击要附加幸运属性的装备（可点背包或已穿戴装备）"
+                : "请点击背包中要强化的装备（已穿戴装备请先卸下到背包）");
+        }
+
+        private bool TryQuickMoveItemToChaosMachine(InventoryItem item)
+        {
+            var chaos = ChaosMixControl.Instance;
+            if (item == null || chaos == null || !chaos.Visible || _networkManager == null || !_items.Contains(item))
+                return false;
+
+            Point freeSlot = new(-1, -1);
+            for (int y = 0; y <= ChaosMixControl.Rows - item.Definition.Height && freeSlot.X < 0; y++)
+            {
+                for (int x = 0; x <= ChaosMixControl.Columns - item.Definition.Width; x++)
+                {
+                    var candidate = new Point(x, y);
+                    if (chaos.CanPlaceAt(candidate, item))
+                    {
+                        freeSlot = candidate;
+                        break;
+                    }
+                }
+            }
+
+            if (freeSlot.X < 0)
+            {
+                ShowInventoryNotice("玛雅合成槽空间不足，无法放入。");
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return false;
+            }
+
+            byte fromSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+            byte toSlot = (byte)(freeSlot.Y * ChaosMixControl.Columns + freeSlot.X);
+            var svc = _networkManager.GetCharacterService();
+            var raw = item.RawData ?? Array.Empty<byte>();
+            var state = _networkManager.GetCharacterState();
+
+            RemoveItemFromGrid(item);
+            _items.Remove(item);
+            state.StashPendingInventoryMove(fromSlot, fromSlot);
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+
+            _ = Task.Run(async () =>
+            {
+                await svc.SendStorageItemMoveAsync(ItemStorageKind.Inventory, fromSlot, ItemStorageKind.ChaosMachine, toSlot, _networkManager.TargetVersion, raw);
+                await Task.Delay(1200);
+                if (_networkManager != null && state.IsInventoryMovePending(fromSlot, fromSlot))
+                {
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        state.RaiseInventoryChanged();
+                        state.RaiseChaosMachineItemsChanged();
+                    });
+                }
+            });
+            return true;
+        }
+
+        private static bool CanJewelTargetItem(InventoryItem jewel, InventoryItem target, bool targetIsEquipped, int equipSlot, out string rejectReason)
+        {
+            rejectReason = null;
+            var jDef = jewel?.Definition;
+            var tDef = target?.Definition;
+            if (jDef == null || tDef == null || !jDef.IsUpgradeJewel())
+                return false;
+
+            bool isLucky = jDef.IsLuckyJewel();
+            bool isBless = jDef.Group == 14 && jDef.Id == 13;
+            bool isSoul = jDef.Group == 14 && jDef.Id == 14;
+            bool isPet = tDef.Group == 13 && (tDef.Id is 2 or 3 or 37 or 64 or 65 or 67 or 80 or 106 or 123);
+
+            // OpenMU ItemModifyConsumeHandlerPlugIn forbids Bless/Soul/Life/Harmony/Refining on worn slots (0..11),
+            // except Lucky Jewel (CanTargetEquippedItem=true) and Bless/Soul pet repair on pet slot 8.
+            if (targetIsEquipped && !isLucky && !(isPet && (isBless || isSoul)))
+            {
+                rejectReason = "已穿戴的装备无法直接强化，请先卸下放入背包后再使用宝石强化！";
+                return false;
+            }
+
+            if (tDef.IsJewel() || tDef.IsConsumable())
+            {
+                rejectReason = "该物品无法使用宝石强化。";
+                return false;
+            }
+
+            if (isBless && !isPet && target.Details.Level >= 6)
+            {
+                rejectReason = "祝福宝石最高强化至 +6；+6 ~ +9 请用灵魂宝石，+10 ~ +15 请找仙踪林玛雅哥布林合成。";
+                return false;
+            }
+
+            if (isSoul && !isPet && target.Details.Level >= 9)
+            {
+                rejectReason = "灵魂宝石最高强化至 +9；+10 ~ +15 请找仙踪林玛雅哥布林合成。";
+                return false;
+            }
+
+            if (isLucky && target.Details.HasLuck)
+            {
+                rejectReason = "该装备已经拥有幸运属性，无需重复强化。";
+                return false;
+            }
+
+            return true;
+        }
+
         private bool TryUsePickedJewelOnInventory(Point gridSlot)
         {
             if (!IsUpgradeJewel(_pickedItemRenderer.Item) || !IsWithinGrid(gridSlot))
@@ -3326,6 +3479,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
             }
 
+            if (!CanJewelTargetItem(_pickedItemRenderer.Item, targetItem, targetIsEquipped: false, equipSlot: -1, out string rejectReason))
+            {
+                if (!string.IsNullOrEmpty(rejectReason))
+                    ShowInventoryNotice(rejectReason);
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                RestorePickedItemToOriginalLocation();
+                return true;
+            }
+
             byte targetSlot = (byte)(InventorySlotOffsetConstant + (targetItem.GridPosition.Y * Columns) + targetItem.GridPosition.X);
             return TryConsumePickedUpgradeJewel(targetSlot);
         }
@@ -3337,9 +3499,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
             }
 
-            if (!_equippedItems.ContainsKey(equipSlot))
+            if (!_equippedItems.TryGetValue(equipSlot, out var targetItem) || targetItem == null)
             {
                 return false;
+            }
+
+            if (!CanJewelTargetItem(_pickedItemRenderer.Item, targetItem, targetIsEquipped: true, equipSlot: equipSlot, out string rejectReason))
+            {
+                if (!string.IsNullOrEmpty(rejectReason))
+                    ShowInventoryNotice(rejectReason);
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                RestorePickedItemToOriginalLocation();
+                return true;
             }
 
             return TryConsumePickedUpgradeJewel(equipSlot);
@@ -3455,6 +3626,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 return;
             }
+
+            System.Threading.Interlocked.Exchange(
+                ref Networking.PacketHandling.Handlers.InventoryHandler.LastJewelUpgradeSentUtcTicks,
+                DateTime.UtcNow.Ticks);
 
             var svc = _networkManager.GetCharacterService();
             _ = Task.Run(async () =>
@@ -3966,31 +4141,61 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
             }
 
-            bool isOverGrid = IsMouseOverGrid();
+            Rectangle gridRect = Translate(_gridRect);
+            var dragged = _pickedItem_renderer_item() ?? VaultControl.Instance?.GetDraggedItem();
 
-            // Early exit if nothing to draw
+            // When holding an upgrade jewel (PC drag or Mobile tap-enhance), softly highlight all
+            // valid upgradeable items in the bag so the player sees immediately what can be enhanced.
+            if (dragged != null && IsUpgradeJewel(dragged))
+            {
+                foreach (var candidate in _items)
+                {
+                    if (candidate == null || !CanJewelTargetItem(dragged, candidate, targetIsEquipped: false, equipSlot: -1, out _))
+                        continue;
+
+                    Rectangle itemRect = new(
+                        gridRect.X + candidate.GridPosition.X * GridCellWidth,
+                        gridRect.Y + candidate.GridPosition.Y * GridCellHeight,
+                        candidate.Definition.Width * GridCellWidth,
+                        candidate.Definition.Height * GridCellHeight);
+                    spriteBatch.Draw(pixel, itemRect, new Color(255, 215, 70) * 0.22f);
+                }
+            }
+
+            bool isOverGrid = IsMouseOverGrid();
             if (!isOverGrid)
             {
                 return;
             }
 
-            Rectangle gridRect = Translate(_gridRect);
-            var dragged = _pickedItem_renderer_item() ?? VaultControl.Instance?.GetDraggedItem();
-
             if (dragged != null)
             {
                 if (_hoveredSlot.X >= 0 && _hoveredSlot.Y >= 0)
                 {
-                    bool canPlace = CanPlaceItem(dragged, _hoveredSlot);
-                    Color overlay = canPlace ? Color.GreenYellow * 0.5f : Color.Red * 0.6f;
+                    var targetOnSlot = _itemGrid[_hoveredSlot.X, _hoveredSlot.Y];
+                    if (targetOnSlot != null && IsUpgradeJewel(dragged) &&
+                        CanJewelTargetItem(dragged, targetOnSlot, targetIsEquipped: false, equipSlot: -1, out _))
+                    {
+                        Rectangle targetRect = new(
+                            gridRect.X + targetOnSlot.GridPosition.X * GridCellWidth,
+                            gridRect.Y + targetOnSlot.GridPosition.Y * GridCellHeight,
+                            targetOnSlot.Definition.Width * GridCellWidth,
+                            targetOnSlot.Definition.Height * GridCellHeight);
+                        spriteBatch.Draw(pixel, targetRect, new Color(110, 245, 130) * 0.45f);
+                    }
+                    else
+                    {
+                        bool canPlace = CanPlaceItem(dragged, _hoveredSlot);
+                        Color overlay = canPlace ? Color.GreenYellow * 0.5f : Color.Red * 0.6f;
 
-                    Rectangle dropRect = new(
-                        gridRect.X + _hoveredSlot.X * GridCellWidth,
-                        gridRect.Y + _hoveredSlot.Y * GridCellHeight,
-                        dragged.Definition.Width * GridCellWidth,
-                        dragged.Definition.Height * GridCellHeight);
+                        Rectangle dropRect = new(
+                            gridRect.X + _hoveredSlot.X * GridCellWidth,
+                            gridRect.Y + _hoveredSlot.Y * GridCellHeight,
+                            dragged.Definition.Width * GridCellWidth,
+                            dragged.Definition.Height * GridCellHeight);
 
-                    spriteBatch.Draw(pixel, dropRect, overlay);
+                        spriteBatch.Draw(pixel, dropRect, overlay);
+                    }
                 }
             }
             else
@@ -4384,23 +4589,28 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 bool isSkillBook = _hoveredEquipSlot < 0 && _hoveredItem.Definition?.IsSkillLearningConsumable() == true;
                 bool isLearned = isSkillBook && IsSkillBookAlreadyLearned(_hoveredItem, out _);
+                bool isJewelUpgrade = _hoveredEquipSlot < 0 && _hoveredItem.Definition?.IsUpgradeJewel() == true;
                 bool canUse = _hoveredEquipSlot < 0 && CanMobileConsumeItem(_hoveredItem);
                 byte eqTarget = 0;
-                bool canEquip = _hoveredEquipSlot < 0 && !canUse && TryResolveTargetEquipSlot(_hoveredItem, out eqTarget);
+                bool canEquip = _hoveredEquipSlot < 0 && !canUse && !isJewelUpgrade && TryResolveTargetEquipSlot(_hoveredItem, out eqTarget);
                 bool willSwap = canEquip && CollectConflictingEquipSlots(_hoveredItem.Definition, eqTarget).Count > 0;
                 string mobileHint = _hoveredEquipSlot >= 0
                     ? "点下方「卸下」或双击卸下"
-                    : isLearned
-                        ? "该技能已学习（无需重复学习）"
-                        : isSkillBook
-                            ? "点下方「学习技能」或双击学习"
-                            : (NpcShopControl.IsOpen && _hoveredEquipSlot < 0)
-                                ? "点下方「出售」或长按拖动"
-                                : canUse
-                                    ? "点下方「使用」或双击使用"
-                                    : canEquip
-                                        ? (willSwap ? "点下方「替换」或双击替换" : "点下方「穿戴」或双击穿戴")
-                                        : "长按拿起拖动";
+                    : (ChaosMixControl.Instance?.Visible == true)
+                        ? "点下方「放入合成」或长按拖入合成槽"
+                        : isJewelUpgrade
+                            ? "点下方「强化装备」后点选背包装备，或长按拖动"
+                            : isLearned
+                                ? "该技能已学习（无需重复学习）"
+                                : isSkillBook
+                                    ? "点下方「学习技能」或双击学习"
+                                    : (NpcShopControl.IsOpen && _hoveredEquipSlot < 0)
+                                        ? "点下方「出售」或长按拖动"
+                                        : canUse
+                                            ? "点下方「使用」或双击使用"
+                                            : canEquip
+                                                ? (willSwap ? "点下方「替换」或双击替换" : "点下方「穿戴」或双击穿戴")
+                                                : "长按拿起拖动";
                 lines.Add((mobileHint, Theme.TextGold));
             }
             const float scale = 0.37f;
@@ -4590,6 +4800,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _pickedItemOriginalGrid = new Point(-1, -1);
             _pickedFromEquipSlot = -1;
             _itemDragMoved = false;
+            _mobileJewelTapMode = false;
         }
 
         private bool IsMouseOverGrid()

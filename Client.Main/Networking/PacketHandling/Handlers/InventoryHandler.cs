@@ -21,6 +21,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
     public class InventoryHandler : IGamePacketHandler
     {
         // ──────────────────────────── Fields ────────────────────────────
+        internal static long LastJewelUpgradeSentUtcTicks;
         private readonly ILogger<InventoryHandler> _logger;
         private readonly CharacterState _characterState;
         private readonly NetworkManager _networkManager;
@@ -695,6 +696,22 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                 _characterState.UpdateCurrentHealthShield(hp, sd);
                 _logger.LogWarning("Item consumption failed. Current HP: {HP}, SD: {SD}", hp, sd);
+
+                long lastJewelTicks = System.Threading.Interlocked.Read(ref LastJewelUpgradeSentUtcTicks);
+                if (lastJewelTicks > 0 && DateTime.UtcNow.Ticks - lastJewelTicks < TimeSpan.TicksPerSecond * 3)
+                {
+                    System.Threading.Interlocked.Exchange(ref LastJewelUpgradeSentUtcTicks, 0);
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        _characterState.RaiseInventoryChanged();
+                        string msg = Localization.Loc.IsChinese
+                            ? "强化未生效：该装备当前无法使用此宝石（已穿戴装备请先卸下放入背包，或检查是否已达该宝石强化上限）。"
+                            : "Enhancement failed: this jewel cannot be applied to the selected item.";
+                        var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
+                        gameScene?.ShowNotificationMessage(ServerMessage.MessageType.BlueNormal, msg);
+                        gameScene?.ChatLog?.AddMessage("System", msg, MessageType.Error);
+                    });
+                }
             }
             catch (Exception ex)
             {
@@ -737,12 +754,50 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         _logger.LogWarning("InventoryItemUpgraded (slot {Slot}) contained invalid item payload ({Hex}). Ignoring.", slot, Convert.ToHexString(data));
                         return Task.CompletedTask;
                     }
+
+                    bool hadOld = _characterState.GetInventoryItems().TryGetValue(slot, out var oldData) && oldData != null;
+                    var oldDetails = hadOld ? ItemDatabase.ParseItemDetails(oldData) : default;
+                    var newDetails = ItemDatabase.ParseItemDetails(data);
+                    System.Threading.Interlocked.Exchange(ref LastJewelUpgradeSentUtcTicks, 0);
+
                     _characterState.AddOrUpdateInventoryItem(slot, data);
                     string itemName = ItemDatabase.GetItemName(data) ?? "Unknown Item";
                     _logger.LogInformation("Item upgraded in slot {Slot}: {ItemName}", slot, itemName);
                     string sound = GetModifiedItemSound(data);
-                    if (sound != null)
-                        MuGame.ScheduleOnMainThread(() => SoundController.Instance.PlayBuffer(sound));
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        if (sound != null)
+                            SoundController.Instance.PlayBuffer(sound);
+
+                        if (!hadOld || !Localization.Loc.IsChinese)
+                            return;
+
+                        string feedback = null;
+                        var msgType = MessageType.System;
+                        if (newDetails.Level > oldDetails.Level)
+                            feedback = $"强化成功！{itemName} +{oldDetails.Level} → +{newDetails.Level}";
+                        else if (newDetails.Level < oldDetails.Level)
+                        {
+                            feedback = $"强化失败！{itemName} +{oldDetails.Level} → +{newDetails.Level}";
+                            msgType = MessageType.Error;
+                        }
+                        else if (newDetails.OptionLevel > oldDetails.OptionLevel)
+                            feedback = $"追加强化成功！{itemName} 追加等级提升（Lv.{newDetails.OptionLevel}）";
+                        else if (newDetails.OptionLevel < oldDetails.OptionLevel)
+                        {
+                            feedback = $"追加强化失败！{itemName} 追加属性重置";
+                            msgType = MessageType.Error;
+                        }
+                        else if (!oldDetails.HasLuck && newDetails.HasLuck)
+                            feedback = $"强化成功！{itemName} 已附加幸运属性";
+
+                        if (!string.IsNullOrEmpty(feedback))
+                        {
+                            var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
+                            gameScene?.ShowNotificationMessage(ServerMessage.MessageType.BlueNormal, feedback);
+                            gameScene?.ChatLog?.AddMessage("System", feedback, msgType);
+                        }
+                    });
                 }
                 else
                 {
