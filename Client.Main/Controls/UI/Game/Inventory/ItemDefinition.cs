@@ -82,6 +82,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         public int DropLevel { get; set; } // Drop level from BMD, used as a proxy for price curve
 
         // Additional raw ITEM_ATTRIBUTE fields (SourceMain5.2 _struct.h) used by the item tooltip port.
+        public int EquipSlot { get; set; } = -1;     // Slot from item.bmd (0..11 for equippable, -1 otherwise)
         public int SkillIndex { get; set; }          // m_wSkillIndex
         public int MagicDefense { get; set; }        // MagicDefense (item.bmd MagicResistance)
         public int RequiredVitality { get; set; }    // RequireVitality
@@ -151,6 +152,107 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (Group == 12 && Id == 15)
                 return true;
             return false;
+        }
+
+        /// <summary>
+        /// Determines whether this item can be equipped into an equipment slot (0..11).
+        /// </summary>
+        public bool IsEquippable()
+        {
+            if (IsConsumable() || IsJewel())
+                return false;
+            return EquipSlot >= 0 && EquipSlot <= 11;
+        }
+
+        /// <summary>
+        /// Resolves the Season 6 skill ID learned when consuming this scroll/orb/parchment,
+        /// returning 0 if unknown or not a skill-learning item.
+        /// </summary>
+        public int GetLearnableSkillId(int itemLevel = 0)
+        {
+            if (!IsSkillLearningConsumable())
+                return 0;
+
+            if (Group == 15)
+            {
+                int mapped = Id switch
+                {
+                    0 => 1,    // Poison
+                    1 => 2,    // Meteorite
+                    2 => 3,    // Lightning (掌心雷)
+                    3 => 4,    // Fire Ball
+                    4 => 5,    // Flame
+                    5 => 6,    // Teleport
+                    6 => 7,    // Ice
+                    7 => 8,    // Twister
+                    8 => 9,    // Evil Spirit
+                    9 => 10,   // Hellfire
+                    10 => 11,  // Power Wave
+                    11 => 12,  // Aqua Beam
+                    12 => 13,  // Cometfall
+                    13 => 14,  // Inferno
+                    14 => 15,  // Teleport Ally
+                    15 => 16,  // Soul Barrier
+                    16 => 38,  // Decay
+                    17 => 39,  // Ice Storm
+                    18 => 40,  // Nova
+                    19 => 215, // Chain Lightning
+                    20 => 214, // Drain Life
+                    21 => 230, // Lightning Shock
+                    22 => 217, // Damage Reflection
+                    23 => 218, // Berserker
+                    24 => 219, // Sleep
+                    26 => 221, // Weakness
+                    27 => 222, // Innovation
+                    28 => 233, // Wizardry Enhance
+                    29 => 237, // Gigantic Storm
+                    30 => 262, // Chain Drive
+                    31 => 263, // Dark Side
+                    32 => 264, // Dragon Roar
+                    33 => 265, // Dragon Slasher
+                    34 => 266, // Ignore Defense
+                    35 => 267, // Increase Health
+                    36 => 268, // Increase Block
+                    _ => 0,
+                };
+                if (mapped > 0)
+                    return mapped;
+            }
+            else if (Group == 12)
+            {
+                if (Id == 11)
+                    return 30 + System.Math.Clamp(itemLevel, 0, 6); // Elf Summoning Orbs (30..36)
+
+                int mapped = Id switch
+                {
+                    7 => 41,   // Twisting Slash
+                    8 => 26,   // Heal
+                    9 => 27,   // Greater Defense
+                    10 => 28,  // Greater Damage
+                    12 => 42,  // Rageful Blow
+                    13 => 47,  // Impale
+                    14 => 48,  // Swell Life
+                    16 => 55,  // Fire Slash
+                    17 => 52,  // Penetration
+                    18 => 51,  // Ice Arrow
+                    19 => 43,  // Death Stab
+                    21 => 61,  // Fire Burst
+                    22 => 63,  // Summon
+                    23 => 64,  // Increase Critical Damage
+                    24 => 65,  // Electric Spike
+                    35 => 78,  // Fire Scream
+                    44 => 232, // Strike of Destruction
+                    45 => 235, // Multi-Shot
+                    46 => 234, // Recovery
+                    47 => 236, // Flame Strike
+                    48 => 238, // Chaotic Diseier
+                    _ => 0,
+                };
+                if (mapped > 0)
+                    return mapped;
+            }
+
+            return SkillIndex > 0 ? SkillIndex : 0;
         }
 
         /// <summary>

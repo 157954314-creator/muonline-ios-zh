@@ -1875,6 +1875,8 @@ namespace Client.Main.Core.Client
             }
         }
 
+        public bool HasSkill(ushort skillId) => _skillList.ContainsKey(skillId);
+
         /// <summary>
         /// Gets all skills in the skill list as an enumerable collection, ordered by skill ID.
         /// </summary>

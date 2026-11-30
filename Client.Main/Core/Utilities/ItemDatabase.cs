@@ -119,6 +119,7 @@ namespace Client.Main.Core.Utilities
                         CanSellToNpc = item.SellNpc != 0,
                         Money = item.Money,
                         ItemValue = item.ItemValue,
+                        EquipSlot = item.Slot <= 11 ? item.Slot : -1,
                         SkillIndex = item.SkillIndex,
                         MagicDefense = item.MagicResistance,
                         RequiredVitality = item.ReqVit,

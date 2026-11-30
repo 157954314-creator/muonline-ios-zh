@@ -254,6 +254,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _mobileSellBtnRect;
         private Rectangle _mobileCloseBtnRect;
         private bool _swallowReleaseAfterMobileBar;
+        private bool _isSwappingEquip;
         private InventoryItem _mobilePressItem;
         private int _mobilePressEquipSlot = -1;
         private Point _mobilePressStartPos;
@@ -636,11 +637,42 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _hoveredItem = null;
             _hoveredSlot = new Point(-1, -1);
             _hoveredEquipSlot = GetEquipSlotAtScreenPosition(mousePos);
-            UpdateChromeHover(mousePos);
 
             bool leftPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed;
             bool leftJustPressed = leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
             bool leftJustReleased = !leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed;
+
+            if (IsMobileTouch && _swallowReleaseAfterMobileBar)
+            {
+                if (!leftPressed || leftJustReleased)
+                    _swallowReleaseAfterMobileBar = false;
+                _sortFooterHovered = _leftFooterHovered = _rightFooterHovered = false;
+                Scene?.SetMouseInputConsumed();
+                return;
+            }
+
+            // Evaluate the docked mobile action bar BEFORE footer chrome ("整理"/"开店"/"修理")
+            // because the bar overlays the bottom footer strip inside InventoryControl.DisplayRectangle.
+            if (IsMobileTouch && !_isDragging)
+            {
+                ComputeMobileActionBarRects(out _, out _, out _);
+                if (!_mobileActionBarRect.IsEmpty && _mobileActionBarRect.Contains(screenMousePos))
+                {
+                    _sortFooterHovered = _leftFooterHovered = _rightFooterHovered = false;
+                    if (leftJustPressed)
+                    {
+                        HandleMobileActionBarClick(screenMousePos);
+                        _swallowReleaseAfterMobileBar = true;
+                    }
+                    if (leftJustPressed || leftPressed || leftJustReleased)
+                    {
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+                }
+            }
+
+            UpdateChromeHover(mousePos);
 
             if (leftJustPressed && HandleChromeClick())
             {
@@ -671,32 +703,6 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 X = screenMousePos.X - _dragOffset.X;
                 Y = screenMousePos.Y - _dragOffset.Y;
-            }
-
-            if (IsMobileTouch && _swallowReleaseAfterMobileBar)
-            {
-                if (!leftPressed || leftJustReleased)
-                    _swallowReleaseAfterMobileBar = false;
-                Scene?.SetMouseInputConsumed();
-                return;
-            }
-
-            if (IsMobileTouch && !_isDragging)
-            {
-                ComputeMobileActionBarRects(out _, out _, out _);
-                if (!_mobileActionBarRect.IsEmpty && _mobileActionBarRect.Contains(screenMousePos))
-                {
-                    if (leftJustPressed)
-                    {
-                        HandleMobileActionBarClick(screenMousePos);
-                        _swallowReleaseAfterMobileBar = true;
-                    }
-                    if (leftJustPressed || leftPressed || leftJustReleased)
-                    {
-                        Scene?.SetMouseInputConsumed();
-                        return;
-                    }
-                }
             }
 
             if (IsMouseOver && !_isDragging)
@@ -1609,9 +1615,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var rightRect = Translate(_footerRightButtonRect);
 
             _closeHovered = closeRect.Contains(mousePos);
-            _sortFooterHovered = sortRect.Contains(mousePos);
-            _leftFooterHovered = leftRect.Contains(mousePos);
-            _rightFooterHovered = rightRect.Contains(mousePos);
+            bool footerCoveredByMobileBar = IsMobileTouch && !_mobileActionBarRect.IsEmpty;
+            _sortFooterHovered = !footerCoveredByMobileBar && sortRect.Contains(mousePos);
+            _leftFooterHovered = !footerCoveredByMobileBar && leftRect.Contains(mousePos);
+            _rightFooterHovered = !footerCoveredByMobileBar && rightRect.Contains(mousePos);
         }
 
         private bool HandleChromeClick()
@@ -2099,6 +2106,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             return;
                         }
 
+                        if (!TryValidateSkillLearningItem(_hoveredItem, out string learnedMsg))
+                        {
+                            ShowInventoryNotice(learnedMsg);
+                            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                            Scene?.SetMouseInputConsumed();
+                            return;
+                        }
+
                         string itemName = _hoveredItem.Definition?.Name?.ToLowerInvariant() ?? string.Empty;
                         if (itemName.Contains("apple"))
                         {
@@ -2270,21 +2285,400 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     _mobileLastTapItem = isDoubleTap ? null : tappedItem;
                     _mobileLastTapTimeSec = nowSec;
 
-                    if (isDoubleTap && eqSlot < 0 && _items.Contains(tappedItem))
+                    if (isDoubleTap)
                     {
-                        var npcShop = NpcShopControl.Instance;
-                        if (npcShop != null && npcShop.Visible && !npcShop.IsRepairMode)
+                        if (eqSlot >= 0)
                         {
-                            StartMobileSell(tappedItem);
+                            TryUnequipToBag((byte)eqSlot);
                         }
-                        else
+                        else if (_items.Contains(tappedItem))
                         {
-                            TryMobileUseOrLearnItem(tappedItem);
+                            var npcShop = NpcShopControl.Instance;
+                            if (npcShop != null && npcShop.Visible && !npcShop.IsRepairMode)
+                            {
+                                StartMobileSell(tappedItem);
+                            }
+                            else if (!TryMobileUseOrLearnItem(tappedItem))
+                            {
+                                TryMobileEquipOrSwapItem(tappedItem);
+                            }
                         }
                     }
                 }
                 _mobileLongPressTriggered = false;
             }
+        }
+
+        private void ShowInventoryNotice(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+                return;
+
+            if (Scene is Client.Main.Scenes.GameScene gameScene)
+            {
+                gameScene.ShowNotificationMessage(
+                    MUnique.OpenMU.Network.Packets.ServerToClient.ServerMessage.MessageType.BlueNormal,
+                    message);
+                gameScene.ChatLog?.AddMessage("System", message, MessageType.System);
+            }
+            else
+            {
+                RequestDialog.ShowInfo(message);
+            }
+        }
+
+        private bool IsSkillBookAlreadyLearned(InventoryItem item, out string skillName)
+        {
+            skillName = null;
+            if (item?.Definition?.IsSkillLearningConsumable() != true)
+                return false;
+
+            int skillId = item.Definition.GetLearnableSkillId(item.Details.Level);
+            if (skillId <= 0)
+                return false;
+
+            var state = _networkManager?.GetCharacterState();
+            if (state == null || !state.HasSkill((ushort)skillId))
+                return false;
+
+            skillName = Localization.Loc.SkillName(skillId, item.Definition.Name);
+            return true;
+        }
+
+        private bool TryValidateSkillLearningItem(InventoryItem item, out string blockMessage)
+        {
+            blockMessage = null;
+            if (IsSkillBookAlreadyLearned(item, out string skillName))
+            {
+                blockMessage = $"已学习过该技能：{skillName}";
+                return false;
+            }
+            return true;
+        }
+
+        private static bool IsValidEquipSlotForItem(ItemDefinition def, byte equipSlot)
+        {
+            if (def == null || !def.IsEquippable())
+                return false;
+            if (def.EquipSlot == equipSlot)
+                return true;
+            if (def.EquipSlot == 10 && equipSlot == 11)
+                return true;
+            // Allow equipping one-handed weapons in off-hand slot 1 (dual-wield classes validated by server).
+            if (def.EquipSlot == 0 && equipSlot == 1 && !def.TwoHanded && def.Group >= 0 && def.Group <= 5)
+                return true;
+            return false;
+        }
+
+        private bool TryResolveTargetEquipSlot(InventoryItem item, out byte targetSlot)
+        {
+            targetSlot = 0;
+            var def = item?.Definition;
+            if (def == null || !def.IsEquippable())
+                return false;
+
+            if (def.EquipSlot == 10)
+            {
+                // Rings: prefer an empty ring slot (10 or 11), otherwise swap slot 10.
+                if (!_equippedItems.ContainsKey(10))
+                    targetSlot = 10;
+                else if (!_equippedItems.ContainsKey(11))
+                    targetSlot = 11;
+                else
+                    targetSlot = 10;
+                return true;
+            }
+
+            targetSlot = (byte)def.EquipSlot;
+            return true;
+        }
+
+        private List<byte> CollectConflictingEquipSlots(ItemDefinition def, byte targetSlot)
+        {
+            var conflicts = new List<byte>(2);
+            if (_equippedItems.ContainsKey(targetSlot))
+                conflicts.Add(targetSlot);
+
+            if (def != null)
+            {
+                if (targetSlot == 0 && def.TwoHanded && _equippedItems.ContainsKey(1) && !conflicts.Contains(1))
+                    conflicts.Add(1);
+                if (targetSlot == 1 && _equippedItems.TryGetValue(0, out var mainHand) &&
+                    mainHand?.Definition?.TwoHanded == true && !conflicts.Contains(0))
+                    conflicts.Add(0);
+            }
+            return conflicts;
+        }
+
+        private bool TryMobileEquipOrSwapItem(InventoryItem item)
+        {
+            if (item == null || !_items.Contains(item))
+                return false;
+            if (!TryResolveTargetEquipSlot(item, out byte targetSlot))
+                return false;
+
+            byte fromBagSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+            Point bagOrigin = item.GridPosition;
+            ClearMobilePreview();
+
+            var conflicts = CollectConflictingEquipSlots(item.Definition, targetSlot);
+            if (conflicts.Count == 0)
+            {
+                // Direct 1-step equip into empty slot
+                RemoveItemFromGrid(item);
+                _items.Remove(item);
+                _equippedItems[targetSlot] = item;
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+
+                if (_networkManager != null)
+                {
+                    var svc = _networkManager.GetCharacterService();
+                    var version = _networkManager.TargetVersion;
+                    var raw = item.RawData ?? Array.Empty<byte>();
+                    var state = _networkManager.GetCharacterState();
+                    state.StashPendingInventoryMove(fromBagSlot, targetSlot);
+                    _ = Task.Run(async () =>
+                    {
+                        await svc.SendItemMoveRequestAsync(fromBagSlot, targetSlot, version, raw);
+                        await Task.Delay(1200);
+                        if (_networkManager != null && state.IsInventoryMovePending(fromBagSlot, targetSlot))
+                            MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+                    });
+                }
+                return true;
+            }
+
+            return StartEquipmentSwap(item, fromBagSlot, bagOrigin, targetSlot, conflicts, restoreOnFailure: false);
+        }
+
+        private bool TryUnequipToBag(byte equipSlot)
+        {
+            if (_isSwappingEquip || _isSortingInventory || _networkManager == null)
+                return false;
+            if (!_equippedItems.TryGetValue(equipSlot, out var eqItem) || eqItem?.Definition == null)
+                return false;
+
+            var gridCopy = BuildOccupancyGridCopy(null, Point.Zero, 0, 0);
+            if (!TryReserveFreeGrid(gridCopy, Math.Max(1, eqItem.Definition.Width), Math.Max(1, eqItem.Definition.Height), out Point destGrid))
+            {
+                ShowInventoryNotice("背包空间不足，无法卸下该装备。");
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return false;
+            }
+
+            ClearMobilePreview();
+            byte toBagSlot = (byte)(InventorySlotOffsetConstant + (destGrid.Y * Columns) + destGrid.X);
+            _equippedItems.Remove(equipSlot);
+            eqItem.GridPosition = destGrid;
+            AddItem(eqItem);
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+
+            var svc = _networkManager.GetCharacterService();
+            var version = _networkManager.TargetVersion;
+            var raw = eqItem.RawData ?? Array.Empty<byte>();
+            var state = _networkManager.GetCharacterState();
+            state.StashPendingInventoryMove(equipSlot, toBagSlot);
+            _ = Task.Run(async () =>
+            {
+                await svc.SendItemMoveRequestAsync(equipSlot, toBagSlot, version, raw);
+                await Task.Delay(1200);
+                if (_networkManager != null && state.IsInventoryMovePending(equipSlot, toBagSlot))
+                    MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+            });
+            return true;
+        }
+
+        private bool[,] BuildOccupancyGridCopy(InventoryItem ignoreClientItem, Point serverOccupiedOrigin, int serverOccupiedW, int serverOccupiedH)
+        {
+            var occ = new bool[Columns, Rows];
+            for (int y = 0; y < Rows; y++)
+            {
+                for (int x = 0; x < Columns; x++)
+                {
+                    var cell = _itemGrid[x, y];
+                    if (cell != null && !ReferenceEquals(cell, ignoreClientItem))
+                        occ[x, y] = true;
+                }
+            }
+
+            if (serverOccupiedOrigin.X >= 0 && serverOccupiedOrigin.Y >= 0 && serverOccupiedW > 0 && serverOccupiedH > 0)
+            {
+                for (int dy = 0; dy < serverOccupiedH; dy++)
+                {
+                    for (int dx = 0; dx < serverOccupiedW; dx++)
+                    {
+                        int cx = serverOccupiedOrigin.X + dx;
+                        int cy = serverOccupiedOrigin.Y + dy;
+                        if (cx >= 0 && cx < Columns && cy >= 0 && cy < Rows)
+                            occ[cx, cy] = true;
+                    }
+                }
+            }
+            return occ;
+        }
+
+        private static bool TryReserveFreeGrid(bool[,] occ, int width, int height, out Point dest)
+        {
+            for (int y = 0; y <= Rows - height; y++)
+            {
+                for (int x = 0; x <= Columns - width; x++)
+                {
+                    bool free = true;
+                    for (int dy = 0; dy < height && free; dy++)
+                        for (int dx = 0; dx < width && free; dx++)
+                            if (occ[x + dx, y + dy])
+                                free = false;
+
+                    if (free)
+                    {
+                        for (int dy = 0; dy < height; dy++)
+                            for (int dx = 0; dx < width; dx++)
+                                occ[x + dx, y + dy] = true;
+                        dest = new Point(x, y);
+                        return true;
+                    }
+                }
+            }
+            dest = new Point(-1, -1);
+            return false;
+        }
+
+        private bool StartEquipmentSwap(
+            InventoryItem newItem,
+            byte fromBagSlot,
+            Point bagOrigin,
+            byte targetEquipSlot,
+            List<byte> slotsToUnequip,
+            bool restoreOnFailure)
+        {
+            if (_isSwappingEquip || _isSortingInventory || _networkManager == null)
+            {
+                if (restoreOnFailure)
+                    RestorePickedItemToOriginalLocation();
+                return false;
+            }
+
+            var state = _networkManager.GetCharacterState();
+            if (state == null || state.IsPlayerShopOpen)
+            {
+                if (restoreOnFailure)
+                    RestorePickedItemToOriginalLocation();
+                return false;
+            }
+
+            int newW = Math.Max(1, newItem.Definition?.Width ?? 1);
+            int newH = Math.Max(1, newItem.Definition?.Height ?? 1);
+            // Keep newItem's server footprint marked occupied while planning where old gear lands in step 1.
+            var occ = BuildOccupancyGridCopy(null, bagOrigin, newW, newH);
+            var unequipPlan = new List<(byte EquipSlot, byte DestBagSlot)>(slotsToUnequip.Count);
+
+            foreach (byte eqSlot in slotsToUnequip)
+            {
+                if (!_equippedItems.TryGetValue(eqSlot, out var oldItem) || oldItem?.Definition == null)
+                    continue;
+                int oldW = Math.Max(1, oldItem.Definition.Width);
+                int oldH = Math.Max(1, oldItem.Definition.Height);
+                if (!TryReserveFreeGrid(occ, oldW, oldH, out Point destGrid))
+                {
+                    if (restoreOnFailure)
+                        RestorePickedItemToOriginalLocation();
+                    ShowInventoryNotice("背包空位不足，无法直接替换装备，请先留出空位。");
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    return false;
+                }
+                byte destBagSlot = (byte)(InventorySlotOffsetConstant + (destGrid.Y * Columns) + destGrid.X);
+                unequipPlan.Add((eqSlot, destBagSlot));
+            }
+
+            if (restoreOnFailure)
+                ReleasePickedItem();
+
+            _isSwappingEquip = true;
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+
+            var svc = _networkManager.GetCharacterService();
+            var version = _networkManager.TargetVersion;
+
+            _ = Task.Run(async () =>
+            {
+                var unequippedOk = new List<(byte EquipSlot, byte DestBagSlot)>(unequipPlan.Count);
+                bool equipFailed = false;
+                try
+                {
+                    // Step 1: Move old equipped item(s) to free bag slot(s) and wait strictly for server 0x24 ACK.
+                    foreach (var step in unequipPlan)
+                    {
+                        if (_networkManager == null || !_networkManager.IsConnected)
+                            return;
+                        var items = state.GetInventoryItems();
+                        if (!items.TryGetValue(step.EquipSlot, out var oldRaw) || oldRaw == null || oldRaw.Length == 0)
+                            return;
+
+                        var ackTask = state.BeginPendingInventoryMove(step.EquipSlot, step.DestBagSlot);
+                        await svc.SendItemMoveRequestAsync(step.EquipSlot, step.DestBagSlot, version, oldRaw).ConfigureAwait(false);
+                        var completed = await Task.WhenAny(ackTask, Task.Delay(2000)).ConfigureAwait(false);
+                        if (completed != ackTask || !ackTask.Result)
+                        {
+                            state.ClearPendingInventoryMove();
+                            return;
+                        }
+                        unequippedOk.Add(step);
+                    }
+
+                    // Step 2: Equip new item from bag into the now-empty equipment slot.
+                    if (_networkManager != null && _networkManager.IsConnected)
+                    {
+                        var items = state.GetInventoryItems();
+                        if (items.TryGetValue(fromBagSlot, out var newRaw) && newRaw != null && newRaw.Length > 0)
+                        {
+                            var ackTask = state.BeginPendingInventoryMove(fromBagSlot, targetEquipSlot);
+                            await svc.SendItemMoveRequestAsync(fromBagSlot, targetEquipSlot, version, newRaw).ConfigureAwait(false);
+                            var completed = await Task.WhenAny(ackTask, Task.Delay(2000)).ConfigureAwait(false);
+                            if (completed != ackTask || !ackTask.Result)
+                            {
+                                state.ClearPendingInventoryMove();
+                                equipFailed = true;
+                            }
+                        }
+                        else
+                        {
+                            equipFailed = true;
+                        }
+                    }
+
+                    // Auto-rollback: if the server rejected equipping the new item (e.g. stat/class/level mismatch),
+                    // put the player's previous equipment right back on so they are never left unequipped.
+                    if (equipFailed && _networkManager != null && _networkManager.IsConnected)
+                    {
+                        for (int i = unequippedOk.Count - 1; i >= 0; i--)
+                        {
+                            var step = unequippedOk[i];
+                            var items = state.GetInventoryItems();
+                            if (!items.TryGetValue(step.DestBagSlot, out var rollbackRaw) || rollbackRaw == null || rollbackRaw.Length == 0)
+                                continue;
+                            var rbAck = state.BeginPendingInventoryMove(step.DestBagSlot, step.EquipSlot);
+                            await svc.SendItemMoveRequestAsync(step.DestBagSlot, step.EquipSlot, version, rollbackRaw).ConfigureAwait(false);
+                            await Task.WhenAny(rbAck, Task.Delay(1500)).ConfigureAwait(false);
+                        }
+                    }
+                }
+                catch
+                {
+                    state.ClearPendingInventoryMove();
+                }
+                finally
+                {
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        _isSwappingEquip = false;
+                        _networkManager?.GetCharacterState()?.RaiseInventoryChanged();
+                        if (equipFailed)
+                            ShowInventoryNotice("无法穿戴该装备：职业、等级或属性不满足要求。");
+                    });
+                }
+            });
+
+            return true;
         }
 
         private static bool CanMobileConsumeItem(InventoryItem item)
@@ -2314,6 +2708,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (item.Definition?.IsConsumable() == true && !item.Definition.IsUpgradeJewel())
             {
+                if (!TryValidateSkillLearningItem(item, out string learnedMsg))
+                {
+                    ShowInventoryNotice(learnedMsg);
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    ClearMobilePreview();
+                    return true;
+                }
+
                 string itemName = item.Definition?.Name?.ToLowerInvariant() ?? string.Empty;
                 SoundController.Instance.PlayBuffer(itemName.Contains("apple") ? "Sound/pEatApple.wav" : "Sound/pDrink.wav");
                 byte itemSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
@@ -2358,15 +2760,36 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _mobileSellBtnRect = Rectangle.Empty;
             _mobileCloseBtnRect = Rectangle.Empty;
 
-            if (!IsMobileTouch || _pickedItemRenderer.Item != null || _mobilePreviewItem == null || _mobilePreviewEquipSlot >= 0)
-                return;
-            if (!_items.Contains(_mobilePreviewItem))
+            if (!IsMobileTouch || _pickedItemRenderer.Item != null || _mobilePreviewItem == null)
                 return;
 
-            showUse = CanMobileConsumeItem(_mobilePreviewItem);
-            if (_mobilePreviewItem.Definition?.IsSkillLearningConsumable() == true)
-                useLabel = "学习技能";
-            showSell = NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairMode != true;
+            if (_mobilePreviewEquipSlot >= 0)
+            {
+                if (!_equippedItems.TryGetValue((byte)_mobilePreviewEquipSlot, out var eq) || eq != _mobilePreviewItem)
+                    return;
+                showUse = true;
+                useLabel = "卸下";
+                showSell = false;
+            }
+            else
+            {
+                if (!_items.Contains(_mobilePreviewItem))
+                    return;
+
+                if (CanMobileConsumeItem(_mobilePreviewItem))
+                {
+                    showUse = true;
+                    if (_mobilePreviewItem.Definition?.IsSkillLearningConsumable() == true)
+                        useLabel = IsSkillBookAlreadyLearned(_mobilePreviewItem, out _) ? "已学习" : "学习技能";
+                }
+                else if (TryResolveTargetEquipSlot(_mobilePreviewItem, out byte eqTarget))
+                {
+                    showUse = true;
+                    bool hasConflict = CollectConflictingEquipSlots(_mobilePreviewItem.Definition, eqTarget).Count > 0;
+                    useLabel = hasConflict ? "替换" : "穿戴";
+                }
+                showSell = NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairMode != true;
+            }
 
             if (!showUse && !showSell)
                 return;
@@ -2412,9 +2835,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
 
             var target = _mobilePreviewItem;
+            int previewEquipSlot = _mobilePreviewEquipSlot;
             if (showUse && _mobileUseBtnRect.Contains(screenPos))
             {
-                TryMobileUseOrLearnItem(target);
+                if (previewEquipSlot >= 0)
+                {
+                    TryUnequipToBag((byte)previewEquipSlot);
+                }
+                else if (!TryMobileUseOrLearnItem(target))
+                {
+                    TryMobileEquipOrSwapItem(target);
+                }
                 return true;
             }
             if (showSell && _mobileSellBtnRect.Contains(screenPos))
@@ -2462,9 +2893,24 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (showUse)
             {
-                DrawBtn(spriteBatch, pixel, font, _mobileUseBtnRect, useLabel,
-                    new Color(28, 118, 68, 245), new Color(16, 72, 42, 250),
-                    new Color(120, 235, 165), Color.White);
+                if (useLabel == "已学习")
+                {
+                    DrawBtn(spriteBatch, pixel, font, _mobileUseBtnRect, useLabel,
+                        new Color(56, 66, 78, 240), new Color(36, 42, 52, 245),
+                        new Color(130, 150, 170), new Color(200, 215, 225));
+                }
+                else if (useLabel == "卸下")
+                {
+                    DrawBtn(spriteBatch, pixel, font, _mobileUseBtnRect, useLabel,
+                        new Color(44, 88, 136, 245), new Color(26, 54, 90, 250),
+                        new Color(130, 195, 255), Color.White);
+                }
+                else
+                {
+                    DrawBtn(spriteBatch, pixel, font, _mobileUseBtnRect, useLabel,
+                        new Color(28, 118, 68, 245), new Color(16, 72, 42, 250),
+                        new Color(120, 235, 165), Color.White);
+                }
             }
             if (showSell)
             {
@@ -2770,6 +3216,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 _equippedItems[toSlot] = itemToPlace;
                 ReleasePickedItem();
                 return true;
+            }
+
+            // Support automatic 2-step equipment swap when dragging a bag item onto an occupied
+            // equipment slot (or when a two-handed weapon / off-hand conflict exists).
+            if (_pickedItemOriginalGrid.X >= 0)
+            {
+                var conflicts = CollectConflictingEquipSlots(itemToPlace.Definition, toSlot);
+                if (conflicts.Count > 0)
+                {
+                    if (!IsValidEquipSlotForItem(itemToPlace.Definition, toSlot))
+                    {
+                        RestorePickedItemToOriginalLocation();
+                        return true;
+                    }
+                    return StartEquipmentSwap(itemToPlace, fromSlot, _pickedItemOriginalGrid, toSlot, conflicts, restoreOnFailure: true);
+                }
             }
 
             _equippedItems[toSlot] = itemToPlace;
@@ -3723,17 +4185,31 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 lines.Add(("Right-click or drag: add to personal shop", Theme.TextGold));
             }
+            if (_hoveredEquipSlot < 0 && IsSkillBookAlreadyLearned(_hoveredItem, out _))
+            {
+                lines.Add(("[已学习该技能]", new Color(110, 235, 145)));
+            }
             if (IsMobileTouch && !_isRepairMode)
             {
                 bool isSkillBook = _hoveredEquipSlot < 0 && _hoveredItem.Definition?.IsSkillLearningConsumable() == true;
+                bool isLearned = isSkillBook && IsSkillBookAlreadyLearned(_hoveredItem, out _);
                 bool canUse = _hoveredEquipSlot < 0 && CanMobileConsumeItem(_hoveredItem);
-                string mobileHint = isSkillBook
-                    ? "点下方「学习技能」或双击学习"
-                    : (NpcShopControl.IsOpen && _hoveredEquipSlot < 0)
-                        ? "点下方「出售」或长按拖动"
-                        : canUse
-                            ? "点下方「使用」或双击使用"
-                            : "长按拿起拖动";
+                byte eqTarget = 0;
+                bool canEquip = _hoveredEquipSlot < 0 && !canUse && TryResolveTargetEquipSlot(_hoveredItem, out eqTarget);
+                bool willSwap = canEquip && CollectConflictingEquipSlots(_hoveredItem.Definition, eqTarget).Count > 0;
+                string mobileHint = _hoveredEquipSlot >= 0
+                    ? "点下方「卸下」或双击卸下"
+                    : isLearned
+                        ? "该技能已学习（无需重复学习）"
+                        : isSkillBook
+                            ? "点下方「学习技能」或双击学习"
+                            : (NpcShopControl.IsOpen && _hoveredEquipSlot < 0)
+                                ? "点下方「出售」或长按拖动"
+                                : canUse
+                                    ? "点下方「使用」或双击使用"
+                                    : canEquip
+                                        ? (willSwap ? "点下方「替换」或双击替换" : "点下方「穿戴」或双击穿戴")
+                                        : "长按拿起拖动";
                 lines.Add((mobileHint, Theme.TextGold));
             }
             const float scale = 0.37f;
