@@ -437,7 +437,7 @@ namespace Client.Main.Controls
         {
             WorldInstanceId = Interlocked.Increment(ref s_nextWorldInstanceId);
             AutoViewSize = false;
-            ViewSize = new(MuGame.Instance.Width, MuGame.Instance.Height);
+            SyncWorldViewportSize();
             WorldIndex = worldIndex;
             if (Constants.SUN_WORLD_INDICES != null && Constants.SUN_WORLD_INDICES.Length > 0)
             {
@@ -537,6 +537,19 @@ namespace Client.Main.Controls
             }
         }
 
+        private void SyncWorldViewportSize()
+        {
+            int w = Math.Max(UiScaler.VirtualSize.X, MuGame.Instance?.Width ?? Constants.BASE_UI_WIDTH);
+            int h = Math.Max(UiScaler.VirtualSize.Y, MuGame.Instance?.Height ?? Constants.BASE_UI_HEIGHT);
+            ViewSize = new Point(Math.Max(1, w), Math.Max(1, h));
+        }
+
+        protected override void OnScreenSizeChanged()
+        {
+            SyncWorldViewportSize();
+            base.OnScreenSizeChanged();
+        }
+
         // --- Lifecycle Methods ---
 
         public override async Task Load()
@@ -545,7 +558,10 @@ namespace Client.Main.Controls
 
             CreateMapTileObjects();
 
-            float viewportAspectRatio = GraphicsDevice.Viewport.AspectRatio;
+            var pp = GraphicsDevice.PresentationParameters;
+            float viewportAspectRatio = pp.BackBufferWidth > 0 && pp.BackBufferHeight > 0
+                ? (float)pp.BackBufferWidth / pp.BackBufferHeight
+                : GraphicsDevice.Viewport.AspectRatio;
             if (!DeferCameraActivation)
                 Camera.Instance.AspectRatio = viewportAspectRatio;
 

@@ -245,29 +245,6 @@ namespace Client.Main.Scenes
             IsKeyboardEnterConsumedThisFrame = false;
             IsKeyboardEscapeConsumedThisFrame = false;
 
-            // Simulate mouse click by touch input
-            var touchState = MuGame.Instance.Touch;
-            if (touchState.Count > 0)
-            {
-                var touch = touchState[0];
-                int x = (int)touch.Position.X;
-                int y = (int)touch.Position.Y;
-                bool isTouchDown = touch.State == TouchLocationState.Pressed || touch.State == TouchLocationState.Moved;
-
-                Mouse.SetPosition(x, y);
-
-                MuGame.Instance.Mouse = new MouseState(
-                    x,
-                    y,
-                    0,
-                    isTouchDown ? ButtonState.Pressed : ButtonState.Released,
-                    ButtonState.Released,
-                    ButtonState.Released,
-                    ButtonState.Released,
-                    ButtonState.Released
-                );
-            }
-
             var uiMouse = MuGame.Instance.UiMouseState;
             var prevUiMouse = MuGame.Instance.PrevUiMouseState;
             Point uiMousePosition = uiMouse.Position;

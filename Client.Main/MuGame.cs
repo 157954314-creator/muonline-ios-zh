@@ -143,7 +143,11 @@ namespace Client.Main
         private Matrix _cachedEffectOrtho;
         private Vector2 _cachedEffectResolution;
         private Vector2 _lastValidMouseInBackBuffer;
+        private Vector2 _lastMouseRayBackBufferPos = new Vector2(float.NaN, float.NaN);
+        private Point _lastMouseRayBackBufferSize;
         private ulong _lastMouseRayCameraVersion = ulong.MaxValue;
+        private int _mobileViewWidth;
+        private int _mobileViewHeight;
         private int _lastSlowFrameEventFrame = -1000;
         private int _lastHighAllocationEventFrame = -1000;
         // Black-frame diagnostics: throttled frame indexes of the last logged
@@ -1684,43 +1688,41 @@ namespace Client.Main
             var mouseInWindow = mouseBackBufferX >= 0 && mouseBackBufferX < backBufferWidth &&
                                 mouseBackBufferY >= 0 && mouseBackBufferY < backBufferHeight;
 
-            if (!IsActive || !mouseInWindow)
-            {
-                Mouse = PrevMouseState;
-                MouseInBackBuffer = _lastValidMouseInBackBuffer;
-#if !ANDROID
-                Keyboard = new KeyboardState(); // Clear keyboard on PC when inactive
-#endif
-            }
-            else
-            {
-                Mouse = mouseState;
-                MouseInBackBuffer = mouseBackBufferPos;
-                _lastValidMouseInBackBuffer = mouseBackBufferPos;
-            }
-
-            // --- VIRTUAL MOUSE (UI) ---
+            // --- VIRTUAL MOUSE (UI) + UNIFIED BACKBUFFER POINTER ---
 
             if (Touch.Count > 0)
             {
-                // CASE 1: Touch detected (Android/Touchscreen)
+                // CASE 1: Touch detected (Android/Touchscreen).
+                // Map touch into exact back buffer pixel coordinates immediately on frame 1 so
+                // 3D ground picking (WalkableWorldControl), MouseRay (NPC/monster hover), and UI
+                // all see the exact same current-frame pointer instead of a 1-frame stale Mouse.GetState().
                 var touch = Touch[0];
-                var touchPos = touch.Position;
+                var touchBackBufferPos = ConvertTouchToBackBuffer(touch.Position, backBufferWidth, backBufferHeight);
+                int bbX = (int)MathF.Round(touchBackBufferPos.X);
+                int bbY = (int)MathF.Round(touchBackBufferPos.Y);
 
-                // Convert touch position from window/view space to back buffer space, then to virtual UI coordinates
-                float touchBackBufferX = touchPos.X * scaleX;
-                float touchBackBufferY = touchPos.Y * scaleY;
-                var virtualTouchPos = UiScaler.ToVirtual(new Microsoft.Xna.Framework.Point(
-                    (int)MathF.Round(touchBackBufferX),
-                    (int)MathF.Round(touchBackBufferY)));
-
-                UiTouchPosition = virtualTouchPos;
-                UiMousePosition = virtualTouchPos; // Mouse follows finger
+                MouseInBackBuffer = touchBackBufferPos;
+                _lastValidMouseInBackBuffer = touchBackBufferPos;
 
                 // Touch as left mouse button
                 var leftButtonState = (touch.State == TouchLocationState.Pressed || touch.State == TouchLocationState.Moved)
                     ? Microsoft.Xna.Framework.Input.ButtonState.Pressed
                     : Microsoft.Xna.Framework.Input.ButtonState.Released;
+
+                Mouse = new Microsoft.Xna.Framework.Input.MouseState(
+                    bbX,
+                    bbY,
+                    0,
+                    leftButtonState,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released);
+
+                var virtualTouchPos = UiScaler.ToVirtual(new Microsoft.Xna.Framework.Point(bbX, bbY));
+
+                UiTouchPosition = virtualTouchPos;
+                UiMousePosition = virtualTouchPos; // Mouse follows finger
 
                 UiMouseState = new Microsoft.Xna.Framework.Input.MouseState(
                     virtualTouchPos.X,
@@ -1729,57 +1731,75 @@ namespace Client.Main
                     leftButtonState,
                     Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released);
             }
+            else if (OperatingSystem.IsAndroid())
+            {
+                // Keep pointer at the last touch position when finger is lifted so UI click-on-release
+                // and world raycasts never jump back to stale Mouse.GetState() coordinates.
+                MouseInBackBuffer = _lastValidMouseInBackBuffer;
+                int bbX = (int)MathF.Round(MouseInBackBuffer.X);
+                int bbY = (int)MathF.Round(MouseInBackBuffer.Y);
+
+                Mouse = new Microsoft.Xna.Framework.Input.MouseState(
+                    bbX,
+                    bbY,
+                    0,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released);
+
+                UiMousePosition = PrevUiMouseState.Position;
+                UiTouchPosition = PrevUiMouseState.Position;
+
+                UiMouseState = new Microsoft.Xna.Framework.Input.MouseState(
+                    UiMousePosition.X, UiMousePosition.Y,
+                    0,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released,
+                    Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released);
+            }
             else
             {
-                if (OperatingSystem.IsAndroid())
+                if (!IsActive || !mouseInWindow)
                 {
-                    // Keep the cursor at the last touch position when finger is lifted.
-                    // This prevents the UI system from thinking we clicked outside the control.
-                    // The cursor will stay at this position until next touch - we DON'T move it to (-1, -1).
-
-                    UiMousePosition = PrevUiMouseState.Position;
-                    UiTouchPosition = PrevUiMouseState.Position;
-
-                    UiMouseState = new Microsoft.Xna.Framework.Input.MouseState(
-                        UiMousePosition.X, UiMousePosition.Y,
-                        0,
-                        Microsoft.Xna.Framework.Input.ButtonState.Released,
-                        Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released, Microsoft.Xna.Framework.Input.ButtonState.Released);
+                    Mouse = PrevMouseState;
+                    MouseInBackBuffer = _lastValidMouseInBackBuffer;
+                    Keyboard = new KeyboardState(); // Clear keyboard on PC when inactive
                 }
                 else
                 {
-                    // WINDOWS: Use standard mouse
-                    // StressHarness screenshots place the pointer on a widget to capture hover states.
-                    UiMousePosition = Controls.UI.Ornate.OrnatePointer.DiagnosticPosition ?? UiScaler.ToVirtual(Mouse.Position);
-                    UiTouchPosition = UiMousePosition;
-
-                    UiMouseState = new Microsoft.Xna.Framework.Input.MouseState(
-                        UiMousePosition.X,
-                        UiMousePosition.Y,
-                        Mouse.ScrollWheelValue,
-                        Mouse.LeftButton,
-                        Mouse.MiddleButton,
-                        Mouse.RightButton,
-                        Mouse.XButton1,
-                        Mouse.XButton2);
+                    Mouse = mouseState;
+                    MouseInBackBuffer = mouseBackBufferPos;
+                    _lastValidMouseInBackBuffer = mouseBackBufferPos;
                 }
+
+                // WINDOWS/DESKTOP: Use backbuffer-mapped mouse position so borderless fullscreen scaling stays 1:1 with UI.
+                var mouseBackBufferPoint = new Microsoft.Xna.Framework.Point(
+                    (int)MathF.Round(MouseInBackBuffer.X),
+                    (int)MathF.Round(MouseInBackBuffer.Y));
+                UiMousePosition = Controls.UI.Ornate.OrnatePointer.DiagnosticPosition ?? UiScaler.ToVirtual(mouseBackBufferPoint);
+                UiTouchPosition = UiMousePosition;
+
+                UiMouseState = new Microsoft.Xna.Framework.Input.MouseState(
+                    UiMousePosition.X,
+                    UiMousePosition.Y,
+                    Mouse.ScrollWheelValue,
+                    Mouse.LeftButton,
+                    Mouse.MiddleButton,
+                    Mouse.RightButton,
+                    Mouse.XButton1,
+                    Mouse.XButton2);
             }
 
-            // Update MouseRay when mouse position changes OR when touch position changes
+            // Update MouseRay when pointer position, camera, or backbuffer dimensions change.
             bool shouldUpdateRay = false;
+            var currentBackBufferSize = new Point(backBufferWidth, backBufferHeight);
 
-            if (PrevMouseState.Position != Mouse.Position)
+            if (MouseInBackBuffer != _lastMouseRayBackBufferPos)
                 shouldUpdateRay = true;
 
-            if (PrevTouchState.Count != Touch.Count)
+            if (currentBackBufferSize != _lastMouseRayBackBufferSize)
                 shouldUpdateRay = true;
-
-            // Check if touch position changed (finger moved)
-            if (Touch.Count > 0 && PrevTouchState.Count > 0)
-            {
-                if (Touch[0].Position != PrevTouchState[0].Position)
-                    shouldUpdateRay = true;
-            }
 
             ulong cameraVersion = Camera.Instance.StateVersion;
             if (_lastMouseRayCameraVersion != cameraVersion)
@@ -1788,34 +1808,55 @@ namespace Client.Main
             if (shouldUpdateRay)
             {
                 UpdateMouseRay();
+                _lastMouseRayBackBufferPos = MouseInBackBuffer;
+                _lastMouseRayBackBufferSize = currentBackBufferSize;
                 _lastMouseRayCameraVersion = cameraVersion;
             }
         }
 
-        private void UpdateMouseRay()
+        private Vector2 ConvertTouchToBackBuffer(Vector2 touchPos, int backBufferWidth, int backBufferHeight)
         {
-            // Use touch position if available, otherwise use mouse position in back buffer space
-            Vector2 inputPosition;
-            if (Touch.Count > 0)
+            int touchDisplayW = TouchPanel.DisplayWidth > 0 ? TouchPanel.DisplayWidth : backBufferWidth;
+            int touchDisplayH = TouchPanel.DisplayHeight > 0 ? TouchPanel.DisplayHeight : backBufferHeight;
+
+            float bbX;
+            float bbY;
+            if (OperatingSystem.IsAndroid())
             {
-                // Touch position needs same scaling as mouse in fullscreen borderless mode
-                var touchPos = Touch[0].Position;
-                int backBufferWidth = GraphicsDevice.PresentationParameters.BackBufferWidth;
-                int backBufferHeight = GraphicsDevice.PresentationParameters.BackBufferHeight;
-
+                // MonoGame Android's AndroidTouchEventManager subtracts Window.ClientBounds.X/Y and
+                // TouchPanelState multiplies by (TouchPanel.DisplayWidth / ClientBounds.Width).
+                // On notch/cutout or immersive edge-to-edge layouts where MonoGame's ClientBounds
+                // lags behind or is letterboxed relative to DisplayMode, recover the exact raw
+                // SurfaceView pixel coordinates and map them directly onto the BackBuffer.
                 var clientBounds = Window.ClientBounds;
-                int inputAreaWidth = clientBounds.Width > 0 ? clientBounds.Width : backBufferWidth;
-                int inputAreaHeight = clientBounds.Height > 0 ? clientBounds.Height : backBufferHeight;
+                int cbW = clientBounds.Width > 0 ? clientBounds.Width : touchDisplayW;
+                int cbH = clientBounds.Height > 0 ? clientBounds.Height : touchDisplayH;
 
-                float scaleX = (float)backBufferWidth / inputAreaWidth;
-                float scaleY = (float)backBufferHeight / inputAreaHeight;
-                inputPosition = new Vector2(touchPos.X * scaleX, touchPos.Y * scaleY);
+                float viewX = touchPos.X * ((float)cbW / touchDisplayW) + clientBounds.X;
+                float viewY = touchPos.Y * ((float)cbH / touchDisplayH) + clientBounds.Y;
+
+                int viewW = _mobileViewWidth > 0 ? _mobileViewWidth : cbW;
+                int viewH = _mobileViewHeight > 0 ? _mobileViewHeight : cbH;
+
+                bbX = viewX * ((float)backBufferWidth / viewW);
+                bbY = viewY * ((float)backBufferHeight / viewH);
             }
             else
             {
-                // Use pre-calculated mouse position in back buffer space
-                inputPosition = MouseInBackBuffer;
+                // TouchPanel coordinates are already in TouchPanel.DisplayWidth x DisplayHeight space.
+                bbX = touchPos.X * ((float)backBufferWidth / touchDisplayW);
+                bbY = touchPos.Y * ((float)backBufferHeight / touchDisplayH);
             }
+
+            return new Vector2(
+                Math.Clamp(bbX, 0f, Math.Max(0, backBufferWidth - 1)),
+                Math.Clamp(bbY, 0f, Math.Max(0, backBufferHeight - 1)));
+        }
+
+        private void UpdateMouseRay()
+        {
+            // MouseInBackBuffer is the unified, current-frame backbuffer pointer for both touch and mouse.
+            Vector2 inputPosition = MouseInBackBuffer;
 
             // Create viewport matching actual back buffer size for correct unprojection
             // (GraphicsDevice.Viewport may be set to render target size from previous frame)
@@ -1824,16 +1865,22 @@ namespace Client.Main
                 GraphicsDevice.PresentationParameters.BackBufferWidth,
                 GraphicsDevice.PresentationParameters.BackBufferHeight);
 
-            Vector3 farSource = new Vector3(inputPosition, 1f);
+            Vector3 nearPoint = backBufferViewport.Unproject(
+                new Vector3(inputPosition, 0f),
+                Camera.Instance.Projection,
+                Camera.Instance.View,
+                Matrix.Identity);
             Vector3 farPoint = backBufferViewport.Unproject(
-                farSource,
+                new Vector3(inputPosition, 1f),
                 Camera.Instance.Projection,
                 Camera.Instance.View,
                 Matrix.Identity);
 
-            Vector3 nearPoint = Camera.Instance.Position;
             Vector3 direction = farPoint - nearPoint;
-            direction.Normalize();
+            if (direction.LengthSquared() > 1e-8f)
+                direction.Normalize();
+            else
+                direction = Vector3.UnitZ;
             MouseRay = new Ray(nearPoint, direction);
         }
 
@@ -2033,6 +2080,15 @@ namespace Client.Main
             ActiveScene?.NotifyScreenSizeChanged();
         }
 
+        public void UpdateMobileViewSize(int width, int height)
+        {
+            if (width <= 0 || height <= 0)
+                return;
+
+            _mobileViewWidth = width;
+            _mobileViewHeight = height;
+        }
+
         public void ApplyMobileDisplaySize(int width, int height)
         {
             if (width <= 0 || height <= 0)
@@ -2043,6 +2099,9 @@ namespace Client.Main
             {
                 (width, height) = (height, width);
             }
+
+            _mobileViewWidth = width;
+            _mobileViewHeight = height;
 
             bool backBufferMatches =
                 GraphicsDevice != null &&
@@ -2070,6 +2129,9 @@ namespace Client.Main
             {
                 GraphicsDevice.Viewport = new Viewport(0, 0, actualWidth, actualHeight);
             }
+
+            TouchPanel.DisplayWidth = actualWidth;
+            TouchPanel.DisplayHeight = actualHeight;
 
             // Full-screen adaptive virtual resolution: matches any phone/tablet/foldable aspect ratio
             // (16:9, 18:9, 19.5:9, 20:9, 21:9, 4:3, foldable) with zero black bars and ~1:1 uniform scale.
@@ -2159,6 +2221,8 @@ namespace Client.Main
 
                 // Update viewport to match actual back buffer size (required for correct mouse ray casting)
                 GraphicsDevice.Viewport = new Viewport(0, 0, actualWidth, actualHeight);
+                TouchPanel.DisplayWidth = actualWidth;
+                TouchPanel.DisplayHeight = actualHeight;
 
                 UiScaler.ConfigureAdaptive(actualWidth, actualHeight);
 

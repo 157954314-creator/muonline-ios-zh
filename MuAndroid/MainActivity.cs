@@ -294,6 +294,15 @@ namespace MuAndroid
                     ViewGroup.LayoutParams.MatchParent,
                     ViewGroup.LayoutParams.MatchParent);
                 rootContainer.AddView(_view, lp);
+                _view.LayoutChange += (_, e) =>
+                {
+                    int viewW = e.Right - e.Left;
+                    int viewH = e.Bottom - e.Top;
+                    if (viewW > 0 && viewH > 0 && _game != null)
+                    {
+                        _game.UpdateMobileViewSize(viewW, viewH);
+                    }
+                };
                 rootContainer.LayoutChange += (_, e) =>
                 {
                     int availW = e.Right - e.Left;

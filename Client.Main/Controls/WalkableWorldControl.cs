@@ -29,8 +29,9 @@ namespace Client.Main.Controls
         private float _cursorIntegrityCheckTimeMs;
 
         // --- Mouse tile caching for performance ---
-        private Vector2 _lastMouseInBackBuffer = new Vector2(-1, -1);
-        private Vector3 _lastCameraPosition;
+        private Vector2 _lastMouseInBackBuffer = new Vector2(float.NaN, float.NaN);
+        private ulong _lastCameraStateVersion = ulong.MaxValue;
+        private Point _lastViewportSize;
 
         // --- Properties ---
 
@@ -305,31 +306,34 @@ namespace Client.Main.Controls
         /// </summary>
         private void CalculateMouseTilePos()
         {
-            // Use mouse position in back buffer space (handles fullscreen borderless scaling)
+            // Use unified pointer position in back buffer space (current-frame touch on mobile, mouse on desktop)
             var currentMousePos = MuGame.Instance.MouseInBackBuffer;
-            var currentCamPos = Camera.Instance.Position;
+            var cam = Camera.Instance;
+            ulong currentCamVersion = cam.StateVersion;
+            var gd = GraphicsManager.Instance.GraphicsDevice;
+            int backBufferW = gd.PresentationParameters.BackBufferWidth;
+            int backBufferH = gd.PresentationParameters.BackBufferHeight;
+            var currentViewportSize = new Point(backBufferW, backBufferH);
             bool isButtonHeld = MuGame.Instance.Mouse.LeftButton == ButtonState.Pressed;
 
-            // Use cache only when mouse button is NOT held and position hasn't changed
-            // When button is held, always recalculate to support continuous movement
+            // Use cache only when button is NOT held and pointer/camera/viewport haven't changed.
+            // When button is held, always recalculate to support continuous movement.
             if (!isButtonHeld &&
                 currentMousePos == _lastMouseInBackBuffer &&
-                currentCamPos == _lastCameraPosition)
+                currentCamVersion == _lastCameraStateVersion &&
+                currentViewportSize == _lastViewportSize)
             {
                 return; // Use cached MouseTileX/MouseTileY values
             }
 
             _lastMouseInBackBuffer = currentMousePos;
-            _lastCameraPosition = currentCamPos;
+            _lastCameraStateVersion = currentCamVersion;
+            _lastViewportSize = currentViewportSize;
 
             // Create viewport from actual back buffer size (not GraphicsDevice.Viewport which may be stale
             // from render target usage during previous Draw() call)
-            var gd = GraphicsManager.Instance.GraphicsDevice;
-            var viewport = new Viewport(0, 0,
-                gd.PresentationParameters.BackBufferWidth,
-                gd.PresentationParameters.BackBufferHeight);
+            var viewport = new Viewport(0, 0, backBufferW, backBufferH);
 
-            var cam = Camera.Instance;
             var proj = cam.Projection;
             var view = cam.View;
 
@@ -338,9 +342,9 @@ namespace Client.Main.Controls
                                           view,
                                           Matrix.Identity);
             var far = viewport.Unproject(new Vector3(currentMousePos, 1f),
-                                          proj,
-                                          view,
-                                          Matrix.Identity);
+                                         proj,
+                                         view,
+                                         Matrix.Identity);
 
             var ray = new Ray(near, Vector3.Normalize(far - near));
 
@@ -351,7 +355,7 @@ namespace Client.Main.Controls
             float traveled = 0f;
 
             var lastPos = ray.Position;
-            var lastDiff = lastPos.Z - Terrain.RequestTerrainHeight(lastPos.X, lastPos.Y) + ExtraHeight;
+            var lastDiff = lastPos.Z - (Terrain.RequestTerrainHeight(lastPos.X, lastPos.Y) + ExtraHeight);
             bool hit = false;
             Vector3 hitPos = Vector3.Zero;
 
@@ -368,7 +372,7 @@ namespace Client.Main.Controls
                     float segmentStart = traveled - coarseStep;
                     float refineTraveled = segmentStart;
                     var refineLastPos = ray.Position + ray.Direction * segmentStart;
-                    float refineLastDiff = refineLastPos.Z - Terrain.RequestTerrainHeight(refineLastPos.X, refineLastPos.Y) + ExtraHeight;
+                    float refineLastDiff = refineLastPos.Z - (Terrain.RequestTerrainHeight(refineLastPos.X, refineLastPos.Y) + ExtraHeight);
 
                     while (refineTraveled < traveled)
                     {

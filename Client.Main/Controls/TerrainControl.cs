@@ -237,7 +237,10 @@ namespace Client.Main.Controls
             _grassRenderer.LoadContent(WorldIndex);
             _grassRenderer.BuildAllGrass();
 
-            Camera.Instance.AspectRatio = GraphicsDevice.Viewport.AspectRatio;
+            var pp = GraphicsDevice.PresentationParameters;
+            Camera.Instance.AspectRatio = pp.BackBufferWidth > 0 && pp.BackBufferHeight > 0
+                ? (float)pp.BackBufferWidth / pp.BackBufferHeight
+                : GraphicsDevice.Viewport.AspectRatio;
 
             await base.Load();
         }
