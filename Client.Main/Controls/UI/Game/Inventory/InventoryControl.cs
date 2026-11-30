@@ -1625,12 +1625,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
         {
             if (_closeHovered)
             {
+                Scene?.SetMouseInputConsumed();
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                 Hide();
                 return true;
             }
 
             if (_sortFooterHovered)
             {
+                Scene?.SetMouseInputConsumed();
                 StartAutoSortInventory();
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                 return true;
@@ -1638,6 +1641,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (_leftFooterHovered)
             {
+                Scene?.SetMouseInputConsumed();
                 if (_networkManager?.TargetVersion != TargetProtocolVersion.Season6)
                     RequestDialog.ShowInfo("个人商店仅在 Season 6 协议下可用。");
                 else if (Scene is Client.Main.Scenes.GameScene gameScene)
@@ -1648,6 +1652,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (_rightFooterHovered)
             {
+                Scene?.SetMouseInputConsumed();
                 ToggleRepairMode();
                 return true;
             }

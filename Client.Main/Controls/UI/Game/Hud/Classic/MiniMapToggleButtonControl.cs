@@ -64,8 +64,9 @@ namespace Client.Main.Controls.UI.Game.Hud
             bool down = mouse.LeftButton == ButtonState.Pressed;
             bool prevDown = prev.LeftButton == ButtonState.Pressed;
             bool inside = DisplayRectangle.Contains(mouse.Position);
+            bool isTopmost = ReferenceEquals(Scene.MouseControl, this) && !Scene.IsMouseInputConsumedThisFrame;
 
-            if (inside && down && !prevDown)
+            if (inside && isTopmost && down && !prevDown)
             {
                 _pressed = true;
                 Scene.SetMouseInputConsumed();
