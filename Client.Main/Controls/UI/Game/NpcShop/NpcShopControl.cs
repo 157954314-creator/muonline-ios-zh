@@ -1059,6 +1059,24 @@ namespace Client.Main.Controls.UI.Game
             _warmupComplete = false;
         }
 
+        public bool HasOpenModalDialog => IsModalDialogOpen();
+
+        public void CloseShop(bool alsoCloseInventory = true)
+        {
+            if (!Visible && !_pendingShow)
+                return;
+
+            Visible = false;
+            HandleVisibilityLost();
+            _wasVisible = false;
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+
+            if (alsoCloseInventory && InventoryControl.Instance?.Visible == true)
+            {
+                InventoryControl.Instance.Hide();
+            }
+        }
+
         private bool IsModalDialogOpen()
         {
             var scene = Scene;

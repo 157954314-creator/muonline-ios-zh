@@ -25,6 +25,7 @@ namespace Client.Main.Controls
         private float _targetCameraDistance;
         private int _lastMoveTargetX = -1;
         private int _lastMoveTargetY = -1;
+        private bool _suppressClickUntilRelease;
         private float _cursorIntegrityCheckTimeMs;
 
         // --- Mouse tile caching for performance ---
@@ -109,6 +110,36 @@ namespace Client.Main.Controls
             }
 
             CalculateMouseTilePos();
+
+            if (_suppressClickUntilRelease)
+            {
+                if (Scene is Client.Main.Scenes.BaseScene bsSuppress)
+                    bsSuppress.SetMouseInputConsumed();
+                if (MuGame.Instance.UiMouseState.LeftButton == ButtonState.Released)
+                    _suppressClickUntilRelease = false;
+                base.Update(time);
+                return;
+            }
+
+            // Clicking/tapping the ground while the NPC shop is open closes the shop (and paired inventory)
+            // cleanly instead of silently ignoring the click.
+            bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
+                                   MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
+            if (leftJustPressed &&
+                !Scene.IsMouseInputConsumedThisFrame &&
+                (Scene.MouseControl == this || Scene.MouseControl == World) &&
+                Client.Main.Controls.UI.Game.NpcShopControl.IsOpen &&
+                !Client.Main.Controls.UI.Game.NpcShopControl.Instance.HasOpenModalDialog &&
+                Client.Main.Controls.UI.Game.Inventory.InventoryControl.Instance?.GetDraggedItem() == null)
+            {
+                Client.Main.Controls.UI.Game.NpcShopControl.Instance.CloseShop(alsoCloseInventory: true);
+                if (Scene is Client.Main.Scenes.BaseScene bs)
+                    bs.SetMouseInputConsumed();
+                _suppressClickUntilRelease = true;
+                _cursorNextMoveTime = 250f;
+                base.Update(time);
+                return;
+            }
 
             // Handle click‐to‐move with a simple cooldown
             if (!Scene.IsMouseInputConsumedThisFrame && // check if UI already handled the click
