@@ -622,6 +622,14 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             list.Add(new SettingHeader { Label = "信息" });
             list.Add(new SettingToggle
             {
+                Label = "常驻怪物头顶血条",
+                Persist = false,
+                Description = "开启后未受伤的满血怪物也会常驻显示 S6 经典 8 段头顶血条（电脑端可按 F8 快捷切换）。",
+                Get = () => Helpers.OverheadNameplateRenderer.ShowMonsterOverheadBars,
+                Set = v => Helpers.OverheadNameplateRenderer.ShowMonsterOverheadBars = v
+            });
+            list.Add(new SettingToggle
+            {
                 Label = "性能统计面板",
                 Description = "显示帧率与渲染性能统计信息面板。",
                 Get = () => Constants.SHOW_DEBUG_PANEL,

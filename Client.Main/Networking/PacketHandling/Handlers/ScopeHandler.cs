@@ -1729,7 +1729,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                 float? healthFraction = null;
                 float? shieldFraction = null;
-                const float statusScale = 1f / 255f;
+                // OpenMU ShowHitExtendedPlugIn & S6 WSclient.cpp encode HealthStatus/ShieldStatus on a 0..250 scale (0xFF = unknown).
+                const float statusScale = 1f / 250f;
 
                 if (healthStatus is { } hs && hs != byte.MaxValue)
                 {
@@ -1815,6 +1816,10 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         if (target is MonsterObject monster)
                         {
                             monster.UpdateHealthFractions(healthFraction, shieldFraction, healthDmg, shieldDmg);
+                            if (isLocalAttack && !monster.IsDead)
+                            {
+                                MonsterObject.NoteCombatTarget(maskedId, primary: false);
+                            }
 
                             if (totalDmg > 0)
                             {

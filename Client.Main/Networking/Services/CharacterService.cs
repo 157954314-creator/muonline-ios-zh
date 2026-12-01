@@ -1093,6 +1093,7 @@ namespace Client.Main.Networking.Services
 
             try
             {
+                Objects.MonsterObject.NoteCombatTarget(targetId, primary: true);
                 await _connectionManager.Connection.SendHitRequestAsync(targetId, attackAnimation, lookingDirection);
                 LatencyMonitor.NoteHitSent(targetId);
 
@@ -1119,6 +1120,10 @@ namespace Client.Main.Networking.Services
                 "Sending skill request: SkillID={SkillId}, TargetID={TargetId}...",
                 skillId, targetId);
             MuGame.Network?.GetCharacterState()?.NoteLocalSkillCast(skillId);
+            if (targetId != 0)
+            {
+                Objects.MonsterObject.NoteCombatTarget(targetId, primary: true);
+            }
 
             try
             {

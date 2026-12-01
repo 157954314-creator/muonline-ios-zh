@@ -35,8 +35,10 @@ namespace Client.Main.Helpers
             public bool MonsterTopBanner { get; }
         }
 
-        /// <summary>S6-style F8 toggle: shows compact 8-segment HP bars over monsters without cluttered name boxes.</summary>
-        public static bool ShowMonsterOverheadBars { get; set; } = true;
+        /// <summary>S6-style F8 toggle: when true, even untouched full-HP monsters show compact 8-segment overhead HP bars.</summary>
+        public static bool ShowMonsterOverheadBars { get; set; } = false;
+
+        private static (string Name, float? HealthFraction, float RenderScale, int Priority) s_topBannerEntry;
 
         // 13 px: an ArialUi size, so the glyphs are drawn 1:1 (scaled glyphs go soft and uneven).
         private const float BaseNameScale = 13f / Constants.BASE_FONT_SIZE;
@@ -108,6 +110,7 @@ namespace Client.Main.Helpers
         public static void BeginFrame()
         {
             s_queue.Clear();
+            s_topBannerEntry = default;
         }
 
         public static void EnqueueNameplate(SpriteFont font, Vector3 screen, string name, float? healthFraction, float renderScale)
@@ -137,21 +140,23 @@ namespace Client.Main.Helpers
                 monsterCompactBar: true));
         }
 
-        /// <summary>S6-style top-center crimson monster name banner + 20-segment red HP bar on hover.</summary>
-        public static void EnqueueMonsterTopBanner(string name, float? healthFraction, float renderScale)
+        /// <summary>S6-style top-center crimson monster name banner + 20-segment red HP bar on hover or active combat target.</summary>
+        public static void EnqueueMonsterTopBanner(string name, float? healthFraction, float renderScale, int priority = 1)
         {
             if (string.IsNullOrWhiteSpace(name))
                 return;
 
-            s_queue.Add(new QueuedNameplate(null, Vector3.Zero, name, healthFraction, renderScale,
-                monsterTopBanner: true));
+            if (priority >= s_topBannerEntry.Priority)
+            {
+                s_topBannerEntry = (name, healthFraction, renderScale, priority);
+            }
         }
 
         /// <param name="targetScale">Size of the target drawn into relative to the scene target the positions were
         /// projected in (1 / render scale when drawn on the window).</param>
         public static void FlushQueuedNameplates(SpriteBatch spriteBatch, float targetScale = 1f)
         {
-            if (spriteBatch == null || s_queue.Count == 0)
+            if (spriteBatch == null || (s_queue.Count == 0 && string.IsNullOrEmpty(s_topBannerEntry.Name)))
                 return;
 
             SpriteBatchScope scope = default;
@@ -200,13 +205,23 @@ namespace Client.Main.Helpers
                         entry.HealthFraction,
                         entry.RenderScale * targetScale);
                 }
+
+                if (!string.IsNullOrEmpty(s_topBannerEntry.Name))
+                {
+                    DrawS6MonsterTopBanner(
+                        spriteBatch,
+                        s_topBannerEntry.Name,
+                        s_topBannerEntry.HealthFraction,
+                        s_topBannerEntry.RenderScale * targetScale);
+                }
             }
             finally
             {
                 if (hasScope)
                     scope.Dispose();
-                LastFrameQueuedNameplates = s_queue.Count;
+                LastFrameQueuedNameplates = s_queue.Count + (string.IsNullOrEmpty(s_topBannerEntry.Name) ? 0 : 1);
                 s_queue.Clear();
+                s_topBannerEntry = default;
                 if (s_queue.Capacity > MaxRetainedQueueCapacity)
                     s_queue.Capacity = MaxRetainedQueueCapacity;
             }
@@ -362,51 +377,56 @@ namespace Client.Main.Helpers
                 SpriteEffects.None, 0f);
         }
 
-        private static readonly Color S6BannerTop = new(44, 15, 19, 232);
-        private static readonly Color S6BannerBottom = new(18, 7, 10, 240);
-        private static readonly Color S6BannerBorderOuter = new(8, 6, 8, 248);
-        private static readonly Color S6BannerBorderGold = new(176, 138, 72, 195);
-        private static readonly Color S6BannerGoldSheen = new(238, 206, 132, 135);
-        private static readonly Color S6BannerText = new(255, 240, 212, 255);
-        private static readonly Color S6BarBack = new(10, 8, 12, 248);
-        private static readonly Color S6BarBorderGold = new(142, 110, 58, 185);
-        private static readonly Color S6BarTrack = new(26, 10, 12, 240);
-        private static readonly Color S6BarFillTop = new(242, 62, 48, 255);
-        private static readonly Color S6BarFillBottom = new(156, 18, 18, 255);
-        private static readonly Color S6BarGloss = new(255, 175, 155, 110);
+        // Authentic MU Season 6 (NewUINameWindow.cpp) monster HP bar & name strip palette:
+        // - Name text: RGB(255, 230, 200), Name background strip: RGB(100, 0, 0)
+        // - HP bar shadow: ARGB(0x80, 0, 0, 0), Backing: 0xFF330000, Inner track: 0xFF320A00, Segment fill: 0xFFFA0A00
+        private static readonly Color S6ClassicNameBg = new(100, 0, 0, 232);
+        private static readonly Color S6ClassicNameText = new(255, 230, 200, 255);
+        private static readonly Color S6ClassicBarBacking = new(51, 0, 0, 255);
+        private static readonly Color S6ClassicBarTrack = new(50, 10, 0, 255);
+        private static readonly Color S6ClassicBarSegment = new(250, 10, 0, 255);
 
-        private static void DrawS6SegmentedBar(SpriteBatch sb, Texture2D pixel, int centerX, int topY, float health, int steps, int totalWidth, int barHeight)
+        private static void DrawS6ClassicHealthBar(SpriteBatch sb, Texture2D pixel, int centerX, int topY, float? health, int steps, float widthScale, float s6Scale)
         {
+            // Mirrors NewUINameWindow.cpp::DrawHealthBar(centerX, topY, health, steps, scale)
+            // scaled from 640x480 reference coordinates to the active viewport height.
+            int borderH = Math.Max(1, (int)MathF.Round(1.8f * s6Scale));
+            int borderW = Math.Max(1, (int)MathF.Round(2.0f * widthScale * s6Scale));
+            int sepW = Math.Max(1, (int)MathF.Round(1.0f * MathF.Max(widthScale, 0.65f) * s6Scale));
+            float segmentSpan = 96f * widthScale * s6Scale;
+            float widthPerStep = segmentSpan / Math.Max(1, steps);
+            int segFillW = Math.Max(1, (int)MathF.Round(widthPerStep) - sepW);
+            int stepStride = segFillW + sepW;
+            int stepsWidth = Math.Max(4, steps * stepStride - sepW);
+            int totalWidth = stepsWidth + borderW * 2;
+            int innerH = Math.Max(2, (int)MathF.Round(2.2f * s6Scale));
+            int totalHeight = innerH + borderH * 2;
+            int shadowOffset = Math.Max(1, (int)MathF.Round(1.0f * s6Scale));
+
             int x = centerX - totalWidth / 2;
-            int border = 1;
-            int innerW = Math.Max(4, totalWidth - border * 2);
-            int innerH = Math.Max(2, barHeight - border * 2);
+            int y = topY;
 
-            // Soft drop shadow + dark metallic frame + subtle gold bevel
-            sb.Draw(pixel, new Rectangle(x + 1, topY + 2, totalWidth, barHeight), Color.Black * 0.55f);
-            sb.Draw(pixel, new Rectangle(x, topY, totalWidth, barHeight), S6BarBack);
-            sb.Draw(pixel, new Rectangle(x + border, topY + border, innerW, innerH), S6BarTrack);
-            DrawBorder(sb, pixel, new Rectangle(x, topY, totalWidth, barHeight), S6BarBorderGold, 0f);
+            // 1. Drop shadow (0x80000000)
+            sb.Draw(pixel, new Rectangle(x + shadowOffset, y + shadowOffset, totalWidth, totalHeight), Color.Black * 0.5f);
 
-            float clamped = Math.Clamp(health, 0f, 1f);
-            int fillW = clamped <= 0f ? 0 : Math.Max(2, (int)MathF.Round(innerW * clamped));
-            if (fillW > 0)
+            // 2. Dark maroon outer backing (0xFF330000)
+            sb.Draw(pixel, new Rectangle(x, y, totalWidth, totalHeight), S6ClassicBarBacking);
+
+            // 3. Inner crimson track (0xFF320A00)
+            int trackH = Math.Max(1, innerH - Math.Max(0, innerH / 3));
+            sb.Draw(pixel, new Rectangle(x + borderW, y + borderH, stepsWidth, trackH), S6ClassicBarTrack);
+
+            // 4. Discrete red health segments (0xFFFA0A00). Null/negative health means unknown (not hit yet) -> full bar.
+            float clamped = !health.HasValue || health.Value < 0f ? 1f : Math.Clamp(health.Value, 0f, 1f);
+            int stepHp = clamped <= 0f
+                ? 0
+                : Math.Clamp((int)MathF.Ceiling(clamped * steps - 0.001f), 1, steps);
+
+            int segY = y + borderH;
+            int segStartX = x + borderW;
+            for (int k = 0; k < stepHp; k++)
             {
-                var fillRect = new Rectangle(x + border, topY + border, fillW, innerH);
-                UiDrawHelper.DrawVerticalGradient(sb, fillRect, S6BarFillTop, S6BarFillBottom, 4);
-                sb.Draw(pixel, new Rectangle(fillRect.X, fillRect.Y, fillRect.Width, 1), S6BarGloss);
-
-                // Subtle classic MU segment dividers (non-blocky)
-                if (steps > 1 && innerW >= steps * 3)
-                {
-                    float stepW = innerW / (float)steps;
-                    for (int k = 1; k < steps; k++)
-                    {
-                        int tx = x + border + (int)MathF.Round(k * stepW);
-                        if (tx < fillRect.Right)
-                            sb.Draw(pixel, new Rectangle(tx, fillRect.Y, 1, innerH), Color.Black * 0.24f);
-                    }
-                }
+                sb.Draw(pixel, new Rectangle(segStartX + k * stepStride, segY, segFillW, innerH), S6ClassicBarSegment);
             }
         }
 
@@ -417,14 +437,14 @@ namespace Client.Main.Helpers
                 return;
 
             var viewport = sb.GraphicsDevice.Viewport;
+            float s6Scale = Math.Clamp(viewport.Height / 480f, 1.0f, 3.5f);
             int cx = (int)MathF.Round(screen.X);
-            int topY = (int)MathF.Round(screen.Y - 6f * MathF.Max(renderScale, 0.5f));
-            if (cx < -60 || cx > viewport.Width + 60 || topY < -20 || topY > viewport.Height + 20)
+            int topY = (int)MathF.Round(screen.Y - 4f * s6Scale);
+            if (cx < -100 || cx > viewport.Width + 100 || topY < -40 || topY > viewport.Height + 40)
                 return;
 
-            int barW = Math.Clamp((int)MathF.Round(58f * MathF.Max(renderScale, 0.7f)), 44, 74);
-            int barH = Math.Clamp((int)MathF.Round(6f * MathF.Max(renderScale, 0.7f)), 5, 8);
-            DrawS6SegmentedBar(sb, pixel, cx, topY, health, steps: 8, barW, barH);
+            // Exact S6 RenderMonsterHealthBars: 8 segments at 3/7 width scale
+            DrawS6ClassicHealthBar(sb, pixel, cx, topY, health, steps: 8, widthScale: 3f / 7f, s6Scale: s6Scale);
         }
 
         private static void DrawS6MonsterTopBanner(SpriteBatch sb, string name, float? health, float renderScale)
@@ -433,50 +453,38 @@ namespace Client.Main.Helpers
             if (pixel == null || pixel.IsDisposed)
                 return;
 
+            // S6 HealthBar::ShouldRenderSelected(healthStatus): hide bar if monster HP reached 0
+            if (health.HasValue && health.Value <= 0f)
+                return;
+
             var viewport = sb.GraphicsDevice.Viewport;
-            float scale = MathF.Max(renderScale, 0.75f);
-            var font = GetCrispFont(14f * scale, out float fontScale);
+            float s6Scale = Math.Clamp(viewport.Height / 480f, 1.0f, 3.5f);
+            var font = GetCrispFont(12.5f * s6Scale, out float fontScale);
             if (font == null)
                 return;
 
             Vector2 size = font.MeasureString(name) * fontScale;
             int cx = viewport.Width / 2;
-            int topY = (int)MathF.Round(8f * scale);
-            int padX = Math.Max(14, (int)MathF.Round(18f * scale));
-            int padY = Math.Max(4, (int)MathF.Round(5f * scale));
-            int barH = Math.Max(7, (int)MathF.Round(8f * scale));
-            int barGap = Math.Max(4, (int)MathF.Round(5f * scale));
-            int cardW = Math.Max((int)MathF.Ceiling(size.X) + padX * 2, (int)MathF.Round(176f * scale));
-            int cardH = (int)MathF.Ceiling(size.Y) + padY * 2 + barGap + barH + Math.Max(4, (int)MathF.Round(5f * scale));
-            var cardRect = new Rectangle(cx - cardW / 2, topY, cardW, cardH);
+            int topY = Math.Max(4, (int)MathF.Round(4f * s6Scale));
+            int padX = Math.Max(6, (int)MathF.Round(6f * s6Scale));
+            int padY = Math.Max(2, (int)MathF.Round(2f * s6Scale));
 
-            // Soft drop shadow + dark outer rim
-            sb.Draw(pixel, new Rectangle(cardRect.X + 2, cardRect.Y + 3, cardRect.Width, cardRect.Height), Color.Black * 0.45f);
-            sb.Draw(pixel, cardRect, S6BannerBorderOuter);
+            int bgW = (int)MathF.Ceiling(size.X) + padX * 2;
+            int bgH = (int)MathF.Ceiling(size.Y) + padY * 2;
+            var nameBgRect = new Rectangle(cx - bgW / 2, topY, bgW, bgH);
 
-            // Rich deep crimson-obsidian gradient body
-            var innerRect = new Rectangle(cardRect.X + 1, cardRect.Y + 1, Math.Max(1, cardRect.Width - 2), Math.Max(1, cardRect.Height - 2));
-            UiDrawHelper.DrawVerticalGradient(sb, innerRect, S6BannerTop, S6BannerBottom, 8);
+            // Classic S6 crimson name box: SetBgColor(100, 0, 0, 255) + SetTextColor(255, 230, 200, 255)
+            sb.Draw(pixel, new Rectangle(nameBgRect.X + 1, nameBgRect.Y + 1, nameBgRect.Width, nameBgRect.Height), Color.Black * 0.45f);
+            sb.Draw(pixel, nameBgRect, S6ClassicNameBg);
 
-            // Ornate antique-gold bevel + top sheen + corner rivets
-            DrawBorder(sb, pixel, innerRect, S6BannerBorderGold, 0f);
-            sb.Draw(pixel, new Rectangle(innerRect.X + 4, innerRect.Y + 1, Math.Max(1, innerRect.Width - 8), 1), S6BannerGoldSheen);
-            int rSz = 2;
-            sb.Draw(pixel, new Rectangle(innerRect.X + 2, innerRect.Y + 2, rSz, rSz), S6BannerGoldSheen);
-            sb.Draw(pixel, new Rectangle(innerRect.Right - 2 - rSz, innerRect.Y + 2, rSz, rSz), S6BannerGoldSheen);
-            sb.Draw(pixel, new Rectangle(innerRect.X + 2, innerRect.Bottom - 2 - rSz, rSz, rSz), S6BannerBorderGold);
-            sb.Draw(pixel, new Rectangle(innerRect.Right - 2 - rSz, innerRect.Bottom - 2 - rSz, rSz, rSz), S6BannerBorderGold);
+            float opticalY = Localization.Loc.IsChinese ? -size.Y * 0.08f : 0f;
+            Vector2 textPos = new(MathF.Round(cx - size.X * 0.5f), MathF.Round(nameBgRect.Y + padY + opticalY));
+            sb.DrawString(font, name, textPos + Vector2.One, Color.Black * 0.8f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, name, textPos, S6ClassicNameText, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
 
-            // Crisp monster title
-            float opticalY = Localization.Loc.IsChinese ? -size.Y * 0.09f : 0f;
-            Vector2 textPos = new(MathF.Round(cx - size.X * 0.5f), MathF.Round(innerRect.Y + padY + opticalY));
-            sb.DrawString(font, name, textPos + Vector2.One, Color.Black * 0.85f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
-            sb.DrawString(font, name, textPos, S6BannerText, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
-
-            // Integrated HP bar inside the bottom of the card
-            int barW = Math.Max(40, cardW - Math.Max(20, (int)MathF.Round(24f * scale)));
-            int barTopY = innerRect.Y + padY + (int)MathF.Ceiling(size.Y) + barGap;
-            DrawS6SegmentedBar(sb, pixel, cx, barTopY, health ?? 1f, steps: 16, barW, barH);
+            // Classic S6 20-segment full-width bar directly below the monster name (DrawHealthBar(320, 15, c->HealthStatus, 20, 1.f))
+            int barTopY = nameBgRect.Bottom + Math.Max(2, (int)MathF.Round(2.5f * s6Scale));
+            DrawS6ClassicHealthBar(sb, pixel, cx, barTopY, health, steps: 20, widthScale: 1.0f, s6Scale: s6Scale);
         }
 
         private static void DrawBorder(SpriteBatch spriteBatch, Texture2D pixel, Rectangle rect, Color color, float depth)

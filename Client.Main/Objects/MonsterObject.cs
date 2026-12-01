@@ -24,7 +24,36 @@ namespace Client.Main.Objects
         private float _startZ;
         private float _fadeGroundZ;
         private const float SinkBelowGround = 30f; // how deep to sink below terrain surface
-        private const float NameplateHeightOffset = 20f;
+        // Match S6 NewUINameWindow.cpp: BoundingBoxMax[2] + 60.f
+        private const float NameplateHeightOffset = 58f;
+
+        private static ushort s_activeCombatTargetId;
+        private static long s_activeCombatTargetUntilTickMs;
+        private static bool s_activeCombatTargetIsPrimary;
+
+        public static void NoteCombatTarget(ushort rawOrMaskedId, bool primary = true)
+        {
+            ushort masked = (ushort)(rawOrMaskedId & 0x7FFF);
+            if (masked == 0 || masked == 0x7FFF)
+                return;
+
+            long now = System.Environment.TickCount64;
+            if (!primary && s_activeCombatTargetId != 0 && s_activeCombatTargetId != masked &&
+                s_activeCombatTargetIsPrimary && now < s_activeCombatTargetUntilTickMs)
+            {
+                // Keep primary single-target lock if it is still active; otherwise AoE hit claims the banner.
+                if (MuGame.Instance?.ActiveScene?.World is WorldControl w &&
+                    w.TryGetWalkerById(s_activeCombatTargetId, out var existing) &&
+                    existing is MonsterObject { IsDead: false, Visible: true })
+                {
+                    return;
+                }
+            }
+
+            s_activeCombatTargetId = masked;
+            s_activeCombatTargetIsPrimary = primary;
+            s_activeCombatTargetUntilTickMs = now + 6000;
+        }
 
         private float _healthFraction = 1f;
         private bool _hasHealthFraction;
@@ -417,16 +446,36 @@ namespace Client.Main.Objects
             if (string.IsNullOrWhiteSpace(name))
                 return;
 
-            // S6-style monster display:
-            // 1. Hovered monster shows the classic top-center crimson name banner + 20-segment HP bar.
-            // 2. Overhead shows only a compact 8-segment red HP bar (F8 toggleable, or when damaged) with no giant black name box.
-            float? hp = _hasHealthFraction ? _healthFraction : null;
-            if (IsMouseHover)
+            if (IsTransformedPlayer || IsSummoned)
             {
-                OverheadNameplateRenderer.EnqueueMonsterTopBanner(name, hp, Constants.RENDER_SCALE);
+                if (IsMouseHover && OverheadNameplateRenderer.TryProject(BoundingBoxWorld, NameplateHeightOffset, out var friendlyScreen))
+                {
+                    OverheadNameplateRenderer.EnqueueHoverLabel(friendlyScreen, name, Constants.RENDER_SCALE);
+                }
+                return;
             }
 
-            bool showBar = OverheadNameplateRenderer.ShowMonsterOverheadBars || (_hasHealthFraction && _healthFraction < 0.999f);
+            // Authentic S6 monster HP display (NewUINameWindow.cpp):
+            // 1. Hovered monster (or active combat target on mobile / MU Helper / skill combat) shows the
+            //    top-center crimson name strip + 20-segment red HP bar.
+            // 2. Overhead shows the compact 8-segment red HP bar when F8/Settings toggle is ON, or during combat when damaged/targeted.
+            float? hp = _hasHealthFraction ? _healthFraction : null;
+            ushort maskedSelfId = (ushort)(NetworkId & 0x7FFF);
+            bool isCombatTarget = maskedSelfId != 0 &&
+                                  maskedSelfId == s_activeCombatTargetId &&
+                                  System.Environment.TickCount64 <= s_activeCombatTargetUntilTickMs;
+
+            if (IsMouseHover)
+            {
+                OverheadNameplateRenderer.EnqueueMonsterTopBanner(name, hp, Constants.RENDER_SCALE, priority: 2);
+            }
+            else if (isCombatTarget)
+            {
+                OverheadNameplateRenderer.EnqueueMonsterTopBanner(name, hp, Constants.RENDER_SCALE, priority: 1);
+            }
+
+            bool isDamaged = _hasHealthFraction && _healthFraction < 0.998f;
+            bool showBar = OverheadNameplateRenderer.ShowMonsterOverheadBars || isDamaged || isCombatTarget;
             if (showBar && OverheadNameplateRenderer.TryProject(BoundingBoxWorld, NameplateHeightOffset, out var screen))
             {
                 OverheadNameplateRenderer.EnqueueMonsterOverheadBar(screen, hp ?? 1f, Constants.RENDER_SCALE);
