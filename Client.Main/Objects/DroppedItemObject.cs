@@ -30,7 +30,11 @@ namespace Client.Main.Objects
     {
         // ─────────────────── constants
         private const float TerrainPenetrationClearance = 2f;
-        private const float PickupRange = 300f;
+        private const float PickupRange = 80f;
+        private static DroppedItemObject _activeWalkPickupItem;
+        private Vector2 _walkPickupGoal;
+        private double _walkPickupStartSec;
+        private double _walkPickupExpireSec;
         private const float LabelOffsetZ = 10f;
         private const int LabelPixelGap = 20;
         private const float BoundingPadding = 2f; // Small padding for interaction
@@ -615,6 +619,39 @@ _modelObj = model;
             // SourceMain5.2 moves the drop before calling CreateShiny. Updating the
             // vertical motion first keeps the particle origin on the current frame.
             base.Update(gameTime);
+
+            if (_activeWalkPickupItem == this)
+            {
+                double nowSec = gameTime.TotalGameTime.TotalSeconds;
+                if (_pickedUp ||
+                    Status != GameControlStatus.Ready ||
+                    World is not Controls.WalkableWorldControl w ||
+                    w.Walker == null ||
+                    w.Walker.NetworkId != _mainPlayerId ||
+                    !w.Walker.IsAlive() ||
+                    nowSec > _walkPickupExpireSec ||
+                    (World.Scene is GameScene gs && gs.IsJoystickActive))
+                {
+                    _activeWalkPickupItem = null;
+                }
+                else
+                {
+                    var itemTile = new Vector2(_scope.PositionX, _scope.PositionY);
+                    if (ItemPickupHelper.HasArrivedAtPickupTile(w, w.Walker, itemTile))
+                    {
+                        _activeWalkPickupItem = null;
+                        w.Walker.StopMovement();
+                        ExecutePickup();
+                    }
+                    else if (nowSec - _walkPickupStartSec > 0.35 &&
+                             !w.Walker.IsMoving &&
+                             Vector2.Distance(w.Walker.Location, _walkPickupGoal) > 0.6f)
+                    {
+                        // Player stopped or redirected elsewhere before reaching the item.
+                        _activeWalkPickupItem = null;
+                    }
+                }
+            }
         }
 
         // =====================================================================
@@ -664,17 +701,28 @@ _modelObj = model;
             if (_pickedUp) return;
 
             if (World is not Controls.WalkableWorldControl w || w.Walker == null) return;
-            if (w.Walker.NetworkId != _mainPlayerId) return;
+            if (w.Walker.NetworkId != _mainPlayerId || !w.Walker.IsAlive()) return;
 
-            float d = Vector3.Distance(w.Walker.Position, Position);
-            if (d > PickupRange)
+            var itemTile = new Vector2(_scope.PositionX, _scope.PositionY);
+            if (!ItemPickupHelper.HasArrivedAtPickupTile(w, w.Walker, itemTile))
             {
-                if (World.Scene is GameScene scene)
-                {
-                    scene.ChatLog?.AddMessage("System", "Item is too far away.", MessageType.System);
-                }
+                double nowSec = MuGame.Instance?.GameTime?.TotalGameTime.TotalSeconds ?? (Environment.TickCount64 / 1000.0);
+                _walkPickupGoal = ItemPickupHelper.ResolveWalkGoal(w, w.Walker.Location, itemTile);
+                _walkPickupStartSec = nowSec;
+                _walkPickupExpireSec = nowSec + 8.0;
+                _activeWalkPickupItem = this;
+                w.Walker.MoveTo(_walkPickupGoal, sendToServer: true, usePathfinding: true);
                 return;
             }
+
+            _activeWalkPickupItem = null;
+            ExecutePickup();
+        }
+
+        private void ExecutePickup()
+        {
+            if (_pickedUp)
+                return;
 
             // Stash the item data BEFORE sending the request
             CharacterState charState = MuGame.Network?.GetCharacterState();
@@ -690,7 +738,7 @@ _modelObj = model;
             {
                 charState.StashPickedItem(itemScope.ItemData.ToArray());
             }
-            else if (_scope is MoneyScopeObject moneyScope)
+            else if (_scope is MoneyScopeObject)
             {
                 _log.LogInformation("OnClick: Pick up initiated for Money. Server will update Zen directly.");
             }
@@ -797,6 +845,8 @@ _modelObj = model;
         public void ResetPickupState()
         {
             _pickedUp = false;
+            if (_activeWalkPickupItem == this)
+                _activeWalkPickupItem = null;
         }
 
         private void AttachShineEffect()

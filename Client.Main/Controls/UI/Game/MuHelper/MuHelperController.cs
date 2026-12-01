@@ -612,7 +612,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
 
             var itemPos = new Vector2(best.PositionX, best.PositionY);
-            if (bestDist > 2.5f)
+            var walkable = _scene.World as WalkableWorldControl;
+            float visualDist = Vector2.Distance(ItemPickupHelper.GetVisualTile(hero), itemPos);
+            if (!ItemPickupHelper.HasArrivedAtPickupTile(walkable, hero, itemPos))
             {
                 // Track approach progress so an unreachable dropped item (behind a wall/fence)
                 // never stalls MU Helper forever and blocks combat.
@@ -620,26 +622,26 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 if (switchedTarget)
                 {
                     _pickupChaseRawId = best.RawId;
-                    _pickupChaseBestDist = bestDist;
+                    _pickupChaseBestDist = visualDist;
                     _pickupChaseProgressTime = now;
                 }
-                else if (bestDist < _pickupChaseBestDist - 0.35f)
+                else if (visualDist < _pickupChaseBestDist - 0.35f)
                 {
-                    _pickupChaseBestDist = bestDist;
+                    _pickupChaseBestDist = visualDist;
                     _pickupChaseProgressTime = now;
                 }
-                else if (now - _pickupChaseProgressTime > 2.8)
+                else if (now - _pickupChaseProgressTime > 3.8)
                 {
                     _pickupAttempts[best.RawId] = (3, best.PositionX, best.PositionY, now);
                     _pickupChaseRawId = 0;
                     return false;
                 }
 
-                // Redirect immediately when switching to a new loot target, even if hero was walking elsewhere.
-                if (switchedTarget || !hero.IsMoving)
+                Vector2 walkGoal = ItemPickupHelper.ResolveWalkGoal(walkable, hero.Location, itemPos);
+                StatusSummary = "前往拾取";
+                if ((switchedTarget || !hero.IsMoving) && Vector2.Distance(hero.Location, walkGoal) > 0.1f)
                 {
-                    StatusSummary = "前往拾取";
-                    MoveTowardCapped(hero, itemPos, maxTiles: 5);
+                    MoveTowardCapped(hero, walkGoal, maxTiles: 5);
                 }
                 return true;
             }
@@ -653,16 +655,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 : 0;
             _pickupAttempts[best.RawId] = (prevTries + 1, best.PositionX, best.PositionY, now);
             StatusSummary = best is MoneyScopeObject ? "拾取金币" : "拾取物品";
-            _state.SetPendingPickupRawId(best.RawId);
-            ushort rawId = best.RawId;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await svc.SendPickupItemRequestAsync(rawId, network.TargetVersion);
-                }
-                catch { }
-            });
+            ItemPickupHelper.TrySendPickup(best);
             return true;
         }
 

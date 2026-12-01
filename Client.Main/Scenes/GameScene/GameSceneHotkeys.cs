@@ -1,7 +1,10 @@
+using Client.Main.Controls;
 using Client.Main.Controls.UI;
 using Client.Main.Controls.UI.Game;
 using Client.Main.Controllers;
+using Client.Main.Core.Utilities;
 using Client.Main.Models;
+using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using Client.Main.Controls.UI.Game.PauseMenu;
 using Client.Main.Controls.UI.Game.Inventory;
@@ -76,6 +79,12 @@ namespace Client.Main.Scenes
             RegisterInWorldHotkeys(_inWorld);
         }
 
+        private ushort _pendingPickupRawId;
+        private Vector2 _pendingPickupTile;
+        private Vector2 _pendingPickupGoal;
+        private double _pendingPickupStartSec;
+        private double _pendingPickupExpireSec;
+
         public void HandleGlobal(KeyboardState keyboard, KeyboardState prevKeyboard)
         {
             var context = CreateContext(keyboard, prevKeyboard);
@@ -84,6 +93,7 @@ namespace Client.Main.Scenes
 
         public void HandleInWorld(KeyboardState keyboard, KeyboardState prevKeyboard)
         {
+            UpdatePendingWalkPickup();
             var context = CreateContext(keyboard, prevKeyboard);
             _inWorld.Execute(context);
         }
@@ -448,84 +458,104 @@ namespace Client.Main.Scenes
                 return;
             }
 
-            var nearestItemRawId = scopeManager.FindNearestPickupItemRawId(out bool outOfRange);
-            if (nearestItemRawId.HasValue)
+            var hero = _scene?.Hero;
+            if (hero == null || hero.IsDead)
+                return;
+
+            var walkable = _scene.World as WalkableWorldControl;
+            Vector2 heroVisualTile = ItemPickupHelper.GetVisualTile(hero);
+            ScopeObject nearestObj = null;
+            float bestDistSq = float.MaxValue;
+            bool anyFound = false;
+
+            void ScanList(System.Collections.Generic.IEnumerable<ScopeObject> items)
             {
-                // Get the scope object to access item data
-                ushort maskedId = (ushort)(nearestItemRawId.Value & 0x7FFF);
-                var scopeObject = scopeManager.GetScopeObjectByMaskedId(maskedId);
-
-                // Try to get item name for better feedback
-                string itemName = "item";
-                if (scopeManager.TryGetScopeObjectName(nearestItemRawId.Value, out var name) && !string.IsNullOrWhiteSpace(name))
+                foreach (var obj in items)
                 {
-                    itemName = name;
-                }
+                    if (obj == null || (obj.PositionX == 0 && obj.PositionY == 0))
+                        continue;
 
-                _logger.LogInformation("Space pressed - picking up nearest item with RawId: {RawId}", nearestItemRawId.Value);
-
-                if (scopeObject == null)
-                {
-                    _logger.LogWarning("Scope object for maskedId {MaskedId:X4} disappeared before pickup", maskedId);
-                    return;
-                }
-
-                // Stash pending pickup data before sending request (like DroppedItemObject.OnClick does)
-                characterState.SetPendingPickupRawId(nearestItemRawId.Value);
-
-                if (scopeObject is ItemScopeObject itemScope)
-                {
-                    characterState.StashPickedItem(itemScope.ItemData.ToArray());
-                }
-                else if (scopeObject is MoneyScopeObject)
-                {
-                    _logger.LogDebug("Pickup initiated for Zen");
-                }
-                else
-                {
-                    _logger.LogWarning("Unknown scope object type for pickup: {Type}", scopeObject.ObjectType);
-                    return;
-                }
-
-                var characterService = network.GetCharacterService();
-                if (characterService == null)
-                {
-                    _logger.LogWarning("CharacterService is null, cannot send pickup request");
-                    return;
-                }
-
-                // Send pickup request and handle result
-                _ = Task.Run(async () =>
-                {
-                    try
+                    anyFound = true;
+                    float dx = obj.PositionX - heroVisualTile.X;
+                    float dy = obj.PositionY - heroVisualTile.Y;
+                    float dSq = dx * dx + dy * dy;
+                    if (dSq < bestDistSq)
                     {
-                        bool success = await characterService.SendPickupItemRequestAsync(nearestItemRawId.Value, network.TargetVersion);
-                        if (!success)
-                        {
-                            MuGame.ScheduleOnMainThread(() =>
-                            {
-                                _chatLog?.AddMessage("System", $"Failed to pick up {itemName}: not connected to server.", MessageType.Error);
-                            });
-                        }
+                        bestDistSq = dSq;
+                        nearestObj = obj;
                     }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Error during pickup request for RawId {RawId}", nearestItemRawId.Value);
-                    }
-                });
+                }
             }
-            else
+
+            ScanList(scopeManager.GetScopeItems(ScopeObjectType.Item));
+            ScanList(scopeManager.GetScopeItems(ScopeObjectType.Money));
+
+            if (nearestObj == null)
             {
-                if (outOfRange)
-                {
-                    _logger.LogDebug("Space pressed - nearest item is too far away");
+                _pendingPickupRawId = 0;
+                _chatLog?.AddMessage("System", Localization.Loc.IsChinese ? "附近没有可拾取的物品。" : "No items in pickup range.", MessageType.System);
+                return;
+            }
+
+            if (bestDistSq > 8.5f * 8.5f)
+            {
+                _pendingPickupRawId = 0;
+                if (anyFound)
                     _chatLog?.AddMessage("System", Localization.Loc.IsChinese ? "物品距离太远，请走近后拾取。" : "Item is too far away.", MessageType.System);
-                }
-                else
-                {
-                    _logger.LogDebug("Space pressed - no items in pickup range");
-                    _chatLog?.AddMessage("System", Localization.Loc.IsChinese ? "附近没有可拾取的物品。" : "No items in pickup range.", MessageType.System);
-                }
+                return;
+            }
+
+            var itemTile = new Vector2(nearestObj.PositionX, nearestObj.PositionY);
+            if (!ItemPickupHelper.HasArrivedAtPickupTile(walkable, hero, itemTile))
+            {
+                double nowSec = MuGame.Instance?.GameTime?.TotalGameTime.TotalSeconds ?? (Environment.TickCount64 / 1000.0);
+                _pendingPickupRawId = nearestObj.RawId;
+                _pendingPickupTile = itemTile;
+                _pendingPickupGoal = ItemPickupHelper.ResolveWalkGoal(walkable, hero.Location, itemTile);
+                _pendingPickupStartSec = nowSec;
+                _pendingPickupExpireSec = nowSec + 6.5;
+                hero.MoveTo(_pendingPickupGoal, sendToServer: true, usePathfinding: true);
+                return;
+            }
+
+            _pendingPickupRawId = 0;
+            ItemPickupHelper.TrySendPickup(nearestObj);
+        }
+
+        private void UpdatePendingWalkPickup()
+        {
+            if (_pendingPickupRawId == 0)
+                return;
+
+            var hero = _scene?.Hero;
+            var scopeManager = MuGame.Network?.GetScopeManager();
+            double nowSec = MuGame.Instance?.GameTime?.TotalGameTime.TotalSeconds ?? (Environment.TickCount64 / 1000.0);
+            if (hero == null || hero.IsDead || scopeManager == null || _scene.IsJoystickActive || nowSec > _pendingPickupExpireSec)
+            {
+                _pendingPickupRawId = 0;
+                return;
+            }
+
+            ushort maskedId = (ushort)(_pendingPickupRawId & 0x7FFF);
+            var scopeObj = scopeManager.GetScopeObjectByMaskedId(maskedId);
+            if (scopeObj == null)
+            {
+                _pendingPickupRawId = 0;
+                return;
+            }
+
+            var walkable = _scene.World as WalkableWorldControl;
+            if (ItemPickupHelper.HasArrivedAtPickupTile(walkable, hero, _pendingPickupTile))
+            {
+                _pendingPickupRawId = 0;
+                hero.StopMovement();
+                ItemPickupHelper.TrySendPickup(scopeObj);
+            }
+            else if (nowSec - _pendingPickupStartSec > 0.35 &&
+                     !hero.IsMoving &&
+                     Vector2.Distance(hero.Location, _pendingPickupGoal) > 0.6f)
+            {
+                _pendingPickupRawId = 0;
             }
         }
 

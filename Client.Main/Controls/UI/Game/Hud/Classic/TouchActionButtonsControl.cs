@@ -6,6 +6,7 @@ using Client.Main.Controllers;
 using Client.Main.Controls.UI;
 using Client.Main.Core.Client;
 using Client.Main.Core.Models;
+using Client.Main.Core.Utilities;
 using Client.Main.Objects;
 using Client.Main.Objects.Player;
 using Client.Main.Scenes;
@@ -406,7 +407,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
             }
 
-            ScopeObject nearest = FindNearestGroundDrop(hero.Location, scope, maxDistTiles: 9f, out float bestDistSq, out _);
+            Vector2 heroVisualTile = ItemPickupHelper.GetVisualTile(hero);
+            ScopeObject nearest = FindNearestGroundDrop(heroVisualTile, scope, maxDistTiles: 9f, out _, out _);
             if (nearest == null)
             {
                 _pendingManualPickupRawId = 0;
@@ -414,19 +416,23 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
             }
 
-            // Within immediate server pickup radius: pick up right now!
-            if (bestDistSq <= 3.2f * 3.2f)
+            var walkable = gs.World as WalkableWorldControl;
+            var itemTile = new Vector2(nearest.PositionX, nearest.PositionY);
+
+            // Only pick up immediately when the character has actually stepped onto the item's tile.
+            if (ItemPickupHelper.HasArrivedAtPickupTile(walkable, hero, itemTile))
             {
                 _pendingManualPickupRawId = 0;
-                gs.PickupNearestItem();
+                ItemPickupHelper.TrySendPickup(nearest);
                 return;
             }
 
-            // Slightly further away (3.2 ~ 9 tiles): walk over and auto-pick on arrival.
+            // Walk to the item's tile first, then auto-pick on arrival.
             _pendingManualPickupRawId = nearest.RawId;
-            _pendingManualPickupTile = new Vector2(nearest.PositionX, nearest.PositionY);
-            _pendingManualPickupExpireSec = nowSec + 3.5;
-            hero.MoveTo(_pendingManualPickupTile, sendToServer: true, usePathfinding: true);
+            _pendingManualPickupTile = itemTile;
+            _pendingManualPickupExpireSec = nowSec + 6.5;
+            Vector2 walkGoal = ItemPickupHelper.ResolveWalkGoal(walkable, hero.Location, itemTile);
+            hero.MoveTo(walkGoal, sendToServer: true, usePathfinding: true);
         }
 
         private void UpdatePendingManualPickup(GameScene gs, double nowSec)
@@ -436,7 +442,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             var hero = gs.Hero;
             var scope = MuGame.Network?.GetScopeManager();
-            if (hero == null || hero.IsDead || scope == null || nowSec > _pendingManualPickupExpireSec)
+            if (hero == null || hero.IsDead || scope == null || gs.IsJoystickActive || nowSec > _pendingManualPickupExpireSec)
             {
                 _pendingManualPickupRawId = 0;
                 return;
@@ -444,17 +450,19 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             // Cancel if item already vanished from scope
             ushort maskedId = (ushort)(_pendingManualPickupRawId & 0x7FFF);
-            if (scope.GetScopeObjectByMaskedId(maskedId) == null)
+            var scopeObj = scope.GetScopeObjectByMaskedId(maskedId);
+            if (scopeObj == null)
             {
                 _pendingManualPickupRawId = 0;
                 return;
             }
 
-            if (Vector2.DistanceSquared(hero.Location, _pendingManualPickupTile) <= 3.2f * 3.2f)
+            var walkable = gs.World as WalkableWorldControl;
+            if (ItemPickupHelper.HasArrivedAtPickupTile(walkable, hero, _pendingManualPickupTile))
             {
                 _pendingManualPickupRawId = 0;
                 hero.StopMovement();
-                gs.PickupNearestItem();
+                ItemPickupHelper.TrySendPickup(scopeObj);
             }
         }
 

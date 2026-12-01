@@ -676,7 +676,7 @@ namespace Client.Main.Core.Client
                 }
             }
 
-            const double maxPickupDistanceSq = 5 * 5; // Example: Maximum pickup distance squared (5 units)
+            const double maxPickupDistanceSq = 1.0 * 1.0; // Must stand on the item's tile (<= 1 tile)
             if (nearestObject != null && minDistanceSq <= maxPickupDistanceSq)
             {
                 _logger.LogInformation("Nearest object found: {Object} at distance squared {DistanceSq}", nearestObject, minDistanceSq);
