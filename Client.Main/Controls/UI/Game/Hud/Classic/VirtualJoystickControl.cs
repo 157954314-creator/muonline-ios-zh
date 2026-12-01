@@ -192,6 +192,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
 
             var hero = (Scene as GameScene)?.Hero;
+            if (hero == null || hero.IsDead || !hero.IsAlive())
+            {
+                if (_active)
+                    ReleaseJoystick(null);
+                return;
+            }
             if (ShouldSuppressForOpenUi())
             {
                 if (_active)

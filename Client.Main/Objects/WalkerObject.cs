@@ -317,6 +317,31 @@ namespace Client.Main.Objects
             _animationController?.Reset();
         }
 
+        public virtual void FreezeOnDeath()
+        {
+            CancelPendingPathRequest();
+            _currentPath?.Clear();
+            _currentPath = null;
+            _movementIntent = false;
+            _hasActiveServerWalk = false;
+            _walkDirection = Vector2.Zero;
+            _serverGlideRemaining = 0f;
+            unchecked { _moveRequestVersion++; }
+            Interlocked.Exchange(ref _pendingServerWalkEchoes, 0);
+
+            Vector2 stopTile = new(
+                (int)(Position.X / Constants.TERRAIN_SCALE),
+                (int)(Position.Y / Constants.TERRAIN_SCALE));
+            if (World != null && !World.IsWalkable(stopTile) && World.IsWalkable(_location))
+                stopTile = _location;
+
+            _location = stopTile;
+            _serverWalkEndTile = stopTile;
+            _targetPositionDirty = true;
+            MoveTargetPosition = TargetPosition;
+            _targetAngle = Angle;
+        }
+
         /// <summary>
         /// Immediately stops any ongoing movement for this walker.
         /// Clears the current path and locks the movement target to the
@@ -833,6 +858,9 @@ namespace Client.Main.Objects
         /// </summary>
         public void ResyncPosition(Vector2 tile)
         {
+            if (!this.IsAlive())
+                return;
+
             CancelPendingPathRequest();
             _currentPath?.Clear();
             _movementIntent = false;
@@ -896,8 +924,12 @@ namespace Client.Main.Objects
             uint requestVersion = 0,
             byte[] preparedDirections = null)
         {
-            if (MuGame.Instance.ActiveScene?.World != expectedWorld || Status == GameControlStatus.Disposed)
+            if (MuGame.Instance.ActiveScene?.World != expectedWorld || Status == GameControlStatus.Disposed || !this.IsAlive())
+            {
+                _currentPath?.Clear();
+                _movementIntent = false;
                 return;
+            }
 
             if (requestVersion != 0 && requestVersion != _moveRequestVersion)
             {
@@ -1132,6 +1164,18 @@ namespace Client.Main.Objects
         private void UpdateMoveTargetPosition(GameTime time)
         {
             Vector3 targetPosition = TargetPosition;
+
+            if (!this.IsAlive())
+            {
+                _currentPath?.Clear();
+                _walkDirection = Vector2.Zero;
+                _serverGlideRemaining = 0f;
+                _movementIntent = false;
+                _hasActiveServerWalk = false;
+                MoveTargetPosition = targetPosition;
+                UpdateCameraPosition(MoveTargetPosition);
+                return;
+            }
 
             if (MoveTargetPosition == Vector3.Zero)
             {

@@ -307,6 +307,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _characterState.UpdateDirection(direction); // Update direction based on packet data or default
                 _characterState.UpdateLevelAndExperience(level, currentExp, nextExp, levelUpPoints);
                 _characterState.UpdateStats(str, agi, vit, ene, cmd);
+                _characterState.ClearDeadOnRespawn();
                 _characterState.UpdateMaximumHealthShield(maxHp, maxSd);
                 _characterState.UpdateMaximumManaAbility(maxMana, maxAbility);
                 _characterState.UpdateCurrentHealthShield(initialHp, initialSd);
@@ -417,6 +418,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _characterState.UpdatePosition(x, y);
                 _characterState.UpdateMap(mapId);
                 _characterState.UpdateDirection(direction);
+                _characterState.ClearDeadOnRespawn();
                 _characterState.UpdateCurrentHealthShield(currentHp, currentShield);
                 _characterState.UpdateCurrentManaAbility(currentMana, currentAbility);
                 _characterState.Experience = experience;

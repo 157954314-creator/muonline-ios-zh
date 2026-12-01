@@ -641,6 +641,7 @@ namespace Client.Main.Core.Client
             SummonHealthPercent = null;
             ServerKeyConfiguration = null;
             _hasServerAuthoritativeSpeeds = false;
+            _isDeadAwaitingRespawn = false;
             _logger.LogDebug("Transient session state reset after disconnect.");
         }
 
@@ -1534,8 +1535,27 @@ namespace Client.Main.Core.Client
             _logger.LogInformation("CORE CharacterState updated for {Name}. HP/MP/Stats/Zen will be updated by subsequent packets.", name);
         }
 
+        private bool _isDeadAwaitingRespawn;
+        public bool IsDeadAwaitingRespawn => _isDeadAwaitingRespawn;
+
+        public void MarkDead()
+        {
+            _isDeadAwaitingRespawn = true;
+            UpdateCurrentHealthShield(0, 0);
+        }
+
+        public void ClearDeadOnRespawn()
+        {
+            _isDeadAwaitingRespawn = false;
+        }
+
         public void UpdateCurrentHealthShield(uint currentHealth, uint currentShield)
         {
+            if (_isDeadAwaitingRespawn)
+            {
+                currentHealth = 0;
+                currentShield = 0;
+            }
             CurrentHealth = currentHealth;
             CurrentShield = currentShield;
             RaiseHealth();

@@ -1939,21 +1939,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     if (newHp == 0 && currentHpBeforeHit > 0)
                     {
                         _logger.LogWarning("💀 Local player (ID: {Id:X4}) died!", maskedId);
+                        _characterState.MarkDead();
                         MuGame.ScheduleOnMainThread(() =>
                         {
                             if (MuGame.Instance.ActiveScene?.World is WalkableWorldControl walkableWorld &&
                                 walkableWorld.Walker != null)
                             {
                                 var localPlayer = walkableWorld.Walker;
-
-                                if (localPlayer is PlayerObject playerObj)
-                                {
-                                    playerObj.IsResting = false;
-                                    playerObj.IsSitting = false;
-                                    playerObj.RestPlaceTarget = null;
-                                    playerObj.SitPlaceTarget = null;
-                                }
-
+                                localPlayer.FreezeOnDeath();
                                 localPlayer.PlayAction((ushort)PlayerAction.PlayerDie1);
                                 _logger.LogDebug("Triggered PlayerDie1 animation for local player.");
                             }
@@ -2575,7 +2568,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 if (killed == _characterState.Id)
                 {
                     _logger.LogWarning("💀 You died! Killed by {Killer}", killerName);
-                    _characterState.UpdateCurrentHealthShield(0, 0);
+                    _characterState.MarkDead();
 
                     // CRITICAL: Don't remove local player from scope - let respawn handle it
                     // _scopeManager.RemoveObjectFromScope(killed); // REMOVED THIS LINE
@@ -2613,11 +2606,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         if (killed == _characterState.Id && walker is PlayerObject localPlayer)
                         {
                             PlayPlayerDeathSound(localPlayer, world);
-                            // Reset all animation states
-                            localPlayer.IsResting = false;
-                            localPlayer.IsSitting = false;
-                            localPlayer.RestPlaceTarget = null;
-                            localPlayer.SitPlaceTarget = null;
+                            localPlayer.FreezeOnDeath();
 
                             // Play death animation but DON'T remove from world
                             localPlayer.PlayAction((ushort)PlayerAction.PlayerDie1);
@@ -2629,10 +2618,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         if (walker is PlayerObject remotePlayer && !remotePlayer.IsMainWalker)
                         {
                             PlayPlayerDeathSound(remotePlayer, world);
-                            remotePlayer.IsResting = false;
-                            remotePlayer.IsSitting = false;
-                            remotePlayer.RestPlaceTarget = null;
-                            remotePlayer.SitPlaceTarget = null;
+                            remotePlayer.FreezeOnDeath();
 
                             remotePlayer.PlayAction((ushort)PlayerAction.PlayerDie1);
                             _logger.LogDebug("💀 Remote player {Name} ({Id:X4}) death animation started",

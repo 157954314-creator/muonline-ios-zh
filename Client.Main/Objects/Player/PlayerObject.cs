@@ -3473,6 +3473,13 @@ namespace Client.Main.Objects.Player
             }
         }
 
+        public override void FreezeOnDeath()
+        {
+            base.FreezeOnDeath();
+            ClearPendingNpcInteraction();
+            ResetRestSitStates();
+        }
+
         public new void Reset()
         {
             // Call base reset first

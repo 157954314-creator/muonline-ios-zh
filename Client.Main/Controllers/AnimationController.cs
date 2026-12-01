@@ -207,8 +207,14 @@ namespace Client.Main.Controllers
             ClearTimer();
 
             if (_owner.Status == GameControlStatus.Disposed) return;
-            if (GetAnimationType((ushort)_owner.CurrentAction) == AnimationType.Death
-                && !_owner.IsAlive()) return;
+            if (GetAnimationType((ushort)_owner.CurrentAction) == AnimationType.Death)
+            {
+                if (_owner is not PlayerObject { IsMainWalker: true })
+                    return;
+                var state = MuGame.Network?.GetCharacterState();
+                if (state == null || state.IsDeadAwaitingRespawn || state.CurrentHealth == 0)
+                    return;
+            }
 
             ushort idle;
             if (_returnActionOverride.HasValue)
@@ -432,9 +438,25 @@ namespace Client.Main.Controllers
 
     internal static class WalkerExt
     {
-        public static bool IsAlive(this WalkerObject w) =>
-            w is not PlayerObject pl || !(pl.IsMainWalker &&
-                MuGame.Network?.GetCharacterState()?.CurrentHealth == 0);
+        public static bool IsAlive(this WalkerObject w)
+        {
+            if (w == null)
+                return false;
+            if (w is MonsterObject m && m.IsDead)
+                return false;
+            if (w is PlayerObject pl)
+            {
+                if (pl.IsDead)
+                    return false;
+                if (pl.IsMainWalker)
+                {
+                    var state = MuGame.Network?.GetCharacterState();
+                    if (state != null && (state.IsDeadAwaitingRespawn || state.CurrentHealth == 0))
+                        return false;
+                }
+            }
+            return true;
+        }
 
         public static ushort GetIdleAction(this PlayerObject p)
         {
