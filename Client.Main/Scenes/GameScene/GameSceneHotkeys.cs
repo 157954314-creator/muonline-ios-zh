@@ -548,7 +548,6 @@ namespace Client.Main.Scenes
             if (ItemPickupHelper.HasArrivedAtPickupTile(walkable, hero, _pendingPickupTile))
             {
                 _pendingPickupRawId = 0;
-                hero.StopMovement();
                 ItemPickupHelper.TrySendPickup(scopeObj);
             }
             else if (nowSec - _pendingPickupStartSec > 0.35 &&

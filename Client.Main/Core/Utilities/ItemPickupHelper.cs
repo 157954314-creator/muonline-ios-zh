@@ -18,7 +18,7 @@ namespace Client.Main.Core.Utilities
         /// Visual 3D body radius (in tiles) from the item's tile center required to pick up on a walkable tile.
         /// Ensures the character visibly steps onto the item's position before looting.
         /// </summary>
-        public const float DirectPickupVisualRadiusTiles = 0.72f;
+        public const float DirectPickupVisualRadiusTiles = 0.55f;
 
         /// <summary>
         /// Fallback radius when the item landed on an unwalkable/blocked tile and the character

@@ -2450,14 +2450,10 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                     if (self != null && self.NetworkId == maskedId)
                     {
-                        // Mirror SourceMain behavior: while local movement is in progress,
-                        // ignore delayed walk echoes from server to avoid "one-click-behind" movement.
-                        if (self.MovementIntent || self.IsMoving)
+                        if (self.ConsumeServerWalkEchoAndCheckLatest())
                         {
-                            return;
+                            self.ReconcileLatestServerWalkEcho(new Vector2(x, y), source);
                         }
-
-                        self.MoveFromServerWalk(new Vector2(x, y), source);
                         return;
                     }
                 }

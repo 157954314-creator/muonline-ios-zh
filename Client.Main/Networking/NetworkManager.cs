@@ -130,6 +130,14 @@ namespace Client.Main.Networking
 
             _serverDirectionMap = settings.DirectionMap?.ToDictionary(kv => Convert.ToByte(kv.Key), kv => kv.Value)
                                   ?? new Dictionary<byte, byte>();
+            if (_serverDirectionMap.Count < 8)
+            {
+                for (byte d = 0; d < 8; d++)
+                {
+                    if (!_serverDirectionMap.ContainsKey(d))
+                        _serverDirectionMap[d] = (byte)(7 - d);
+                }
+            }
         }
 
         // Public Methods

@@ -461,7 +461,6 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (ItemPickupHelper.HasArrivedAtPickupTile(walkable, hero, _pendingManualPickupTile))
             {
                 _pendingManualPickupRawId = 0;
-                hero.StopMovement();
                 ItemPickupHelper.TrySendPickup(scopeObj);
             }
         }

@@ -76,6 +76,10 @@ namespace Client.Main.Objects
         private bool _serverControlledAnimation = false;
         private bool _hasActiveServerWalk;
         private Vector2 _serverWalkEndTile;
+        private Vector2 _lastWalkStartTile;
+        private Vector2 _firstWalkStepTile;
+        private Vector2 _lastStepFromTile;
+        private int _pendingServerWalkEchoes;
         private Vector2 _lastStopSyncTile;
         private long _lastStopSyncTickMs;
         private const byte DebuffPoison = 55;
@@ -326,18 +330,21 @@ namespace Client.Main.Objects
             _currentPath?.Clear();
             _currentPath = null;
             _movementIntent = false;
-            _serverGlideRemaining = 0f;
             unchecked { _moveRequestVersion++; }
 
-            // Freeze the object at its current rendered position
-            MoveTargetPosition = Position;
             _walkDirection = Vector2.Zero;
 
-            // Update the logical tile position without invoking OnLocationChanged
-            _location = new Vector2(
+            Vector2 stopTile = new(
                 (int)(Position.X / Constants.TERRAIN_SCALE),
                 (int)(Position.Y / Constants.TERRAIN_SCALE));
+            if (World != null && !World.IsWalkable(stopTile) && World.IsWalkable(_location))
+                stopTile = _location;
+
+            // Update the logical tile position without invoking OnLocationChanged, and let
+            // MoveTargetPosition settle onto the center of stopTile instead of freezing off-grid.
+            _location = stopTile;
             _targetPositionDirty = true;
+            _serverGlideRemaining = 0.08f;
 
             // Inform server if we interrupted an in-progress server walk before its final tile
             // so OpenMU stops its server-side Walker instead of drifting up to 15 tiles away.
@@ -378,6 +385,66 @@ namespace Client.Main.Objects
             return IsMoving || MovementIntent || _lastWalkDispatchTickMs >= _lastStopSyncTickMs;
         }
 
+        internal bool ConsumeServerWalkEchoAndCheckLatest()
+        {
+            int remaining = Interlocked.Decrement(ref _pendingServerWalkEchoes);
+            if (remaining < 0)
+            {
+                Interlocked.Exchange(ref _pendingServerWalkEchoes, 0);
+                remaining = 0;
+            }
+            return remaining == 0;
+        }
+
+        internal void ReconcileLatestServerWalkEcho(Vector2 serverTarget, Vector2? serverSource)
+        {
+            var authTarget = new Vector2((int)serverTarget.X, (int)serverTarget.Y);
+            if ((int)_serverWalkEndTile.X == (int)authTarget.X &&
+                (int)_serverWalkEndTile.Y == (int)authTarget.Y)
+            {
+                if (!IsMoving && !MovementIntent && Vector2.Distance(_location, authTarget) >= 1.0f)
+                {
+                    MoveFromServerWalk(authTarget, serverSource);
+                }
+                return;
+            }
+
+            // Server truncated or overrode our walk target (e.g. server WalkMap blocked a later step).
+            _serverWalkEndTile = authTarget;
+            if (_currentPath != null && _currentPath.Count > 0)
+            {
+                if ((int)_location.X == (int)authTarget.X && (int)_location.Y == (int)authTarget.Y)
+                {
+                    _currentPath.Clear();
+                    return;
+                }
+
+                var steps = _currentPath.ToArray();
+                int idx = -1;
+                for (int i = 0; i < steps.Length; i++)
+                {
+                    if ((int)steps[i].X == (int)authTarget.X && (int)steps[i].Y == (int)authTarget.Y)
+                    {
+                        idx = i;
+                        break;
+                    }
+                }
+
+                if (idx >= 0)
+                {
+                    _currentPath.Clear();
+                    for (int i = 0; i <= idx; i++)
+                        _currentPath.Enqueue(steps[i]);
+                    return;
+                }
+            }
+
+            if (Vector2.Distance(_location, authTarget) >= 1.0f)
+            {
+                ResyncPosition(authTarget);
+            }
+        }
+
         protected void SyncInterruptedServerWalkToServer(Vector2 stopTile)
         {
             if (!IsMainWalker || !_hasActiveServerWalk)
@@ -390,30 +457,90 @@ namespace Client.Main.Objects
             if (sx == (int)_serverWalkEndTile.X && sy == (int)_serverWalkEndTile.Y)
                 return;
 
-            _lastStopSyncTile = new Vector2(sx, sy);
+            var targetStop = new Vector2(sx, sy);
+            _lastStopSyncTile = targetStop;
             _lastStopSyncTickMs = Environment.TickCount64;
-            _ = SendStopSyncToServerSafelyAsync((byte)sx, (byte)sy);
+
+            // Vanilla OpenMU deactivates CharacterMoveHandlerPlugIn (0x15 InstantMoveRequest) by default,
+            // and ignores 0-step 0xD4 packets. Sending a 1-step 0xD4 WalkRequest from an adjacent walkable
+            // tile onto stopTile invokes PlayerMovement.WalkToAsync -> _walker.StopAsync() and immediately
+            // places the server player on stopTile at 0ms.
+            if (TryResolveStopStepOrigin(targetStop, out Vector2 fromTile))
+            {
+                byte[] stopDirections = BuildServerDirections(new List<Vector2>(1) { targetStop }, fromTile);
+                if (stopDirections.Length == 1)
+                {
+                    _serverWalkEndTile = targetStop;
+                    _lastWalkDispatchTickMs = Environment.TickCount64;
+                    Interlocked.Increment(ref _pendingServerWalkEchoes);
+                    _ = SendWalkDirectionsToServerSafelyAsync(stopDirections, fromTile);
+                }
+            }
         }
 
-        private static async Task SendStopSyncToServerSafelyAsync(byte x, byte y)
+        private bool TryResolveStopStepOrigin(Vector2 stopTile, out Vector2 fromTile)
         {
-            await _movementSendLock.WaitAsync().ConfigureAwait(false);
-            try
+            static bool IsAdjacent(Vector2 a, Vector2 b)
             {
-                var network = MuGame.Network;
-                if (network == null)
-                    return;
+                int dx = Math.Abs((int)a.X - (int)b.X);
+                int dy = Math.Abs((int)a.Y - (int)b.Y);
+                return (dx != 0 || dy != 0) && dx <= 1 && dy <= 1;
+            }
 
-                await network.SendInstantMoveRequestAsync(x, y).ConfigureAwait(false);
-            }
-            catch (Exception ex)
+            bool IsValidOrigin(Vector2 candidate) =>
+                candidate.X >= 0 && candidate.Y >= 0 &&
+                candidate.X < Constants.TERRAIN_SIZE && candidate.Y < Constants.TERRAIN_SIZE &&
+                IsAdjacent(candidate, stopTile) &&
+                (World == null || World.IsWalkable(candidate));
+
+            if (IsValidOrigin(_lastStepFromTile))
             {
-                Debug.WriteLine($"[WalkerObject] Failed to send stop sync: {ex}");
+                fromTile = new Vector2((int)_lastStepFromTile.X, (int)_lastStepFromTile.Y);
+                return true;
             }
-            finally
+
+            if (IsValidOrigin(_lastWalkStartTile))
             {
-                _movementSendLock.Release();
+                fromTile = new Vector2((int)_lastWalkStartTile.X, (int)_lastWalkStartTile.Y);
+                return true;
             }
+
+            if (IsValidOrigin(_firstWalkStepTile))
+            {
+                fromTile = new Vector2((int)_firstWalkStepTile.X, (int)_firstWalkStepTile.Y);
+                return true;
+            }
+
+            Vector2 best = Vector2.Zero;
+            float bestDistSq = float.MaxValue;
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dy == 0)
+                        continue;
+
+                    var candidate = new Vector2(stopTile.X + dx, stopTile.Y + dy);
+                    if (!IsValidOrigin(candidate))
+                        continue;
+
+                    float dSq = Vector2.DistanceSquared(candidate, _serverWalkEndTile);
+                    if (dSq < bestDistSq)
+                    {
+                        bestDistSq = dSq;
+                        best = candidate;
+                    }
+                }
+            }
+
+            if (bestDistSq < float.MaxValue)
+            {
+                fromTile = best;
+                return true;
+            }
+
+            fromTile = Vector2.Zero;
+            return false;
         }
 
         public void OnDirectionChanged()
@@ -714,6 +841,8 @@ namespace Client.Main.Objects
             unchecked { _moveRequestVersion++; }
 
             Vector2 newTile = new((int)tile.X, (int)tile.Y);
+            _serverWalkEndTile = newTile;
+            Interlocked.Exchange(ref _pendingServerWalkEchoes, 0);
             float tileDist = Vector2.Distance(_location, newTile);
 
             if (MoveTargetPosition != Vector3.Zero)
@@ -800,8 +929,11 @@ namespace Client.Main.Objects
                 {
                     stepLimit = Math.Min(path.Count, preparedDirections.Length);
                     _hasActiveServerWalk = true;
+                    _lastWalkStartTile = start;
+                    _firstWalkStepTile = path[0];
                     _serverWalkEndTile = path[stepLimit - 1];
                     _lastWalkDispatchTickMs = Environment.TickCount64;
+                    Interlocked.Increment(ref _pendingServerWalkEchoes);
                     long sendScheduleStarted = Stopwatch.GetTimestamp();
                     _ = SendWalkDirectionsToServerSafelyAsync(preparedDirections, start);
                     LastPathSendScheduleMs = Stopwatch.GetElapsedTime(sendScheduleStarted).TotalMilliseconds;
@@ -896,7 +1028,7 @@ namespace Client.Main.Objects
                 result[written++] = directionMap != null &&
                     directionMap.TryGetValue(clientDirection, out byte serverDirection)
                         ? serverDirection
-                        : clientDirection;
+                        : (byte)(7 - clientDirection);
                 current = step;
             }
 
@@ -937,6 +1069,8 @@ namespace Client.Main.Objects
         protected virtual void OnLocationChanged(Vector2 oldLocation, Vector2 newLocation)
         {
             if (oldLocation == newLocation) return;
+            if (oldLocation != Vector2.Zero)
+                _lastStepFromTile = new Vector2((int)oldLocation.X, (int)oldLocation.Y);
             _location = new Vector2((int)newLocation.X, (int)newLocation.Y);
             _targetPositionDirty = true;
 

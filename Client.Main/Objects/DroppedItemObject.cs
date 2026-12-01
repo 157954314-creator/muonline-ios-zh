@@ -640,7 +640,6 @@ _modelObj = model;
                     if (ItemPickupHelper.HasArrivedAtPickupTile(w, w.Walker, itemTile))
                     {
                         _activeWalkPickupItem = null;
-                        w.Walker.StopMovement();
                         ExecutePickup();
                     }
                     else if (nowSec - _walkPickupStartSec > 0.35 &&

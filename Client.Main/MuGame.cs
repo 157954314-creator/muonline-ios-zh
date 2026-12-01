@@ -606,6 +606,20 @@ namespace Client.Main
 
             // --- Load Settings ---
             AppSettings = AppConfiguration.GetSection("MuOnlineSettings").Get<MuOnlineSettings>();
+            if (AppSettings != null)
+            {
+                // Trim/AOT-safe explicit parse for Dictionary<byte, byte> DirectionMap
+                // (TypeDescriptor ByteConverter is trimmed on Android Release AOT builds).
+                AppSettings.DirectionMap ??= new Dictionary<byte, byte>();
+                foreach (var child in AppConfiguration.GetSection("MuOnlineSettings:DirectionMap").GetChildren())
+                {
+                    if (byte.TryParse(child.Key, out byte clientDir) &&
+                        byte.TryParse(child.Value, out byte serverDir))
+                    {
+                        AppSettings.DirectionMap[clientDir] = serverDir;
+                    }
+                }
+            }
             if (AppSettings == null || !ValidateSettings(AppSettings, bootLogger)) // Add validation
             {
                 bootLogger.LogCritical("❌ Invalid application settings found in appsettings.json. Shutting down.");
