@@ -192,6 +192,28 @@ namespace Client.Main.Scenes
                     $"MapChange.{worldType.Name}.InitializeWorld",
                     MainThreadDispatcher.WorkPriority.Critical);
 
+                // On mobile devices (Android/iOS), holding two full 3D worlds in RAM + GPU memory
+                // simultaneously during map changes (especially entering Devias with snow meshes)
+                // can trigger the OS Low Memory Killer. Since the loading screen now covers the
+                // viewport, release the previous world before initializing the destination world.
+                if (previousWorld != null && (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()))
+                {
+                    previousWorld.Objects.Remove(_scene.Hero);
+                    _scene.Hero.World = null;
+                    _scene.SetWorldInternal(null);
+                    _scene.Controls.Remove(previousWorld);
+                    try
+                    {
+                        previousWorld.Dispose();
+                    }
+                    catch (Exception disposeEx)
+                    {
+                        _logger?.LogWarning(disposeEx, "GameScene.ChangeMap: Error disposing previous world early on mobile.");
+                    }
+                    previousWorld = null;
+                    GC.Collect(1, GCCollectionMode.Optimized, blocking: false);
+                }
+
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: Initializing hidden world...", worldType.Name);
                 await nextWorld.Initialize();
 

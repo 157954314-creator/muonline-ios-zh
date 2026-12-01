@@ -397,6 +397,8 @@ namespace Client.Main.Controls
 
         private Texture2D _groundHeightTexture;
         private bool _groundHeightTextureValid;
+        private bool _groundHeightTextureUnsupported;
+        private bool _snowSubRectUploadUnsupported;
         private float[] _groundHeights;
         private float[] _surfaceHeights;
         private float[] _snowWindowHeights;
@@ -414,26 +416,37 @@ namespace Client.Main.Controls
         /// </summary>
         internal Texture2D GetGroundHeightTexture()
         {
-            if (_physics == null || GraphicsDevice == null)
+            if (_physics == null || GraphicsDevice == null || _groundHeightTextureUnsupported)
                 return null;
 
             const int size = Constants.TERRAIN_SIZE;
             if (!_groundHeightTextureValid || _groundHeightTexture is not { IsDisposed: false })
             {
-                _groundHeights ??= new float[size * size];
-                for (int y = 0; y < size; y++)
+                try
                 {
-                    for (int x = 0; x < size; x++)
-                        _groundHeights[y * size + x] = _physics.GetRenderedNodeHeight(x, y);
-                }
+                    _groundHeights ??= new float[size * size];
+                    for (int y = 0; y < size; y++)
+                    {
+                        for (int x = 0; x < size; x++)
+                            _groundHeights[y * size + x] = _physics.GetRenderedNodeHeight(x, y);
+                    }
 
-                // Terrain only; the snow surface goes into _surfaceHeights (and the texture) on top of it.
-                _surfaceHeights ??= new float[size * size];
-                Array.Copy(_groundHeights, _surfaceHeights, _groundHeights.Length);
-                _groundHeightTexture ??= new Texture2D(GraphicsDevice, size, size, false, SurfaceFormat.Single);
-                _groundHeightTexture.SetData(_surfaceHeights);
-                _groundHeightTextureValid = true;
-                _snowHeightsVersion = -1;
+                    // Terrain only; the snow surface goes into _surfaceHeights (and the texture) on top of it.
+                    _surfaceHeights ??= new float[size * size];
+                    Array.Copy(_groundHeights, _surfaceHeights, _groundHeights.Length);
+                    _groundHeightTexture ??= new Texture2D(GraphicsDevice, size, size, false, SurfaceFormat.Single);
+                    _groundHeightTexture.SetData(_surfaceHeights);
+                    _groundHeightTextureValid = true;
+                    _snowHeightsVersion = -1;
+                }
+                catch
+                {
+                    _groundHeightTexture?.Dispose();
+                    _groundHeightTexture = null;
+                    _groundHeightTextureValid = false;
+                    _groundHeightTextureUnsupported = true;
+                    return null;
+                }
             }
 
             if (_renderer?.Snow is { } snow && snow.SurfaceVersion != _snowHeightsVersion &&
@@ -468,8 +481,27 @@ namespace Client.Main.Controls
                 }
             }
 
-            _groundHeightTexture.SetData(0, new Rectangle(x0, y0, SnowHeightWindow, SnowHeightWindow),
-                _snowWindowHeights, 0, _snowWindowHeights.Length);
+            if (!_snowSubRectUploadUnsupported && _groundHeightTexture is { IsDisposed: false })
+            {
+                try
+                {
+                    _groundHeightTexture.SetData(0, new Rectangle(x0, y0, SnowHeightWindow, SnowHeightWindow),
+                        _snowWindowHeights, 0, _snowWindowHeights.Length);
+                }
+                catch
+                {
+                    // Some OpenGL ES drivers reject partial sub-rect uploads on R32F textures; fall back to full upload or CPU-only patch heights.
+                    _snowSubRectUploadUnsupported = true;
+                    try
+                    {
+                        _groundHeightTexture.SetData(_surfaceHeights);
+                    }
+                    catch
+                    {
+                        // CPU _surfaceHeights is already updated for OpenGL GroundPatch uniform shadows.
+                    }
+                }
+            }
             _snowHeightsVersion = snow.SurfaceVersion;
             _snowHeightsFrame = MuGame.FrameIndex;
         }

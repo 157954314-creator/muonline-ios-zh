@@ -25,7 +25,9 @@ namespace Client.Main.Controls.Terrain
         private const float Step = DeviasSnowField.Spacing;
         // 3x3 Sobel over one cell: sum of weights (4) * distance between taps (2 cells).
         private const float NormalScale = 1f / (8f * Step);
-        private const int MaxResidentPatches = 96;
+        private static readonly bool IsMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+        private static readonly int MaxResidentPatches = IsMobile ? 36 : 96;
+        private static readonly int MaterialTextureSize = IsMobile ? 512 : 1024;
         private const int MaxNewPatchesPerFrame = 2;
         private const double MaxPatchBuildMilliseconds = 2.0;
         // A footprint stamped this frame must show up at once, so freshly stamped
@@ -636,8 +638,8 @@ namespace Client.Main.Controls.Terrain
             }
 
             // Integer octave periods make the whole material seamless over 1024 world
-            // units. One texel per world unit retains the original 4-unit grain detail.
-            const int size = 1024;
+            // units. Mobile uses 512x512 (75% less RAM/VRAM) with identical seamless tiling.
+            int size = MaterialTextureSize;
             var pixels = new Color[size * size];
             for (int y = 0; y < size; y++)
                 for (int x = 0; x < size; x++)
@@ -652,7 +654,9 @@ namespace Client.Main.Controls.Terrain
                     pixels[x + y * size] = new Color(new Vector4(slopeX / 1.25f + 0.5f,
                         slopeY / 1.25f + 0.5f, powder.X, albedo * 5f + 0.5f));
                 }
-            var levels = new Color[11][];
+            int mipLevels = 1;
+            for (int w = size; w > 1; w /= 2) mipLevels++;
+            var levels = new Color[mipLevels][];
             levels[0] = pixels;
             for (int level = 1, width = size; level < levels.Length; level++, width /= 2)
             {
@@ -676,7 +680,7 @@ namespace Client.Main.Controls.Terrain
         private Texture2D GetMaterialTexture()
         {
             if (_materialTextureReady) return _materialTexture;
-            if (!_materialLevels.IsCompleted)
+            if (_materialLevels == null || !_materialLevels.IsCompleted)
             {
                 // Preparing the CPU texture must never stall the first render frame.
                 if (_materialTexture == null)
@@ -686,15 +690,28 @@ namespace Client.Main.Controls.Terrain
                 }
                 return _materialTexture;
             }
-            var levels = _materialLevels.GetAwaiter().GetResult();
-            var texture = new Texture2D(_device, 1024, 1024, true, SurfaceFormat.Color);
-            for (int level = 0; level < levels.Length; level++)
-                texture.SetData(level, null, levels[level], 0, levels[level].Length);
-            _materialTexture?.Dispose();
-            _materialTexture = texture;
+            try
+            {
+                var levels = _materialLevels.GetAwaiter().GetResult();
+                int size = MaterialTextureSize;
+                var texture = new Texture2D(_device, size, size, true, SurfaceFormat.Color);
+                for (int level = 0; level < levels.Length; level++)
+                    texture.SetData(level, null, levels[level], 0, levels[level].Length);
+                _materialTexture?.Dispose();
+                _materialTexture = texture;
+            }
+            catch
+            {
+                // Keep the 1x1 neutral fallback texture if GPU upload fails on a constrained mobile driver.
+                if (_materialTexture == null)
+                {
+                    _materialTexture = new Texture2D(_device, 1, 1, false, SurfaceFormat.Color);
+                    _materialTexture.SetData(new[] { new Color(128, 128, 128, 128) });
+                }
+            }
             _materialTextureReady = true;
             _materialLevels = null;
-            return texture;
+            return _materialTexture;
         }
 
         public void Draw(Effect effect, bool shadow = false, bool opaqueOnly = false)

@@ -415,10 +415,8 @@ namespace Client.Main.Objects
             EffectTechnique staticTechnique = bindings?.GetTechnique("ProjectedShadow");
             EffectTechnique skinnedTechnique = bindings?.GetTechnique("ProjectedShadow_Skinned");
             var terrain = s_projectedShadowDraws[0].Owner.World?.Terrain;
-            Texture2D groundHeights = terrain?.GetGroundHeightTexture();
             var camera = Camera.Instance;
-            // DirectX/Vulkan read the height texture; OpenGL gets a node window per draw (GroundPatch).
-            if (staticTechnique == null || groundHeights == null || camera == null)
+            if (staticTechnique == null || terrain == null || camera == null)
             {
                 if (!keepQueued)
                     s_projectedShadowDraws.Clear();
@@ -431,6 +429,10 @@ namespace Client.Main.Objects
             EffectTechnique previousTechnique = effect.CurrentTechnique;
             try
             {
+                // DirectX/Vulkan read the height texture; OpenGL gets a node window per draw (GroundPatch).
+                Texture2D groundHeights = terrain.GetGroundHeightTexture();
+                if (groundHeights == null)
+                    return;
                 float constBias = 1f / (1 << 24);
                 bool isScreenPass = !maskViewProjection.HasValue;
                 bool useStencilForOpaque = false;

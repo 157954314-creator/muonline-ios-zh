@@ -3455,6 +3455,7 @@ namespace Client.Main.Controls
                 if (walker == null ||
                     walker.Hidden ||
                     walker.Status != GameControlStatus.Ready ||
+                    (this is WalkableWorldControl walkable && ReferenceEquals(walker, walkable.Walker)) ||
                     _visibleObjectIndices.ContainsKey(walker))
                 {
                     continue;
@@ -3467,9 +3468,16 @@ namespace Client.Main.Controls
                 if (!needsOffscreenTick)
                     continue;
 
-                walker.SetLowQuality(true);
-                walker.SetAnimationUpdateStride(6);
-                walker.Update(time);
+                try
+                {
+                    walker.SetLowQuality(true);
+                    walker.SetAnimationUpdateStride(6);
+                    walker.Update(time);
+                }
+                catch
+                {
+                    // Guard off-screen walker catch-up so partially loaded models during map transitions cannot crash the frame.
+                }
             }
         }
 

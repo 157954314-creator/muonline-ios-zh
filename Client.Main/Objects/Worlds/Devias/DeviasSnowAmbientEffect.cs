@@ -557,30 +557,40 @@ namespace Client.Main.Objects.Worlds.Devias
 
         private static Texture2D CreateMaskedTexture(Texture2D source)
         {
-            if (source == null)
+            if (source == null || source.IsDisposed)
                 return GraphicsManager.Instance.Pixel;
 
-            int width = source.Width;
-            int height = source.Height;
-            var device = GraphicsManager.Instance.GraphicsDevice;
-
-            var pixels = new Color[width * height];
-            source.GetData(pixels);
-
-            for (int i = 0; i < pixels.Length; i++)
+            try
             {
-                var c = pixels[i];
-                float luminance = (c.R + c.G + c.B) / 3f;
+                int width = source.Width;
+                int height = source.Height;
+                var device = GraphicsManager.Instance.GraphicsDevice;
+                if (device == null || width <= 0 || height <= 0)
+                    return source;
 
-                // Use luminance as alpha - dark pixels (black background) will have alpha=0 and be discarded by AlphaTest
-                // Bright pixels (white snowflakes) will have alpha=255 and be drawn
-                byte intensity = (byte)MathHelper.Clamp(luminance, 0f, 255f);
-                pixels[i] = new Color((byte)255, (byte)255, (byte)255, intensity); // White color with alpha from luminance
+                var pixels = new Color[width * height];
+                source.GetData(pixels);
+
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    var c = pixels[i];
+                    float luminance = (c.R + c.G + c.B) / 3f;
+
+                    // Use luminance as alpha - dark pixels (black background) will have alpha=0 and be discarded by AlphaTest
+                    // Bright pixels (white snowflakes) will have alpha=255 and be drawn
+                    byte intensity = (byte)MathHelper.Clamp(luminance, 0f, 255f);
+                    pixels[i] = new Color((byte)255, (byte)255, (byte)255, intensity); // White color with alpha from luminance
+                }
+
+                var masked = new Texture2D(device, width, height, false, SurfaceFormat.Color);
+                masked.SetData(pixels);
+                return masked;
             }
-
-            var masked = new Texture2D(device, width, height, false, SurfaceFormat.Color);
-            masked.SetData(pixels);
-            return masked;
+            catch
+            {
+                // Some Android OpenGL ES drivers fail FBO readback on Texture2D.GetData; fall back safely.
+                return source;
+            }
         }
 
         private static float RandomRange(float min, float max)
