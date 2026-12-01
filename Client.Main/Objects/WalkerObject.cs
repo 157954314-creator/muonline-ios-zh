@@ -254,6 +254,28 @@ namespace Client.Main.Objects
             return Math.Clamp(frames * fraction / fps * 1000d, 0d, 900d);
         }
 
+        /// <summary>
+        /// Milliseconds from the start of <paramref name="action"/> until <paramref name="targetFrame"/>
+        /// (or <paramref name="maxSeconds"/> fallback) is reached, matching <see cref="Objects.Effects.Joints.SourceSkillEffectBase"/>.
+        /// </summary>
+        public double GetActionFrameDelayMs(int action, float targetFrame, float maxSeconds)
+        {
+            double maxMs = maxSeconds > 0f ? maxSeconds * 1000d : 900d;
+            var actions = Model?.Actions;
+            if (actions == null || action < 0 || action >= actions.Length || actions[action] is not { } act)
+                return Math.Clamp(maxMs, 0d, 900d);
+
+            int totalFrames = Math.Max(act.LockPositions ? act.NumAnimationKeys - 1 : act.NumAnimationKeys, 1);
+            float maxFrame = Math.Max(totalFrames - 1, 1);
+            float effectiveFrame = targetFrame < 1000f
+                ? MathF.Min(targetFrame, maxFrame * 0.85f)
+                : maxFrame;
+            float mul = act.PlaySpeed == 0 ? 1f : act.PlaySpeed;
+            float fps = Math.Max(0.1f, AnimationSpeed * mul);
+            double frameMs = targetFrame < 1000f ? effectiveFrame / fps * 1000d : maxMs;
+            return Math.Clamp(Math.Min(frameMs, maxMs), 0d, 900d);
+        }
+
         internal void NotifyOneShotAnimationCompleted()
         {
             _animationController.NotifyAnimationCompleted();
@@ -498,8 +520,12 @@ namespace Client.Main.Objects
                 var kind = _animationController.GetAnimationType(actionIndex);
                 if (kind is AnimationType.Attack or AnimationType.Skill or AnimationType.Emote or AnimationType.Appear)
                 {
-                    _animTime = 0.0;
+                    ResetAnimationPlaybackToStart(resetTime: true);
                 }
+            }
+            else
+            {
+                ResetAnimationPlaybackToStart(resetTime: false);
             }
 
             _serverControlledAnimation = fromServer;

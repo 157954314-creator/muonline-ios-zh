@@ -24,8 +24,10 @@ namespace Client.Main.Objects.Effects.Joints
         private readonly float _triggerFrame;
         private readonly float _triggerTimeoutSeconds;
         private readonly double? _createdAtSeconds;
+        private readonly int _castAction;
         private float _waitSeconds;
         private bool _started;
+        private bool _sawCastAction;
         private bool _disposed;
         private bool _releaseImmediately;
         private EffectLights? _lights;
@@ -35,6 +37,7 @@ namespace Client.Main.Objects.Effects.Joints
             Caster = caster ?? throw new ArgumentNullException(nameof(caster));
             _triggerFrame = triggerFrame;
             _triggerTimeoutSeconds = triggerTimeoutSeconds;
+            _castAction = caster.CurrentAction;
             _createdAtSeconds = MuGame.Instance?.GameTime?.TotalGameTime.TotalSeconds;
             Batch = new SourceQuadBatch(maxQuads);
 
@@ -48,6 +51,8 @@ namespace Client.Main.Objects.Effects.Joints
 
         protected WalkerObject Caster { get; }
         protected SourceQuadBatch Batch { get; }
+        internal float TriggerFrame => _triggerFrame;
+        internal float TriggerTimeoutSeconds => _triggerTimeoutSeconds;
 
         /// <summary>Dynamic light slots owned by this effect (created on first use, released on dispose).</summary>
         protected EffectLights Lights => _lights ??= new EffectLights(this, 6);
@@ -111,8 +116,21 @@ namespace Client.Main.Objects.Effects.Joints
                 _waitSeconds = _createdAtSeconds.HasValue
                     ? (float)Math.Max(0d, gameTime.TotalGameTime.TotalSeconds - _createdAtSeconds.Value)
                     : _waitSeconds + (float)gameTime.ElapsedGameTime.TotalSeconds;
-                if (!_releaseImmediately && _triggerFrame > 0f && CasterFrame < _triggerFrame && _waitSeconds < _triggerTimeoutSeconds)
+
+                if (Caster.CurrentAction == _castAction)
+                    _sawCastAction = true;
+
+                bool castActionEnded = _sawCastAction && Caster.CurrentAction != _castAction;
+                float effectiveTriggerFrame = GetEffectiveTriggerFrame();
+
+                if (!_releaseImmediately &&
+                    !castActionEnded &&
+                    effectiveTriggerFrame > 0f &&
+                    CasterFrame < effectiveTriggerFrame &&
+                    _waitSeconds < _triggerTimeoutSeconds)
+                {
                     return;
+                }
 
                 _started = true;
                 Position = Caster.WorldPosition.Translation;
@@ -123,6 +141,20 @@ namespace Client.Main.Objects.Effects.Joints
 
             if (!HasActiveContent())
                 RemoveSelf();
+        }
+
+        private float GetEffectiveTriggerFrame()
+        {
+            if (_triggerFrame <= 0f || _triggerFrame >= 1000f)
+                return _triggerFrame;
+
+            var actions = Caster.Model?.Actions;
+            if (actions == null || _castAction < 0 || _castAction >= actions.Length || actions[_castAction] is not { } act)
+                return _triggerFrame;
+
+            int totalFrames = Math.Max(act.LockPositions ? act.NumAnimationKeys - 1 : act.NumAnimationKeys, 1);
+            float maxFrame = Math.Max(totalFrames - 1, 1);
+            return MathF.Min(_triggerFrame, maxFrame * 0.85f);
         }
 
         public override void DrawAfter(GameTime gameTime)

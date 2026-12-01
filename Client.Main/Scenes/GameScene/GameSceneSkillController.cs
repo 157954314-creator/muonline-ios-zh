@@ -1190,6 +1190,13 @@ namespace Client.Main.Scenes
                 ? (int)hero.GetArrowSkillAnimation(skillId)
                 : hero.GetPacketSkillAnimation(skillId);
             animationId = hero.ApplySlashSwordCount(skillId, animationId);
+            if (animationId <= 0)
+            {
+                animationId = (int)hero.CurrentAction;
+                if (animationId <= 0)
+                    animationId = (int)hero.GetSkillAction(skillId, isInSafeZone: false);
+            }
+
             if (animationId > 0)
             {
                 hero.BeginLocalCast(skillId, animationId);
@@ -1204,7 +1211,8 @@ namespace Client.Main.Scenes
 
         /// <summary>
         /// MoveCharacter releases the hero's skill from its own Skill / AttackTime state set at request time, so the
-        /// visual starts with the local cast; the server echo then skips it (PlayerObject.ConsumeLocalSkillVisual).
+        /// visual starts with the local cast and releases at AttackStage's trigger keyframe; the server echo then skips
+        /// it (PlayerObject.ConsumeLocalSkillVisual).
         /// </summary>
         private void SpawnLocalSkillVisual(ushort skillId, PlayerObject hero, ushort targetId, Vector3 targetPosition)
         {
@@ -1225,7 +1233,15 @@ namespace Client.Main.Scenes
                 return;
 
             hero.NoteLocalSkillVisual(skillId);
-            Objects.Effects.Skills.SkillVisualEffectRegistry.ReleaseAndPrimeImmediately(effect);
+
+            if (effect is Objects.Effects.Joints.SourceSkillEffectBase sourceEffect && sourceEffect.TriggerFrame > 0f)
+            {
+                double exactWindupMs = hero.GetActionFrameDelayMs(
+                    (int)hero.CurrentAction,
+                    sourceEffect.TriggerFrame,
+                    sourceEffect.TriggerTimeoutSeconds);
+                Core.Client.CombatImpactSync.ApplyLocalCastWindup(exactWindupMs);
+            }
         }
 
         private static uint GetEffectiveSkillRange(ushort skillId)

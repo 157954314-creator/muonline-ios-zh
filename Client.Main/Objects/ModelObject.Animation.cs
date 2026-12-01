@@ -196,6 +196,7 @@ namespace Client.Main.Objects
                     _priorActionIndex = currentActionIndex;
                 }
                 CurrentFrame = 0;
+                _animationFramePos = 0.0;
                 return;
             }
 
@@ -206,6 +207,8 @@ namespace Client.Main.Objects
                 _blendElapsed = 0f;
                 _isBlending = true;
                 _animTime = 0.0;
+                _animationFramePos = 0.0;
+                CurrentFrame = 0;
 
                 // _blendFromBones is pre-allocated in LoadContent - no need to allocate here
             }
@@ -722,8 +725,16 @@ namespace Client.Main.Objects
         private double _animationFramePos;
 
         /// <summary>Fractional animation frame of <see cref="CurrentAction"/> after the last animation step
-        /// (C++ o-&gt;AnimationFrame).</summary>
-        internal double AnimationFramePosition => _animationFramePos;
+        /// (C++ o-&gt;AnimationFrame). Returns 0 immediately when a new action was just queued.</summary>
+        internal double AnimationFramePosition => _priorActionIndex == CurrentAction ? _animationFramePos : 0.0;
+
+        protected void ResetAnimationPlaybackToStart(bool resetTime)
+        {
+            if (resetTime)
+                _animTime = 0.0;
+            _animationFramePos = 0.0;
+            CurrentFrame = 0;
+        }
 
         /// <summary>
         /// Model-space matrix of one bone at a fractional frame of an action, evaluating only the bone's

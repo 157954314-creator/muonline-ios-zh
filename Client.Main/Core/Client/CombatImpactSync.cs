@@ -37,10 +37,11 @@ namespace Client.Main.Core.Client
         }
 
         /// <summary>Upper bound for delaying server hit/death visuals behind local animations.</summary>
-        private const double MaxVisualDelayMs = 720d;
+        private const double MaxVisualDelayMs = 950d;
 
         private static bool _castWindupPending;
         private static ushort _pendingWindupTargetId;
+        private static double _appliedCastWindupMs;
         private static readonly Dictionary<ushort, TargetImpactEntry> _targetImpacts = new(32);
         private static readonly List<PendingVisualEvent> _pendingEvents = new(64);
         private static readonly List<ushort> _staleTargetIds = new(16);
@@ -94,6 +95,7 @@ namespace Client.Main.Core.Client
         {
             _lastLocalDispatchMs = nowMs;
             _castWindupPending = false;
+            _appliedCastWindupMs = 0d;
             if (targetId == 0)
                 return;
 
@@ -113,7 +115,7 @@ namespace Client.Main.Core.Client
         }
 
         /// <summary>
-        /// Shifts the impact time of the skill cast recorded just before by the caster's own
+        /// Shifts (or refines) the impact time of the skill cast recorded just before by the caster's own
         /// animation wind-up (frames until the strike/spell is released).
         /// </summary>
         public static void ApplyLocalCastWindup(double windupMs)
@@ -121,16 +123,19 @@ namespace Client.Main.Core.Client
             if (!_castWindupPending)
                 return;
 
-            _castWindupPending = false;
-            if (windupMs <= 0d)
+            double clamped = Math.Max(0d, windupMs);
+            double delta = clamped - _appliedCastWindupMs;
+            if (Math.Abs(delta) < 0.001d)
                 return;
+
+            _appliedCastWindupMs = clamped;
 
             if (_pendingWindupTargetId != 0 && _targetImpacts.TryGetValue(_pendingWindupTargetId, out var entry))
             {
                 _targetImpacts[_pendingWindupTargetId] = new TargetImpactEntry
                 {
-                    ImpactAtMs = entry.ImpactAtMs + windupMs,
-                    ExpiresAtMs = entry.ExpiresAtMs + windupMs,
+                    ImpactAtMs = entry.ImpactAtMs + delta,
+                    ExpiresAtMs = entry.ExpiresAtMs + delta,
                     SkillId = entry.SkillId,
                     IsRanged = entry.IsRanged
                 };
@@ -144,7 +149,7 @@ namespace Client.Main.Core.Client
                     CastAtMs = _lastAreaCast.CastAtMs,
                     SkillId = _lastAreaCast.SkillId,
                     IsRanged = _lastAreaCast.IsRanged,
-                    WindupMs = windupMs
+                    WindupMs = clamped
                 };
             }
         }
@@ -167,6 +172,7 @@ namespace Client.Main.Core.Client
             bool ranged = IsRangedProjectileSkill(skillId);
             _castWindupPending = true;
             _pendingWindupTargetId = targetId;
+            _appliedCastWindupMs = 0d;
 
             if (targetId != 0)
             {

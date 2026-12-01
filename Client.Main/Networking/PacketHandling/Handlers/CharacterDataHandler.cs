@@ -1413,7 +1413,16 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                 ? (int)activeScene.Hero.GetArrowSkillAnimation(skillId)
                                 : activeScene.Hero.GetPacketSkillAnimation(skillId);
                         if (!localCast)
+                        {
                             animationId = activeScene.Hero.ApplySlashSwordCount(skillId, animationId);
+                            if (animationId <= 0 && !isDragonLowerHit && activeScene.World is WalkableWorldControl heroWorld)
+                            {
+                                bool inSafeZone = heroWorld.Terrain
+                                    .RequestTerrainFlag((int)activeScene.Hero.Location.X, (int)activeScene.Hero.Location.Y)
+                                    .HasFlag(Client.Data.ATT.TWFlags.SafeZone);
+                                animationId = (int)activeScene.Hero.GetSkillAction(skillId, inSafeZone);
+                            }
+                        }
                         string soundPath = isDragonLowerHit
                             ? null
                             : Client.Data.BMD.SkillDefinitions.GetSkillSound(skillId);
@@ -1479,10 +1488,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                 World = world
                             };
 
-                            if (Objects.Effects.Skills.SkillVisualEffectRegistry.SpawnInWorld(skillId, effectContext, world, out var spawnedSkillEffect))
-                            {
-                                Objects.Effects.Skills.SkillVisualEffectRegistry.ReleaseAndPrimeImmediately(spawnedSkillEffect);
-                            }
+                            Objects.Effects.Skills.SkillVisualEffectRegistry.SpawnInWorld(skillId, effectContext, world, out _);
                         }
                     }
                     else
@@ -1562,7 +1568,16 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                 ? (int)activeScene.Hero.GetArrowSkillAnimation(skillId)
                                 : activeScene.Hero.GetPacketSkillAnimation(skillId);
                         if (!localCast)
+                        {
                             animationId = activeScene.Hero.ApplySlashSwordCount(skillId, animationId);
+                            if (animationId <= 0 && activeScene.World is WalkableWorldControl heroWorld)
+                            {
+                                bool inSafeZone = heroWorld.Terrain
+                                    .RequestTerrainFlag((int)activeScene.Hero.Location.X, (int)activeScene.Hero.Location.Y)
+                                    .HasFlag(Client.Data.ATT.TWFlags.SafeZone);
+                                animationId = (int)activeScene.Hero.GetSkillAction(skillId, inSafeZone);
+                            }
+                        }
                         string soundPath = Client.Data.BMD.SkillDefinitions.GetSkillSound(skillId);
 
                         // Play skill sound if available
@@ -1611,10 +1626,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                 World = world
                             };
 
-                            if (Objects.Effects.Skills.SkillVisualEffectRegistry.SpawnInWorld(skillId, effectContext, world, out var spawnedSkillEffect))
-                            {
-                                Objects.Effects.Skills.SkillVisualEffectRegistry.ReleaseAndPrimeImmediately(spawnedSkillEffect);
-                            }
+                            Objects.Effects.Skills.SkillVisualEffectRegistry.SpawnInWorld(skillId, effectContext, world, out _);
                         }
                     }
                     else
