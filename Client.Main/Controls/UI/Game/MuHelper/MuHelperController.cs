@@ -233,7 +233,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return;
             }
 
-            // 4. Max-seconds-away leash back to origin
+            // 4. Auto Pickup — runs BEFORE return-to-origin leash so fresh Zen/loot at the hero's feet
+            // is always collected immediately after a kill rather than abandoned on leash timeout.
+            if (Config.AutoPickupEnabled && TryAutoPickup(now, hero))
+                return;
+
+            // 5. Max-seconds-away leash back to origin
             if (Config.ReturnToOrigin && Config.MaxSecondsAway > 0)
             {
                 float distFromOrigin = Vector2.Distance(hero.Location, OriginTile);
@@ -256,10 +261,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     _awayFromOriginSince = 0;
                 }
             }
-
-            // 5. Auto Pickup
-            if (Config.AutoPickupEnabled && TryAutoPickup(now, hero))
-                return;
 
             // 6. Auto Hunt nearest monster in range
             var target = FindNearestMonster(now, hero);
@@ -537,7 +538,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private bool TryAutoPickup(double now, Objects.Player.PlayerObject hero)
         {
-            if (now - _lastPickupTime < 0.45)
+            if (now - _lastPickupTime < 0.28)
                 return false;
 
             var scopeManager = MuGame.Network?.GetScopeManager();
@@ -547,21 +548,22 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return false;
 
             // Prune attempt counters for drops that left scope (picked up or despawned),
-            // because OpenMU reuses dropped item/Zen RawIds from a small circular ID pool.
+            // keyed by masked Id (0x7FFF) so fresh-drop high bit (0x8000) never mismatches.
             _livePickupIds.Clear();
             ScopeObject? best = null;
             float bestDist = float.MaxValue;
 
             foreach (var obj in scopeManager.GetScopeItems(ScopeObjectType.Item).Concat(scopeManager.GetScopeItems(ScopeObjectType.Money)))
             {
-                _livePickupIds.Add(obj.RawId);
+                ushort maskedId = (ushort)(obj.Id & 0x7FFF);
+                _livePickupIds.Add(maskedId);
 
-                if (_pickupAttempts.TryGetValue(obj.RawId, out var rec))
+                if (_pickupAttempts.TryGetValue(maskedId, out var rec))
                 {
-                    if (rec.X != obj.PositionX || rec.Y != obj.PositionY || (now - rec.LastTime) > 12.0)
+                    if (rec.X != obj.PositionX || rec.Y != obj.PositionY || (now - rec.LastTime) > 4.5)
                     {
                         // Reused ID at a new tile or cooldown expired — allow pickup again.
-                        _pickupAttempts.Remove(obj.RawId);
+                        _pickupAttempts.Remove(maskedId);
                     }
                     else if (rec.Tries >= 3)
                     {
@@ -575,9 +577,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 var pos = new Vector2(obj.PositionX, obj.PositionY);
                 float distFromHero = Vector2.Distance(pos, hero.Location);
 
-                // Always allow looting items/Zen right at the hero's feet (<= 2.8 tiles) even if
+                // Always allow looting items/Zen near the hero (<= 3.6 tiles) even if
                 // a monster died past PickupRange from OriginTile.
-                if (distFromHero > 2.8f)
+                if (distFromHero > 3.6f)
                 {
                     float distFromAnchor = Vector2.Distance(pos, Config.ReturnToOrigin ? OriginTile : hero.Location);
                     if (distFromAnchor > Config.PickupRange)
@@ -611,6 +613,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return false;
             }
 
+            ushort bestMaskedId = (ushort)(best.Id & 0x7FFF);
             var itemPos = new Vector2(best.PositionX, best.PositionY);
             var walkable = _scene.World as WalkableWorldControl;
             float visualDist = Vector2.Distance(ItemPickupHelper.GetVisualTile(hero), itemPos);
@@ -618,10 +621,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             {
                 // Track approach progress so an unreachable dropped item (behind a wall/fence)
                 // never stalls MU Helper forever and blocks combat.
-                bool switchedTarget = _pickupChaseRawId != best.RawId;
+                bool switchedTarget = _pickupChaseRawId != bestMaskedId;
                 if (switchedTarget)
                 {
-                    _pickupChaseRawId = best.RawId;
+                    _pickupChaseRawId = bestMaskedId;
                     _pickupChaseBestDist = visualDist;
                     _pickupChaseProgressTime = now;
                 }
@@ -632,7 +635,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 }
                 else if (now - _pickupChaseProgressTime > 3.8)
                 {
-                    _pickupAttempts[best.RawId] = (3, best.PositionX, best.PositionY, now);
+                    if (Vector2.Distance(hero.Location, itemPos) <= 3.2f)
+                    {
+                        _lastPickupTime = now;
+                        ItemPickupHelper.TrySendPickup(best);
+                    }
+                    _pickupAttempts[bestMaskedId] = (3, best.PositionX, best.PositionY, now);
                     _pickupChaseRawId = 0;
                     return false;
                 }
@@ -649,11 +657,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _pickupChaseRawId = 0;
 
             _lastPickupTime = now;
-            int prevTries = _pickupAttempts.TryGetValue(best.RawId, out var prevRec) &&
+            int prevTries = _pickupAttempts.TryGetValue(bestMaskedId, out var prevRec) &&
                             prevRec.X == best.PositionX && prevRec.Y == best.PositionY
                 ? prevRec.Tries
                 : 0;
-            _pickupAttempts[best.RawId] = (prevTries + 1, best.PositionX, best.PositionY, now);
+            _pickupAttempts[bestMaskedId] = (prevTries + 1, best.PositionX, best.PositionY, now);
             StatusSummary = best is MoneyScopeObject ? "拾取金币" : "拾取物品";
             ItemPickupHelper.TrySendPickup(best);
             return true;

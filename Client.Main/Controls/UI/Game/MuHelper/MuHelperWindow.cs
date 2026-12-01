@@ -817,11 +817,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     cfg.AutoPickupEnabled = true;
                     cfg.PickupAll = false;
                     break;
-                case HitPickupJewels: cfg.PickupJewels = !cfg.PickupJewels; cfg.PickupAll = false; break;
-                case HitPickupAncient: cfg.PickupAncient = !cfg.PickupAncient; cfg.PickupAll = false; break;
-                case HitPickupZen: cfg.PickupZen = !cfg.PickupZen; cfg.PickupAll = false; break;
-                case HitPickupExcellent: cfg.PickupExcellent = !cfg.PickupExcellent; cfg.PickupAll = false; break;
-                case HitPickupExtra: cfg.PickupExtraEnabled = !cfg.PickupExtraEnabled; cfg.PickupAll = false; break;
+                case HitPickupJewels: cfg.PickupJewels = !cfg.PickupJewels; cfg.PickupAll = false; if (cfg.PickupJewels) cfg.AutoPickupEnabled = true; break;
+                case HitPickupAncient: cfg.PickupAncient = !cfg.PickupAncient; cfg.PickupAll = false; if (cfg.PickupAncient) cfg.AutoPickupEnabled = true; break;
+                case HitPickupZen: cfg.PickupZen = !cfg.PickupZen; cfg.PickupAll = false; if (cfg.PickupZen) cfg.AutoPickupEnabled = true; break;
+                case HitPickupExcellent: cfg.PickupExcellent = !cfg.PickupExcellent; cfg.PickupAll = false; if (cfg.PickupExcellent) cfg.AutoPickupEnabled = true; break;
+                case HitPickupExtra: cfg.PickupExtraEnabled = !cfg.PickupExtraEnabled; cfg.PickupAll = false; if (cfg.PickupExtraEnabled) cfg.AutoPickupEnabled = true; break;
                 case HitExtraInputField: _extraItemField.Focus(); return;
                 case HitAddExtraItem: AddExtraItemFromField(); return;
                 case HitDeleteExtraItem:

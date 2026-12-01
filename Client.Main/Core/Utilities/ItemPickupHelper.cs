@@ -15,16 +15,16 @@ namespace Client.Main.Core.Utilities
     internal static class ItemPickupHelper
     {
         /// <summary>
-        /// Visual 3D body radius (in tiles) from the item's tile center required to pick up on a walkable tile.
-        /// Ensures the character visibly steps onto the item's position before looting.
+        /// Visual 3D body radius (in tiles) from the item's tile center within which the character
+        /// can loot directly without micro-stepping onto the exact tile center (OpenMU server allows dist &lt;= 3).
         /// </summary>
-        public const float DirectPickupVisualRadiusTiles = 0.55f;
+        public const float DirectPickupVisualRadiusTiles = 2.25f;
 
         /// <summary>
         /// Fallback radius when the item landed on an unwalkable/blocked tile and the character
-        /// finished walking onto the nearest walkable neighbor tile (diagonal neighbor = ~1.414 tiles).
+        /// finished walking onto the nearest walkable neighbor tile.
         /// </summary>
-        public const float BlockedTilePickupVisualRadiusTiles = 1.65f;
+        public const float BlockedTilePickupVisualRadiusTiles = 2.65f;
 
         public static Vector2 GetVisualTile(WalkerObject walker)
         {
@@ -40,19 +40,17 @@ namespace Client.Main.Core.Utilities
                 return false;
 
             float visualDist = Vector2.Distance(GetVisualTile(walker), itemTile);
+            float logicalDist = Vector2.Distance(walker.Location, itemTile);
             bool itemWalkable = world?.IsWalkable(itemTile) ?? true;
             if (itemWalkable)
             {
-                if (visualDist <= DirectPickupVisualRadiusTiles)
+                if (visualDist <= DirectPickupVisualRadiusTiles && logicalDist <= 2.65f)
                     return true;
 
-                // Safety: if walker already came to rest on itemTile, allow minor sub-tile offset.
-                return !walker.IsMoving &&
-                       Vector2.Distance(walker.Location, itemTile) <= 0.5f &&
-                       visualDist <= 0.95f;
+                return !walker.IsMoving && logicalDist <= 2.5f && visualDist <= 2.65f;
             }
 
-            return !walker.IsMoving && visualDist <= BlockedTilePickupVisualRadiusTiles;
+            return !walker.IsMoving && visualDist <= BlockedTilePickupVisualRadiusTiles && logicalDist <= 2.85f;
         }
 
         public static Vector2 ResolveWalkGoal(WalkableWorldControl? world, Vector2 fromTile, Vector2 itemTile)

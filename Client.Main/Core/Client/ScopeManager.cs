@@ -300,11 +300,13 @@ namespace Client.Main.Core.Client
             if (ShouldIgnoreRemoteUpdateDuringTransition())
                 return;
 
-            if (_objectsInScope.TryGetValue(maskedId, out var existing) && existing is ItemScopeObject existingItem)
+            if (_objectsInScope.TryGetValue(maskedId, out var existing) &&
+                existing is ItemScopeObject existingItem &&
+                existingItem.ItemData.Span.SequenceEqual(itemData))
             {
+                existingItem.RawId = rawId;
                 existingItem.PositionX = x;
                 existingItem.PositionY = y;
-                // Item data itself usually doesn't change while on the ground, so no update needed for ItemData/Description
                 StampCurrentWorld(existingItem);
             }
             else
@@ -335,9 +337,7 @@ namespace Client.Main.Core.Client
 
             if (_objectsInScope.TryGetValue(maskedId, out var existing) && existing is MoneyScopeObject existingMoney)
             {
-                existingMoney.PositionX = x;
-                existingMoney.PositionY = y;
-                existingMoney.Amount = amount;
+                existingMoney.Reset(maskedId, rawId, x, y, amount);
                 StampCurrentWorld(existingMoney);
             }
             else
