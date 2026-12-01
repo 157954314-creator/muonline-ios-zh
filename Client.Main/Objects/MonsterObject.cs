@@ -237,6 +237,13 @@ namespace Client.Main.Objects
             // If idle and sound not yet played
             else
             {
+                if (!IsDead && !MovementIntent && !IsOneShotPlaying &&
+                    (CurrentAction == (int)MonsterActionType.Walk ||
+                     CurrentAction == (int)MonsterActionType.Run))
+                {
+                    PlayAction((byte)MonsterActionType.Stop1);
+                }
+
                 if (!IsOneShotPlaying &&
                     CurrentAction == (int)MonsterActionType.Stop1 &&
                     _lastActionForIdleSound != CurrentAction)
