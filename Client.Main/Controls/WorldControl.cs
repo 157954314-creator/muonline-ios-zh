@@ -186,8 +186,12 @@ namespace Client.Main.Controls
         private readonly List<DroppedItemObject> _droppedItems = [];
         private readonly DroppedItemRenderSelector _droppedItemSelector = new();
         private readonly Queue<WorldObject> _objectsToInitialize = [];
+        private readonly List<WorldObject> _mapPlacementsToInitialize = [];
         private readonly HashSet<WorldObject> _queuedForInitialization = [];
+        private readonly HashSet<Client.Data.BMD.BMD> _warmedMapPlacementBmds = new(ReferenceEqualityComparer.Instance);
         private readonly ConcurrentDictionary<WorldObject, bool> _initializationHiddenStates = new();
+        private Vector2 _lastMapPlacementSortFocus = new(float.NaN, float.NaN);
+        private bool _suppressAutoQueueMapPlacements;
         private readonly List<WorldObject> _visibleObjects = [];
         private readonly Dictionary<WorldObject, RenderFaultState> _renderFaults = [];
         private long _renderFailureSequence;
@@ -353,7 +357,12 @@ namespace Client.Main.Controls
         private readonly Stopwatch _cullingStopwatch = new();
         private const int MaxObjectInitializationsPerFrame = 8;
         private const int MaxConcurrentObjectInitializations = 4;
+        private const int MaxMapPlacementInitializationsPerFrame = 20;
+        private const int MaxConcurrentMapPlacementInitializations = 8;
+        private const float ImmediateMapObjectLoadRadius = 4400f;
+        private const float MapPlacementResortMoveThresholdSq = 1600f * 1600f;
         private int _activeObjectInitializations;
+        private int _activeMapPlacementInitializations;
         private const float CameraCullMoveThreshold = 32f;
         // cos(2.5 deg): the camera's culling frustum is 3 deg wider on every side, so turning by less than that
         // cannot bring an unculled object on screen.
@@ -467,17 +476,20 @@ namespace Client.Main.Controls
 
         private void Object_PositionChanged(object sender, EventArgs e)
         {
-            if (sender is WorldObject obj)
+            if (MuGame.IsMainThread)
             {
-                // Position can change several times while a modular actor updates its root,
-                // equipment and helper transforms. Defer spatial-bucket maintenance so each
-                // root is re-registered at most once before the next culling/query phase.
-                _positionDirtyObjects.Add(obj);
-                _spatialDirtyObjects.Add(obj);
-            }
-            else
-            {
-                _dirtyVisibleObjects = true;
+                if (sender is WorldObject obj)
+                {
+                    // Position can change several times while a modular actor updates its root,
+                    // equipment and helper transforms. Defer spatial-bucket maintenance so each
+                    // root is re-registered at most once before the next culling/query phase.
+                    _positionDirtyObjects.Add(obj);
+                    _spatialDirtyObjects.Add(obj);
+                }
+                else
+                {
+                    _dirtyVisibleObjects = true;
+                }
             }
 
             MarkWorldGeometryChanged();
@@ -516,14 +528,17 @@ namespace Client.Main.Controls
 
         private void Object_StatusChanged(object sender, EventArgs e)
         {
-            if (sender is not WorldObject obj)
+            if (sender is not WorldObject obj || obj.Status == GameControlStatus.Initializing)
                 return;
 
             if (!MuGame.IsMainThread)
             {
+                var priority = obj.IsMapPlacementObject
+                    ? MainThreadDispatcher.WorkPriority.Low
+                    : MainThreadDispatcher.WorkPriority.High;
                 MuGame.ScheduleOnMainThread(
                     () => Object_StatusChanged(obj, EventArgs.Empty),
-                    MainThreadDispatcher.WorkPriority.High,
+                    priority,
                     "WorldControl.Object_StatusChanged");
                 return;
             }
@@ -604,16 +619,57 @@ namespace Client.Main.Controls
             else if (cameraFileLoaded)
                 Camera.Instance.ApplyState(cameraState);
 
-            // Load terrain OBJ
+            // Load terrain OBJ: load visible/near-arrival placements synchronously for zero pop-in,
+            // and stream off-screen placements radially in the background after entering the map.
             var objPath = Path.Combine(dataPath, worldFolder, $"EncTerrain{WorldIndex}.obj");
             if (File.Exists(objPath))
             {
                 var reader = new OBJReader();
                 OBJ obj = await reader.Load(objPath);
-                foreach (var mapObj in obj.Objects)
+                bool hasStreamingFocus = TryGetInitialStreamingFocus(out Vector2 focusPos);
+                float immediateRadiusSq = ImmediateMapObjectLoadRadius * ImmediateMapObjectLoadRadius;
+                List<(float DistSq, WorldObject Obj)> deferredPlacements = hasStreamingFocus
+                    ? new List<(float DistSq, WorldObject Obj)>(obj.Objects.Length)
+                    : null;
+
+                _suppressAutoQueueMapPlacements = true;
+                try
                 {
-                    var instance = WorldObjectFactory.CreateMapTileObject(this, mapObj);
-                    if (instance != null) tasks.Add(instance.Load());
+                    foreach (var mapObj in obj.Objects)
+                    {
+                        var instance = WorldObjectFactory.CreateMapTileObject(this, mapObj);
+                        if (instance == null)
+                            continue;
+
+                        if (hasStreamingFocus)
+                        {
+                            Vector2 pos2D = new(mapObj.Position.X, mapObj.Position.Y);
+                            float distSq = Vector2.DistanceSquared(pos2D, focusPos);
+                            if (distSq > immediateRadiusSq)
+                            {
+                                deferredPlacements.Add((distSq, instance));
+                                continue;
+                            }
+                        }
+
+                        tasks.Add(instance.Load());
+                    }
+                }
+                finally
+                {
+                    _suppressAutoQueueMapPlacements = false;
+                }
+
+                if (deferredPlacements is { Count: > 0 })
+                {
+                    // Descending order puts the closest off-screen objects at the tail so popping
+                    // from Count - 1 is O(1) and streams expanding rings outward from the hero.
+                    deferredPlacements.Sort(static (a, b) => b.DistSq.CompareTo(a.DistSq));
+                    _lastMapPlacementSortFocus = focusPos;
+                    for (int i = 0; i < deferredPlacements.Count; i++)
+                    {
+                        EnqueueMapPlacementInitialization(deferredPlacements[i].Obj);
+                    }
                 }
             }
 
@@ -738,6 +794,31 @@ namespace Client.Main.Controls
                     remainingInitializations--;
                 }
             }
+
+            if (_mapPlacementsToInitialize.Count > 0)
+            {
+                ResortDeferredMapPlacementsIfMoved();
+                int availableMapSlots = Math.Max(0, MaxConcurrentMapPlacementInitializations - Volatile.Read(ref _activeMapPlacementInitializations));
+                int remainingMapInitializations = Math.Min(MaxMapPlacementInitializationsPerFrame, availableMapSlots);
+                while (remainingMapInitializations > 0 && _mapPlacementsToInitialize.Count > 0)
+                {
+                    int lastIdx = _mapPlacementsToInitialize.Count - 1;
+                    var obj = _mapPlacementsToInitialize[lastIdx];
+                    _mapPlacementsToInitialize.RemoveAt(lastIdx);
+                    _queuedForInitialization.Remove(obj);
+
+                    if (obj.Status != GameControlStatus.NonInitialized || !IsRegisteredRootObject(obj))
+                        continue;
+
+                    if (!QueueObjectInitialization(obj))
+                    {
+                        EnqueueMapPlacementInitialization(obj);
+                        break;
+                    }
+
+                    remainingMapInitializations--;
+                }
+            }
             UpdatePassProfiler.AddWorldInitialization(initializationStarted);
 
             long visibilityStarted = UpdatePassProfiler.Start();
@@ -850,7 +931,8 @@ namespace Client.Main.Controls
             int preparedTotal = 0;
 
             // 1. Always prewarm every initially visible model for a hitch-free first frame.
-            var warmedBmds = new HashSet<Client.Data.BMD.BMD>();
+            // Off-screen map placements stream asynchronously in the background after arrival
+            // and warm their unique BMD resources once inside LoadInitializedObjectAsync.
             for (int i = 0; i < _visibleObjects.Count; i++)
             {
                 if (_visibleObjects[i] is not ModelObject model ||
@@ -859,7 +941,7 @@ namespace Client.Main.Controls
 
                 model.PrepareRenderResourcesForFirstFrame();
                 if (model.Model != null)
-                    warmedBmds.Add(model.Model);
+                    _warmedMapPlacementBmds.Add(model.Model);
                 preparedInSlice++;
                 preparedTotal++;
 
@@ -876,21 +958,17 @@ namespace Client.Main.Controls
                 sliceStarted = Stopwatch.GetTimestamp();
             }
 
-#if ANDROID
-            // 2. On Android, warm at most ONE representative per remaining unique BMD model across
-            // the map so all shared GPU textures are uploaded once, without looping over 1000+
-            // duplicate trees/walls (previously ~300 frames = 5-10s per warp).
-            IReadOnlyList<WorldObject> allObjects = Objects.GetSnapshotArray();
-            for (int i = 0; i < allObjects.Count; i++)
+            // 2. Warm one representative per remaining already-ready unique BMD (only the near
+            // arrival guard-ring on walkable maps, or camera-pan worlds like Login/Select).
+            IReadOnlyList<WorldObject> readyCandidates = Objects.GetSnapshotArray();
+            for (int i = 0; i < readyCandidates.Count; i++)
             {
-                if (allObjects[i] is not ModelObject model ||
+                if (readyCandidates[i] is not ModelObject model ||
                     model.Status != GameControlStatus.Ready || model.Hidden ||
-                    (!model.Visible && !model.IsMapPlacementObject))
+                    model.Model == null || !_warmedMapPlacementBmds.Add(model.Model))
+                {
                     continue;
-
-                var bmd = model.Model;
-                if (bmd != null && !warmedBmds.Add(bmd))
-                    continue;
+                }
 
                 model.PrepareRenderResourcesForFirstFrame();
                 preparedInSlice++;
@@ -904,11 +982,80 @@ namespace Client.Main.Controls
 
                 preparedInSlice = 0;
                 await MuGame.YieldToNextFrameAsync(
-                    $"{phaseName}.Unique.{preparedTotal}",
+                    $"{phaseName}.NearUnique.{preparedTotal}",
                     MainThreadDispatcher.WorkPriority.High);
                 sliceStarted = Stopwatch.GetTimestamp();
             }
-#endif
+        }
+
+        private bool TryGetInitialStreamingFocus(out Vector2 worldFocus)
+        {
+            worldFocus = default;
+            if (this is not WalkableWorldControl walkable)
+                return false;
+
+            if (walkable.Walker != null && walkable.Walker.Location != Vector2.Zero)
+            {
+                worldFocus = new Vector2(
+                    (walkable.Walker.Location.X + 0.5f) * Constants.TERRAIN_SCALE,
+                    (walkable.Walker.Location.Y + 0.5f) * Constants.TERRAIN_SCALE);
+                return true;
+            }
+
+            if (MuGame.Network != null &&
+                MuGame.Network.CurrentState == Core.Client.ClientConnectionState.InGame)
+            {
+                var charState = MuGame.Network.GetCharacterState();
+                if (charState != null)
+                {
+                    worldFocus = new Vector2(
+                        (charState.PositionX + 0.5f) * Constants.TERRAIN_SCALE,
+                        (charState.PositionY + 0.5f) * Constants.TERRAIN_SCALE);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void EnqueueMapPlacementInitialization(WorldObject obj)
+        {
+            if (!IsRegisteredRootObject(obj) || obj.Status != GameControlStatus.NonInitialized)
+                return;
+
+            if (_queuedForInitialization.Add(obj))
+                _mapPlacementsToInitialize.Add(obj);
+        }
+
+        private void ResortDeferredMapPlacementsIfMoved()
+        {
+            if (_mapPlacementsToInitialize.Count <= 1)
+                return;
+
+            Vector2 currentFocus;
+            if (this is WalkableWorldControl walkable && walkable.Walker != null)
+            {
+                currentFocus = new Vector2(walkable.Walker.Position.X, walkable.Walker.Position.Y);
+            }
+            else
+            {
+                var camPos = Camera.Instance.Position;
+                currentFocus = new Vector2(camPos.X, camPos.Y);
+            }
+
+            if (!float.IsNaN(_lastMapPlacementSortFocus.X) &&
+                Vector2.DistanceSquared(currentFocus, _lastMapPlacementSortFocus) < MapPlacementResortMoveThresholdSq)
+            {
+                return;
+            }
+
+            _lastMapPlacementSortFocus = currentFocus;
+            _mapPlacementsToInitialize.Sort((a, b) =>
+            {
+                float da = Vector2.DistanceSquared(new Vector2(a.Position.X, a.Position.Y), currentFocus);
+                float db = Vector2.DistanceSquared(new Vector2(b.Position.X, b.Position.Y), currentFocus);
+                return db.CompareTo(da);
+            });
         }
 
         private bool QueueObjectInitialization(WorldObject obj)
@@ -917,7 +1064,14 @@ namespace Client.Main.Controls
                 return true;
 
             var scheduler = MuGame.TaskScheduler;
-            if (scheduler == null || Volatile.Read(ref _activeObjectInitializations) >= MaxConcurrentObjectInitializations)
+            bool isMapPlacement = obj.IsMapPlacementObject;
+            int activeCount = isMapPlacement
+                ? Volatile.Read(ref _activeMapPlacementInitializations)
+                : Volatile.Read(ref _activeObjectInitializations);
+            int maxConcurrent = isMapPlacement
+                ? MaxConcurrentMapPlacementInitializations
+                : MaxConcurrentObjectInitializations;
+            if (scheduler == null || activeCount >= maxConcurrent)
                 return false;
 
             // Objects inserted into a live world stay hidden until CPU decode, GPU texture
@@ -926,15 +1080,22 @@ namespace Client.Main.Controls
             _initializationHiddenStates.TryAdd(obj, obj.Hidden);
             obj.Hidden = true;
 
-            Interlocked.Increment(ref _activeObjectInitializations);
+            if (isMapPlacement)
+                Interlocked.Increment(ref _activeMapPlacementInitializations);
+            else
+                Interlocked.Increment(ref _activeObjectInitializations);
+
             bool queued = scheduler.QueueTask(
-                () => LoadInitializedObjectAsync(obj),
+                () => LoadInitializedObjectAsync(obj, isMapPlacement),
                 Controllers.TaskScheduler.Priority.Low,
                 $"WorldObject.Initialize.{obj.GetType().Name}.{obj.NetworkId:X4}");
 
             if (!queued)
             {
-                Interlocked.Decrement(ref _activeObjectInitializations);
+                if (isMapPlacement)
+                    Interlocked.Decrement(ref _activeMapPlacementInitializations);
+                else
+                    Interlocked.Decrement(ref _activeObjectInitializations);
                 if (_initializationHiddenStates.TryRemove(obj, out bool originalHidden))
                     obj.Hidden = originalHidden;
             }
@@ -951,6 +1112,13 @@ namespace Client.Main.Controls
             if (!IsRegisteredRootObject(obj) || obj.Status != GameControlStatus.NonInitialized)
                 return;
 
+            if (obj.IsMapPlacementObject)
+            {
+                if (!_suppressAutoQueueMapPlacements)
+                    EnqueueMapPlacementInitialization(obj);
+                return;
+            }
+
             if (_queuedForInitialization.Add(obj))
                 _objectsToInitialize.Enqueue(obj);
         }
@@ -964,7 +1132,7 @@ namespace Client.Main.Controls
                    Objects.Contains(obj);
         }
 
-        private async Task LoadInitializedObjectAsync(WorldObject obj)
+        private async Task LoadInitializedObjectAsync(WorldObject obj, bool isMapPlacement)
         {
             try
             {
@@ -990,6 +1158,9 @@ namespace Client.Main.Controls
 
                 var publishCompletion = new TaskCompletionSource<bool>(
                     TaskCreationOptions.RunContinuationsAsynchronously);
+                var publishPriority = isMapPlacement
+                    ? MainThreadDispatcher.WorkPriority.Low
+                    : MainThreadDispatcher.WorkPriority.High;
                 MuGame.ScheduleOnMainThread(() =>
                 {
                     try
@@ -1006,7 +1177,23 @@ namespace Client.Main.Controls
                             walker.SnapToTerrainHeight(updateCamera: false);
 
                         if (obj is ModelObject readyModel)
-                            readyModel.PrepareRenderResourcesForFirstFrame();
+                        {
+                            if (!isMapPlacement)
+                            {
+                                readyModel.PrepareRenderResourcesForFirstFrame();
+                            }
+                            else
+                            {
+                                bool uniqueBmd = readyModel.Model != null && _warmedMapPlacementBmds.Add(readyModel.Model);
+                                var camPos = Camera.Instance.Position;
+                                float nearWarmDist = Camera.Instance.ObjectCullDistance + 600f;
+                                bool nearCamera = Vector2.DistanceSquared(
+                                    new Vector2(obj.Position.X, obj.Position.Y),
+                                    new Vector2(camPos.X, camPos.Y)) <= nearWarmDist * nearWarmDist;
+                                if (uniqueBmd || nearCamera)
+                                    readyModel.PrepareRenderResourcesForFirstFrame();
+                            }
+                        }
 
                         bool restoreHidden =
                             _initializationHiddenStates.TryRemove(obj, out bool originalHidden) &&
@@ -1020,7 +1207,7 @@ namespace Client.Main.Controls
                         {
                             ActivateObjectForRendering(
                                 obj,
-                                forceFullVisibilityRebuild: true);
+                                forceFullVisibilityRebuild: !isMapPlacement);
                         }
 
                         publishCompletion.TrySetResult(true);
@@ -1029,7 +1216,7 @@ namespace Client.Main.Controls
                     {
                         publishCompletion.TrySetException(ex);
                     }
-                }, MainThreadDispatcher.WorkPriority.High, $"WorldObject.Publish.{obj.GetType().Name}.{obj.NetworkId:X4}");
+                }, publishPriority, $"WorldObject.Publish.{obj.GetType().Name}.{obj.NetworkId:X4}");
 
                 await publishCompletion.Task.ConfigureAwait(false);
             }
@@ -1040,7 +1227,10 @@ namespace Client.Main.Controls
             }
             finally
             {
-                Interlocked.Decrement(ref _activeObjectInitializations);
+                if (isMapPlacement)
+                    Interlocked.Decrement(ref _activeMapPlacementInitializations);
+                else
+                    Interlocked.Decrement(ref _activeObjectInitializations);
             }
         }
 
@@ -1228,6 +1418,16 @@ namespace Client.Main.Controls
 
         private void OnObjectAdded(WorldObject worldObject)
         {
+            if (!MuGame.IsMainThread)
+            {
+                worldObject.World = this;
+                MuGame.ScheduleOnMainThread(() =>
+                {
+                    if (Status != GameControlStatus.Disposed && Objects.Contains(worldObject))
+                        OnObjectAdded(worldObject);
+                }, MainThreadDispatcher.WorkPriority.Low, "WorldControl.OnObjectAdded");
+                return;
+            }
 
             // NPC roots are world-local. A stale asynchronous spawn or a retained scene
             // reference must never attach an NPC created for another WorldControl instance
@@ -3326,19 +3526,37 @@ namespace Client.Main.Controls
             // their sources' updates; once this world stops updating nothing would silence them.
             SoundController.Instance.StopAllManagedLoops();
 
-            // Dispose and remove all objects except the local player
-            foreach (var obj in Objects.ToArray())
+            // Dispose and remove all objects except the local player in O(N) rather than
+            // triggering 3,000+ linear RemoveObject / spatial-bucket scans right before Clear().
+            if (this is WalkableWorldControl wc && wc.Walker != null && Objects.Contains(wc.Walker))
             {
-                if (this is WalkableWorldControl wc &&
-                    obj is PlayerObject player &&
-                    wc.Walker == player)
-                    continue;
-
-                RemoveObject(obj);
-                obj.Dispose();
+                RemoveObject(wc.Walker);
             }
 
-            Objects.Clear();
+            var remainingObjects = Objects.GetSnapshotArray();
+            Objects.ControlRemoved -= OnObjectRemoved;
+            try
+            {
+                for (int i = 0; i < remainingObjects.Length; i++)
+                {
+                    var obj = remainingObjects[i];
+                    if (obj == null)
+                        continue;
+
+                    obj.HiddenChanged -= Object_HiddenChanged;
+                    obj.PositionChanged -= Object_PositionChanged;
+                    obj.WorldBoundsChanged -= Object_WorldBoundsChanged;
+                    obj.StatusChanged -= Object_StatusChanged;
+                    obj.Dispose();
+                }
+
+                Objects.Clear();
+            }
+            finally
+            {
+                Objects.ControlRemoved += OnObjectRemoved;
+            }
+
             WalkerObjectsById.Clear();
             _walkers.Clear();
             _players.Clear();
@@ -3349,7 +3567,11 @@ namespace Client.Main.Controls
             _solidBehind.Clear();
             _transparentObjects.Clear();
             _objectsToInitialize.Clear();
+            _mapPlacementsToInitialize.Clear();
             _queuedForInitialization.Clear();
+            _warmedMapPlacementBmds.Clear();
+            _initializationHiddenStates.Clear();
+            _visibleObjects.Clear();
             _visibleObjectIndices.Clear();
             _visibleObjectsNeedCompaction = false;
             _isUpdatingVisibleObjects = false;
@@ -3375,11 +3597,17 @@ namespace Client.Main.Controls
 
         public void OnWorldObjectStatusChanged(WorldObject worldObject)
         {
+            if (worldObject == null || worldObject.Status == GameControlStatus.Initializing)
+                return;
+
             if (!MuGame.IsMainThread)
             {
+                var priority = worldObject.IsMapPlacementObject
+                    ? MainThreadDispatcher.WorkPriority.Low
+                    : MainThreadDispatcher.WorkPriority.High;
                 MuGame.ScheduleOnMainThread(
                     () => OnWorldObjectStatusChanged(worldObject),
-                    MainThreadDispatcher.WorkPriority.High,
+                    priority,
                     "WorldControl.OnWorldObjectStatusChanged");
                 return;
             }

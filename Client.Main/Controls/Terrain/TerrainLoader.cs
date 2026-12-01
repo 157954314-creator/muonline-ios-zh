@@ -56,8 +56,10 @@ namespace Client.Main.Controls.Terrain
                 try
                 {
                     long batchStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                    int maxUploads = MuGame.IsFastLoadingActive ? 36 : MaxTextureUploadsPerDispatch;
+                    double maxBatchMs = MuGame.IsFastLoadingActive ? 24d : MaxUploadBatchMs;
                     int uploadedThisDispatch = 0;
-                    while (_nextEntry < _entries.Length && uploadedThisDispatch < MaxTextureUploadsPerDispatch)
+                    while (_nextEntry < _entries.Length && uploadedThisDispatch < maxUploads)
                     {
                         TextureUploadEntry entry = _entries[_nextEntry++];
                         try
@@ -77,7 +79,7 @@ namespace Client.Main.Controls.Terrain
                         }
 
                         uploadedThisDispatch++;
-                        if (System.Diagnostics.Stopwatch.GetElapsedTime(batchStart).TotalMilliseconds >= MaxUploadBatchMs)
+                        if (System.Diagnostics.Stopwatch.GetElapsedTime(batchStart).TotalMilliseconds >= maxBatchMs)
                             break;
                     }
 

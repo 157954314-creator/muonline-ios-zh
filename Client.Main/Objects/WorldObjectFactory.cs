@@ -31,7 +31,7 @@ namespace Client.Main
                 return null;
             }
 
-            var mapObj = CreateObject(world, type);
+            var mapObj = CreateInstance(type);
 
             mapObj.Type = objType;
             mapObj.IsMapPlacementObject = true;
@@ -42,6 +42,7 @@ namespace Client.Main
                MathHelper.ToRadians(obj.Angle.Y),
                MathHelper.ToRadians(obj.Angle.Z)
             );
+            world.Objects.Add(mapObj);
             return mapObj;
         }
 

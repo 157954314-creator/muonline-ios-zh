@@ -12,6 +12,7 @@ namespace Client.Main.Helpers
     public class ChildrenCollection<T> : ICollection<T> where T : class, IChildItem<T>
     {
         private List<T> _controls = new List<T>();
+        private readonly HashSet<T> _controlSet = new HashSet<T>(ReferenceEqualityComparer.Instance);
         private volatile bool _snapshotDirty = true;
         private T[] _snapshot = Array.Empty<T>();
         private int _count;
@@ -83,6 +84,7 @@ namespace Client.Main.Helpers
             {
                 control.Parent = Parent;
                 _controls.Add(control);
+                _controlSet.Add(control);
                 InvalidateSnapshot();
                 Volatile.Write(ref _count, _controls.Count);
             }
@@ -109,6 +111,8 @@ namespace Client.Main.Helpers
                 removed = _controls.Remove(control);
                 if (removed)
                 {
+                    if (!_controls.Contains(control))
+                        _controlSet.Remove(control);
                     InvalidateSnapshot();
                     Volatile.Write(ref _count, _controls.Count);
                 }
@@ -128,6 +132,7 @@ namespace Client.Main.Helpers
             {
                 control.Parent = Parent;
                 _controls.Insert(index, control);
+                _controlSet.Add(control);
                 InvalidateSnapshot();
                 Volatile.Write(ref _count, _controls.Count);
             }
@@ -177,7 +182,13 @@ namespace Client.Main.Helpers
 
         public bool Contains(T item)
         {
-            return Array.IndexOf(GetSnapshotArray(), item) >= 0;
+            if (item is null)
+                return false;
+
+            lock (_lock)
+            {
+                return _controlSet.Contains(item);
+            }
         }
 
         public void CopyTo(T[] array, int arrayIndex)
@@ -194,6 +205,8 @@ namespace Client.Main.Helpers
                 removed = _controls.Remove(control);
                 if (removed)
                 {
+                    if (!_controls.Contains(control))
+                        _controlSet.Remove(control);
                     InvalidateSnapshot();
                     Volatile.Write(ref _count, _controls.Count);
                 }
@@ -215,6 +228,8 @@ namespace Client.Main.Helpers
             {
                 control = _controls[index];
                 _controls.RemoveAt(index);
+                if (!_controls.Contains(control))
+                    _controlSet.Remove(control);
                 InvalidateSnapshot();
                 Volatile.Write(ref _count, _controls.Count);
             }
@@ -230,6 +245,7 @@ namespace Client.Main.Helpers
             {
                 controls = _controls.ToArray();
                 _controls.Clear();
+                _controlSet.Clear();
                 InvalidateSnapshot();
                 Volatile.Write(ref _count, 0);
             }

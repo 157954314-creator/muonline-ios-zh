@@ -81,6 +81,15 @@ namespace Client.Main.Controls.Terrain
             if (light == null)
                 return;
 
+            if (!MuGame.IsMainThread)
+            {
+                MuGame.ScheduleOnMainThread(
+                    () => AddDynamicLight(light),
+                    Controllers.MainThreadDispatcher.WorkPriority.Low,
+                    "TerrainLightManager.AddDynamicLight");
+                return;
+            }
+
             if (!_dynamicLightSet.Add(light))
             {
                 DuplicateAddsRejectedCount++;
@@ -97,6 +106,15 @@ namespace Client.Main.Controls.Terrain
             if (light == null)
                 return;
 
+            if (!MuGame.IsMainThread)
+            {
+                MuGame.ScheduleOnMainThread(
+                    () => RemoveDynamicLight(light),
+                    Controllers.MainThreadDispatcher.WorkPriority.Low,
+                    "TerrainLightManager.RemoveDynamicLight");
+                return;
+            }
+
             if (!_dynamicLightSet.Remove(light))
                 return;
 
@@ -109,6 +127,15 @@ namespace Client.Main.Controls.Terrain
         {
             if (owner == null)
                 return;
+
+            if (!MuGame.IsMainThread)
+            {
+                MuGame.ScheduleOnMainThread(
+                    () => RemoveDynamicLightsByOwner(owner),
+                    Controllers.MainThreadDispatcher.WorkPriority.Low,
+                    "TerrainLightManager.RemoveDynamicLightsByOwner");
+                return;
+            }
 
             if (!_lightsByOwner.TryGetValue(owner, out var lights) || lights.Count == 0)
             {

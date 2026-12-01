@@ -143,10 +143,13 @@ namespace Client.Main.Scenes
                         MainThreadDispatcher.WorkPriority.Critical);
                 }
 
-                // The old world keeps updating until the new one is shown; its area audio (pubs, buildings,
-                // rain, looping objects) would follow the hero's new coordinates and override the new map's.
+                // The old world keeps updating until the new one is shown; hide it under the loading
+                // overlay so it stops updating/culling every loading frame and suppresses area audio.
                 if (previousWorld != null)
+                {
                     previousWorld.AudioSuppressed = true;
+                    previousWorld.Visible = false;
+                }
                 SoundController.Instance.StopAllManagedLoops();
                 SoundController.Instance.StopAmbientSound();
 
@@ -199,11 +202,11 @@ namespace Client.Main.Scenes
                         MainThreadDispatcher.WorkPriority.Critical);
                 }
 
-                // Make imports target the hidden replacement world, but keep rendering on the
-                // loading screen until all available objects and resources have been prepared.
+                // Make imports target the hidden replacement world and align the camera with the
+                // destination tile immediately so initial terrain LOD & visibility prewarm match arrival.
                 previousWorld?.Objects.Remove(_scene.Hero);
                 _scene.Hero.World = nextWorld;
-                _scene.Hero.SnapToTerrainHeight(updateCamera: false);
+                _scene.Hero.SnapToTerrainHeight(updateCamera: true);
                 if (!nextWorld.Objects.Contains(_scene.Hero))
                     nextWorld.Objects.Add(_scene.Hero);
                 _scene.SetWorldInternal(nextWorld);
@@ -222,10 +225,12 @@ namespace Client.Main.Scenes
 
                 if (nextWorld.Status == GameControlStatus.Ready)
                 {
-                    _loadingScreen.Progress = 0.45f;
-                    await (_scopeImportController?.ImportPendingRemotePlayersAsync() ?? Task.CompletedTask);
-                    await (_scopeImportController?.ImportPendingNpcsMonstersAsync() ?? Task.CompletedTask);
-                    await (_scopeImportController?.ImportPendingDroppedItemsAsync() ?? Task.CompletedTask);
+                    _loadingScreen.Progress = 0.55f;
+                    // Stream any queued remote players, NPCs/monsters, and dropped items asynchronously
+                    // so the player arrives immediately without waiting on distant actors or ground drops.
+                    _ = _scopeImportController?.ImportPendingRemotePlayersAsync();
+                    _ = _scopeImportController?.ImportPendingNpcsMonstersAsync();
+                    _ = _scopeImportController?.ImportPendingDroppedItemsAsync();
                 }
                 else
                 {
