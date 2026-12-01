@@ -2,29 +2,29 @@ using System;
 using System.Collections.Generic;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
+using Client.Main.Controls.UI.Game.Common;
+using Client.Main.Controls.UI.Game.Inventory;
 using Client.Main.Controls.UI.Ornate;
-using Client.Main.Controls.UI.SelectCharacter;
 using Client.Main.Core.Utilities;
 using Client.Main.Models;
+using Client.Main.Scenes;
+using Microsoft.Extensions.Logging;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 
 namespace Client.Main.Controls.UI.Game.Character
 {
-    // Modern theme: the window is drawn with the ornate kit from the same snapshot as the Classic one. Header with the
-    // class medallion, level and experience; a points banner with batch step selector (+1/+10/+50/+100) while points
-    // are free; one card per stat with a large "+N" button (supports hold-to-repeat) and what the stat gives; a combat
-    // section with PvM rates and fruits.
+    // Authentic MU Season 6 vertical Character Info panel (304x644, 190x429 S6 ratio) built from original
+    // Data/Interface newui_* textures, right-docked alongside Inventory (I) like the live S6 client, while
+    // retaining mobile-friendly +1/+10/+50/+100 batch point allocation and hold-to-repeat.
     public partial class CharacterInfoWindowControl
     {
-        private const int OrnateWidth = 600;
-        private const int OrnateMinTop = 48; // keeps the title plaque clear of the map name box
-        private const int OrnatePad = 16;
-        private const int HeaderTop = 44, HeaderHeight = 76;
-        private const int BannerHeight = 40;
-        private const int CardHeaderHeight = 38, DetailLineHeight = 20, CardGap = 10;
-        private const int PlusButtonWidth = 62, PlusButtonHeight = 30;
+        private const int OrnateWidth = S6ClassicFrame.PanelWidth;   // 304
+        private const int OrnateHeight = S6ClassicFrame.PanelHeight; // 644
+        private const int OrnateMinTop = 10;
+        private const int HeaderDragHeight = 52;
+        private const int StatHeaderHeight = 28;
         private const float HoldInitialDelaySeconds = 0.38f;
         private const float HoldRepeatIntervalSeconds = 0.16f;
 
@@ -33,7 +33,12 @@ namespace Client.Main.Controls.UI.Game.Character
         private static readonly string[] StatNames = Localization.Loc.IsChinese
             ? new[] { "力量", "敏捷", "体力", "智力", "统率" }
             : new[] { "Strength", "Agility", "Vitality", "Energy", "Command" };
-        private static readonly Color AddedColor = new(130, 220, 130);
+
+        private static readonly Color AddedColor = new(126, 238, 132);
+        private static readonly Color S6Gold = new(255, 224, 130);
+        private static readonly Color S6Amber = new(255, 194, 72);
+        private static readonly Color S6LabelColor = new(202, 210, 222);
+        private static readonly Color S6ValueColor = new(244, 246, 250);
 
         private sealed class OrnateStatCard
         {
@@ -41,39 +46,42 @@ namespace Client.Main.Controls.UI.Game.Character
             public string Value = string.Empty;
             public string Added = string.Empty;
             public readonly List<(string Label, string Value)> Details = new();
-            public Rectangle Local;
+            public Rectangle HeaderLocal;
             public Rectangle PlusLocal;
+            public int DetailLineHeight;
             public bool CanAdd;
         }
 
         private readonly List<OrnateStatCard> _ornateCards = new();
         private readonly List<(string Label, string Value)> _ornateCombat = new();
         private readonly Rectangle[] _ornateStepLocals = new Rectangle[4];
-        private Rectangle _ornatePointsPillLocal;
+        private readonly Rectangle[] _s6BottomBtnLocals = new Rectangle[4];
+        private Rectangle _s6SummaryTableLocal;
+        private Rectangle _ornateCombatLocal;
         private string _ornateName = string.Empty, _ornateClass = string.Empty, _ornateLevel = string.Empty, _ornateExp = string.Empty;
-        private string _ornateEmblem = "class_knight";
         private string _ornatePoints = string.Empty;
+        private string _ornateFruitSummary = string.Empty;
         private bool _ornateHasLevelUpPoints;
         private float _ornateExpPct;
-        private Rectangle _ornateCombatLocal;
         private int _statAddStep = 1;
         private int _ornateHoveredStep = -1;
         private int _ornateHoveredPlus = -1;
         private int _ornatePressedPlus = -1;
+        private int _s6HoveredBottomBtn = -1;
+        private int _s6PressedBottomBtn = -1;
         private float _ornateHoldElapsed;
         private float _ornateHoldRepeatTimer;
         private bool _ornateDragging, _ornateMoved;
         private Point _ornateDragOffset;
 
-        /// <summary>Rebuilds the Modern layout and its texts; called when the snapshot changes.</summary>
+        /// <summary>Rebuilds the S6 vertical character panel layout and texts from the latest snapshot.</summary>
         private void BuildOrnate(CharacterInfoSnapshot s)
         {
             bool zh = Localization.Loc.IsChinese;
             _ornateName = string.IsNullOrEmpty(s.Name) ? (zh ? "角色" : "Character") : s.Name;
             _ornateClass = CharacterClassDatabase.GetClassName(s.Class);
-            _ornateEmblem = CharacterClasses.EmblemFor(s.Class);
             _ornateLevel = s.MasterLevel > 0
-                ? (zh ? $"等级 {s.Level}   ·   大师 {s.MasterLevel}" : $"Level {s.Level}   ·   Master {s.MasterLevel}")
+                ? (zh ? $"等级 {s.Level} · 大师 {s.MasterLevel}" : $"Lv.{s.Level} · M.{s.MasterLevel}")
                 : (zh ? $"等级 {s.Level}" : $"Level {s.Level}");
 
             ulong previous = s.Level > 1 ? (ulong)((s.Level - 1 + 9) * (s.Level - 1) * (s.Level - 1) * 10) : 0;
@@ -85,33 +93,41 @@ namespace Client.Main.Controls.UI.Game.Character
             _ornateHasLevelUpPoints = s.LevelUpPoints > 0;
             ushort points = s.MasterLevel > 0 && s.LevelUpPoints == 0 ? s.MasterLevelUpPoints : s.LevelUpPoints;
             _ornatePoints = s.LevelUpPoints > 0
-                ? (zh ? $"剩余 {s.LevelUpPoints} 点" : (s.LevelUpPoints == 1 ? "1 pt free" : $"{s.LevelUpPoints} pts free"))
-                : points > 0 ? (zh ? $"剩余 {points} 点大师点数" : $"{points} master points") : string.Empty;
+                ? (zh ? $"剩余点数 {s.LevelUpPoints}" : $"Points: {s.LevelUpPoints}")
+                : points > 0
+                    ? (zh ? $"大师点数 {points}" : $"Master Pts: {points}")
+                    : (zh ? "剩余点数 0" : "Points: 0");
 
-            // Banner row: points badge on the left, batch step selector (+1/+10/+50/+100) on the right.
-            int bannerTop = HeaderTop + HeaderHeight + 8;
-            int bannerWidth = OrnateWidth - OrnatePad * 2;
-            const int stepGap = 6;
-            const int stepWidth = 74;
-            const int stepHeight = 34;
-            int stepsTotalWidth = StatAddSteps.Length * stepWidth + (StatAddSteps.Length - 1) * stepGap;
-            int pillWidth = bannerWidth - stepsTotalWidth - 10;
-            int stepY = bannerTop + (BannerHeight - stepHeight) / 2;
-            _ornatePointsPillLocal = new Rectangle(OrnatePad, stepY, pillWidth, stepHeight);
-            int stepX = _ornatePointsPillLocal.Right + 10;
+            _ornateFruitSummary = s.Level > 9
+                ? (zh
+                    ? $"果实 +{s.UsedFruitPoints}/{s.MaxFruitPoints}  成功率 {GetFruitProbability(s.UsedFruitPoints, s.MaxFruitPoints)}%"
+                    : $"Fruit +{s.UsedFruitPoints}/{s.MaxFruitPoints} ({GetFruitProbability(s.UsedFruitPoints, s.MaxFruitPoints)}%)")
+                : (zh ? $"对怪攻击率 {s.PvMAttackRate}%  防御率 {s.PvMDefenseRate}%" : $"PvM Atk {s.PvMAttackRate}%  Def {s.PvMDefenseRate}%");
+
+            // Top recessed S6 summary table (level, points, exp bar, batch +1/+10/+50/+100 row)
+            _s6SummaryTableLocal = new Rectangle(16, 58, OrnateWidth - 32, 86);
+            const int stepW = 60, stepH = 24, stepGap = 5;
+            int stepStartX = (OrnateWidth - (stepW * 4 + stepGap * 3)) / 2;
+            int stepY = _s6SummaryTableLocal.Bottom - stepH - 6;
             for (int i = 0; i < StatAddSteps.Length; i++)
             {
-                _ornateStepLocals[i] = new Rectangle(stepX + i * (stepWidth + stepGap), stepY, stepWidth, stepHeight);
+                _ornateStepLocals[i] = new Rectangle(stepStartX + i * (stepW + stepGap), stepY, stepW, stepH);
             }
 
             _ornateCards.Clear();
             int statCount = s.IsDarkLordFamily ? 5 : 4;
-            int top = bannerTop + BannerHeight + 10;
-            int columnWidth = (OrnateWidth - OrnatePad * 2 - CardGap) / 2;
-            int[] columnY = { top, top };
+            int detailLineH = s.IsDarkLordFamily ? 17 : 19;
+            int blockGap = s.IsDarkLordFamily ? 6 : 8;
+            int y = _s6SummaryTableLocal.Bottom + 8;
+
             for (int i = 0; i < statCount; i++)
             {
-                var card = new OrnateStatCard { Index = i, CanAdd = s.LevelUpPoints > 0 };
+                var card = new OrnateStatCard
+                {
+                    Index = i,
+                    CanAdd = s.LevelUpPoints > 0,
+                    DetailLineHeight = detailLineH
+                };
                 ushort baseValue = s.GetBaseStat(i), added = s.GetAddedStat(i);
                 card.Value = baseValue.ToString();
                 card.Added = added > 0 ? "+" + added : string.Empty;
@@ -121,57 +137,71 @@ namespace Client.Main.Controls.UI.Game.Character
                     case 0:
                         if (s.HasPhysicalDamage)
                         {
-                            card.Details.Add((zh ? "物理攻击" : "Attack damage", $"{s.PhysicalMin} ~ {s.PhysicalMax}"));
-                            card.Details.Add((zh ? "攻击速度" : "Attack speed", "+" + s.AttackSpeed));
+                            card.Details.Add((zh ? "物理攻击力" : "Attack Damage", $"{s.PhysicalMin} ~ {s.PhysicalMax}"));
+                            card.Details.Add((zh ? "攻击速度" : "Attack Speed", "+" + s.AttackSpeed));
+                        }
+                        else
+                        {
+                            card.Details.Add((zh ? "攻击速度" : "Attack Speed", "+" + s.AttackSpeed));
                         }
                         break;
                     case 1:
                         card.Details.Add((zh ? "防御力" : "Defense", s.Defense.ToString()));
-                        card.Details.Add((zh ? "攻击率" : "Attack rate", s.PvPAttackRate + "%"));
-                        card.Details.Add((zh ? "防御率" : "Defense rate", s.PvPDefenseRate + "%"));
+                        card.Details.Add((zh ? "攻击成功率" : "Attack Rate", $"{s.PvMAttackRate}% (PVP {s.PvPAttackRate}%)"));
+                        card.Details.Add((zh ? "防御成功率" : "Defense Rate", $"{s.PvMDefenseRate}% (PVP {s.PvPDefenseRate}%)"));
                         break;
                     case 2:
-                        card.Details.Add((zh ? "生命值" : "Health", $"{s.CurrentHealth} / {s.MaxHealth}"));
-                        card.Details.Add((zh ? "护盾 (SD)" : "Shield", $"{s.CurrentShield} / {s.MaxShield}"));
+                        card.Details.Add((zh ? "生命值 (HP)" : "Health (HP)", $"{s.CurrentHealth} / {s.MaxHealth}"));
+                        card.Details.Add((zh ? "防护值 (SD)" : "Shield (SD)", $"{s.CurrentShield} / {s.MaxShield}"));
                         break;
                     case 3:
                         if (s.HasMagicalDamage)
-                            card.Details.Add((zh ? "魔法攻击" : "Wizardry damage", $"{s.MagicalMin} ~ {s.MagicalMax}"));
-                        card.Details.Add((zh ? "魔法值" : "Mana", $"{s.CurrentMana} / {s.MaxMana}"));
+                            card.Details.Add((zh ? "魔法攻击力" : "Wizardry", $"{s.MagicalMin} ~ {s.MagicalMax}"));
+                        card.Details.Add((zh ? "魔法值 (MP)" : "Mana (MP)", $"{s.CurrentMana} / {s.MaxMana}"));
                         card.Details.Add((zh ? "技能值 (AG)" : "Ability (AG)", $"{s.CurrentAbility} / {s.MaxAbility}"));
                         break;
                 }
 
-                // Offence (Strength, Agility) on the left; body and mind (Vitality, Energy, Command) on the right.
-                int column = i < 2 ? 0 : 1;
-                int height = CardHeaderHeight + card.Details.Count * DetailLineHeight + (card.Details.Count > 0 ? 8 : 6);
-                card.Local = new Rectangle(OrnatePad + column * (columnWidth + CardGap), columnY[column], columnWidth, height);
+                card.HeaderLocal = new Rectangle(18, y, OrnateWidth - 36, StatHeaderHeight);
+                int plusW = _statAddStep > 1 ? 46 : 26;
                 card.PlusLocal = new Rectangle(
-                    card.Local.Right - PlusButtonWidth - 6,
-                    card.Local.Y + (CardHeaderHeight - PlusButtonHeight) / 2,
-                    PlusButtonWidth,
-                    PlusButtonHeight);
+                    card.HeaderLocal.Right - plusW - 5,
+                    card.HeaderLocal.Y + (StatHeaderHeight - 22) / 2,
+                    plusW,
+                    22);
+
                 _ornateCards.Add(card);
-                columnY[column] += height + CardGap;
+                y += StatHeaderHeight + card.Details.Count * detailLineH + blockGap;
             }
 
             _ornateCombat.Clear();
-            _ornateCombat.Add((zh ? "对怪攻击成功率" : "PvM attack success", s.PvMAttackRate + "%"));
-            _ornateCombat.Add((zh ? "对怪防御成功率" : "PvM defense success", s.PvMDefenseRate + "%"));
             if (s.Level > 9)
             {
-                _ornateCombat.Add((zh ? "果实已使用" : "Fruits used",
-                    $"+{s.UsedFruitPoints}/{s.MaxFruitPoints}   -{s.UsedNegativeFruitPoints}/{s.MaxNegativeFruitPoints}"));
-                _ornateCombat.Add((zh ? "果实成功率" : "Fruit success",
-                    $"+{GetFruitProbability(s.UsedFruitPoints, s.MaxFruitPoints)}%   -{GetFruitProbability(s.UsedNegativeFruitPoints, s.MaxNegativeFruitPoints)}%"));
+                _ornateCombat.Add((zh ? "果实增减" : "Fruits",
+                    $"+{s.UsedFruitPoints}/{s.MaxFruitPoints}  -{s.UsedNegativeFruitPoints}/{s.MaxNegativeFruitPoints}"));
+                _ornateCombat.Add((zh ? "果实成功率" : "Fruit Rate",
+                    $"+{GetFruitProbability(s.UsedFruitPoints, s.MaxFruitPoints)}%  -{GetFruitProbability(s.UsedNegativeFruitPoints, s.MaxNegativeFruitPoints)}%"));
+            }
+            else
+            {
+                _ornateCombat.Add((zh ? "对怪攻击率" : "PvM Attack", s.PvMAttackRate + "%"));
+                _ornateCombat.Add((zh ? "对怪防御率" : "PvM Defense", s.PvMDefenseRate + "%"));
             }
 
-            int y = Math.Max(columnY[0], columnY[1]) + 2;
-            int combatRows = (_ornateCombat.Count + 1) / 2;
-            int combatHeight = 28 + combatRows * DetailLineHeight + 8;
-            _ornateCombatLocal = new Rectangle(OrnatePad, y, OrnateWidth - OrnatePad * 2, combatHeight);
+            int combatBottom = 578;
+            int combatTop = Math.Min(y + 2, combatBottom - 54);
+            _ornateCombatLocal = new Rectangle(16, combatTop, OrnateWidth - 32, Math.Max(46, combatBottom - combatTop));
 
-            var size = new Point(OrnateWidth, _ornateCombatLocal.Bottom + OrnatePad);
+            // 4 authentic S6 bottom square icon buttons (Exit, Quest, Pet, Master Skill Tree)
+            const int bW = 58, bH = 44, bGap = 10;
+            int bStartX = (OrnateWidth - (bW * 4 + bGap * 3)) / 2;
+            int bY = OrnateHeight - bH - 12;
+            for (int i = 0; i < 4; i++)
+            {
+                _s6BottomBtnLocals[i] = new Rectangle(bStartX + i * (bW + bGap), bY, bW, bH);
+            }
+
+            var size = new Point(OrnateWidth, OrnateHeight);
             if (ControlSize != size)
             {
                 ControlSize = size;
@@ -191,7 +221,7 @@ namespace Client.Main.Controls.UI.Game.Character
                 origin.Y + (int)MathF.Floor((screen.Y - origin.Y) / scale));
         }
 
-        private Rectangle OrnateCloseRect => OrnateAt(new Rectangle(OrnateWidth - 46, 10, 32, 32));
+        private Rectangle OrnateCloseRect => OrnateAt(new Rectangle(OrnateWidth - 38, 12, 24, 24));
 
         private static Rectangle InflateHitRect(Rectangle rect, int pad)
             => new(rect.X - pad, rect.Y - pad, rect.Width + pad * 2, rect.Height + pad * 2);
@@ -204,7 +234,7 @@ namespace Client.Main.Controls.UI.Game.Character
             bool pressed = down && previous.LeftButton == ButtonState.Released;
             bool released = !down && previous.LeftButton == ButtonState.Pressed;
 
-            Point hit = OrnateToLayout(PointerForHitTest(mouse.Position)); // only when no window lies on top of this one
+            Point hit = OrnateToLayout(PointerForHitTest(mouse.Position));
             _closeHovered = InflateHitRect(OrnateCloseRect, 5).Contains(hit);
             if (released && _closeHovered)
             {
@@ -213,8 +243,8 @@ namespace Client.Main.Controls.UI.Game.Character
                 return;
             }
 
-            // Drag by the title area (above the header panel).
-            Rectangle dragArea = OrnateAt(new Rectangle(0, 0, OrnateWidth, HeaderTop - 4));
+            // Drag by the S6 ornamental top header bar
+            Rectangle dragArea = OrnateAt(new Rectangle(0, 0, OrnateWidth - 42, HeaderDragHeight));
             if (pressed && dragArea.Contains(hit) && !_closeHovered)
             {
                 _ornateDragging = true;
@@ -232,10 +262,40 @@ namespace Client.Main.Controls.UI.Game.Character
                 {
                     Point screen = UiScaler.VirtualSize;
                     X = Math.Clamp(mouse.X - _ornateDragOffset.X, 0, Math.Max(0, screen.X - DisplaySize.X));
-                    Y = Math.Clamp(mouse.Y - _ornateDragOffset.Y, 36, Math.Max(36, screen.Y - DisplaySize.Y));
+                    Y = Math.Clamp(mouse.Y - _ornateDragOffset.Y, OrnateMinTop, Math.Max(OrnateMinTop, screen.Y - DisplaySize.Y));
                     return;
                 }
             }
+
+            // Bottom S6 buttons: [0]=Close, [1]=Quest, [2]=Pet, [3]=Master Tree
+            _s6HoveredBottomBtn = -1;
+            for (int i = 0; i < _s6BottomBtnLocals.Length; i++)
+            {
+                if (InflateHitRect(OrnateAt(_s6BottomBtnLocals[i]), 3).Contains(hit))
+                {
+                    _s6HoveredBottomBtn = i;
+                    break;
+                }
+            }
+
+            if (pressed && _s6HoveredBottomBtn >= 0)
+            {
+                _s6PressedBottomBtn = _s6HoveredBottomBtn;
+                return;
+            }
+            if (released && _s6PressedBottomBtn >= 0)
+            {
+                int clicked = _s6PressedBottomBtn;
+                _s6PressedBottomBtn = -1;
+                if (clicked == _s6HoveredBottomBtn)
+                {
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    HandleS6BottomButton(clicked);
+                }
+                return;
+            }
+            if (!down)
+                _s6PressedBottomBtn = -1;
 
             // Batch step selector (+1 / +10 / +50 / +100)
             _ornateHoveredStep = -1;
@@ -253,6 +313,9 @@ namespace Client.Main.Controls.UI.Game.Character
                 if (pressed && _ornateHoveredStep >= 0)
                 {
                     _statAddStep = StatAddSteps[_ornateHoveredStep];
+                    // Refresh plus-button widths immediately when switching between +1 and +10/+50/+100
+                    if (_hasCachedSnapshot)
+                        BuildOrnate(_cachedSnapshot);
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     _ornatePressedPlus = -1;
                     return;
@@ -310,161 +373,212 @@ namespace Client.Main.Controls.UI.Game.Character
             }
         }
 
+        private void HandleS6BottomButton(int index)
+        {
+            switch (index)
+            {
+                case 0:
+                    HideWindow();
+                    break;
+                case 1:
+                    _logger.LogInformation("S6 CharacterInfo Quest button clicked.");
+                    break;
+                case 2:
+                    _logger.LogInformation("S6 CharacterInfo Pet button clicked.");
+                    break;
+                case 3:
+                    if (Scene is GameScene gs && gs.MasteryTree != null)
+                    {
+                        gs.MasteryTree.Visible = !gs.MasteryTree.Visible;
+                        gs.MasteryTree.Interactive = gs.MasteryTree.Visible;
+                        if (gs.MasteryTree.Visible)
+                            gs.MasteryTree.BringToFront();
+                    }
+                    break;
+            }
+        }
+
         private void DrawOrnate(SpriteBatch sb)
         {
             float alpha = Alpha;
-            Rectangle frame = new(DisplayRectangle.Location, ViewSize); // layout units (drawn scaled)
-            OrnateDraw.Window(sb, frame, alpha);
+            Rectangle frame = new(DisplayRectangle.Location, ViewSize);
+            var pixel = GraphicsManager.Instance?.Pixel;
 
-            DrawOrnateHeader(sb, OrnateAt(new Rectangle(OrnatePad, HeaderTop, OrnateWidth - OrnatePad * 2, HeaderHeight)), alpha);
+            // 1. Authentic S6 5-piece window frame + character name/class header
+            S6ClassicFrame.DrawWindowFrame(sb, frame, _ornateName, alpha, _ornateClass);
+            S6ClassicFrame.DrawTopCloseX(sb, OrnateCloseRect, _closeHovered, alpha);
 
-            int bannerTop = HeaderTop + HeaderHeight + 8;
-            var fullBanner = OrnateAt(new Rectangle(OrnatePad, bannerTop, OrnateWidth - OrnatePad * 2, BannerHeight));
-            if (_ornateHasLevelUpPoints)
+            // 2. Top recessed S6 metallic summary table (Level, Points, EXP bar, +1/+10/+50/+100)
+            Rectangle table = OrnateAt(_s6SummaryTableLocal);
+            S6ClassicFrame.DrawTableBox(sb, table, alpha);
+
+            var lvlRow = new Rectangle(table.X + 10, table.Y + 6, table.Width - 20, 20);
+            OrnateDraw.TextLeft(sb, _ornateLevel, lvlRow, 13.5f, S6Gold, alpha, bold: true);
+            Color ptsCol = _ornateHasLevelUpPoints
+                ? Color.Lerp(S6Amber, Color.White, 0.25f + 0.25f * MathF.Sin((float)(MuGame.Instance.GameTime?.TotalGameTime.TotalSeconds ?? 0) * 3.5f))
+                : S6LabelColor;
+            OrnateDraw.TextRight(sb, _ornatePoints, lvlRow, 13.5f, ptsCol, alpha, bold: _ornateHasLevelUpPoints);
+
+            var expRow = new Rectangle(table.X + 10, table.Y + 26, table.Width - 20, 17);
+            OrnateDraw.TextLeft(sb, _ornateExp, expRow, 12f, S6LabelColor, alpha);
+            if (pixel != null)
             {
-                float glow = 0.88f + 0.12f * MathF.Sin((float)(MuGame.Instance.GameTime?.TotalGameTime.TotalSeconds ?? 0) * 3f);
-                var pill = OrnateAt(_ornatePointsPillLocal);
-                OrnateDraw.Plate(sb, OrnateAssets.ButtonPrimaryHover, OrnateStyle.ButtonPrimaryHover, pill, true, Color.White * (alpha * glow), overhang: 1f);
-                OrnateDraw.TextCentered(sb, _ornatePoints, pill, 15f, Color.White, alpha, bold: true);
-
-                for (int i = 0; i < StatAddSteps.Length; i++)
+                var bar = new Rectangle(table.X + 10, table.Y + 45, table.Width - 20, 6);
+                sb.Draw(pixel, new Rectangle(bar.X - 1, bar.Y - 1, bar.Width + 2, bar.Height + 2), new Color(110, 90, 52) * (0.85f * alpha));
+                sb.Draw(pixel, bar, new Color(10, 10, 12) * alpha);
+                int fill = (int)(bar.Width * _ornateExpPct);
+                if (fill > 0)
                 {
-                    DrawStepButton(sb, OrnateAt(_ornateStepLocals[i]), StatAddSteps[i],
-                        selected: _statAddStep == StatAddSteps[i],
-                        hovered: _ornateHoveredStep == i,
-                        alpha);
+                    UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(bar.X, bar.Y, fill, bar.Height),
+                        new Color(255, 214, 108) * alpha, new Color(148, 98, 28) * alpha, 4);
                 }
             }
-            else if (_ornatePoints.Length > 0)
+
+            if (_ornateHasLevelUpPoints)
             {
-                float glow = 0.85f + 0.15f * MathF.Sin((float)(MuGame.Instance.GameTime?.TotalGameTime.TotalSeconds ?? 0) * 3f);
-                var centeredBanner = new Rectangle(fullBanner.X + 40, fullBanner.Y + 4, fullBanner.Width - 80, fullBanner.Height - 8);
-                OrnateDraw.Plate(sb, OrnateAssets.ButtonPrimaryHover, OrnateStyle.ButtonPrimaryHover, centeredBanner, true, Color.White * (alpha * glow), overhang: 1f);
-                OrnateDraw.TextCentered(sb, _ornatePoints, centeredBanner, 14f, Color.White, alpha, bold: true);
+                for (int i = 0; i < StatAddSteps.Length; i++)
+                {
+                    S6ClassicFrame.DrawThreeFramePillButton(
+                        sb,
+                        OrnateAt(_ornateStepLocals[i]),
+                        $"+{StatAddSteps[i]}",
+                        hovered: _ornateHoveredStep == i,
+                        pressed: false,
+                        selected: _statAddStep == StatAddSteps[i],
+                        disabled: false,
+                        fontSize: 12.5f,
+                        alpha: alpha);
+                }
             }
             else
             {
-                OrnateDraw.Divider(sb, new Rectangle(fullBanner.X + 24, fullBanner.Center.Y - 6, fullBanner.Width - 48, 12), alpha);
+                var subLine = new Rectangle(table.X + 10, table.Bottom - 26, table.Width - 20, 20);
+                OrnateDraw.TextCentered(sb, _ornateFruitSummary, subLine, 12f, S6LabelColor, alpha);
             }
 
-            foreach (var card in _ornateCards)
-                DrawOrnateCard(sb, card, alpha);
+            // 3. Authentic S6 stacked stat blocks (newui_cha_textbox02.tga headers + attribute detail lines)
+            for (int c = 0; c < _ornateCards.Count; c++)
+                DrawS6StatBlock(sb, _ornateCards[c], alpha);
 
+            // 4. Compact bottom combat/fruit summary strip
             Rectangle combat = OrnateAt(_ornateCombatLocal);
-            Panel(sb, combat, alpha);
-            OrnateWidgets.SectionHeader(sb, new Rectangle(combat.X + 4, combat.Y, combat.Width - 8, 28), Localization.Loc.IsChinese ? "战斗属性" : "Combat", alpha);
-            // Two columns, filled row by row.
-            int columnWidth = (combat.Width - 24 - 24) / 2;
+            S6ClassicFrame.DrawTableBox(sb, combat, alpha);
+            int lineY = combat.Y + 6;
+            int rowH = Math.Max(16, (combat.Height - 12) / Math.Max(1, _ornateCombat.Count));
             for (int i = 0; i < _ornateCombat.Count; i++)
             {
                 var (label, value) = _ornateCombat[i];
-                var row = new Rectangle(combat.X + 12 + i % 2 * (columnWidth + 24), combat.Y + 28 + i / 2 * DetailLineHeight, columnWidth, DetailLineHeight);
-                DetailRow(sb, row, label, value, alpha);
+                var row = new Rectangle(combat.X + 10, lineY + i * rowH, combat.Width - 20, rowH);
+                OrnateDraw.TextLeft(sb, label, row, 12f, S6LabelColor, alpha);
+                OrnateDraw.TextRight(sb, value, row, 12f, S6Gold, alpha);
             }
 
-            OrnateWidgets.CloseButton(sb, OrnateCloseRect, _closeHovered, alpha);
-            OrnateDraw.TitlePlaque(sb, _ornateName, frame.Center.X, frame.Y + 2, 32, alpha);
-        }
-
-        private void DrawOrnateHeader(SpriteBatch sb, Rectangle area, float alpha)
-        {
-            Panel(sb, area, alpha);
-
-            var medallion = new Rectangle(area.X + 8, area.Center.Y - 30, 60, 60);
-            OrnateDraw.Icon(sb, _ornateEmblem, medallion, alpha);
-
-            int textX = medallion.Right + 12;
-            int textWidth = area.Right - textX - 14;
-            OrnateDraw.Text(sb, _ornateClass, new Vector2(textX, area.Y + 8), 16f, OrnateStyle.Gold, alpha, bold: true);
-            OrnateDraw.Text(sb, _ornateLevel, new Vector2(textX, area.Y + 30), 13f, OrnateStyle.TextLight, alpha);
-
-            // Experience to the next level.
-            var bar = new Rectangle(textX, area.Bottom - 18, textWidth, 10);
-            Texture2D pixel = GraphicsManager.Instance.Pixel;
-            sb.Draw(pixel, new Rectangle(bar.X - 1, bar.Y - 1, bar.Width + 2, bar.Height + 2), OrnateItemUi.Rim * alpha);
-            sb.Draw(pixel, bar, new Color(10, 9, 8) * alpha);
-            int fill = (int)(bar.Width * _ornateExpPct);
-            if (fill > 0)
+            // 5. Bottom authentic S6 square icon buttons (Exit, Quest, Pet, Master)
+            Texture2D[] btnTex =
             {
-                var filled = new Rectangle(bar.X, bar.Y, fill, bar.Height);
-                UiDrawHelper.DrawVerticalGradient(sb, filled, new Color(250, 214, 120) * alpha, new Color(132, 92, 30) * alpha, 8);
+                S6ClassicFrame.BtnExit,
+                S6ClassicFrame.BtnQuest,
+                S6ClassicFrame.BtnPet,
+                S6ClassicFrame.BtnMaster
+            };
+            bool zh = Localization.Loc.IsChinese;
+            string[] btnHints = zh
+                ? new[] { "关闭 (C)", "任务 (T)", "宠物", "大师技能 (A)" }
+                : new[] { "Close (C)", "Quest (T)", "Pet", "Master Tree (A)" };
+
+            for (int i = 0; i < 4; i++)
+            {
+                Rectangle r = OrnateAt(_s6BottomBtnLocals[i]);
+                bool hov = _s6HoveredBottomBtn == i;
+                bool prs = _s6PressedBottomBtn == i;
+                S6ClassicFrame.DrawTwoFrameButton(sb, btnTex[i], r, hov, prs, disabled: false, selected: false, alpha: alpha);
+                if (hov)
+                    OrnateItemUi.Hint(sb, r, btnHints[i], alpha);
             }
-            OrnateDraw.TextRight(sb, _ornateExp, new Rectangle(bar.X, bar.Y - 19, bar.Width, 16), 12f, OrnateStyle.TextMuted, alpha);
         }
 
-        private void DrawOrnateCard(SpriteBatch sb, OrnateStatCard card, float alpha)
+        private void DrawS6StatBlock(SpriteBatch sb, OrnateStatCard card, float alpha)
         {
-            Rectangle rect = OrnateAt(card.Local);
-            Panel(sb, rect, alpha);
+            Rectangle hdr = OrnateAt(card.HeaderLocal);
+            var pixel = GraphicsManager.Instance?.Pixel;
 
-            var header = new Rectangle(rect.X + 12, rect.Y, rect.Width - 24, CardHeaderHeight);
-            OrnateDraw.TextLeft(sb, StatNames[card.Index], header, 15f, OrnateStyle.Gold, alpha, bold: true);
+            if (S6ClassicFrame.StatHeaderBox != null && !S6ClassicFrame.StatHeaderBox.IsDisposed)
+            {
+                sb.Draw(S6ClassicFrame.StatHeaderBox, hdr, Color.White * alpha);
+            }
+            else if (pixel != null)
+            {
+                sb.Draw(pixel, hdr, new Color(24, 20, 16) * (0.9f * alpha));
+                UiDrawHelper.DrawBorder(sb, hdr, new Color(156, 126, 68) * alpha);
+            }
 
-            // Value (and the bonus from items) right-aligned, left of the "+N" button.
-            int valueRight = card.CanAdd ? OrnateAt(card.PlusLocal).X - 10 : header.Right;
-            var valueArea = new Rectangle(header.X, header.Y, Math.Max(10, valueRight - header.X), header.Height);
-            float addedWidth = card.Added.Length > 0 ? OrnateDraw.Measure(card.Added, 13f).X + 4 : 0f;
+            var nameArea = new Rectangle(hdr.X + 12, hdr.Y, 90, hdr.Height);
+            OrnateDraw.TextLeft(sb, StatNames[card.Index], nameArea, 14f, S6Gold, alpha, bold: true);
+
+            int valueRight = card.CanAdd ? OrnateAt(card.PlusLocal).X - 8 : hdr.Right - 12;
+            var valueArea = new Rectangle(hdr.X + 86, hdr.Y, Math.Max(10, valueRight - (hdr.X + 86)), hdr.Height);
+            float addedW = card.Added.Length > 0 ? OrnateDraw.Measure(card.Added, 12.5f).X + 4 : 0f;
             if (card.Added.Length > 0)
-                OrnateDraw.TextRight(sb, card.Added, valueArea, 13f, AddedColor, alpha, bold: true);
-            OrnateDraw.TextRight(sb, card.Value, new Rectangle(valueArea.X, valueArea.Y, Math.Max(10, valueArea.Width - (int)addedWidth), valueArea.Height),
-                15f, Color.White, alpha, bold: true);
+                OrnateDraw.TextRight(sb, card.Added, valueArea, 12.5f, AddedColor, alpha, bold: true);
+
+            var baseArea = new Rectangle(valueArea.X, valueArea.Y, Math.Max(10, valueArea.Width - (int)addedW), valueArea.Height);
+            OrnateDraw.TextRight(sb, card.Value, baseArea, 14f, Color.White, alpha, bold: true);
 
             if (card.CanAdd)
-                DrawPlus(sb, OrnateAt(card.PlusLocal), $"+{_statAddStep}", _ornateHoveredPlus == card.Index, _ornatePressedPlus == card.Index, alpha);
-
-            if (card.Details.Count == 0)
-                return;
-
-            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(header.X, header.Bottom, header.Width, 1),
-                OrnateStyle.Bronze * (0.7f * alpha), Color.Transparent, 16);
-            int y = header.Bottom + 4;
-            foreach (var (label, value) in card.Details)
             {
-                DetailRow(sb, new Rectangle(header.X, y, header.Width, DetailLineHeight), label, value, alpha);
-                y += DetailLineHeight;
+                Rectangle plusRect = OrnateAt(card.PlusLocal);
+                bool hov = _ornateHoveredPlus == card.Index;
+                bool prs = _ornatePressedPlus == card.Index;
+                if (_statAddStep == 1)
+                {
+                    S6ClassicFrame.DrawTwoFrameButton(sb, S6ClassicFrame.BtnPlus, plusRect, hov, prs, alpha: alpha);
+                }
+                else
+                {
+                    S6ClassicFrame.DrawThreeFramePillButton(sb, plusRect, $"+{_statAddStep}", hov, prs,
+                        selected: false, disabled: false, fontSize: 12f, alpha: alpha);
+                }
+            }
+
+            int y = hdr.Bottom + 2;
+            for (int i = 0; i < card.Details.Count; i++)
+            {
+                var (label, value) = card.Details[i];
+                var row = new Rectangle(hdr.X + 10, y, hdr.Width - 20, card.DetailLineHeight);
+                OrnateDraw.TextLeft(sb, label, row, 12.5f, S6LabelColor, alpha);
+                OrnateDraw.TextRight(sb, value, row, 12.5f, S6ValueColor, alpha);
+                y += card.DetailLineHeight;
             }
         }
 
-        private static void DrawStepButton(SpriteBatch sb, Rectangle rect, int step, bool selected, bool hovered, float alpha)
+        /// <summary>
+        /// Docks the S6 vertical Character Info panel to the right edge of the screen, or immediately
+        /// to the left of the Inventory panel when Inventory is open (authentic S6 NewUISystem behavior).
+        /// </summary>
+        internal void DockForS6Layout(bool force = false)
         {
-            Color top = selected
-                ? new Color(165, 110, 34)
-                : hovered ? new Color(96, 68, 30) : new Color(46, 36, 24);
-            Color bottom = selected
-                ? new Color(96, 62, 18)
-                : hovered ? new Color(48, 34, 16) : new Color(22, 18, 12);
-            UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2), top * alpha, bottom * alpha, 8);
-            UiDrawHelper.DrawBorder(sb, rect, (selected ? OrnateStyle.Gold : hovered ? OrnateStyle.Bronze : OrnateItemUi.Rim) * alpha);
-            if (selected)
-                UiDrawHelper.DrawBorder(sb, new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2), new Color(255, 224, 140) * (0.65f * alpha));
-            OrnateDraw.TextCentered(sb, $"+{step}", rect, 14f, selected ? Color.White : (hovered ? OrnateStyle.Gold : OrnateStyle.TextLight), alpha, bold: true);
-        }
+            if (IsSeason6 || (_ornateMoved && !force))
+                return;
 
-        private static void DrawPlus(SpriteBatch sb, Rectangle rect, string label, bool hover, bool pressed, float alpha)
-        {
-            if (pressed)
-                rect.Y += 1;
-            Color top = pressed
-                ? new Color(160, 108, 36)
-                : hover ? new Color(138, 92, 34) : new Color(76, 54, 26);
-            Color bottom = pressed
-                ? new Color(84, 52, 16)
-                : hover ? new Color(56, 36, 14) : new Color(26, 18, 10);
-            UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2), top * alpha, bottom * alpha, 8);
-            UiDrawHelper.DrawBorder(sb, rect, ((hover || pressed) ? OrnateStyle.Gold : OrnateStyle.Bronze) * alpha);
-            OrnateDraw.TextCentered(sb, label, new Rectangle(rect.X, rect.Y - 1, rect.Width, rect.Height), 14f, (hover || pressed) ? Color.White : OrnateStyle.Gold, alpha, bold: true);
-        }
+            Point screen = UiScaler.VirtualSize;
+            int w = (int)MathF.Round(ViewSize.X * Scale);
+            int h = (int)MathF.Round(ViewSize.Y * Scale);
+            int rightMargin = Math.Max(12, UiScaler.SafeInsetRight + 8);
+            const int bottomHudReserve = 56;
+            int availH = Math.Max(h, screen.Y - bottomHudReserve);
+            int targetY = Math.Clamp((availH - h) / 2, OrnateMinTop, Math.Max(OrnateMinTop, screen.Y - h - bottomHudReserve));
 
-        private static void DetailRow(SpriteBatch sb, Rectangle row, string label, string value, float alpha)
-        {
-            OrnateDraw.TextLeft(sb, label, row, 13f, OrnateStyle.TextMuted, alpha);
-            OrnateDraw.TextRight(sb, value, row, 13f, OrnateStyle.TextLight, alpha);
-        }
-
-        private static void Panel(SpriteBatch sb, Rectangle rect, float alpha)
-        {
-            OrnateDraw.Inset(sb, rect, alpha, 0.42f);
-            UiDrawHelper.DrawBorder(sb, new Rectangle(rect.X - 1, rect.Y - 1, rect.Width + 2, rect.Height + 2), OrnateItemUi.Rim * (0.85f * alpha));
+            var inv = InventoryControl.Instance;
+            if (inv != null && inv.Visible)
+            {
+                X = Math.Max(8, inv.X - w - 6);
+                Y = inv.Y;
+            }
+            else
+            {
+                X = Math.Max(8, screen.X - w - rightMargin);
+                Y = targetY;
+            }
         }
     }
 }

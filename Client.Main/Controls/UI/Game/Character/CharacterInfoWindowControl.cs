@@ -28,7 +28,7 @@ namespace Client.Main.Controls.UI.Game.Character
         private static int WINDOW_WIDTH => UiThemeManager.CurrentId == UiThemeId.Season6
             ? UiThemeManager.Current.Metrics.CharacterWindowSize.X : OrnateWidth;
         private static int WINDOW_HEIGHT => UiThemeManager.CurrentId == UiThemeId.Season6
-            ? UiThemeManager.Current.Metrics.CharacterWindowSize.Y : 520;
+            ? UiThemeManager.Current.Metrics.CharacterWindowSize.Y : OrnateHeight;
         private const int STAT_BOX_WIDTH = 170;
         private const int BTN_STAT_COUNT = 5;
 
@@ -194,9 +194,8 @@ namespace Client.Main.Controls.UI.Game.Character
             ControlSize = new Point(WINDOW_WIDTH, WINDOW_HEIGHT);
             ViewSize = ControlSize;
             AutoViewSize = false;
-            // Full 1.0x scale in Modern/Ornate theme so stat cards and "+N" buttons stay spacious and easy to tap on mobile;
-            // Season 6 panel (640px tall) uses 0.96x so it fits cleanly inside the 720px virtual canvas.
-            Scale = IsSeason6 ? 0.96f : 1.0f;
+            // Match InventoryControl vertical S6 panel scale (304x644 * 0.96 = 292x618) so C+I align side-by-side above the bottom HUD bar.
+            Scale = 0.96f;
             Interactive = true;
             Visible = false;
 
@@ -253,6 +252,7 @@ namespace Client.Main.Controls.UI.Game.Character
             _buttonPetTexture = await tl.PrepareAndGetTexture("Interface/newui_chainfo_btn_pet.tga");
             _buttonMasterTexture = await tl.PrepareAndGetTexture("Interface/newui_chainfo_btn_master.tga");
             _statIncreaseButtonTexture = await tl.PrepareAndGetTexture("Interface/newui_chainfo_btn_level.tga");
+            await S6ClassicFrame.EnsureLoadedAsync();
 
             InitializeLayout();
             InvalidateStaticSurface();
@@ -1372,13 +1372,10 @@ namespace Client.Main.Controls.UI.Game.Character
             _equipmentBonusesDirty = true;
             UpdateDisplayData();
 
-            if (!IsSeason6 && !_ornateMoved)
+            if (!IsSeason6)
             {
-                Point screen = UiScaler.VirtualSize;
-                int w = (int)MathF.Round(ViewSize.X * Scale);
-                int h = (int)MathF.Round(ViewSize.Y * Scale);
-                X = Math.Max(12, (screen.X - w) / 2);
-                Y = Math.Clamp((screen.Y - h - 70) / 2, OrnateMinTop, Math.Max(OrnateMinTop, screen.Y - h - 16));
+                _ = S6ClassicFrame.EnsureLoadedAsync();
+                DockForS6Layout();
             }
             else if (IsSeason6 && (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) && X <= 24)
             {
@@ -1424,13 +1421,15 @@ namespace Client.Main.Controls.UI.Game.Character
         protected override void OnScreenSizeChanged()
         {
             base.OnScreenSizeChanged();
+            if (Visible && !IsSeason6)
+                DockForS6Layout();
             InvalidateStaticSurface();
         }
 
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
         {
             base.OnThemeChanged(e);
-            Scale = IsSeason6 ? 0.96f : 1.0f;
+            Scale = 0.96f;
             ControlSize = new Point(WINDOW_WIDTH, WINDOW_HEIGHT);
             ViewSize = ControlSize;
             InitializeLayout();

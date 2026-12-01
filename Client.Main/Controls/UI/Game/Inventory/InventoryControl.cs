@@ -50,23 +50,23 @@ namespace Client.Main.Controls.UI.Game.Inventory
         // WINDOW DIMENSIONS - REDESIGNED
         // ═══════════════════════════════════════════════════════════════
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
-        private static int WINDOW_WIDTH => IsSeason6 ? Hud.InventoryLayout.PanelW : 720;
-        private static int WINDOW_HEIGHT => IsSeason6 ? Hud.InventoryLayout.PanelH : 496;
+        private static int WINDOW_WIDTH => IsSeason6 ? Hud.InventoryLayout.PanelW : S6ClassicFrame.PanelWidth;
+        private static int WINDOW_HEIGHT => IsSeason6 ? Hud.InventoryLayout.PanelH : S6ClassicFrame.PanelHeight;
 
-        private static int HEADER_HEIGHT => IsSeason6 ? Hud.InventoryLayout.DragBarH : 50;
+        private static int HEADER_HEIGHT => IsSeason6 ? Hud.InventoryLayout.DragBarH : 52;
         private const int SECTION_SPACING = 16;
         private const int PANEL_PADDING = 14;
-        private const int EQUIP_SECTION_HEIGHT = 366;
+        private const int EQUIP_SECTION_HEIGHT = 228;
 
         // The window is drawn at this fraction of its layout. Layout, item rects and hit tests stay in layout units
         // around the window's top-left (LayoutRectangle, ToLayout); UiScaler.PushLocalScale shrinks the drawing.
-        // Enlarged on mobile touch devices so equipment and inventory grid slots are comfortable to tap.
-        private static float WindowScale => IsMobileTouch ? 0.94f : 0.90f;
+        // Matches CharacterInfoWindowControl (0.96f) so both authentic S6 vertical panels dock edge-to-edge cleanly.
+        private static float WindowScale => 0.96f;
 
         public const int INVENTORY_SQUARE_WIDTH = 34;
         public const int INVENTORY_SQUARE_HEIGHT = 34;
-        private static int GridCellWidth => IsSeason6 ? INVENTORY_SQUARE_WIDTH : 42;
-        private static int GridCellHeight => IsSeason6 ? INVENTORY_SQUARE_HEIGHT : 42;
+        private static int GridCellWidth => IsSeason6 ? INVENTORY_SQUARE_WIDTH : 32;
+        private static int GridCellHeight => IsSeason6 ? INVENTORY_SQUARE_HEIGHT : 32;
 
         public static int Columns => IsSeason6 ? Hud.InventoryLayout.GridCols : 8;
         public static int Rows => IsSeason6 ? Hud.InventoryLayout.GridRows : 8;
@@ -232,6 +232,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _zenFieldRect;
         private Rectangle _zenIconRect;
         private Rectangle _closeButtonRect;
+        private Rectangle _footerExitButtonRect;
         private Rectangle _footerSortButtonRect;
         private Rectangle _footerLeftButtonRect;
         private Rectangle _footerRightButtonRect;
@@ -283,6 +284,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private long _zenAmount;
         private GameTime _currentGameTime;
         private bool _closeHovered;
+        private bool _exitFooterHovered;
         private bool _sortFooterHovered;
         private bool _leftFooterHovered;
         private bool _rightFooterHovered;
@@ -352,7 +354,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     "Interface/Inventory/inv_grid_row.OZP",
                     "Interface/Inventory/inv_bottom_bar.OZP"
                 }
-                : s_inventoryTexturePaths.Append(LayoutTexturePath);
+                : s_inventoryTexturePaths.Concat(S6ClassicFrame.PreloadPaths).Append(LayoutTexturePath);
 
         public long ZenAmount
         {
@@ -382,6 +384,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             _ = OrnateAssets.PreloadAsync(OrnateItemUi.PreloadPaths);
+            _ = S6ClassicFrame.EnsureLoadedAsync();
             await EnsureClassicAssetsAsync();
         }
 
@@ -475,6 +478,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         public void Show()
         {
+            if (!IsSeason6)
+                _ = S6ClassicFrame.EnsureLoadedAsync();
+
             // Force correct position BEFORE first draw to prevent flash on wrong side
             ForceAlignNow();
             Align = ControlAlign.None; // Prevent auto-realignment
@@ -485,6 +491,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
             Visible = true;
             BringToFront();
             Scene.FocusControl = this;
+
+            // Authentic S6 side-by-side docking: if Character Info (C) is already open, snap it cleanly to Inventory's left.
+            if (!IsSeason6 && Scene is Client.Main.Scenes.GameScene gs && gs.CharacterInfoWindow?.Visible == true)
+            {
+                gs.CharacterInfoWindow.DockForS6Layout();
+            }
 
             _zenText.Visible = IsSeason6; // the Modern theme draws the amount inside its ornate Zen field
             UpdateZenText();
@@ -508,25 +520,24 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
 
             const int padding = 20;
+            const int bottomHudReserve = 56;
 
-            if (IsMobileTouch && Align.HasFlag(ControlAlign.VerticalCenter))
+            if (Align.HasFlag(ControlAlign.VerticalCenter))
             {
-                // Keep enlarged mobile inventory cleanly above the bottom HUD button bar (~48px)
-                const int bottomHudReserve = 52;
+                // Keep S6 vertical inventory cleanly above the bottom HUD bar on both PC and mobile,
+                // aligned to the exact same Y coordinate as CharacterInfoWindowControl.
                 int availH = Math.Max(DisplaySize.Y, Parent.DisplaySize.Y - bottomHudReserve);
-                Y = Math.Max(8, (availH - DisplaySize.Y) / 2);
+                Y = Math.Clamp((availH - DisplaySize.Y) / 2, 10, Math.Max(10, Parent.DisplaySize.Y - DisplaySize.Y - bottomHudReserve));
             }
             else if (Align.HasFlag(ControlAlign.Top))
                 Y = padding;
             else if (Align.HasFlag(ControlAlign.Bottom))
                 Y = Parent.DisplaySize.Y - DisplaySize.Y - padding;
-            else if (Align.HasFlag(ControlAlign.VerticalCenter))
-                Y = (Parent.DisplaySize.Y / 2) - (DisplaySize.Y / 2);
 
             if (Align.HasFlag(ControlAlign.Left))
                 X = Math.Max(padding, UiScaler.SafeInsetLeft + 8);
             else if (Align.HasFlag(ControlAlign.Right))
-                X = Math.Max(8, Parent.DisplaySize.X - DisplaySize.X - (IsMobileTouch ? Math.Max(12, UiScaler.SafeInsetRight + 8) : padding));
+                X = Math.Max(8, Parent.DisplaySize.X - DisplaySize.X - Math.Max(12, UiScaler.SafeInsetRight + 8));
             else if (Align.HasFlag(ControlAlign.HorizontalCenter))
                 X = (Parent.DisplaySize.X / 2) - (DisplaySize.X / 2);
         }
@@ -548,6 +559,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             _zenText.Visible = false;
+
+            // Authentic S6 behavior: when Inventory closes, snap Character Info (C) back to the right edge if open.
+            if (!IsSeason6 && Scene is Client.Main.Scenes.GameScene gs && gs.CharacterInfoWindow?.Visible == true)
+            {
+                gs.CharacterInfoWindow.DockForS6Layout();
+            }
         }
 
         public void HookEvents()
@@ -1065,40 +1082,32 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
             }
 
-            // Header
+            // Authentic MU Season 6 vertical panel (304x644):
+            // Header (0..52) -> Equipment paperdoll (54..282) -> 8x8 Bag grid (288..544) -> Zen bar (550..582) -> Action bar (588..632).
             _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
+            _paperdollPanelRect = new Rectangle(16, 54, WINDOW_WIDTH - 32, EQUIP_SECTION_HEIGHT);
 
-            // Wide side-by-side layout: Equipment paperdoll on the left, enlarged 8x8 bag grid on the right.
-            const int equipPanelWidth = 336;
-            int contentTop = HEADER_HEIGHT + 8;
-            _paperdollPanelRect = new Rectangle(PANEL_PADDING, contentTop, equipPanelWidth, EQUIP_SECTION_HEIGHT);
-
-            int gridTotalWidth = Columns * GridCellWidth;
-            int gridTotalHeight = Rows * GridCellHeight;
-            int gridX = _paperdollPanelRect.Right + 18;
-            int gridY = contentTop + (EQUIP_SECTION_HEIGHT - gridTotalHeight) / 2;
+            int gridTotalWidth = Columns * GridCellWidth;   // 8 * 32 = 256
+            int gridTotalHeight = Rows * GridCellHeight;    // 8 * 32 = 256
+            int gridX = (WINDOW_WIDTH - gridTotalWidth) / 2; // 24
+            int gridY = 288;
 
             _gridRect = new Rectangle(gridX, gridY, gridTotalWidth, gridTotalHeight);
-            _gridFrameRect = new Rectangle(gridX - 8, gridY - 8, gridTotalWidth + 16, gridTotalHeight + 16);
+            _gridFrameRect = new Rectangle(gridX - 4, gridY - 4, gridTotalWidth + 8, gridTotalHeight + 8);
 
-            // Footer - full width along the bottom
-            int footerHeight = 48;
-            int footerTop = WINDOW_HEIGHT - footerHeight - 12;
-            _footerRect = new Rectangle(PANEL_PADDING, footerTop,
-                                         WINDOW_WIDTH - PANEL_PADDING * 2, footerHeight);
-
-            // Zen display (coin drawn inside the field)
-            _zenFieldRect = new Rectangle(_footerRect.X + 4, _footerRect.Y + 8, 176, 32);
+            // Zen bar (newui_item_money.tga) right beneath the 8x8 inventory grid
+            _zenFieldRect = new Rectangle(22, 550, WINDOW_WIDTH - 44, 32);
             _zenIconRect = Rectangle.Empty;
 
-            // Buttons: close in the header, sort + personal shop + repair in the footer
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 48, 12, 32, 32);
-            const int buttonWidth = 116, buttonHeight = 34;
-            _footerRightButtonRect = new Rectangle(_footerRect.Right - buttonWidth - 4, _footerRect.Y + 7, buttonWidth, buttonHeight);
-            _footerLeftButtonRect = new Rectangle(_footerRightButtonRect.X - buttonWidth - 10, _footerRect.Y + 7, buttonWidth, buttonHeight);
-            _footerSortButtonRect = new Rectangle(_footerLeftButtonRect.X - buttonWidth - 10, _footerRect.Y + 7, buttonWidth, buttonHeight);
+            // Footer action row: [Exit] [Repair] [Shop] [Sort]
+            _footerRect = new Rectangle(22, 588, WINDOW_WIDTH - 44, 44);
+            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 38, 12, 24, 24);
+            _footerExitButtonRect = new Rectangle(22, 588, 54, 44);
+            _footerRightButtonRect = new Rectangle(82, 588, 54, 44);  // Repair (newui_repair_00.tga)
+            _footerLeftButtonRect = new Rectangle(142, 588, 54, 44);  // Personal Shop (newui_Bt_openshop/closeshop.tga)
+            _footerSortButtonRect = new Rectangle(202, 588, 80, 44);  // Auto-Sort bronze pill
 
-            // Beam rect not used in new design
+            // Beam rect not used in S6 layout
             _beamRect = Rectangle.Empty;
         }
 
@@ -1129,45 +1138,24 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (!IsSeason6)
             {
-                // Side-by-side paperdoll inside _paperdollPanelRect (X=14..350, Y=58..424, W=336, H=366).
-                const int equipCell = 37;
-                const int colW = equipCell * 2;   // 74
-                const int tallH = equipCell * 3;  // 111
-                const int rowGap = 10;
-                const int accSize = 34;
+                // Authentic MU Season 6 vertical equipment paperdoll (zero-overlap, centered at X=152 inside 304px width).
+                // Row 0 (Y=58, H=62): PET | HELM | WINGS
+                AddEquipSlot(8, new Rectangle(20, 58, 62, 62), "PET");
+                AddEquipSlot(2, new Rectangle(121, 58, 62, 62), "HELM");
+                AddEquipSlot(7, new Rectangle(187, 58, 97, 62), "WINGS");
 
-                int panelLeft = PANEL_PADDING;
-                int panelTop = HEADER_HEIGHT + 8;
-                int totalEquipH = colW + rowGap + tallH + rowGap + colW; // 279
-                int baseY = panelTop + (EQUIP_SECTION_HEIGHT - totalEquipH) / 2;
+                // Row 1 (Y=124, H=90): L.HAND | PEND | ARMOR | R.HAND
+                AddEquipSlot(0, new Rectangle(20, 124, 62, 90), "L.HAND");
+                AddEquipSlot(9, new Rectangle(84, 124, 34, 34), "PEND");
+                AddEquipSlot(3, new Rectangle(121, 124, 62, 90), "ARMOR");
+                AddEquipSlot(1, new Rectangle(222, 124, 62, 90), "R.HAND");
 
-                int leftColX = panelLeft + 10;         // 24..98
-                int leftAccX = leftColX + colW + 6;    // 104..138
-                int centerColX = leftAccX + accSize + 6; // 144..218
-                int rightAccX = centerColX + colW + 6; // 224..258
-                int rightColX = rightAccX + accSize + 6; // 264..338
-
-                int row0Y = baseY;
-                int row1Y = baseY + colW + rowGap;
-                int row2Y = row1Y + tallH + rowGap;
-
-                AddEquipSlot(8, new Rectangle(leftColX, row0Y, colW, colW), "PET");
-                AddEquipSlot(0, new Rectangle(leftColX, row1Y, colW, tallH), "L.HAND");
-                AddEquipSlot(5, new Rectangle(leftColX, row2Y, colW, colW), "GLOVES");
-
-                AddEquipSlot(2, new Rectangle(centerColX, row0Y, colW, colW), "HELM");
-                AddEquipSlot(3, new Rectangle(centerColX, row1Y, colW, tallH), "ARMOR");
-                AddEquipSlot(4, new Rectangle(centerColX, row2Y, colW, colW), "PANTS");
-
-                AddEquipSlot(9, new Rectangle(leftAccX, row1Y + 12, accSize, accSize), "PEND");
-                AddEquipSlot(10, new Rectangle(leftAccX, row2Y + (colW - accSize) / 2, accSize, accSize), "RING");
-                AddEquipSlot(11, new Rectangle(rightAccX, row2Y + (colW - accSize) / 2, accSize, accSize), "RING");
-
-                // Wings span cleanly across top-right (10px clear of HELM, right-aligned with R.HAND/BOOTS).
-                int wingsW = (rightColX + colW) - (centerColX + colW + 10); // 110
-                AddEquipSlot(7, new Rectangle(centerColX + colW + 10, row0Y, wingsW, colW), "WINGS");
-                AddEquipSlot(1, new Rectangle(rightColX, row1Y, colW, tallH), "R.HAND");
-                AddEquipSlot(6, new Rectangle(rightColX, row2Y, colW, colW), "BOOTS");
+                // Row 2 (Y=218, H=62): GLOVES | RING_L | PANTS | RING_R | BOOTS
+                AddEquipSlot(5, new Rectangle(20, 218, 62, 62), "GLOVES");
+                AddEquipSlot(10, new Rectangle(84, 232, 34, 34), "RING");
+                AddEquipSlot(4, new Rectangle(121, 218, 62, 62), "PANTS");
+                AddEquipSlot(11, new Rectangle(186, 232, 34, 34), "RING");
+                AddEquipSlot(6, new Rectangle(222, 218, 62, 62), "BOOTS");
                 return;
             }
 
@@ -1494,43 +1482,91 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _ => "ring",
         };
 
-        /// <summary>Window, title, equipment panel, backpack grid and Zen field of the Modern theme (screen coordinates).</summary>
+        /// <summary>Window, title, equipment slots, 8x8 backpack grid and Zen bar using authentic S6 newui_* textures.</summary>
         private void DrawOrnateFrame(SpriteBatch spriteBatch)
         {
             float alpha = Alpha;
+            var pixel = GraphicsManager.Instance?.Pixel;
             Rectangle frame = LayoutRectangle;
-            OrnateDraw.Window(spriteBatch, frame, alpha);
+            bool zh = Localization.Loc.IsChinese;
 
-            // Equipment: engraved panel behind the slots.
-            Rectangle paperdoll = Translate(_paperdollPanelRect);
-            Texture2D panel = OrnateAssets.Get("Frame/paperdoll");
-            if (panel != null)
-                spriteBatch.Draw(panel, paperdoll, new Color(200, 196, 190) * alpha);
-            OrnateDraw.Inset(spriteBatch, paperdoll, alpha, panel != null ? 0.2f : 0.5f);
-            UiDrawHelper.DrawBorder(spriteBatch, new Rectangle(paperdoll.X - 1, paperdoll.Y - 1, paperdoll.Width + 2, paperdoll.Height + 2),
-                OrnateItemUi.Rim * (0.9f * alpha));
+            S6ClassicFrame.DrawWindowFrame(spriteBatch, frame, zh ? "背包" : "Inventory", alpha);
 
+            // Authentic S6 equipment paperdoll slots
             foreach (var layout in _equipSlots.Values)
             {
-                bool empty = !_equippedItems.ContainsKey(layout.Slot);
-                OrnateItemUi.EquipSlot(spriteBatch, Translate(layout.Rect), EquipGlyph(layout.Slot), empty,
-                    _hoveredEquipSlot == layout.Slot, false, alpha);
+                Rectangle slotRect = Translate(layout.Rect);
+                bool occupied = _equippedItems.ContainsKey(layout.Slot);
+                Texture2D slotTex = S6ClassicFrame.GetEquipSlotTexture(layout.Slot);
+                if (slotTex != null && !slotTex.IsDisposed)
+                {
+                    Color tint = occupied ? new Color(145, 145, 155) * alpha : Color.White * alpha;
+                    spriteBatch.Draw(slotTex, slotRect, tint);
+                }
+                else if (pixel != null)
+                {
+                    spriteBatch.Draw(pixel, slotRect, new Color(18, 20, 26) * (0.9f * alpha));
+                    UiDrawHelper.DrawBorder(spriteBatch, slotRect, new Color(128, 108, 68) * alpha);
+                }
+
+                if (_hoveredEquipSlot == layout.Slot && pixel != null)
+                {
+                    UiDrawHelper.DrawBorder(spriteBatch, slotRect, new Color(255, 224, 130) * (0.75f * alpha), 1);
+                }
             }
 
-            // Backpack: enlarged 8x8 slot grid on the right (red rim while repair mode is on) + footer divider.
+            // Authentic S6 8x8 inventory grid tiled with newui_item_box.tga
             Rectangle grid = Translate(_gridRect);
-            OrnateItemUi.Grid(spriteBatch, grid, Columns, Rows, GridCellWidth, alpha);
-            OrnateDraw.Divider(spriteBatch, new Rectangle(frame.X + 32, paperdoll.Bottom + 4, frame.Width - 64, 12), alpha);
-            if (_isRepairMode)
+            Rectangle gridFrame = Translate(_gridFrameRect);
+            if (pixel != null)
             {
-                Rectangle well = grid;
-                well.Inflate(6, 6);
-                UiDrawHelper.DrawBorder(spriteBatch, well, OrnateStyle.Danger * (0.8f * alpha), 2);
+                spriteBatch.Draw(pixel, gridFrame, new Color(6, 8, 12) * (0.65f * alpha));
+                UiDrawHelper.DrawBorder(spriteBatch, gridFrame,
+                    (_isRepairMode ? OrnateStyle.Danger : new Color(132, 112, 70)) * (0.85f * alpha),
+                    _isRepairMode ? 2 : 1);
             }
 
-            OrnateItemUi.ZenField(spriteBatch, Translate(_zenFieldRect), ZenAmount, alpha);
+            Texture2D boxTex = S6ClassicFrame.ItemBox;
+            if (boxTex != null && !boxTex.IsDisposed)
+            {
+                Color boxTint = Color.White * alpha;
+                for (int r = 0; r < Rows; r++)
+                {
+                    for (int c = 0; c < Columns; c++)
+                    {
+                        var cell = new Rectangle(
+                            grid.X + c * GridCellWidth,
+                            grid.Y + r * GridCellHeight,
+                            GridCellWidth,
+                            GridCellHeight);
+                        spriteBatch.Draw(boxTex, cell, boxTint);
+                    }
+                }
+            }
+            else if (pixel != null)
+            {
+                spriteBatch.Draw(pixel, grid, new Color(16, 18, 24) * (0.9f * alpha));
+                for (int x = 1; x < Columns; x++)
+                    spriteBatch.Draw(pixel, new Rectangle(grid.X + x * GridCellWidth, grid.Y, 1, grid.Height), new Color(60, 56, 48) * alpha);
+                for (int y = 1; y < Rows; y++)
+                    spriteBatch.Draw(pixel, new Rectangle(grid.X, grid.Y + y * GridCellHeight, grid.Width, 1), new Color(60, 56, 48) * alpha);
+            }
 
-            OrnateDraw.TitlePlaque(spriteBatch, Localization.Loc.IsChinese ? "背包" : "Inventory", frame.Center.X, frame.Y + TitleCenterY, TitlePlateHeight, alpha);
+            // Authentic S6 Zen bar (newui_item_money.tga) + official getGoldColor progression
+            Rectangle zenRect = Translate(_zenFieldRect);
+            Texture2D moneyTex = S6ClassicFrame.MoneyBar;
+            if (moneyTex != null && !moneyTex.IsDisposed)
+            {
+                spriteBatch.Draw(moneyTex, zenRect, Color.White * alpha);
+            }
+            else if (pixel != null)
+            {
+                spriteBatch.Draw(pixel, zenRect, new Color(14, 16, 22) * (0.92f * alpha));
+                UiDrawHelper.DrawBorder(spriteBatch, zenRect, new Color(156, 126, 68) * alpha);
+            }
+
+            var zenTextArea = new Rectangle(zenRect.X + 42, zenRect.Y, Math.Max(10, zenRect.Width - 54), zenRect.Height);
+            OrnateDraw.TextRight(spriteBatch, ZenAmount.ToString("N0"), zenTextArea, 14.5f, S6ClassicFrame.GetS6GoldColor(ZenAmount), alpha, bold: true);
         }
 
         /// <summary>Rim colour of an item's backing plate by rarity; null for plain items.</summary>
@@ -1540,28 +1576,35 @@ namespace Client.Main.Controls.UI.Game.Inventory
             item.Details.Level >= 7 ? OrnateStyle.Gold :
             null;
 
-        /// <summary>Close, personal shop and repair buttons of the Modern theme, with hints while hovered.</summary>
+        /// <summary>Close, Exit, Repair, Personal Shop and Auto-Sort buttons of the S6 vertical inventory panel.</summary>
         private void DrawOrnateChrome(SpriteBatch spriteBatch)
         {
             float alpha = Alpha;
             var state = _networkManager?.GetCharacterState();
             bool shopOpen = state?.IsPlayerShopOpen == true;
             bool canRepair = state?.Level >= _repairEnableLevel;
-
-            OrnateWidgets.CloseButton(spriteBatch, Translate(_closeButtonRect), _closeHovered, alpha);
-
-            Rectangle sortRect = Translate(_footerSortButtonRect);
-            Rectangle shopRect = Translate(_footerLeftButtonRect);
-            Rectangle repairRect = Translate(_footerRightButtonRect);
             bool zh = Localization.Loc.IsChinese;
-            OrnateWidgets.Button(spriteBatch, sortRect,
-                zh ? (_isSortingInventory ? "整理中" : "整理") : (_isSortingInventory ? "..." : "Sort"),
-                new WidgetState(Hover: _sortFooterHovered, Disabled: _isSortingInventory), alpha, overhang: 0.6f);
-            OrnateItemUi.ActionButton(spriteBatch, shopRect, "shop", zh ? "商店" : "Shop", new WidgetState(Hover: _leftFooterHovered, Selected: shopOpen), alpha);
-            OrnateItemUi.ActionButton(spriteBatch, repairRect, "repair", zh ? "修理" : "Repair",
-                new WidgetState(Hover: _rightFooterHovered, Selected: _isRepairMode, Disabled: !canRepair), alpha);
 
-            if (_sortFooterHovered)
+            // Top-right compact close button (touch convenience in addition to classic S6 bottom-left exit button)
+            S6ClassicFrame.DrawTopCloseX(spriteBatch, Translate(_closeButtonRect), _closeHovered, alpha);
+
+            Rectangle exitRect = Translate(_footerExitButtonRect);
+            Rectangle repairRect = Translate(_footerRightButtonRect);
+            Rectangle shopRect = Translate(_footerLeftButtonRect);
+            Rectangle sortRect = Translate(_footerSortButtonRect);
+
+            S6ClassicFrame.DrawTwoFrameButton(spriteBatch, S6ClassicFrame.BtnExit, exitRect, _exitFooterHovered, false, alpha: alpha);
+            S6ClassicFrame.DrawTwoFrameButton(spriteBatch, S6ClassicFrame.BtnRepair, repairRect, _rightFooterHovered, false,
+                disabled: !canRepair, selected: _isRepairMode, alpha: alpha);
+            S6ClassicFrame.DrawTwoFrameButton(spriteBatch, shopOpen ? S6ClassicFrame.BtnCloseShop : S6ClassicFrame.BtnOpenShop,
+                shopRect, _leftFooterHovered, false, selected: shopOpen, alpha: alpha);
+            S6ClassicFrame.DrawThreeFramePillButton(spriteBatch, sortRect,
+                zh ? (_isSortingInventory ? "整理中" : "整理") : (_isSortingInventory ? "..." : "Sort"),
+                hovered: _sortFooterHovered, pressed: false, selected: false, disabled: _isSortingInventory, fontSize: 13.5f, alpha: alpha);
+
+            if (_exitFooterHovered)
+                OrnateItemUi.Hint(spriteBatch, exitRect, zh ? "关闭背包 (I)" : "Close Inventory (I)", alpha);
+            else if (_sortFooterHovered)
                 OrnateItemUi.Hint(spriteBatch, sortRect, zh ? "一键整理背包物品与药水" : "Auto-sort inventory", alpha);
             else if (_leftFooterHovered)
                 OrnateItemUi.Hint(spriteBatch, shopRect, shopOpen ? (zh ? "个人商店（已开启）" : "Personal Shop (open)") : (zh ? "个人商店" : "Personal Shop"), alpha);
@@ -1701,12 +1744,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
         {
             mousePos = PointerForHitTest(mousePos);
             var closeRect = Translate(_closeButtonRect);
+            var exitRect = Translate(_footerExitButtonRect);
             var sortRect = Translate(_footerSortButtonRect);
             var leftRect = Translate(_footerLeftButtonRect);
             var rightRect = Translate(_footerRightButtonRect);
 
             _closeHovered = closeRect.Contains(mousePos);
             bool footerCoveredByMobileBar = IsMobileTouch && !_mobileActionBarRect.IsEmpty;
+            _exitFooterHovered = !footerCoveredByMobileBar && !IsSeason6 && exitRect.Contains(mousePos);
             _sortFooterHovered = !footerCoveredByMobileBar && sortRect.Contains(mousePos);
             _leftFooterHovered = !footerCoveredByMobileBar && leftRect.Contains(mousePos);
             _rightFooterHovered = !footerCoveredByMobileBar && rightRect.Contains(mousePos);
@@ -1714,7 +1759,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool HandleChromeClick()
         {
-            if (_closeHovered)
+            if (_closeHovered || _exitFooterHovered)
             {
                 Scene?.SetMouseInputConsumed();
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
@@ -4428,14 +4473,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 {
                     spriteBatch.Draw(itemTexture, itemRect, Color.White);
                 }
-                else if (!IsSeason6)
-                {
-                    // Preview not ready yet (model still loading or retried): show what belongs there, dimmed.
-                    int side = Math.Min(itemRect.Width, itemRect.Height) - 12;
-                    var glyphRect = new Rectangle(itemRect.Center.X - side / 2, itemRect.Center.Y - side / 2, side, side);
-                    OrnateItemUi.Glyph(spriteBatch, EquipGlyph(kv.Key), glyphRect, Color.White * 0.45f, Alpha);
-                }
-                else if (GraphicsManager.Instance?.Pixel != null)
+                else if (GraphicsManager.Instance?.Pixel != null && S6ClassicFrame.GetEquipSlotTexture(kv.Key) == null)
                 {
                     spriteBatch.Draw(GraphicsManager.Instance.Pixel, itemRect, new Color(40, 40, 40) * 0.8f);
                 }
