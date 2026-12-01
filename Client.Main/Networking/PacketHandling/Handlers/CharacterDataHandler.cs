@@ -1745,6 +1745,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
         {
             ushort playerId = (ushort)(rawPlayerId & 0x7FFF);
             ushort targetId = (ushort)(rawTargetId & 0x7FFF);
+            ScopeHandler.EnsureScopedWalkerReadyForAction(world, playerId, syncToScopeTile: true);
             if (!world.TryGetWalkerById(playerId, out WalkerObject caster))
                 return;
 
@@ -1754,6 +1755,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
             if (caster is MonsterObject monster)
             {
+                if (targetId == _characterState.Id && !monster.IsDead)
+                    MonsterObject.NoteCombatTarget(playerId, primary: false);
+
                 double now = MuGame.Instance.GameTime.TotalGameTime.TotalSeconds;
                 if (monster is Nightmare nightmare && skillId == 6 && world.MapId == 39 && !rotation.HasValue)
                     nightmare.PlayTeleport(arriving: false);

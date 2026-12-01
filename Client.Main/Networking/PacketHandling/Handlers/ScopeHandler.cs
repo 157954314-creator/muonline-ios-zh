@@ -255,12 +255,89 @@ namespace Client.Main.Networking.PacketHandling.Handlers
         }
 
         // ───────────────────── Internal API ────────────────────────
+        internal static void EnsureScopedWalkerReadyForAction(
+            WalkableWorldControl world,
+            ushort maskedId,
+            bool syncToScopeTile = true)
+        {
+            var handler = _activeInstance;
+            if (handler == null || world == null || world.Status != GameControlStatus.Ready || handler._scopeManager == null)
+                return;
+
+            handler.EnsureScopedWalkerReadyForActionCore(world, maskedId, syncToScopeTile);
+        }
+
+        private void EnsureScopedWalkerReadyForActionCore(
+            WalkableWorldControl world,
+            ushort maskedId,
+            bool syncToScopeTile)
+        {
+            if (maskedId == 0 || maskedId == 0x7FFF || maskedId == _characterState.Id)
+                return;
+
+            var scopeEntry = _scopeManager.GetScopeObjectByMaskedId(maskedId) as NpcScopeObject;
+            if (world.TryGetWalkerById(maskedId, out var existing) && existing != null)
+            {
+                if (existing is MonsterObject deadMonster && deadMonster.IsDead && scopeEntry != null)
+                {
+                    // Stale corpse still fading while server already reused this ID for a live monster.
+                    world.RemoveObject(deadMonster);
+                    if (deadMonster.Status != GameControlStatus.Disposed)
+                        deadMonster.Dispose();
+                }
+                else
+                {
+                    if (existing.Status == GameControlStatus.Ready)
+                    {
+                        if (syncToScopeTile && scopeEntry != null && existing.IsAlive())
+                        {
+                            var scopeTile = new Vector2(scopeEntry.PositionX, scopeEntry.PositionY);
+                            float drift = MathF.Max(
+                                MathF.Abs((int)existing.Location.X - scopeTile.X),
+                                MathF.Abs((int)existing.Location.Y - scopeTile.Y));
+
+                            if (drift > 2.5f)
+                            {
+                                existing.ResyncPosition(scopeTile);
+                            }
+                            else if (drift > 1.0f && !existing.IsMoving && !existing.MovementIntent)
+                            {
+                                existing.MoveFromServerWalk(scopeTile);
+                            }
+                        }
+
+                        if (existing.Hidden || !world.IsObjectVisibleInSnapshot(existing))
+                        {
+                            world.ActivateObjectForRendering(existing, forceFullVisibilityRebuild: false);
+                        }
+                    }
+
+                    return;
+                }
+            }
+
+            if (scopeEntry != null)
+            {
+                byte serverDirection = MapClientDirectionToServer(scopeEntry.Direction);
+                QueueNpcSpawn(
+                    maskedId,
+                    scopeEntry.RawId,
+                    scopeEntry.PositionX,
+                    scopeEntry.PositionY,
+                    serverDirection,
+                    scopeEntry.TypeNumber,
+                    scopeEntry.Name,
+                    _characterState.MapId);
+                PumpNpcSpawnQueue(world, 32);
+            }
+        }
+
         private void EnsureNearbyScopedNpcsMaterialized(WalkableWorldControl world)
         {
             if (world?.Walker == null || _scopeManager == null)
                 return;
 
-            const int nearbyTileRange = 12;
+            const int nearbyTileRange = 20;
             const int nearbyTileRangeSq = nearbyTileRange * nearbyTileRange;
             int queued = 0;
 
@@ -286,12 +363,26 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     }
                     else
                     {
-                        if (existing.Status == GameControlStatus.Ready &&
-                            (existing.Hidden || !world.IsObjectVisibleInSnapshot(existing)))
+                        if (existing.Status == GameControlStatus.Ready)
                         {
-                            world.ActivateObjectForRendering(
-                                existing,
-                                forceFullVisibilityRebuild: true);
+                            if (existing.IsAlive())
+                            {
+                                var scopeTile = new Vector2(npc.PositionX, npc.PositionY);
+                                float drift = MathF.Max(
+                                    MathF.Abs((int)existing.Location.X - scopeTile.X),
+                                    MathF.Abs((int)existing.Location.Y - scopeTile.Y));
+                                if (drift > 2.5f)
+                                    existing.ResyncPosition(scopeTile);
+                                else if (drift > 1.0f && !existing.IsMoving && !existing.MovementIntent)
+                                    existing.MoveFromServerWalk(scopeTile);
+                            }
+
+                            if (existing.Hidden || !world.IsObjectVisibleInSnapshot(existing))
+                            {
+                                world.ActivateObjectForRendering(
+                                    existing,
+                                    forceFullVisibilityRebuild: false);
+                            }
                         }
 
                         continue;
@@ -1102,13 +1193,15 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                 forceFullVisibilityRebuild: true);
                         }
 
-                        // An idle walker that is not on the server's tile missed a walk: walk it there.
-                        if (!existing.IsMoving && !existing.MovementIntent && existing.IsAlive())
+                        // An idle or heavily drifted walker that is not on the server's tile missed a walk: catch it up.
+                        if (existing.IsAlive())
                         {
                             var scopeTile = new Vector2(npc.PositionX, npc.PositionY);
                             float drift = MathF.Max(MathF.Abs((int)existing.Location.X - scopeTile.X),
                                 MathF.Abs((int)existing.Location.Y - scopeTile.Y));
-                            if (drift > 1f)
+                            if (drift > 4.5f)
+                                existing.ResyncPosition(scopeTile);
+                            else if (drift > 1f && !existing.IsMoving && !existing.MovementIntent)
                                 existing.MoveFromServerWalk(scopeTile);
                         }
 
@@ -2796,8 +2889,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
             MuGame.ScheduleOnMainThread(() =>
             {
-                if (MuGame.Instance?.ActiveScene?.World is not WalkableWorldControl world ||
-                    !world.TryGetWalkerById(sourceId, out var source) || source is not MonsterObject monster)
+                if (MuGame.Instance?.ActiveScene?.World is not WalkableWorldControl world)
+                    return;
+
+                EnsureScopedWalkerReadyForAction(world, sourceId, syncToScopeTile: true);
+                if (targetId == _characterState.Id)
+                    MonsterObject.NoteCombatTarget(sourceId, primary: false);
+
+                if (!world.TryGetWalkerById(sourceId, out var source) || source is not MonsterObject monster)
                     return;
 
                 WalkerObject target = world.Walker;
@@ -2913,6 +3012,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             {
                 if (MuGame.Instance.ActiveScene?.World is not WorldControl world) return;
 
+                if (world is WalkableWorldControl walkableWorld)
+                    EnsureScopedWalkerReadyForAction(walkableWorld, maskedId, syncToScopeTile: true);
+
                 var player = world.FindPlayerById(maskedId);
 
                 if (!world.TryGetWalkerById(maskedId, out var walker) && player == null)
@@ -2938,7 +3040,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     var action = (MonsterActionType)(serverActionId >> 5);
                     if (action is MonsterActionType.Attack1 or MonsterActionType.Attack2)
                     {
-                        monster.ApplyNormalAttack(targetId, MuGame.Instance.GameTime.TotalGameTime.TotalSeconds, clientDirection);
+                        ushort maskedTargetId = (ushort)(targetId & 0x7FFF);
+                        if (maskedTargetId == _characterState.Id && !monster.IsDead)
+                            MonsterObject.NoteCombatTarget(maskedId, primary: false);
+
+                        monster.ApplyNormalAttack(maskedTargetId, MuGame.Instance.GameTime.TotalGameTime.TotalSeconds, clientDirection);
                     }
                     else
                     {

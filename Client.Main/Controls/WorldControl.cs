@@ -855,6 +855,7 @@ namespace Client.Main.Controls
             }
 
             UpdateVisibleObjects(time);
+            UpdateCulledWalkers(time);
             FlushSpatialUpdates();
             UpdatePassProfiler.AddWorldVisibility(visibilityStarted);
 
@@ -3431,6 +3432,44 @@ namespace Client.Main.Controls
             {
                 _isUpdatingVisibleObjects = false;
                 CompactVisibleObjects();
+            }
+        }
+
+        /// <summary>
+        /// Advances movement, action timers, and corpse cleanup for scoped walkers (monsters, players, NPCs)
+        /// that are currently outside the camera frustum. Without this pass, when the local player stands still
+        /// (camera stationary) and an off-screen monster receives ObjectWalked toward the player, its client
+        /// Position would remain frozen outside the frustum and never enter <see cref="_visibleObjects"/>.
+        /// </summary>
+        private void UpdateCulledWalkers(GameTime time)
+        {
+            if (_walkers.Count == 0)
+                return;
+
+            for (int i = _walkers.Count - 1; i >= 0; i--)
+            {
+                if (i >= _walkers.Count)
+                    continue;
+
+                var walker = _walkers[i];
+                if (walker == null ||
+                    walker.Hidden ||
+                    walker.Status != GameControlStatus.Ready ||
+                    _visibleObjectIndices.ContainsKey(walker))
+                {
+                    continue;
+                }
+
+                bool needsOffscreenTick =
+                    walker.HasPendingOffscreenWork ||
+                    (walker is MonsterObject monster && (monster.IsOneShotPlaying || monster.IsDead));
+
+                if (!needsOffscreenTick)
+                    continue;
+
+                walker.SetLowQuality(true);
+                walker.SetAnimationUpdateStride(6);
+                walker.Update(time);
             }
         }
 

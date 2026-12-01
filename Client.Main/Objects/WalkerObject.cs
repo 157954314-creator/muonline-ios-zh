@@ -191,6 +191,8 @@ namespace Client.Main.Objects
 
         public float MoveSpeed { get; set; } = Constants.MOVE_SPEED;
         public bool IsMoving => Vector3.DistanceSquared(MoveTargetPosition, TargetPosition) > 0.0001f;
+        internal bool HasPendingOffscreenWork =>
+            IsMoving || _movementIntent || (_currentPath is { Count: > 0 }) || _serverGlideRemaining > 0f;
 
         // Keep moving and combat walkers animating at full display FPS so legs never stutter at 23 FPS while
         // the body translates smoothly at 60 FPS; idle standing monsters stay throttled to save CPU.
