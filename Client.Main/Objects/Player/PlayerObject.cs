@@ -2056,8 +2056,8 @@ namespace Client.Main.Objects.Player
             cls == CharacterClassNumber.SoulMaster ||
             cls == CharacterClassNumber.GrandMaster;
 
-        private static bool IsBloodCastleMap(short worldIndex) =>
-            (worldIndex >= 11 && worldIndex <= 17) || worldIndex == 52;
+        private static bool IsBloodCastleMapId(int mapId) =>
+            (mapId >= 11 && mapId <= 17) || mapId == 52;
 
         private static bool IsChaosCastleMap(short worldIndex) =>
             (worldIndex >= 18 && worldIndex <= 23) || worldIndex == 53 || worldIndex == 97;
@@ -3122,7 +3122,7 @@ namespace Client.Main.Objects.Player
             };
 
         private bool IsRelaxedSafeZone(WalkableWorldControl world, TWFlags flags) =>
-            flags.HasFlag(TWFlags.SafeZone) && !IsBloodCastleMap(world.WorldIndex);
+            flags.HasFlag(TWFlags.SafeZone) && !IsBloodCastleMapId(world.MapId);
 
         private PlayerAction GetIdleAction(WalkableWorldControl world)
         {
