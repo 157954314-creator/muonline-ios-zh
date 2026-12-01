@@ -132,6 +132,7 @@ namespace Client.Main.Scenes
         private bool _initialWorldActivationCooldown;
         private bool _initialWorldLoadInProgress = true;
         private bool _isDisconnectedFromServer;
+        private bool _wasMuHelperRunningBeforeDisconnect;
         private bool _returnToLoginOnDisconnectTriggered;
         private UIControl _disconnectBackdrop;
         private RequestDialog _disconnectDialog;
@@ -722,6 +723,9 @@ namespace Client.Main.Scenes
             {
                 MuGame.Network.ConnectionStateChanged += HandleNetworkConnectionStateChanged;
                 MuGame.Network.LogoutResponseReceived += HandleNetworkLogoutResponse;
+                MuGame.Network.AutoReconnectStatusChanged += HandleAutoReconnectStatusChanged;
+                MuGame.Network.AutoReconnectSucceeded += HandleAutoReconnectSucceeded;
+                MuGame.Network.AutoReconnectFailed += HandleAutoReconnectFailed;
             }
             _sceneShellInitialized = true;
             Report("Game interface prepared.", 0.04f);
@@ -1924,6 +1928,24 @@ namespace Client.Main.Scenes
                 ChatLog?.AddMessage("System", $"Could not connect to the chat server ({host}).", Models.MessageType.Error);
         }
 
+        internal async Task SyncPendingScopeAfterReconnectAsync()
+        {
+            var charState = MuGame.Network?.GetCharacterState();
+            if (charState != null)
+            {
+                _scopeImportController?.EnsureHeroNetworkId(charState.Id, "AutoReconnect");
+                if (World is WalkableWorldControl walkable)
+                    _scopeImportController?.EnsureWalkerNetworkId(walkable, charState.Id, "AutoReconnect");
+            }
+
+            if (_scopeImportController != null)
+            {
+                await _scopeImportController.ImportPendingRemotePlayersAsync();
+                await _scopeImportController.ImportPendingNpcsMonstersAsync();
+                await _scopeImportController.ImportPendingDroppedItemsAsync();
+            }
+        }
+
         private void HandleNetworkConnectionStateChanged(object sender, Core.Client.ClientConnectionState newState)
         {
             if (newState != Core.Client.ClientConnectionState.Disconnected)
@@ -1931,6 +1953,8 @@ namespace Client.Main.Scenes
             if (Client.Main.Diagnostics.StressHarness.Enabled)
                 return;
             if (MuGame.Network?.IsIntentionalLogout == true)
+                return;
+            if (_isDisconnectedFromServer || MuGame.Network?.IsAutoReconnecting == true)
                 return;
             if (!ReferenceEquals(MuGame.Instance?.ActiveScene, this))
                 return;
@@ -1944,9 +1968,12 @@ namespace Client.Main.Scenes
                 return;
 
             _isDisconnectedFromServer = true;
+            _wasMuHelperRunningBeforeDisconnect = _muHelper?.IsRunning == true;
             _muHelper?.Stop();
             _hero?.StopMovement();
             _skillController?.ClearPending();
+            CloseSessionBoundWindowsOnDisconnect();
+            _scopeImportController?.ClearRemoteScopeObjectsForReconnect();
             if (World != null)
                 World.Interactive = false;
             if (MuGame.Network != null)
@@ -1967,17 +1994,29 @@ namespace Client.Main.Scenes
             }
             _disconnectBackdrop.BringToFront();
 
-            string msg = Localization.Loc.IsChinese
-                ? "与服务器断开连接。\n已停止本地角色行动与挂机，避免数据不同步。\n\n请选择「重新连接」返回登录界面，或「退出游戏」。"
-                : "Disconnected from server.\nLocal gameplay has been paused to prevent desync.\n\nChoose Reconnect or Exit.";
-            string acceptLabel = Localization.Loc.IsChinese ? "重新连接" : "Reconnect";
+            bool canAutoReconnect = MuGame.Network?.CanAutoReconnect == true;
+            string msg = canAutoReconnect
+                ? (Localization.Loc.IsChinese
+                    ? "网络波动断开，正在自动重新连接服务器...\n重连成功后将原地回到当前角色（挂机状态将自动恢复）。\n\n也可点击「返回登录」手动切换账号，或「退出游戏」。"
+                    : "Connection interrupted. Automatically reconnecting...\nYour character and AFK state will resume automatically.")
+                : (Localization.Loc.IsChinese
+                    ? "与服务器断开连接。\n已停止本地角色行动与挂机，避免数据不同步。\n\n请选择「重新连接」返回登录界面，或「退出游戏」。"
+                    : "Disconnected from server.\nLocal gameplay has been paused to prevent desync.\n\nChoose Reconnect or Exit.");
+            string acceptLabel = canAutoReconnect
+                ? (Localization.Loc.IsChinese ? "返回登录" : "Login Screen")
+                : (Localization.Loc.IsChinese ? "重新连接" : "Reconnect");
             string cancelLabel = Localization.Loc.IsChinese ? "退出游戏" : "Exit";
 
             _disconnectDialog = RequestDialog.Show(
                 msg,
-                onAccept: ReturnToLoginAfterDisconnect,
+                onAccept: () =>
+                {
+                    MuGame.Network?.CancelAutoReconnect();
+                    ReturnToLoginAfterDisconnect();
+                },
                 onReject: () =>
                 {
+                    MuGame.Network?.CancelAutoReconnect();
 #if !IOS
                     MuGame.ScheduleOnMainThread(() =>
                     {
@@ -1991,6 +2030,109 @@ namespace Client.Main.Scenes
                 rejectText: cancelLabel);
             _disconnectDialog?.BringToFront();
             Cursor?.BringToFront();
+
+            if (canAutoReconnect)
+            {
+                MuGame.Network.StartAutoReconnect();
+            }
+        }
+
+        private void CloseSessionBoundWindowsOnDisconnect()
+        {
+            try
+            {
+                if (VaultControl.Instance?.Visible == true)
+                    VaultControl.Instance.CloseWindow();
+                if (NpcShopControl.Instance?.Visible == true)
+                    NpcShopControl.Instance.Visible = false;
+                if (ChaosMixControl.Instance?.Visible == true)
+                    ChaosMixControl.Instance.CloseWindow();
+                if (TradeControl.Instance?.Visible == true)
+                    TradeControl.Instance.Hide();
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Ignored error closing session-bound windows on disconnect.");
+            }
+        }
+
+        private void HandleAutoReconnectStatusChanged(object sender, string statusMessage)
+        {
+            if (!_isDisconnectedFromServer || !ReferenceEquals(MuGame.Instance?.ActiveScene, this))
+                return;
+            if (_disconnectDialog == null || _disconnectDialog.Status == GameControlStatus.Disposed)
+                return;
+
+            string suffix = Localization.Loc.IsChinese
+                ? "\n\n连接恢复后将自动回到当前角色（若刚才在挂机将自动恢复）。\n也可点击「返回登录」手动切换账号。"
+                : "\n\nWill automatically resume in-place once connected.";
+            _disconnectDialog.Text = statusMessage + suffix;
+            _disconnectDialog.BringToFront();
+            Cursor?.BringToFront();
+        }
+
+        private void HandleAutoReconnectSucceeded(object sender, EventArgs e)
+        {
+            if (!ReferenceEquals(MuGame.Instance?.ActiveScene, this))
+                return;
+
+            bool resumeMuHelper = _wasMuHelperRunningBeforeDisconnect;
+            _wasMuHelperRunningBeforeDisconnect = false;
+            _isDisconnectedFromServer = false;
+            _returnToLoginOnDisconnectTriggered = false;
+
+            if (_disconnectDialog != null)
+            {
+                try { _disconnectDialog.Close(); } catch { }
+                _disconnectDialog = null;
+            }
+
+            if (_disconnectBackdrop != null)
+            {
+                Controls.Remove(_disconnectBackdrop);
+                _disconnectBackdrop.Dispose();
+                _disconnectBackdrop = null;
+            }
+
+            if (World != null)
+                World.Interactive = true;
+            if (MuGame.Network != null)
+                MuGame.Network.GetCharacterState().IsInGame = true;
+
+            string okMsg = Localization.Loc.IsChinese
+                ? (resumeMuHelper ? "已自动重新连接服务器，正在恢复自动挂机！" : "已自动重新连接服务器！")
+                : "Automatically reconnected to server!";
+            _notificationController?.Enqueue(ServerMessage.MessageType.GoldenCenter, okMsg);
+            _chatLog?.AddMessage(Localization.Loc.IsChinese ? "系统" : "System", okMsg, MessageType.System);
+
+            if (resumeMuHelper)
+            {
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(900).ConfigureAwait(false);
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        if (_isDisconnectedFromServer || !ReferenceEquals(MuGame.Instance?.ActiveScene, this))
+                            return;
+                        if (_muHelper != null && !_muHelper.IsRunning && _hero != null && !_hero.IsDead)
+                        {
+                            _muHelper.Start();
+                        }
+                    }, MainThreadDispatcher.WorkPriority.Normal, "GameScene.AutoResumeMuHelper");
+                });
+            }
+        }
+
+        private void HandleAutoReconnectFailed(object sender, string reason)
+        {
+            if (!_isDisconnectedFromServer || !ReferenceEquals(MuGame.Instance?.ActiveScene, this))
+                return;
+            if (_disconnectDialog != null && _disconnectDialog.Status != GameControlStatus.Disposed)
+            {
+                _disconnectDialog.Text = reason;
+                _disconnectDialog.BringToFront();
+                Cursor?.BringToFront();
+            }
         }
 
         private sealed class DisconnectBackdropControl : UIControl
@@ -2044,6 +2186,7 @@ namespace Client.Main.Scenes
             if (_returnToLoginOnDisconnectTriggered)
                 return;
             _returnToLoginOnDisconnectTriggered = true;
+            MuGame.Network?.CancelAutoReconnect();
             _disconnectDialog = null;
             if (_disconnectBackdrop != null)
             {
@@ -2075,8 +2218,12 @@ namespace Client.Main.Scenes
             UiThemeManager.ThemeChanged -= HandleUiThemeChanged;
             if (MuGame.Network != null)
             {
+                MuGame.Network.CancelAutoReconnect();
                 MuGame.Network.ConnectionStateChanged -= HandleNetworkConnectionStateChanged;
                 MuGame.Network.LogoutResponseReceived -= HandleNetworkLogoutResponse;
+                MuGame.Network.AutoReconnectStatusChanged -= HandleAutoReconnectStatusChanged;
+                MuGame.Network.AutoReconnectSucceeded -= HandleAutoReconnectSucceeded;
+                MuGame.Network.AutoReconnectFailed -= HandleAutoReconnectFailed;
             }
             if (_friendManager != null)
             {

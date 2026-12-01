@@ -63,6 +63,17 @@ namespace Client.Main.Networking
         private string _currentHost = string.Empty; // Host of current connection
         private int _currentPort; // Port of current connection
 
+        // Session cache for seamless in-place auto-reconnect
+        private ushort _lastSelectedServerId;
+        private bool _hasSelectedServerId;
+        private string _lastLoginUsername = string.Empty;
+        private string _lastLoginPassword = string.Empty;
+        private string _lastSelectedCharacterName = string.Empty;
+        private volatile bool _isAutoReconnecting;
+        private CancellationTokenSource _autoReconnectCts;
+        private TaskCompletionSource<bool> _autoReconnectAttemptTcs;
+        private int _autoReconnectLoginRetryCount;
+
         // Events
         public event EventHandler<ClientConnectionState> ConnectionStateChanged;
         public event EventHandler<List<ServerInfo>> ServerListReceived;
@@ -72,11 +83,19 @@ namespace Client.Main.Networking
         public event EventHandler EnteredGame;
         public event EventHandler<LoginResponse.LoginResult> LoginFailed;
         public event EventHandler<LogOutType> LogoutResponseReceived;
+        public event EventHandler<string> AutoReconnectStatusChanged;
+        public event EventHandler AutoReconnectSucceeded;
+        public event EventHandler<string> AutoReconnectFailed;
 
         // Properties
         public ClientConnectionState CurrentState => _currentState;
         public bool IsConnected => _connectionManager.IsConnected;
         public bool IsIntentionalLogout => _isIntentionalLogout;
+        public bool IsAutoReconnecting => _isAutoReconnecting;
+        public bool CanAutoReconnect =>
+            !string.IsNullOrWhiteSpace(_lastLoginUsername) &&
+            !string.IsNullOrEmpty(_lastLoginPassword) &&
+            !string.IsNullOrWhiteSpace(_lastSelectedCharacterName);
         public CharacterState GetCharacterState() => _characterState;
         public void UpdateBuffs() => _packetRouter.UpdateBuffs();
         public BuffManager GetBuffManager() => _packetRouter.BuffManager;
@@ -273,8 +292,12 @@ namespace Client.Main.Networking
             }
             else
             {
-                OnErrorOccurred($"Connection to Connect Server {_settings.ConnectServerHost}:{_settings.ConnectServerPort} failed.");
+                if (!_isAutoReconnecting)
+                {
+                    OnErrorOccurred($"Connection to Connect Server {_settings.ConnectServerHost}:{_settings.ConnectServerPort} failed.");
+                }
                 UpdateState(ClientConnectionState.Disconnected);
+                _autoReconnectAttemptTcs?.TrySetResult(false);
             }
         }
 
@@ -352,6 +375,8 @@ namespace Client.Main.Networking
             }
 
             _logger.LogInformation("Requesting connection info for Server ID: {ServerId}", serverId);
+            _lastSelectedServerId = serverId;
+            _hasSelectedServerId = true;
             UpdateState(ClientConnectionState.RequestingConnectionInfo);
             await _connectServerService.RequestConnectionInfoAsync(serverId);
         }
@@ -395,6 +420,11 @@ namespace Client.Main.Networking
                 OnErrorOccurred($"Cannot send login request in state: {_currentState}");
                 return;
             }
+            if (!string.IsNullOrWhiteSpace(username))
+            {
+                _lastLoginUsername = username;
+                _lastLoginPassword = password ?? string.Empty;
+            }
             _logger.LogInformation("Sending login request for user: {Username}", username);
             UpdateState(ClientConnectionState.Authenticating);
             await _loginService.SendLoginRequestAsync(username, password);
@@ -409,12 +439,137 @@ namespace Client.Main.Networking
             }
             _logger.LogInformation("Sending select character request for: {CharacterName}", characterName);
             _selectedCharacterNameForLogin = characterName;
+            if (!string.IsNullOrWhiteSpace(characterName))
+            {
+                _lastSelectedCharacterName = characterName;
+            }
             // The Season 6 CharacterInformation packet carries no level; take it from the character list.
             var listed = _lastCharacterList?.FirstOrDefault(c => c.Name == characterName);
             if (listed is { Level: > 0 } entry)
                 _characterState.Level = entry.Level;
             UpdateState(ClientConnectionState.SelectingCharacter);
             await _characterService.SelectCharacterAsync(characterName);
+        }
+
+        public void StartAutoReconnect()
+        {
+            if (_isAutoReconnecting)
+                return;
+            if (!CanAutoReconnect)
+            {
+                RaiseAutoReconnectFailed(Localization.Loc.IsChinese
+                    ? "当前会话未保存完整登录信息，请返回登录界面重新连接。"
+                    : "Session info unavailable. Please return to login.");
+                return;
+            }
+
+            CancelAutoReconnect();
+            _isIntentionalLogout = false;
+            _isAutoReconnecting = true;
+            var cts = CancellationTokenSource.CreateLinkedTokenSource(_managerCts.Token);
+            _autoReconnectCts = cts;
+            var token = cts.Token;
+
+            _ = Task.Run(async () =>
+            {
+                int attempt = 0;
+                try
+                {
+                    while (!token.IsCancellationRequested && _isAutoReconnecting)
+                    {
+                        attempt++;
+                        int delayBeforeMs = attempt == 1 ? 1000 : Math.Min(5000, 2000 + (attempt - 2) * 500);
+                        RaiseAutoReconnectStatus(Localization.Loc.IsChinese
+                            ? $"网络波动断开，正在自动重连服务器...（第 {attempt} 次尝试）"
+                            : $"Reconnecting to server... (Attempt {attempt})");
+
+                        await Task.Delay(delayBeforeMs, token).ConfigureAwait(false);
+                        if (token.IsCancellationRequested || !_isAutoReconnecting)
+                            break;
+
+                        StopGameServerWatchdog();
+                        try
+                        {
+                            var oldConn = _connectionManager.Connection;
+                            if (oldConn != null)
+                            {
+                                try { oldConn.PacketReceived -= HandlePacketAsync; } catch { }
+                                try { oldConn.Disconnected -= HandleDisconnectAsync; } catch { }
+                            }
+                            await _connectionManager.DisconnectAsync().ConfigureAwait(false);
+                        }
+                        catch { }
+
+                        _isAuthenticated = false;
+                        _autoReconnectLoginRetryCount = 0;
+                        _characterState.ResetAfterDisconnect();
+                        _scopeManager.ClearScope(clearSelf: true, recycleRemovedObjects: false);
+                        _currentState = ClientConnectionState.Disconnected;
+
+                        var attemptTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        _autoReconnectAttemptTcs = attemptTcs;
+
+                        await ConnectToConnectServerAsync().ConfigureAwait(false);
+
+                        // Wait up to 48s per attempt (covers CS -> GS + up to 40s of AccountAlreadyConnected ghost-session release)
+                        var completed = await Task.WhenAny(attemptTcs.Task, Task.Delay(48000, token)).ConfigureAwait(false);
+                        if (token.IsCancellationRequested || !_isAutoReconnecting)
+                            break;
+
+                        if (completed == attemptTcs.Task && await attemptTcs.Task.ConfigureAwait(false))
+                        {
+                            _logger.LogInformation("Seamless auto-reconnect succeeded on attempt {Attempt}!", attempt);
+                            break;
+                        }
+
+                        _logger.LogWarning("Auto-reconnect attempt {Attempt} did not complete; scheduling next retry.", attempt);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal cancellation or completion
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Unexpected exception in auto-reconnect loop.");
+                }
+            }, token);
+        }
+
+        public void CancelAutoReconnect()
+        {
+            _isAutoReconnecting = false;
+            _autoReconnectAttemptTcs?.TrySetResult(false);
+            _autoReconnectAttemptTcs = null;
+            var cts = Interlocked.Exchange(ref _autoReconnectCts, null);
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch { }
+                try { cts.Dispose(); } catch { }
+            }
+        }
+
+        public void ClearAutoReconnectSession()
+        {
+            CancelAutoReconnect();
+            _lastSelectedCharacterName = string.Empty;
+        }
+
+        private void RaiseAutoReconnectStatus(string message)
+        {
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                AutoReconnectStatusChanged?.Invoke(this, message);
+            });
+        }
+
+        private void RaiseAutoReconnectFailed(string reason)
+        {
+            CancelAutoReconnect();
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                AutoReconnectFailed?.Invoke(this, reason);
+            });
         }
 
         // Internal Methods
@@ -477,6 +632,15 @@ namespace Client.Main.Networking
                     return;
 
                 var hero = scene.Hero;
+                ushort currentHeroId = _characterState.Id;
+                if (currentHeroId != 0 && currentHeroId != 0xFFFF && hero.NetworkId != currentHeroId)
+                {
+                    if (currentWorld != null && hero.NetworkId != 0 && hero.NetworkId != 0xFFFF)
+                        currentWorld.WalkerObjectsById.Remove(hero.NetworkId);
+                    hero.NetworkId = currentHeroId;
+                    if (currentWorld != null)
+                        currentWorld.WalkerObjectsById[currentHeroId] = hero;
+                }
                 hero.Reset();
 
                 // Hide the hero before changing its logical tile. Reading TargetPosition here
@@ -515,10 +679,13 @@ namespace Client.Main.Networking
 
                 if (currentWorld != null && !currentWorld.Objects.Contains(hero))
                     currentWorld.Objects.Add(hero);
+                if (currentWorld != null && hero.NetworkId != 0 && hero.NetworkId != 0xFFFF)
+                    currentWorld.WalkerObjectsById[hero.NetworkId] = hero;
 
                 hero.SnapToTerrainHeight();
                 hero.Hidden = false;
                 await _characterService.SendClientReadyAfterMapChangeAsync();
+                await scene.SyncPendingScopeAfterReconnectAsync();
                 await MuGame.YieldToNextFrameAsync(
                     "ProcessCharacterRespawn.Finalize",
                     MainThreadDispatcher.WorkPriority.Critical);
@@ -588,6 +755,27 @@ namespace Client.Main.Networking
             // Cache the last received list for potential fallback usage
             try { _lastCharacterList = characters?.Select(c => (c.Name, c.Class, c.Level, c.Appearance?.ToArray() ?? Array.Empty<byte>())).ToList() ?? new(); }
             catch { _lastCharacterList = characters ?? new(); }
+
+            if (_isAutoReconnecting)
+            {
+                var matched = (characters ?? new()).FirstOrDefault(c =>
+                    string.Equals(c.Name, _lastSelectedCharacterName, StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(matched.Name))
+                {
+                    RaiseAutoReconnectStatus(Localization.Loc.IsChinese
+                        ? $"验证成功，正在恢复角色「{matched.Name}」..."
+                        : $"Authenticated, restoring character '{matched.Name}'...");
+                    _ = SendSelectCharacterRequestAsync(matched.Name);
+                }
+                else
+                {
+                    RaiseAutoReconnectFailed(Localization.Loc.IsChinese
+                        ? $"未找到原角色「{_lastSelectedCharacterName}」，请返回登录界面重新选择。"
+                        : $"Character '{_lastSelectedCharacterName}' not found.");
+                }
+                return;
+            }
+
             _logger.LogInformation(">>> ProcessCharacterList: Received list with {Count} characters. Raising event on UI thread...", characters?.Count ?? 0);
             MuGame.ScheduleOnMainThread(() =>
             {
@@ -616,6 +804,28 @@ namespace Client.Main.Networking
             _serverList = servers ?? new List<ServerInfo>(); // Ensure it's not null
             UpdateState(ClientConnectionState.ReceivedServerList);
             _logger.LogInformation("Server list received ({Count} servers) and cached.", _serverList.Count);
+
+            if (_isAutoReconnecting)
+            {
+                if (_serverList.Count == 0)
+                {
+                    _autoReconnectAttemptTcs?.TrySetResult(false);
+                    return;
+                }
+
+                ServerInfo target = null;
+                if (_hasSelectedServerId)
+                {
+                    target = _serverList.FirstOrDefault(s => s.ServerId == _lastSelectedServerId);
+                }
+                target ??= _serverList[0];
+
+                RaiseAutoReconnectStatus(Localization.Loc.IsChinese
+                    ? "已连接选服节点，正在进入游戏线..."
+                    : "Server list received, connecting to game server...");
+                _ = RequestGameServerConnectionAsync(target.ServerId);
+                return;
+            }
 
             MuGame.ScheduleOnMainThread(() =>
             {
@@ -661,8 +871,12 @@ namespace Client.Main.Networking
             }
             else
             {
-                OnErrorOccurred($"Connection to Game Server {host}:{port} failed.");
+                if (!_isAutoReconnecting)
+                {
+                    OnErrorOccurred($"Connection to Game Server {host}:{port} failed.");
+                }
                 UpdateState(ClientConnectionState.Disconnected);
+                _autoReconnectAttemptTcs?.TrySetResult(false);
             }
         }
 
@@ -672,6 +886,15 @@ namespace Client.Main.Networking
             _isAuthenticated = false;
             UpdateState(ClientConnectionState.ConnectedToGameServer);
             _logger.LogInformation("<<< ProcessGameServerEntered: UpdateState called.");
+
+            if (_isAutoReconnecting)
+            {
+                _autoReconnectLoginRetryCount = 0;
+                RaiseAutoReconnectStatus(Localization.Loc.IsChinese
+                    ? "已连接游戏服务器，正在自动验证账号..."
+                    : "Connected to game server, authenticating...");
+                _ = SendLoginRequestAsync(_lastLoginUsername, _lastLoginPassword);
+            }
         }
 
         internal void ProcessLoginSuccess()
@@ -680,8 +903,11 @@ namespace Client.Main.Networking
             _isAuthenticated = true;
             // Change state back to allow character selection
             UpdateState(ClientConnectionState.ConnectedToGameServer);
-            // Raise LoginSuccess event for UI
-            MuGame.ScheduleOnMainThread(() => LoginSuccess?.Invoke(this, EventArgs.Empty));
+            if (!_isAutoReconnecting)
+            {
+                // Raise LoginSuccess event for UI
+                MuGame.ScheduleOnMainThread(() => LoginSuccess?.Invoke(this, EventArgs.Empty));
+            }
             // Send character list request
             _ = _characterService.RequestCharacterListAsync();
             _logger.LogInformation("<<< ProcessLoginSuccess: State updated and CharacterList requested.");
@@ -701,6 +927,52 @@ namespace Client.Main.Networking
                     _logger.LogInformation("Ignoring late login failure ({Result}) because session is already authenticated.", result);
                     return;
                 }
+
+                if (_isAutoReconnecting)
+                {
+                    UpdateState(ClientConnectionState.ConnectedToGameServer);
+
+                    if (result == LoginResponse.LoginResult.AccountAlreadyConnected && _autoReconnectLoginRetryCount < 16)
+                    {
+                        _autoReconnectLoginRetryCount++;
+                        int retryNum = _autoReconnectLoginRetryCount;
+                        RaiseAutoReconnectStatus(Localization.Loc.IsChinese
+                            ? $"服务器正在释放旧连接，正在自动重试登录...（{retryNum}/16）"
+                            : $"Waiting for previous session release... ({retryNum}/16)");
+
+                        var token = _autoReconnectCts?.Token ?? CancellationToken.None;
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await Task.Delay(2500, token).ConfigureAwait(false);
+                                if (_isAutoReconnecting && IsConnected && _currentState == ClientConnectionState.ConnectedToGameServer)
+                                {
+                                    await SendLoginRequestAsync(_lastLoginUsername, _lastLoginPassword).ConfigureAwait(false);
+                                }
+                            }
+                            catch (OperationCanceledException) { }
+                            catch (Exception ex)
+                            {
+                                _logger.LogDebug("Auto-reconnect delayed login retry skipped: {Message}", ex.Message);
+                            }
+                        }, token);
+                        return;
+                    }
+
+                    byte code = (byte)result;
+                    if (code is 0x00 or 0x02 or 0x05 or 0x06)
+                    {
+                        RaiseAutoReconnectFailed(Localization.Loc.IsChinese
+                            ? $"自动登录未通过（{result}），请返回登录界面。"
+                            : $"Auto-login rejected ({result}). Please return to login.");
+                        return;
+                    }
+
+                    _autoReconnectAttemptTcs?.TrySetResult(false);
+                    return;
+                }
+
                 string reasonString = result.ToString();
                 _logger.LogError("Login failed: {ReasonString}", reasonString);
                 OnErrorOccurred($"Login failed: {reasonString}");
@@ -723,6 +995,7 @@ namespace Client.Main.Networking
             switch (type)
             {
                 case LogOutType.BackToCharacterSelection:
+                    ClearAutoReconnectSession();
                     UpdateState(ClientConnectionState.ConnectedToGameServer);
                     try
                     {
@@ -736,6 +1009,7 @@ namespace Client.Main.Networking
 
                 case LogOutType.BackToServerSelection:
                     _isIntentionalLogout = true;
+                    ClearAutoReconnectSession();
                     StopGameServerWatchdog();
                     try
                     {
@@ -751,6 +1025,7 @@ namespace Client.Main.Networking
 
                 case LogOutType.CloseGame:
                     _isIntentionalLogout = true;
+                    ClearAutoReconnectSession();
                     StopGameServerWatchdog();
                     _logger.LogInformation("Logout type CloseGame received. No additional action taken by client.");
                     break;
@@ -784,12 +1059,48 @@ namespace Client.Main.Networking
             else
             {
                 _characterState.Name = _selectedCharacterNameForLogin;
+                _lastSelectedCharacterName = _selectedCharacterNameForLogin;
                 _logger.LogInformation("CharacterState.Name set to '{Name}' based on selection.", _characterState.Name);
                 _selectedCharacterNameForLogin = string.Empty; // Clear the temporary storage
             }
 
+            bool completingAutoReconnect = _isAutoReconnecting;
+            if (completingAutoReconnect)
+            {
+                _isAutoReconnecting = false;
+                _autoReconnectAttemptTcs?.TrySetResult(true);
+                _autoReconnectAttemptTcs = null;
+                var cts = Interlocked.Exchange(ref _autoReconnectCts, null);
+                if (cts != null)
+                {
+                    try { cts.Cancel(); } catch { }
+                    try { cts.Dispose(); } catch { }
+                }
+            }
+
             _logger.LogInformation(">>> ProcessCharacterInformation: Character selected successfully. Updating state to InGame and raising EnteredGame event...");
             UpdateState(ClientConnectionState.InGame); // Change state (this will schedule ConnectionStateChanged)
+
+            if (completingAutoReconnect)
+            {
+                ProcessCharacterRespawn(
+                    _characterState.MapId,
+                    _characterState.PositionX,
+                    _characterState.PositionY,
+                    _characterState.Direction);
+
+                MuGame.ScheduleOnMainThread(() =>
+                {
+                    try
+                    {
+                        AutoReconnectSucceeded?.Invoke(this, EventArgs.Empty);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Error notifying AutoReconnectSucceeded subscribers.");
+                    }
+                }, MainThreadDispatcher.WorkPriority.Critical, "NetworkManager.AutoReconnectSucceeded");
+            }
 
             _logger.LogInformation("--- ProcessCharacterInformation: Raising EnteredGame event directly...");
             try
@@ -841,6 +1152,7 @@ namespace Client.Main.Networking
             _characterState.IsInGame = false;
             _logger.LogWarning("Connection lost. Previous state: {PreviousState}", previousState);
             UpdateState(ClientConnectionState.Disconnected);
+            _autoReconnectAttemptTcs?.TrySetResult(false);
 
             return new ValueTask(_packetRouter.OnDisconnected());
         }
@@ -861,6 +1173,7 @@ namespace Client.Main.Networking
             StopGameServerWatchdog();
             _characterState.IsInGame = false;
             UpdateState(ClientConnectionState.Disconnected);
+            _autoReconnectAttemptTcs?.TrySetResult(false);
             _ = Task.Run(async () =>
             {
                 try { await _connectionManager.DisconnectAsync().ConfigureAwait(false); } catch { }
@@ -882,7 +1195,7 @@ namespace Client.Main.Networking
                 {
                     while (!token.IsCancellationRequested)
                     {
-                        await Task.Delay(3000, token).ConfigureAwait(false);
+                        await Task.Delay(2500, token).ConfigureAwait(false);
                         if (token.IsCancellationRequested)
                             break;
 
@@ -900,7 +1213,7 @@ namespace Client.Main.Networking
                         }
 
                         long nowMs = Environment.TickCount64;
-                        if (state == ClientConnectionState.InGame && nowMs - lastPingSentMs >= 15000)
+                        if (state == ClientConnectionState.InGame && nowMs - lastPingSentMs >= 8000)
                         {
                             lastPingSentMs = nowMs;
                             try
@@ -1220,6 +1533,7 @@ namespace Client.Main.Networking
         public async ValueTask DisposeAsync()
         {
             _logger.LogInformation("Disposing NetworkManager...");
+            CancelAutoReconnect();
             StopGameServerWatchdog();
             _managerCts.Cancel();
             _pingSender.Dispose();

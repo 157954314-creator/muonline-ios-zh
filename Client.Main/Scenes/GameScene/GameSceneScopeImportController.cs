@@ -330,6 +330,44 @@ namespace Client.Main.Scenes
             }
         }
 
+        public void ClearRemoteScopeObjectsForReconnect()
+        {
+            if (_scene.World != null)
+            {
+                var remoteWalkers = _scene.World.Walkers
+                    .Where(w => w != null && !ReferenceEquals(w, _scene.Hero))
+                    .ToList();
+                foreach (var walker in remoteWalkers)
+                {
+                    _scene.World.RemoveObject(walker);
+                    if (walker.Status != Models.GameControlStatus.Disposed)
+                        walker.Dispose();
+                }
+
+                var drops = _scene.World.DroppedItems
+                    .Where(d => d != null)
+                    .ToList();
+                foreach (var drop in drops)
+                {
+                    _scene.World.RemoveObject(drop);
+                    drop.Recycle();
+                }
+
+                _logger?.LogInformation(
+                    "ClearRemoteScopeObjectsForReconnect: Cleared {WalkerCount} remote walkers and {DropCount} dropped items.",
+                    remoteWalkers.Count,
+                    drops.Count);
+            }
+
+            _activePlayerIds.Clear();
+            _activeMonsterIds.Clear();
+            _activeNpcIds.Clear();
+            _activeItemIds.Clear();
+
+            var scopeManager = MuGame.Network?.GetScopeManager();
+            scopeManager?.ClearScope(clearSelf: true, recycleRemovedObjects: false);
+        }
+
         public void RemoveObjectFromTracking(ushort networkId)
         {
             _activePlayerIds.Remove(networkId);
