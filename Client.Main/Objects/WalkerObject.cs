@@ -986,6 +986,11 @@ namespace Client.Main.Objects
             {
                 _walkDirection = Vector2.Zero;
                 _serverGlideRemaining = 0f;
+                if (_currentPath == null || _currentPath.Count == 0)
+                {
+                    _movementIntent = false;
+                    _hasActiveServerWalk = false;
+                }
                 MoveTargetPosition = targetPosition;
                 UpdateCameraPosition(MoveTargetPosition);
                 return;
