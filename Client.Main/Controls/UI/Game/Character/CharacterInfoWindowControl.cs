@@ -1587,8 +1587,8 @@ namespace Client.Main.Controls.UI.Game.Character
                     shieldDefenseRate += ip.SuccessfulBlocking;
                 }
 
-                // Track armor set pieces (slots 2..6 correspond to groups 7..11).
-                if (slot >= 2 && slot <= 6 && def.Group >= 7 && def.Group <= 11)
+                // Track armor set pieces (slots 2..6 correspond to groups 7..11; broken durability=0 items do not count).
+                if (durability > 0 && slot >= 2 && slot <= 6 && def.Group >= 7 && def.Group <= 11)
                 {
                     int armorIdx = slot - 2;
                     armorSetIds[armorIdx] = def.Id;
@@ -1655,8 +1655,12 @@ namespace Client.Main.Controls.UI.Game.Character
             int weaponPhysicalMax = physWeaponCount >= 2 ? physMaxSum * 55 / 100 : physMaxSum;
 
             // Check full armor set bonus (MG has no helm slot; RF has no gloves slot).
-            bool requireHelm = state.Class is not (CharacterClassNumber.MagicGladiator or CharacterClassNumber.DuelMaster);
-            bool requireGloves = state.Class is not (CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster);
+            // Per Season 6 NewUICharacterInfoWindow.cpp:1287-1303 & OpenMU ArmorInitializerBase.cs:90,
+            // MG/RF only receive full-set bonuses on 4-piece class sets (not 4 pieces of a 5-piece DW/DK set).
+            bool isMagicGladiator = state.Class is CharacterClassNumber.MagicGladiator or CharacterClassNumber.DuelMaster;
+            bool isRageFighter = state.Class is CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster;
+            bool requireHelm = !isMagicGladiator;
+            bool requireGloves = !isRageFighter;
 
             int commonSetId = -1;
             int minSetLevel = int.MaxValue;
@@ -1683,6 +1687,15 @@ namespace Client.Main.Controls.UI.Game.Character
 
                 if (armorLevels[i] < minSetLevel)
                     minSetLevel = armorLevels[i];
+            }
+
+            if (hasFullArmorSet && isMagicGladiator && commonSetId is not (15 or 20 or 23 or 32 or 37 or 47 or 48))
+            {
+                hasFullArmorSet = false;
+            }
+            else if (hasFullArmorSet && isRageFighter && commonSetId is not (59 or 60 or 61 or 73))
+            {
+                hasFullArmorSet = false;
             }
 
             int fullSetDefenseBonusPercent = hasFullArmorSet && minSetLevel >= 10
@@ -1994,9 +2007,9 @@ namespace Client.Main.Controls.UI.Game.Character
                 CharacterClassNumber.DarkLord or CharacterClassNumber.LordEmperor =>
                     agi / 7,
                 CharacterClassNumber.Summoner or CharacterClassNumber.BloodySummoner or CharacterClassNumber.DimensionMaster =>
-                    agi / 4,
+                    agi / 3,
                 CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster =>
-                    agi / 7,
+                    agi / 8,
                 _ => 0
             };
 
@@ -2024,10 +2037,13 @@ namespace Client.Main.Controls.UI.Game.Character
                     lvl * 3 + agi * 4,
                 CharacterClassNumber.FairyElf or CharacterClassNumber.MuseElf or CharacterClassNumber.HighElf =>
                     (int)(lvl * 3 + agi * 0.6f),
-                CharacterClassNumber.MagicGladiator or CharacterClassNumber.DuelMaster =>
+                CharacterClassNumber.MagicGladiator or CharacterClassNumber.DuelMaster or
+                CharacterClassNumber.Summoner or CharacterClassNumber.BloodySummoner or CharacterClassNumber.DimensionMaster =>
                     (int)(lvl * 3 + agi * 3.5f),
                 CharacterClassNumber.DarkLord or CharacterClassNumber.LordEmperor =>
                     lvl * 3 + agi * 4,
+                CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster =>
+                    (int)(lvl * 2.6f + agi * 3.6f),
                 _ => 0
             };
         }
@@ -2041,7 +2057,8 @@ namespace Client.Main.Controls.UI.Game.Character
 
             return state.Class switch
             {
-                CharacterClassNumber.DarkKnight or CharacterClassNumber.BladeKnight or CharacterClassNumber.BladeMaster =>
+                CharacterClassNumber.DarkKnight or CharacterClassNumber.BladeKnight or CharacterClassNumber.BladeMaster or
+                CharacterClassNumber.Summoner or CharacterClassNumber.BloodySummoner or CharacterClassNumber.DimensionMaster =>
                     lvl * 2 + agi / 2,
                 CharacterClassNumber.DarkWizard or CharacterClassNumber.SoulMaster or CharacterClassNumber.GrandMaster =>
                     lvl * 2 + agi / 4,
@@ -2051,6 +2068,8 @@ namespace Client.Main.Controls.UI.Game.Character
                     lvl * 2 + agi / 4,
                 CharacterClassNumber.DarkLord or CharacterClassNumber.LordEmperor =>
                     lvl * 2 + agi / 2,
+                CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster =>
+                    (int)(lvl * 1.5f + agi * 0.2f),
                 _ => 0
             };
         }
@@ -2068,6 +2087,8 @@ namespace Client.Main.Controls.UI.Game.Character
             {
                 CharacterClassNumber.DarkLord or CharacterClassNumber.LordEmperor =>
                     (int)((lvl * 2 + agi) * 2.5f + str / 6 + cmd / 10),
+                CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster =>
+                    lvl * 3 + (agi * 5) / 4 + str / 6,
                 _ => (int)(lvl * 5 + agi * 1.5f + str / 4)
             };
         }
@@ -2080,10 +2101,13 @@ namespace Client.Main.Controls.UI.Game.Character
 
             int baseRate = state.Class switch
             {
-                CharacterClassNumber.FairyElf or CharacterClassNumber.MuseElf or CharacterClassNumber.HighElf =>
+                CharacterClassNumber.FairyElf or CharacterClassNumber.MuseElf or CharacterClassNumber.HighElf or
+                CharacterClassNumber.Summoner or CharacterClassNumber.BloodySummoner or CharacterClassNumber.DimensionMaster =>
                     agi / 4,
                 CharacterClassNumber.DarkLord or CharacterClassNumber.LordEmperor =>
                     agi / 7,
+                CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster =>
+                    agi / 10,
                 _ => agi / 3
             };
 
