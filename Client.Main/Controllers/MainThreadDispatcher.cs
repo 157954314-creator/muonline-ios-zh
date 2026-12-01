@@ -323,6 +323,29 @@ namespace Client.Main.Controllers
             return false;
         }
 
+        /// <summary>
+        /// Age in milliseconds of the oldest action that is still waiting in any queue.
+        /// Used to detect a growing backlog (e.g. network packets arriving faster than the
+        /// per-frame budget drains them), which would otherwise make the world lag seconds
+        /// behind the server.
+        /// </summary>
+        public double OldestPendingAgeMs
+        {
+            get
+            {
+                long oldest = long.MaxValue;
+                for (int i = 0; i < _queues.Length; i++)
+                {
+                    if (_queues[i].TryPeek(out var queued) && queued.EnqueuedTimestamp < oldest)
+                        oldest = queued.EnqueuedTimestamp;
+                }
+
+                return oldest == long.MaxValue
+                    ? 0d
+                    : Stopwatch.GetElapsedTime(oldest).TotalMilliseconds;
+            }
+        }
+
         private static string ResolveDelegateName(Delegate action)
         {
             string methodName = action.Method.Name;

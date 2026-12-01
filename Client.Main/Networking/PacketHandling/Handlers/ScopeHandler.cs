@@ -2342,10 +2342,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _logger.LogDebug("Parsed ObjectMoved: ID={Id:X4}, Pos=({X},{Y})", maskedId, x, y);
 
                 _scopeManager.TryUpdateScopeObjectPosition(maskedId, x, y);
+                int moveSeq = NextMovementSequence(maskedId);
 
                 // Update visual position on the main thread
                 MuGame.ScheduleOnMainThread(() =>
                 {
+                    if (!IsLatestMovement(maskedId, moveSeq))
+                        return; // a newer walk/move for this object is already queued
+
                     if (MuGame.Instance.ActiveScene?.World is WalkableWorldControl world)
                     {
                         var objToMove = world.FindWalkerById(maskedId);
@@ -2423,8 +2427,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _characterState.UpdatePosition(x, y);
             }
 
+            int walkSeq = NextMovementSequence(maskedId);
             MuGame.ScheduleOnMainThread(() =>
             {
+                // Only the newest movement of an object matters; replaying older queued walks
+                // made monsters lag behind the server (shown far away / idle while hitting you).
+                if (!IsLatestMovement(maskedId, walkSeq))
+                    return;
+
                 if (!TryGetActiveWalkableWorld(out var world))
                     return;
 
@@ -2483,6 +2493,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
             return Task.CompletedTask;
         }
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<ushort, int> _movementSequences = new();
+
+        private int NextMovementSequence(ushort objectId)
+            => _movementSequences.AddOrUpdate(objectId, 1, static (_, v) => unchecked(v + 1));
+
+        private bool IsLatestMovement(ushort objectId, int sequence)
+            => !_movementSequences.TryGetValue(objectId, out int latest) || latest == sequence;
 
         private static List<Vector2> TryDecodeExtendedWalkPath(
             byte sourceX,

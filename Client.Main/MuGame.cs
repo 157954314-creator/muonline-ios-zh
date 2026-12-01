@@ -888,7 +888,20 @@ namespace Client.Main
             if (IsFastLoadingActive)
                 _mainThreadDispatcher.ProcessPending(FastLoadingMaxMainThreadActionsPerFrame, FastLoadingMaxMainThreadActionTimePerFrame);
             else
-                _mainThreadDispatcher.ProcessPending();
+            {
+                // The original client handles every received packet in the frame it arrives. A fixed
+                // 2 ms budget let walk/hit packets pile up whenever many monsters were around, so the
+                // world drifted further and further behind the server (monsters shown far away or
+                // standing still while their hits already landed). Drain harder when a backlog forms.
+                int pending = _mainThreadDispatcher.PendingCount;
+                double oldestAgeMs = pending > 0 ? _mainThreadDispatcher.OldestPendingAgeMs : 0d;
+                if (oldestAgeMs > 400d || pending > 300)
+                    _mainThreadDispatcher.ProcessPending(4096, TimeSpan.FromMilliseconds(24));
+                else if (oldestAgeMs > 80d || pending > 48)
+                    _mainThreadDispatcher.ProcessPending(1024, TimeSpan.FromMilliseconds(10));
+                else
+                    _mainThreadDispatcher.ProcessPending();
+            }
             _taskScheduler?.EndFrame(_mainThreadDispatcher.LastProcessDurationMs);
         }
 
