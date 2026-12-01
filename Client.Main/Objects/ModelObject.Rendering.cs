@@ -609,13 +609,11 @@ namespace Client.Main.Objects
         {
             bool representedInShadowMap = UsesRenderedShadowMapForCurrentObject();
             bool persistentActorShadow = RequiresPersistentActorGroundShadow();
-            bool needsSafetyBlob = representedInShadowMap &&
-                                   (persistentActorShadow || NeedsModularShadowSafetyBlob());
 
             if (isAfterDraw ||
                 !RenderShadow ||
+                representedInShadowMap ||
                 (LowQuality && !persistentActorShadow) ||
-                (representedInShadowMap && !needsSafetyBlob) ||
                 (Constants.ENABLE_DAY_NIGHT_CYCLE && SunCycleManager.IsNight) ||
                 !ShouldUseBlobShadowForCurrentPass() ||
                 !TryGetGroundBlobShadowMatrix(out Matrix shadowMatrix))
@@ -623,24 +621,7 @@ namespace Client.Main.Objects
                 return false;
             }
 
-            // Modular player/NPC actors can temporarily have only a subset of body-part
-            // casters ready. Keep a subtle root footprint under the detailed shadow-map
-            // result so the shadow never degenerates to a single helmet or weapon.
-            float shadowOpacity;
-            if (!representedInShadowMap)
-            {
-                shadowOpacity = ShadowOpacity;
-            }
-            else if (persistentActorShadow)
-            {
-                // Keep player/NPC grounding clearly visible even when the detailed shadow map
-                // contains only a subset of modular body parts.
-                shadowOpacity = ShadowOpacity * 0.65f;
-            }
-            else
-            {
-                shadowOpacity = ShadowOpacity * 0.35f;
-            }
+            float shadowOpacity = ShadowOpacity * 0.80f;
             if (World?.Terrain != null)
             {
                 var dyn = World.Terrain.EvaluateDynamicLight(

@@ -399,22 +399,37 @@ namespace Client.Main.Controllers
                     height,
                     false,
                     format,
-                    DepthFormat.Depth24,
+                    DepthFormat.Depth24Stencil8,
                     sampleCount,
                     RenderTargetUsage.PreserveContents);
             }
             catch
             {
-                // Graceful fallback on mobile/older GPUs if MSAA or PreserveContents FBO fails
-                return new RenderTarget2D(
-                    _graphicsDevice,
-                    width,
-                    height,
-                    false,
-                    SurfaceFormat.Color,
-                    DepthFormat.Depth24,
-                    0,
-                    RenderTargetUsage.DiscardContents);
+                try
+                {
+                    // Fallback without MSAA / PreserveContents while keeping stencil for single-pass projected shadows
+                    return new RenderTarget2D(
+                        _graphicsDevice,
+                        width,
+                        height,
+                        false,
+                        SurfaceFormat.Color,
+                        DepthFormat.Depth24Stencil8,
+                        0,
+                        RenderTargetUsage.DiscardContents);
+                }
+                catch
+                {
+                    return new RenderTarget2D(
+                        _graphicsDevice,
+                        width,
+                        height,
+                        false,
+                        SurfaceFormat.Color,
+                        DepthFormat.Depth24,
+                        0,
+                        RenderTargetUsage.DiscardContents);
+                }
             }
         }
 

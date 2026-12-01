@@ -30,7 +30,7 @@ namespace Client.Main.Objects
         ];
 
         private static readonly short[] BlobShadowIndices = [0, 1, 2, 0, 2, 3];
-        private const int BlobShadowGridSegments = 2;
+        private const int BlobShadowGridSegments = 3;
         private static readonly VertexPositionTexture[] BlobShadowGridTemplate = CreateBlobShadowGridTemplate();
         private static readonly short[] BlobShadowGridIndices = CreateBlobShadowGridIndices();
         private static readonly object BlobShadowTextureLock = new();
@@ -129,18 +129,16 @@ namespace Client.Main.Objects
                 if (World?.Terrain == null)
                     return false;
 
-                ModelObject root = this;
-                while (root.Parent is ModelObject parentModel)
-                    root = parentModel;
-
+                ModelObject root = GetShadowActorRoot();
                 Vector3 position = root.WorldPosition.Translation;
-                float terrainHeight = World.Terrain.RequestTerrainHeight(position.X, position.Y);
+                float terrainHeight = World.Terrain.RequestShadowSurfaceHeight(position.X, position.Y);
                 if (!float.IsFinite(terrainHeight))
                     return false;
 
                 const float groundBias = 0.75f;
-                shadowWorld = Matrix.CreateRotationZ(root.TotalAngle.Z) *
-                              Matrix.CreateTranslation(position.X, position.Y, terrainHeight + groundBias);
+                // Keep contact-shadow grid axis-aligned in world XY so terrain-conformed vertices
+                // never wobble or pop when characters or monsters rotate.
+                shadowWorld = Matrix.CreateTranslation(position.X, position.Y, terrainHeight + groundBias);
                 return true;
             }
             catch (Exception ex)
@@ -156,47 +154,30 @@ namespace Client.Main.Objects
 
             try
             {
-                // For bone-attached models (weapons, wings, etc.) reuse the parent's blob-shadow basis
-                // so attachments share the same shadow anchor/orientation as the character.
-                if (ParentBoneLink >= 0 && Parent is ModelObject parentModel)
-                {
-                    if (!parentModel.TryGetShadowMatrix(out Matrix parentShadowWorld))
-                        return false;
+                if (World?.Terrain == null || !ValidateWorldMatrix(WorldPosition))
+                    return false;
 
-                    Matrix localMatrix = Matrix.CreateScale(Scale) *
-                                         Matrix.CreateFromQuaternion(MathUtils.AngleQuaternion(Angle)) *
-                                         Matrix.CreateTranslation(Position);
+                ModelObject root = GetShadowActorRoot();
+                Vector3 rootPos = root.WorldPosition.Translation;
+                float groundZ = World.Terrain.RequestShadowSurfaceHeight(rootPos.X, rootPos.Y);
+                if (!float.IsFinite(groundZ))
+                    return false;
 
-                    shadowWorld = localMatrix * ParentBodyOrigin * parentShadowWorld;
-                    return true;
-                }
+                // True Z-up world-space planar projection:
+                // - Vertices at groundZ stay 100% locked to (wx, wy) at every facing angle (0..360 deg).
+                // - Height above ground (wz - groundZ) shifts compactly along the sun direction.
+                // - Merged player armor parts share identical WorldPosition & groundZ (1 draw call),
+                //   while bone-linked weapons transform cleanly in 3D before planar projection.
+                const float shearX = -0.36f;
+                const float shearY = -0.15f;
+                Matrix planarProject = new(
+                    1f, 0f, 0f, 0f,
+                    0f, 1f, 0f, 0f,
+                    shearX, shearY, 0f, 0f,
+                    -groundZ * shearX, -groundZ * shearY, groundZ + 0.1f, 1f);
 
-                Vector3 position = WorldPosition.Translation;
-                float terrainH = World.Terrain.RequestTerrainHeight(position.X, position.Y);
-
-                float heightAboveTerrain = position.Z - terrainH;
-                float angleRad = MathHelper.ToRadians(45);
-
-                Vector3 shadowPos = new(
-                    position.X - (heightAboveTerrain / 2),
-                    position.Y - (heightAboveTerrain / 4.5f),
-                    terrainH + 1f);
-
-                float yaw = TotalAngle.Y + MathHelper.ToRadians(110);
-                float pitch = TotalAngle.X + MathHelper.ToRadians(120);
-                float roll = TotalAngle.Z + MathHelper.ToRadians(90);
-
-                Quaternion rotQ = Quaternion.CreateFromYawPitchRoll(yaw, pitch, roll);
-
-                const float shadowBias = 0.1f;
-                shadowWorld =
-                      Matrix.CreateFromQuaternion(rotQ)
-                    * Matrix.CreateScale(1.0f * TotalScale, 0.01f * TotalScale, 1.0f * TotalScale)
-                    * Matrix.CreateRotationX(-MathHelper.PiOver2) // build the 2D footprint; terrain supplies final Z per vertex
-                    * Matrix.CreateRotationZ(angleRad)
-                    * Matrix.CreateTranslation(shadowPos + new Vector3(0f, 0f, shadowBias));
-
-                return true;
+                shadowWorld = WorldPosition * planarProject;
+                return ValidateWorldMatrix(shadowWorld);
             }
             catch (Exception ex)
             {
@@ -214,8 +195,8 @@ namespace Client.Main.Objects
         // under the models. Outside the window shadows draw immediately.
         private const int BlobShadowBatchMaxVertices = short.MaxValue;
         private static bool s_blobShadowBatchActive;
-        private static VertexPositionColorTexture[] s_blobShadowBatchVertices = new VertexPositionColorTexture[9 * 128];
-        private static short[] s_blobShadowBatchIndices = new short[24 * 128];
+        private static VertexPositionColorTexture[] s_blobShadowBatchVertices = new VertexPositionColorTexture[16 * 128];
+        private static short[] s_blobShadowBatchIndices = new short[54 * 128];
         private static short[] s_grassBlobShadowIndices = Array.Empty<short>();
         private readonly record struct BlobShadowRange(int FirstVertex, int VertexCount, int FirstIndex, int IndexCount);
         private static readonly List<BlobShadowRange> s_blobShadowRanges = new(128);
@@ -273,11 +254,13 @@ namespace Client.Main.Objects
 
         private Matrix GetBlobShadowWorld(Matrix shadowWorld)
         {
-            float localWidth = BoundingBoxLocal.Max.X - BoundingBoxLocal.Min.X;
-            float localDepth = BoundingBoxLocal.Max.Y - BoundingBoxLocal.Min.Y;
-            float scaleX = MathF.Max(45f, localWidth * 0.55f);
-            float scaleZ = MathF.Max(45f, localDepth * 0.55f);
-            return Matrix.CreateScale(scaleX, scaleZ, 1f) * shadowWorld;
+            float scale = MathF.Max(0.1f, TotalScale);
+            float localWidth = MathF.Max(1f, BoundingBoxLocal.Max.X - BoundingBoxLocal.Min.X) * scale;
+            float localDepth = MathF.Max(1f, BoundingBoxLocal.Max.Y - BoundingBoxLocal.Min.Y) * scale;
+            // Geometric mean keeps long weapons/tails from inflating the foot contact shadow into a giant puddle.
+            float footprint = MathF.Sqrt(localWidth * localDepth);
+            float radius = Math.Clamp(footprint * 0.30f, 22f, 52f);
+            return Matrix.CreateScale(radius * 1.08f, radius * 0.92f, 1f) * shadowWorld;
         }
 
         private bool TryQueueBlobShadow(Matrix shadowWorld, float shadowOpacity, Matrix viewProjection)
@@ -644,7 +627,8 @@ namespace Client.Main.Objects
                 if (texture != null && !texture.IsDisposed)
                     return texture;
 
-                const int size = 64;
+                const int size = 128;
+                const float maxCenterAlpha = 0.42f;
                 texture = new Texture2D(GraphicsDevice, size, size, false, SurfaceFormat.Color);
                 var data = new Color[size * size];
                 float center = (size - 1) * 0.5f;
@@ -657,9 +641,11 @@ namespace Client.Main.Objects
                         float dx = (x - center) * invRadius;
                         float dy = (y - center) * invRadius;
                         float dist = MathF.Sqrt(dx * dx + dy * dy);
-                        float alpha = MathF.Max(0f, 1f - dist);
-                        alpha *= alpha;
-                        data[y * size + x] = new Color((byte)255, (byte)255, (byte)255, (byte)(alpha * 255f));
+                        float t = Math.Clamp(1f - dist, 0f, 1f);
+                        // Quintic smoothstep squared at the rim for a soft, ring-free ambient contact gradient
+                        float smooth = t * t * t * (t * (t * 6f - 15f) + 10f);
+                        float alpha = smooth * maxCenterAlpha;
+                        data[y * size + x] = new Color((byte)255, (byte)255, (byte)255, (byte)(alpha * 255f + 0.5f));
                     }
                 }
 

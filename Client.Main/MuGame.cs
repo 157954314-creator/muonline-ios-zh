@@ -249,6 +249,7 @@ namespace Client.Main
 
             _graphics.GraphicsProfile = GraphicsProfile.HiDef;
             _graphics.PreferredBackBufferFormat = SurfaceFormat.Color;
+            _graphics.PreferredDepthStencilFormat = DepthFormat.Depth24Stencil8;
             _graphics.ApplyChanges();
 
             // UiScaler configuration moved to Initialize() - Window.ClientBounds may be invalid in constructor

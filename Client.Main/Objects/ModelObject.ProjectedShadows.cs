@@ -70,6 +70,9 @@ namespace Client.Main.Objects
         {
             if (_meshes == null || Model?.Meshes == null || World?.Terrain == null)
                 return;
+            // Flapping wings/capes cast large distracting ground blotches over items and monsters (skipped in original client too).
+            if (this is Wings.WingObject)
+                return;
             if (MuGame.Instance.ActiveScene?.World is Controls.WorldControl world && !world.EnableShadows)
                 return;
             if (!ValidateWorldMatrix(WorldPosition) || !ValidateWorldMatrix(shadowWorld))
@@ -88,10 +91,9 @@ namespace Client.Main.Objects
                 s_projectedShadowDraws.Add(new ProjectedShadowDraw(this, ProjectedShadowCompositeMesh, true, true, shadowWorld, shadowOpacity));
             }
 
+            // Cast projected silhouettes only from solid/opaque-pass geometry so glowing halos, magic rings,
+            // and translucent overlays do not project messy dark polygons onto the ground.
             QueueProjectedShadowMeshes(GetMeshRenderPlan(false), compositeCovered, gpuGeometry, mergeRoot, shadowWorld, shadowOpacity);
-            // Like BMD::AddMeshShadowTriangles every mesh but the blend mesh casts a shadow, so the RGBA meshes
-            // of the transparent plan (wing feathers, capes) do too, masked by their texture alpha.
-            QueueProjectedShadowMeshes(GetMeshRenderPlan(true), compositeCovered: false, gpuGeometry, mergeRoot, shadowWorld, shadowOpacity);
 
             // Outside the ground shadow window of the world pass (other scenes) the shadows draw right away.
             if (!s_blobShadowBatchActive)
@@ -434,14 +436,24 @@ namespace Client.Main.Objects
                 bool useStencilForOpaque = false;
                 if (isScreenPass)
                 {
-                    try
+                    bool hasStencilBuffer = false;
+                    var currentTargets = gd.GetRenderTargets();
+                    if (currentTargets != null && currentTargets.Length > 0 && currentTargets[0].RenderTarget is RenderTarget2D rt)
+                        hasStencilBuffer = rt.DepthStencilFormat == DepthFormat.Depth24Stencil8;
+                    else if (gd.PresentationParameters != null)
+                        hasStencilBuffer = gd.PresentationParameters.DepthStencilFormat == DepthFormat.Depth24Stencil8;
+
+                    if (hasStencilBuffer)
                     {
-                        gd.Clear(ClearOptions.Stencil, Color.Transparent, 0f, 0);
-                        useStencilForOpaque = true;
-                    }
-                    catch
-                    {
-                        useStencilForOpaque = false;
+                        try
+                        {
+                            gd.Clear(ClearOptions.Stencil, Color.Transparent, 0f, 0);
+                            useStencilForOpaque = true;
+                        }
+                        catch
+                        {
+                            useStencilForOpaque = false;
+                        }
                     }
                 }
 
@@ -468,10 +480,12 @@ namespace Client.Main.Objects
                     if (isScreenPass)
                         gd.DepthStencilState = (opaquePass && useStencilForOpaque) ? ProjectedShadowStencilState : DepthStencilState.DepthRead;
 
-                    // Keep screen-space projected shadows soft and natural instead of 100% pitch-black ink:
-                    // - Opaque casters (characters/trunks): stencil-guarded single-pass 40% shade.
-                    // - Alpha-cutout foliage (overlapping leaves): gentle 16% per layer for dappled shade.
-                    float opacityScale = !isScreenPass ? 1f : (opaquePass ? 0.40f : 0.16f);
+                    // Keep screen-space projected shadows subtle and natural so ground textures show through cleanly:
+                    // - Opaque casters with stencil: single-pass 24% shade (8% fallback if stencil is absent).
+                    // - Alpha-cutout meshes: gentle 10% shade.
+                    float opacityScale = !isScreenPass
+                        ? 1f
+                        : (opaquePass ? (useStencilForOpaque ? 0.24f : 0.08f) : 0.10f);
 
                     for (int i = 0; i < s_projectedShadowDraws.Count; i++)
                     {
