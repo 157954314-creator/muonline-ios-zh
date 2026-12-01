@@ -984,16 +984,26 @@ namespace Client.Main.Objects
             float remainingDistanceSq = remaining.LengthSquared();
             if (remainingDistanceSq <= 0.0001f)
             {
-                _walkDirection = Vector2.Zero;
-                _serverGlideRemaining = 0f;
-                if (_currentPath == null || _currentPath.Count == 0)
+                while (_currentPath != null && _currentPath.Count > 0)
                 {
+                    MoveTowards(_currentPath.Dequeue(), time);
+                    targetPosition = TargetPosition;
+                    remaining = targetPosition - MoveTargetPosition;
+                    remainingDistanceSq = remaining.LengthSquared();
+                    if (remainingDistanceSq > 0.0001f)
+                        break;
+                }
+
+                if (remainingDistanceSq <= 0.0001f)
+                {
+                    _walkDirection = Vector2.Zero;
+                    _serverGlideRemaining = 0f;
                     _movementIntent = false;
                     _hasActiveServerWalk = false;
+                    MoveTargetPosition = targetPosition;
+                    UpdateCameraPosition(MoveTargetPosition);
+                    return;
                 }
-                MoveTargetPosition = targetPosition;
-                UpdateCameraPosition(MoveTargetPosition);
-                return;
             }
 
             if (_serverGlideRemaining > 0f)
@@ -1033,8 +1043,13 @@ namespace Client.Main.Objects
                 float distance = MathF.Sqrt(toTarget.LengthSquared());
                 bool hasNext = Constants.CONTINUOUS_PATH_WALK && _currentPath != null && _currentPath.Count > 0;
 
-                if (hasNext && distance <= (smooth ? PathCornerRadius : 0.001f))
+                if (hasNext && (smooth ? distance <= PathCornerRadius : distance <= step))
                 {
+                    if (!smooth)
+                    {
+                        position = target;
+                        step -= distance;
+                    }
                     MoveTowards(_currentPath.Dequeue(), time);
                     continue;
                 }
@@ -1057,12 +1072,20 @@ namespace Client.Main.Objects
                     direction = TurnTowards(_walkDirection, desired, PathTurnRate * deltaTime);
 
                 // Up to the point where the next tile takes over (or the end): the rest of the step goes on from there.
-                float move = hasNext
-                    ? MathF.Min(step, MathF.Max(distance - (smooth ? PathCornerRadius : 0f) + 0.5f, 0.5f))
+                float move = (hasNext && smooth)
+                    ? MathF.Min(step, MathF.Max(distance - PathCornerRadius + 0.5f, 0.5f))
                     : MathF.Min(step, distance);
                 position += new Vector3(direction * move, toTarget.Z / MathF.Max(distance, 0.001f) * move);
                 _walkDirection = direction;
                 step -= move;
+            }
+
+            if ((_currentPath == null || _currentPath.Count == 0) &&
+                Vector3.DistanceSquared(position, TargetPosition) <= 0.0001f)
+            {
+                position = TargetPosition;
+                _movementIntent = false;
+                _hasActiveServerWalk = false;
             }
 
             if (_walkDirection != Vector2.Zero)
