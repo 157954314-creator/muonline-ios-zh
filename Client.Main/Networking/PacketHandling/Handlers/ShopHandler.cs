@@ -475,12 +475,17 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 if (packet.Length == NpcItemBuyFailed.Length)
                 {
                     _logger.LogDebug("NPC item buy 0x32 FF received (failure or stack merge).");
+                    if (Controls.UI.Game.NpcShopControl.Instance?.NotifyBuyPacketReceived(isShortPacket: true) == true)
+                    {
+                        return Task.CompletedTask;
+                    }
+
                     MuGame.ScheduleOnMainThread(() =>
                     {
                         string reason = ChatMessageHandler.TryGetRecentBlueSystemMessage(2000);
                         if (!string.IsNullOrWhiteSpace(reason))
                         {
-                            RequestDialog.ShowInfo(reason);
+                            RequestDialog.ShowInfo(Localization.Loc.TranslateServerMessage(reason));
                         }
                     });
                     return Task.CompletedTask;
@@ -494,10 +499,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 if (slot == 0xFF || !ItemDataParser.IsValidItemData(data))
                 {
                     _logger.LogWarning("ItemBought (0x32) had invalid slot ({Slot}) or item payload ({Hex}). Ignoring.", slot, Convert.ToHexString(data));
+                    Controls.UI.Game.NpcShopControl.Instance?.NotifyBuyPacketReceived(isShortPacket: true);
                     return Task.CompletedTask;
                 }
 
                 _characterState.AddOrUpdateInventoryItem(slot, data);
+                Controls.UI.Game.NpcShopControl.Instance?.NotifyBuyPacketReceived(isShortPacket: false);
                 _logger.LogInformation("Item bought to inventory slot {Slot}: {Name}", slot, ItemDatabase.GetItemName(data) ?? "Item");
             }
             catch (Exception ex)

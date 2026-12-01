@@ -15,25 +15,26 @@ namespace Client.Main.Controls.UI.Game
     public partial class NpcShopControl
     {
         private const int OrnateSidePad = 22;
-        private const int OrnateGridTop = 54;
-        private const int OrnateButtonRow = 44;
-        private const int OrnateFooterHeight = 34;
+        private const int OrnateGridTop = 50;
+        private const int OrnateButtonRow = 36;
+        private const int OrnateQuickBuyRow = 62;
+        private const int OrnateFooterHeight = 30;
 
         private Rectangle _ornateZenRect;
 
         private void BuildOrnateLayout()
         {
-            _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, OrnateGridTop - 10);
+            _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, OrnateGridTop - 8);
             _gridRect = new Rectangle(OrnateSidePad, OrnateGridTop, GRID_WIDTH, GRID_HEIGHT);
             _gridFrameRect = _gridRect;
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 44, 12, 28, 28);
+            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 42, 10, 28, 28);
 
-            int y = _gridRect.Bottom + 14;
+            int y = _gridRect.Bottom + 8;
             if (_isRepairShop)
             {
                 int width = (GRID_WIDTH - 8) / 2;
-                _repairButtonRect = new Rectangle(OrnateSidePad, y + 4, width, 30);
-                _repairAllButtonRect = new Rectangle(OrnateSidePad + width + 8, y + 4, width, 30);
+                _repairButtonRect = new Rectangle(OrnateSidePad, y + 2, width, 30);
+                _repairAllButtonRect = new Rectangle(OrnateSidePad + width + 8, y + 2, width, 30);
                 _buttonAreaRect = new Rectangle(OrnateSidePad, y, GRID_WIDTH, OrnateButtonRow);
                 y += OrnateButtonRow;
             }
@@ -44,8 +45,11 @@ namespace Client.Main.Controls.UI.Game
                 _repairAllButtonRect = Rectangle.Empty;
             }
 
+            BuildQuickBuyRects(14, y, WINDOW_WIDTH - 28);
+            y += OrnateQuickBuyRow;
+
             _footerRect = new Rectangle(OrnateSidePad, y, GRID_WIDTH, OrnateFooterHeight);
-            _ornateZenRect = new Rectangle(OrnateSidePad, y + 2, GRID_WIDTH, 28);
+            _ornateZenRect = new Rectangle(OrnateSidePad, y + 2, GRID_WIDTH, 26);
         }
 
         private void DrawOrnateShop(SpriteBatch sb)
@@ -75,6 +79,8 @@ namespace Client.Main.Controls.UI.Game
                     new WidgetState(Hover: _repairAllButtonHovered), alpha);
             }
 
+            DrawQuickBuySection(sb);
+
             OrnateItemUi.ZenField(sb, Translate(_ornateZenRect), _characterState?.InventoryZen ?? 0, alpha, zh ? "当前金币" : "Your Zen");
 
             OrnateWidgets.CloseButton(sb, Translate(_closeButtonRect), _closeHovered, alpha);
@@ -98,10 +104,13 @@ namespace Client.Main.Controls.UI.Game
                     item.Definition.Width * SHOP_SQUARE_WIDTH,
                     item.Definition.Height * SHOP_SQUARE_HEIGHT);
 
-                bool hovered = item == _hoveredItem;
+                bool isSelected = item == _selectedShopItem;
+                bool hovered = item == _hoveredItem || isSelected;
                 OrnateItemUi.ItemBacking(sb, rect, hovered ? OrnateStyle.Gold : RarityColor(item), alpha);
                 if (hovered)
-                    sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4), new Color(255, 214, 128) * (0.08f * alpha));
+                    sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4), new Color(255, 214, 128) * ((isSelected ? 0.18f : 0.08f) * alpha));
+                if (isSelected && pixel != null)
+                    UiDrawHelper.DrawBorder(sb, rect, new Color(255, 224, 96) * alpha, 2);
 
                 Texture2D texture = ResolveItemTexture(item, rect.Width, rect.Height, hovered);
                 if (texture != null)
@@ -138,14 +147,16 @@ namespace Client.Main.Controls.UI.Game
             if (_hoveredItem == null)
                 return;
 
-            var lines = ItemUiHelper.BuildTooltipLines(_hoveredItem, new Core.Utilities.ItemTooltip.ItemTooltipContext
+            var lines = ItemUiHelper.BuildTooltipLines(_hoveredItem, new Core.Utilities.ItemTooltip.ItemTooltipType
+            {
+            } is var _ ? new Core.Utilities.ItemTooltip.ItemTooltipContext
             {
                 Type = Core.Utilities.ItemTooltip.ItemTooltipType.NpcShop,
                 NpcShopOpen = true,
-            });
-            if (IsMobileTouch && _mobileSelectedItem == _hoveredItem)
+            } : default);
+            if (_selectedShopItem == _hoveredItem)
             {
-                lines.Add(("再次点击购买", Theme.TextGold));
+                lines.Add((Localization.Loc.IsChinese ? "点下方「买1 / ×5 / ×10 / 买满」快捷购买" : "Use Quick-Buy buttons below", Theme.TextGold));
             }
 
             var itemRect = new Rectangle(
@@ -154,7 +165,15 @@ namespace Client.Main.Controls.UI.Game
                 _hoveredItem.Definition.Width * SHOP_SQUARE_WIDTH,
                 _hoveredItem.Definition.Height * SHOP_SQUARE_HEIGHT);
             Color rarity = RarityColor(_hoveredItem) ?? OrnateStyle.TextLight;
-            OrnateItemUi.Tooltip(sb, lines, rarity, itemRect, MuGame.Instance.UiMouseState.Position);
+            if (IsMobileTouch)
+            {
+                var anchorWindowRect = new Rectangle(DisplayRectangle.X, itemRect.Y, DisplayRectangle.Width, itemRect.Height);
+                OrnateItemUi.Tooltip(sb, lines, rarity, anchorWindowRect, near: null);
+            }
+            else
+            {
+                OrnateItemUi.Tooltip(sb, lines, rarity, itemRect, MuGame.Instance.UiMouseState.Position);
+            }
         }
     }
 }

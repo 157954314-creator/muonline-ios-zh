@@ -353,6 +353,22 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             }
         }
 
+        public static string TryConsumeBlueSystemMessageSince(DateTime sinceUtc)
+        {
+            lock (_lastMsgLock)
+            {
+                if (string.IsNullOrEmpty(_lastBlueSystemMessage.Text))
+                    return null;
+                if (_lastBlueSystemMessage.Time >= sinceUtc)
+                {
+                    string text = Localization.Loc.TranslateServerMessage(_lastBlueSystemMessage.Text);
+                    _lastBlueSystemMessage = default;
+                    return text;
+                }
+                return null;
+            }
+        }
+
         private sealed class ChatDispatch
         {
             public GameScene Scene { get; }

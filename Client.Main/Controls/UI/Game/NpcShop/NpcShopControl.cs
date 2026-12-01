@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Client.Main;
 using Client.Main.Content;
@@ -14,6 +15,7 @@ using Client.Main.Controls.UI.Game.Inventory;
 using Client.Main.Controls.UI;
 using Client.Main.Models;
 using Client.Main.Helpers;
+using Client.Main.Networking.PacketHandling.Handlers;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -49,7 +51,7 @@ namespace Client.Main.Controls.UI.Game
             : GRID_WIDTH + OrnateSidePad * 2;
         private int WindowHeight => IsSeason6
             ? NpcShopLayout.PanelH
-            : OrnateGridTop + GRID_HEIGHT + 14 + (_isRepairShop ? OrnateButtonRow : 0) + OrnateFooterHeight + 12;
+            : OrnateGridTop + GRID_HEIGHT + 8 + (_isRepairShop ? OrnateButtonRow : 0) + OrnateQuickBuyRow + OrnateFooterHeight + 8;
 
         // ═══════════════════════════════════════════════════════════════
         // MODERN DARK THEME
@@ -108,6 +110,21 @@ namespace Client.Main.Controls.UI.Game
         private bool _repairButtonHovered;
         private bool _repairAllButtonHovered;
 
+        // Bottom Quick-Buy Bar (买1 / ×5 / ×10 / 买满)
+        private Rectangle _quickBuyAreaRect;
+        private Rectangle _quickBuyStatusRect;
+        private readonly Rectangle[] _quickBuyBtnRects = new Rectangle[4];
+        private int _quickBuyHoveredIndex = -1;
+        private InventoryItem _selectedShopItem;
+        private volatile bool _isBatchBuying;
+        private CancellationTokenSource _batchBuyCts;
+        private TaskCompletionSource<(bool Success, string Reason)> _pendingBatchBuyTcs;
+        private DateTime _batchBuyRequestSentUtc;
+        private string _quickBuyStatusText = string.Empty;
+        private bool _holdingBuy1;
+        private double _holdBuy1Elapsed;
+        private double _holdBuy1NextRepeat;
+
         private RenderTarget2D _staticSurface;
         private bool _staticSurfaceDirty = true;
 
@@ -124,11 +141,15 @@ namespace Client.Main.Controls.UI.Game
 
         private InventoryItem _hoveredItem;
         private Point _hoveredSlot = new(-1, -1);
-        private InventoryItem _mobileSelectedItem;
         private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
         private GameTime _currentGameTime;
 
-        internal void ClearMobileSelection() => _mobileSelectedItem = null;
+        internal void ClearMobileSelection()
+        {
+            CancelBatchBuy();
+            _selectedShopItem = null;
+            _quickBuyStatusText = string.Empty;
+        }
 
         private bool _wasVisible;
         private bool _closeRequestSent;
@@ -187,6 +208,29 @@ namespace Client.Main.Controls.UI.Game
                 X = Parent.DisplaySize.X - DisplaySize.X - padding;
             else if (Align.HasFlag(ControlAlign.HorizontalCenter))
                 X = (Parent.DisplaySize.X / 2) - (DisplaySize.X / 2);
+
+            Y = Math.Clamp(Y, 4, Math.Max(4, Parent.DisplaySize.Y - DisplaySize.Y - 4));
+        }
+
+        private void BuildQuickBuyRects(int x, int y, int width)
+        {
+            _quickBuyAreaRect = new Rectangle(x, y, width, 60);
+            _quickBuyStatusRect = new Rectangle(x, y, width, 18);
+
+            const int gap = 6;
+            const int btnH = 38;
+            int btnY = y + 20;
+            int totalGap = gap * 3;
+            int baseW = (width - totalGap) / 4;
+            int lastW = width - totalGap - baseW * 3;
+
+            int curX = x;
+            for (int i = 0; i < 4; i++)
+            {
+                int w = i == 3 ? lastW : baseW;
+                _quickBuyBtnRects[i] = new Rectangle(curX, btnY, w, btnH);
+                curX += w + gap;
+            }
         }
 
         private void BuildLayoutMetrics()
@@ -213,6 +257,7 @@ namespace Client.Main.Controls.UI.Game
                 _repairAllButtonRect = new Rectangle(
                     NpcShopLayout.RepairButtonX + NpcShopLayout.RepairButtonW + NpcShopLayout.RepairButtonGap,
                     NpcShopLayout.RepairButtonY, NpcShopLayout.RepairButtonW, NpcShopLayout.RepairButtonH);
+                BuildQuickBuyRects(18, 636, NpcShopLayout.PanelW - 36);
                 return;
             }
 
@@ -374,8 +419,13 @@ namespace Client.Main.Controls.UI.Game
 
                 if (!_isDragging)
                 {
+                    UpdateHoldBuy1Repeat(gameTime, leftPressed, mousePos);
                     UpdateHoverState();
                     HandleMouseInput();
+                }
+                else
+                {
+                    _holdingBuy1 = false;
                 }
             }
             else if (_wasVisible)
@@ -399,6 +449,7 @@ namespace Client.Main.Controls.UI.Game
             mousePos = PointerForHitTest(mousePos);
             var closeRect = Translate(_closeButtonRect);
             _closeHovered = closeRect.Contains(mousePos);
+            _quickBuyHoveredIndex = GetQuickBuyButtonAtScreenPos(mousePos);
 
             // Handle repair button hover (only show if repair shop)
             if (_isRepairShop)
@@ -454,6 +505,7 @@ namespace Client.Main.Controls.UI.Game
                 {
                     DrawRepairButtons(spriteBatch);
                 }
+                DrawQuickBuySection(spriteBatch);
             }
             finally
             {
@@ -647,9 +699,6 @@ namespace Client.Main.Controls.UI.Game
                 for (int y = 1; y < SHOP_ROWS; y++)
                     spriteBatch.Draw(pixel, new Rectangle(_gridRect.X, _gridRect.Y + y * SHOP_SQUARE_HEIGHT, _gridRect.Width, 1), Theme.SlotBorder);
             }
-
-            if (IsUsableTexture(_s6ButtonGold))
-                spriteBatch.Draw(_s6ButtonGold, new Rectangle(48, 640, 220, 49), Color.White);
         }
 
         private static bool IsUsableTexture(Texture2D texture)
@@ -766,7 +815,8 @@ namespace Client.Main.Controls.UI.Game
                     item.Definition.Width * SHOP_SQUARE_WIDTH,
                     item.Definition.Height * SHOP_SQUARE_HEIGHT);
 
-                bool isHovered = item == _hoveredItem;
+                bool isSelected = item == _selectedShopItem;
+                bool isHovered = item == _hoveredItem || isSelected;
                 Texture2D texture = ResolveItemTexture(item, rect.Width, rect.Height, isHovered);
 
                 // Glow similar to inventory/vault
@@ -782,7 +832,11 @@ namespace Client.Main.Controls.UI.Game
                 if (pixel != null)
                 {
                     var bgRect = new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2);
-                    spriteBatch.Draw(pixel, bgRect, isHovered ? Theme.SlotHover : Theme.SlotBg);
+                    spriteBatch.Draw(pixel, bgRect, isSelected ? Theme.SlotSelected : (isHovered ? Theme.SlotHover : Theme.SlotBg));
+                    if (isSelected)
+                    {
+                        UiDrawHelper.DrawBorder(spriteBatch, rect, Theme.AccentBright * Alpha, 2);
+                    }
                 }
 
                 if (texture != null)
@@ -827,9 +881,9 @@ namespace Client.Main.Controls.UI.Game
                 Type = Core.Utilities.ItemTooltip.ItemTooltipType.NpcShop,
                 NpcShopOpen = true,
             });
-            if (IsMobileTouch && _mobileSelectedItem == _hoveredItem)
+            if (_selectedShopItem == _hoveredItem)
             {
-                lines.Add(("再次点击购买", Theme.TextGold));
+                lines.Add((Localization.Loc.IsChinese ? "点下方「买1 / ×5 / ×10 / 买满」快捷购买" : "Use Quick-Buy buttons below", Theme.TextGold));
             }
             const float scale = 0.44f;
             const int lineSpacing = 4;
@@ -856,7 +910,9 @@ namespace Client.Main.Controls.UI.Game
                 _hoveredItem.Definition.Width * SHOP_SQUARE_WIDTH,
                 _hoveredItem.Definition.Height * SHOP_SQUARE_HEIGHT);
 
-            Rectangle tooltipRect = new(mouse.X + 16, mouse.Y + 16, tooltipWidth, tooltipHeight);
+            Rectangle tooltipRect = IsMobileTouch
+                ? new(DisplayRectangle.Right + 10, itemRect.Y, tooltipWidth, tooltipHeight)
+                : new(mouse.X + 16, mouse.Y + 16, tooltipWidth, tooltipHeight);
             Rectangle screenBounds = new(0, 0, UiScaler.VirtualSize.X, UiScaler.VirtualSize.Y);
 
             if (tooltipRect.Intersects(itemRect))
@@ -957,42 +1013,402 @@ namespace Client.Main.Controls.UI.Game
                 Scene?.SetMouseInputConsumed();
             }
 
+            int qbBtnIndex = GetQuickBuyButtonAtScreenPos(mousePos);
+            if (qbBtnIndex >= 0 || Translate(_quickBuyAreaRect).Contains(mousePos))
+            {
+                if (qbBtnIndex >= 0)
+                {
+                    HandleQuickBuyButtonPressed(qbBtnIndex);
+                }
+                return;
+            }
+
             if (IsMobileTouch)
             {
                 var tappedItem = GetItemAt(mouse.Position);
                 if (tappedItem == null)
                 {
-                    _mobileSelectedItem = null;
+                    if (!_isBatchBuying)
+                    {
+                        _selectedShopItem = null;
+                        _quickBuyStatusText = string.Empty;
+                    }
                     return;
                 }
 
                 InventoryControl.Instance?.ClearMobilePreview();
 
-                if (_mobileSelectedItem != tappedItem)
+                if (_selectedShopItem != tappedItem)
                 {
-                    _mobileSelectedItem = tappedItem;
-                    _hoveredItem = tappedItem;
-                    _hoveredSlot = tappedItem.GridPosition;
-                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                    return;
+                    CancelBatchBuy();
+                    _selectedShopItem = tappedItem;
+                    _quickBuyStatusText = string.Empty;
                 }
-
-                byte mobileSlot = (byte)(tappedItem.GridPosition.Y * SHOP_COLUMNS + tappedItem.GridPosition.X);
-                var mobileSvc = MuGame.Network?.GetCharacterService();
-                if (mobileSvc != null)
-                {
-                    _ = mobileSvc.SendBuyItemFromNpcRequestAsync(mobileSlot);
-                }
+                _hoveredItem = tappedItem;
+                _hoveredSlot = tappedItem.GridPosition;
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                 return;
             }
 
             if (_hoveredItem == null) return;
 
+            _selectedShopItem = _hoveredItem;
+            _quickBuyStatusText = string.Empty;
             byte slot = (byte)(_hoveredItem.GridPosition.Y * SHOP_COLUMNS + _hoveredItem.GridPosition.X);
             var svc = MuGame.Network?.GetCharacterService();
             if (svc != null)
             {
                 _ = svc.SendBuyItemFromNpcRequestAsync(slot);
+            }
+        }
+
+        private int GetQuickBuyButtonAtScreenPos(Point screenMousePos)
+        {
+            var area = Translate(_quickBuyAreaRect);
+            if (area.IsEmpty)
+                return -1;
+
+            // Expand vertical touch zone slightly across the button strip so top/bottom border taps never miss
+            int stripTop = DisplayRectangle.Y + _quickBuyBtnRects[0].Y - 3;
+            int stripBottom = area.Bottom + 3;
+            if (screenMousePos.Y < stripTop || screenMousePos.Y > stripBottom ||
+                screenMousePos.X < area.X - 2 || screenMousePos.X > area.Right + 2)
+            {
+                return -1;
+            }
+
+            // Partition horizontally by midpoints between buttons so there are zero dead gaps between buttons
+            int mid01 = DisplayRectangle.X + (_quickBuyBtnRects[0].Right + _quickBuyBtnRects[1].X) / 2;
+            int mid12 = DisplayRectangle.X + (_quickBuyBtnRects[1].Right + _quickBuyBtnRects[2].X) / 2;
+            int mid23 = DisplayRectangle.X + (_quickBuyBtnRects[2].Right + _quickBuyBtnRects[3].X) / 2;
+
+            if (screenMousePos.X < mid01) return 0;
+            if (screenMousePos.X < mid12) return 1;
+            if (screenMousePos.X < mid23) return 2;
+            return 3;
+        }
+
+        private void HandleQuickBuyButtonPressed(int index)
+        {
+            if (_shopMode == ShopMode.Repair)
+            {
+                _quickBuyStatusText = Localization.Loc.IsChinese
+                    ? "当前处于修理模式，请先关闭修理再购买"
+                    : "Exit Repair mode before buying";
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return;
+            }
+
+            if (_isBatchBuying && index == 3)
+            {
+                CancelBatchBuy();
+                _quickBuyStatusText = Localization.Loc.IsChinese ? "已停止批量购买" : "Batch buy stopped";
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return;
+            }
+
+            if (_selectedShopItem == null || !_items.Contains(_selectedShopItem))
+            {
+                _selectedShopItem = null;
+                _quickBuyStatusText = Localization.Loc.IsChinese
+                    ? "请先点选上方要购买的商品！"
+                    : "Tap an item above first!";
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return;
+            }
+
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            switch (index)
+            {
+                case 0: // 买1 (supports hold-to-repeat)
+                    CancelBatchBuy();
+                    BuySelectedOnce();
+                    _holdingBuy1 = true;
+                    _holdBuy1Elapsed = 0;
+                    _holdBuy1NextRepeat = 0.36;
+                    break;
+                case 1: // ×5
+                    StartBatchBuy(5, untilFull: false);
+                    break;
+                case 2: // ×10
+                    StartBatchBuy(10, untilFull: false);
+                    break;
+                case 3: // 买满
+                    StartBatchBuy(200, untilFull: true);
+                    break;
+            }
+        }
+
+        private void UpdateHoldBuy1Repeat(GameTime gameTime, bool leftPressed, Point rawMousePos)
+        {
+            if (!_holdingBuy1)
+                return;
+
+            Point hitPos = PointerForHitTest(rawMousePos);
+            if (!leftPressed || _selectedShopItem == null || !_items.Contains(_selectedShopItem) || GetQuickBuyButtonAtScreenPos(hitPos) != 0)
+            {
+                _holdingBuy1 = false;
+                return;
+            }
+
+            _holdBuy1Elapsed += gameTime.ElapsedGameTime.TotalSeconds;
+            if (_holdBuy1Elapsed >= _holdBuy1NextRepeat)
+            {
+                _holdBuy1NextRepeat = _holdBuy1Elapsed + 0.13;
+                BuySelectedOnce();
+            }
+        }
+
+        private void BuySelectedOnce()
+        {
+            if (_selectedShopItem == null)
+                return;
+
+            byte shopSlot = (byte)(_selectedShopItem.GridPosition.Y * SHOP_COLUMNS + _selectedShopItem.GridPosition.X);
+            var svc = MuGame.Network?.GetCharacterService();
+            if (svc != null)
+            {
+                string itemName = _selectedShopItem.Definition?.Name ?? "商品";
+                _quickBuyStatusText = Localization.Loc.IsChinese
+                    ? $"已选：{itemName}（单次购买）"
+                    : $"Bought 1x {itemName}";
+                _ = svc.SendBuyItemFromNpcRequestAsync(shopSlot);
+            }
+        }
+
+        private void StartBatchBuy(int count, bool untilFull)
+        {
+            if (_selectedShopItem == null)
+                return;
+
+            CancelBatchBuy();
+            var item = _selectedShopItem;
+            byte shopSlot = (byte)(item.GridPosition.Y * SHOP_COLUMNS + item.GridPosition.X);
+            string itemName = item.Definition?.Name ?? "商品";
+
+            _isBatchBuying = true;
+            var cts = new CancellationTokenSource();
+            _batchBuyCts = cts;
+            var token = cts.Token;
+
+            _ = Task.Run(async () =>
+            {
+                int bought = 0;
+                try
+                {
+                    var svc = MuGame.Network?.GetCharacterService();
+                    if (svc == null)
+                        return;
+
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (token.IsCancellationRequested || !Visible || _shopMode == ShopMode.Repair)
+                            break;
+
+                        _quickBuyStatusText = Localization.Loc.IsChinese
+                            ? (untilFull ? $"正在买满：{itemName}（已买 {bought}）" : $"正在购买：{itemName}（{bought + 1}/{count}）")
+                            : (untilFull ? $"Filling {itemName} ({bought})..." : $"Buying {itemName} ({bought + 1}/{count})...");
+
+                        var tcs = new TaskCompletionSource<(bool Success, string Reason)>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        _pendingBatchBuyTcs = tcs;
+                        _batchBuyRequestSentUtc = DateTime.UtcNow.AddMilliseconds(-20);
+
+                        await svc.SendBuyItemFromNpcRequestAsync(shopSlot).ConfigureAwait(false);
+
+                        var completed = await Task.WhenAny(tcs.Task, Task.Delay(1200, token)).ConfigureAwait(false);
+                        _pendingBatchBuyTcs = null;
+
+                        if (token.IsCancellationRequested)
+                            break;
+
+                        if (completed != tcs.Task)
+                        {
+                            _quickBuyStatusText = Localization.Loc.IsChinese
+                                ? (bought > 0 ? $"已完成购买 ×{bought}（金币不足或已满）" : "金币不足或背包已满")
+                                : (bought > 0 ? $"Bought x{bought} (stopped)" : "Insufficient Zen or space");
+                            break;
+                        }
+
+                        var (ok, reason) = await tcs.Task.ConfigureAwait(false);
+                        if (!ok)
+                        {
+                            string cleanReason = string.IsNullOrWhiteSpace(reason)
+                                ? (Localization.Loc.IsChinese ? "背包已满或金币不足" : "Inventory full or insufficient Zen")
+                                : reason.Trim();
+                            _quickBuyStatusText = Localization.Loc.IsChinese
+                                ? (bought > 0
+                                    ? (untilFull ? $"已买满！（共购买 ×{bought}）" : $"已买 ×{bought}（{cleanReason}）")
+                                    : cleanReason)
+                                : (bought > 0 ? $"Bought x{bought} ({cleanReason})" : cleanReason);
+                            break;
+                        }
+
+                        bought++;
+                        if (i + 1 < count)
+                        {
+                            await Task.Delay(25, token).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            _quickBuyStatusText = Localization.Loc.IsChinese
+                                ? (untilFull ? $"已连续购买 ×{bought}" : $"已完成购买 ×{bought}：{itemName}")
+                                : $"Bought x{bought} {itemName}";
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch
+                {
+                    _quickBuyStatusText = Localization.Loc.IsChinese ? "批量购买已中止" : "Batch buy stopped";
+                }
+                finally
+                {
+                    _pendingBatchBuyTcs = null;
+                    if (ReferenceEquals(_batchBuyCts, cts))
+                    {
+                        _isBatchBuying = false;
+                    }
+                }
+            }, token);
+        }
+
+        internal bool NotifyBuyPacketReceived(bool isShortPacket)
+        {
+            var tcs = _pendingBatchBuyTcs;
+            if (!_isBatchBuying || tcs == null)
+                return false;
+
+            if (!isShortPacket)
+            {
+                tcs.TrySetResult((true, null));
+                return true;
+            }
+
+            string failReason = ChatMessageHandler.TryConsumeBlueSystemMessageSince(_batchBuyRequestSentUtc);
+            if (!string.IsNullOrWhiteSpace(failReason))
+            {
+                tcs.TrySetResult((false, failReason));
+                return true;
+            }
+
+            // 0x32 FF without any blue error message means a consumable stacked onto an existing inventory stack!
+            tcs.TrySetResult((true, null));
+            return true;
+        }
+
+        private void CancelBatchBuy()
+        {
+            _holdingBuy1 = false;
+            _isBatchBuying = false;
+            _pendingBatchBuyTcs?.TrySetCanceled();
+            _pendingBatchBuyTcs = null;
+            var cts = Interlocked.Exchange(ref _batchBuyCts, null);
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch { }
+                try { cts.Dispose(); } catch { }
+            }
+        }
+
+        private void DrawQuickBuySection(SpriteBatch sb)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            var font = _font ?? GraphicsManager.Instance.Font;
+            if (pixel == null || font == null || _quickBuyAreaRect.IsEmpty)
+                return;
+
+            float alpha = Alpha;
+            bool zh = Localization.Loc.IsChinese;
+            bool hasItem = _selectedShopItem != null && _items.Contains(_selectedShopItem) && _shopMode != ShopMode.Repair;
+
+            var statusScreen = Translate(_quickBuyStatusRect);
+            string statusLine;
+            Color statusColor;
+            if (!string.IsNullOrWhiteSpace(_quickBuyStatusText))
+            {
+                statusLine = _quickBuyStatusText;
+                statusColor = _isBatchBuying ? new Color(130, 235, 160) : Theme.TextGold;
+            }
+            else if (hasItem)
+            {
+                string itemName = _selectedShopItem.Definition?.Name ?? (zh ? "商品" : "Item");
+                statusLine = zh ? $"已锁定：{itemName}（点下方按钮购买防误触）" : $"Selected: {itemName}";
+                statusColor = new Color(255, 224, 108);
+            }
+            else
+            {
+                statusLine = zh ? "先点选上方商品，再用下方大按钮连买防误触" : "Select an item above to quick-buy";
+                statusColor = Theme.TextGray;
+            }
+
+            const float statusScale = 0.35f;
+            Vector2 statusSz = font.MeasureString(statusLine) * statusScale;
+            float statusX = statusScreen.X + (statusScreen.Width - statusSz.X) * 0.5f;
+            float statusY = statusScreen.Y + (statusScreen.Height - statusSz.Y) * 0.5f;
+            sb.DrawString(font, statusLine, new Vector2(statusX + 1, statusY + 1), Color.Black * (0.85f * alpha), 0f, Vector2.Zero, statusScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, statusLine, new Vector2(statusX, statusY), statusColor * alpha, 0f, Vector2.Zero, statusScale, SpriteEffects.None, 0f);
+
+            string[] labels =
+            {
+                zh ? "买 1" : "Buy 1",
+                "×5",
+                "×10",
+                _isBatchBuying ? (zh ? "停止" : "Stop") : (zh ? "买满" : "Fill")
+            };
+
+            for (int i = 0; i < 4; i++)
+            {
+                var btnRect = Translate(_quickBuyBtnRects[i]);
+                bool hovered = _quickBuyHoveredIndex == i;
+                bool isStopBtn = _isBatchBuying && i == 3;
+                bool enabled = isStopBtn || hasItem;
+
+                Color topCol;
+                Color botCol;
+                Color borderCol;
+                Color textCol;
+
+                if (isStopBtn)
+                {
+                    topCol = hovered ? new Color(175, 52, 52, 245) : new Color(140, 38, 38, 240);
+                    botCol = new Color(88, 22, 22, 248);
+                    borderCol = new Color(245, 130, 130);
+                    textCol = Color.White;
+                }
+                else if (!enabled)
+                {
+                    topCol = new Color(34, 38, 46, 210);
+                    botCol = new Color(22, 25, 32, 220);
+                    borderCol = Theme.BorderInner * 0.6f;
+                    textCol = Theme.TextGray * 0.75f;
+                }
+                else if (i == 3) // 买满 (emerald green accent)
+                {
+                    topCol = hovered ? new Color(46, 122, 76, 245) : new Color(34, 96, 58, 240);
+                    botCol = new Color(20, 62, 38, 248);
+                    borderCol = hovered ? new Color(150, 245, 180) : new Color(104, 205, 135);
+                    textCol = new Color(235, 255, 240);
+                }
+                else // 买1 / ×5 / ×10 (warm MU gold/amber accent)
+                {
+                    topCol = hovered ? new Color(118, 90, 36, 245) : new Color(84, 64, 26, 240);
+                    botCol = new Color(46, 34, 14, 248);
+                    borderCol = hovered ? Theme.AccentBright : Theme.Accent;
+                    textCol = hovered ? Color.White : new Color(255, 236, 175);
+                }
+
+                UiDrawHelper.DrawVerticalGradient(sb, btnRect, topCol * alpha, botCol * alpha);
+                UiDrawHelper.DrawBorder(sb, btnRect, borderCol * alpha, hovered && enabled ? 2 : 1);
+
+                const float btnScale = 0.43f;
+                Vector2 tsz = font.MeasureString(labels[i]) * btnScale;
+                Vector2 tpos = new(
+                    btnRect.X + (btnRect.Width - tsz.X) * 0.5f,
+                    btnRect.Y + (btnRect.Height - tsz.Y) * 0.5f);
+                sb.DrawString(font, labels[i], tpos + Vector2.One, Color.Black * (0.85f * alpha), 0f, Vector2.Zero, btnScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, labels[i], tpos, textCol * alpha, 0f, Vector2.Zero, btnScale, SpriteEffects.None, 0f);
             }
         }
 
@@ -1002,10 +1418,10 @@ namespace Client.Main.Controls.UI.Game
             _hoveredSlot = ItemGridRenderHelper.GetSlotAtScreenPosition(DisplayRectangle, _gridRect, SHOP_COLUMNS, SHOP_ROWS, SHOP_SQUARE_WIDTH, SHOP_SQUARE_HEIGHT, mousePos);
             _hoveredItem = GetItemAt(mousePos);
 
-            if (IsMobileTouch && _hoveredItem == null && _mobileSelectedItem != null && _items.Contains(_mobileSelectedItem))
+            if (IsMobileTouch && _hoveredItem == null && _selectedShopItem != null && _items.Contains(_selectedShopItem))
             {
-                _hoveredItem = _mobileSelectedItem;
-                _hoveredSlot = _mobileSelectedItem.GridPosition;
+                _hoveredItem = _selectedShopItem;
+                _hoveredSlot = _selectedShopItem.GridPosition;
             }
         }
 
@@ -1042,15 +1458,16 @@ namespace Client.Main.Controls.UI.Game
 
         private void HandleVisibilityLost()
         {
+            CancelBatchBuy();
             SendCloseNpcRequest();
             _characterState?.ClearShopItems();
             _items.Clear();
-            _mobileSelectedItem = null;
+            _selectedShopItem = null;
+            _quickBuyStatusText = string.Empty;
             _itemTextureCache.Clear();
             _bmdPreviewCache.Clear();
             _hoveredItem = null;
             _hoveredSlot = new Point(-1, -1);
-            _mobileSelectedItem = null;
             _isDragging = false;
             _pendingShow = false;
 
@@ -1120,8 +1537,10 @@ namespace Client.Main.Controls.UI.Game
         {
             if (_characterState == null) return;
 
+            CancelBatchBuy();
             _items.Clear();
-            _mobileSelectedItem = null;
+            _selectedShopItem = null;
+            _quickBuyStatusText = string.Empty;
             _itemTextureCache.Clear();
             _bmdPreviewCache.Clear();
 
@@ -1271,6 +1690,7 @@ namespace Client.Main.Controls.UI.Game
 
             if (_shopMode == ShopMode.BuyAndSell)
             {
+                CancelBatchBuy();
                 _shopMode = ShopMode.Repair;
             }
             else
