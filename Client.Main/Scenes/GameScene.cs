@@ -525,7 +525,7 @@ namespace Client.Main.Scenes
 
             _pingLabel = new LabelControl
             {
-                Text = "Ping: --",
+                Text = "延迟: --",
                 Align = ControlAlign.Top | ControlAlign.Right,
                 Margin = new Margin { Top = 22, Right = 5 },
                 FontSize = 10,
@@ -1206,9 +1206,9 @@ namespace Client.Main.Scenes
             UpdatePassProfiler.AddGameInteraction(interactionStarted);
 
             long housekeepingStarted = UpdatePassProfiler.Start();
-            // Update ping every 5 seconds to reduce network overhead
+            // Update ping every 2 seconds (cheap: reads the passive walk/hit round-trip monitor)
             _pingTimer += gameTime.ElapsedGameTime.TotalSeconds;
-            if (_pingTimer >= 5.0)
+            if (_pingTimer >= 2.0)
             {
                 _pingTimer = 0;
                 _ = UpdatePingAsync();
@@ -1536,12 +1536,19 @@ namespace Client.Main.Scenes
             if (MuGame.Network == null)
                 return;
 
-            // System.Net Ping may perform an expensive synchronous first-use setup. Keep that
-            // work away from the game thread and only publish the final value through the
-            // dispatcher.
-            int? ping = await Task.Run(
-                async () => await MuGame.Network.PingServerAsync().ConfigureAwait(false))
-                .ConfigureAwait(false);
+            // Real game round-trip (walk/hit echo). The Aliyun security group drops ICMP,
+            // so the System.Net ping is only a fallback.
+            int? ping = Networking.LatencyMonitor.CurrentMs;
+            if (!ping.HasValue)
+            {
+                // System.Net Ping may perform an expensive synchronous first-use setup. Keep that
+                // work away from the game thread and only publish the final value through the
+                // dispatcher.
+                ping = await Task.Run(
+                    async () => await MuGame.Network.PingServerAsync().ConfigureAwait(false))
+                    .ConfigureAwait(false);
+            }
+
             MuGame.ScheduleOnMainThread(() =>
             {
                 if (_pingLabel == null)
@@ -1551,7 +1558,11 @@ namespace Client.Main.Scenes
                     return;
 
                 _lastPingValue = ping;
-                _pingLabel.Text = ping.HasValue ? $"Ping: {ping.Value} ms" : "Ping: --";
+                _pingLabel.Text = ping.HasValue ? $"延迟: {ping.Value} ms" : "延迟: -- (走动后显示)";
+                _pingLabel.TextColor = !ping.HasValue ? Color.White
+                    : ping.Value <= 80 ? Color.LightGreen
+                    : ping.Value <= 150 ? Color.Gold
+                    : Color.OrangeRed;
             });
         }
 

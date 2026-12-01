@@ -1725,6 +1725,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                 ushort maskedId = (ushort)(rawId & 0x7FFF);
                 uint totalDmg = healthDmg + shieldDmg;
+                LatencyMonitor.NoteHitReceived(maskedId);
 
                 float? healthFraction = null;
                 float? shieldFraction = null;
@@ -2425,6 +2426,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             if (maskedId == _characterState.Id)
             {
                 _characterState.UpdatePosition(x, y);
+                LatencyMonitor.NoteOwnWalkEcho();
             }
 
             int walkSeq = NextMovementSequence(maskedId);

@@ -1067,6 +1067,7 @@ namespace Client.Main.Networking.Services
                     PacketBuilder.BuildWalkRequestPacket(
                         _connectionManager.Connection.Output,
                         startX, startY, path));
+                LatencyMonitor.NoteWalkSent();
                 _logger.LogInformation("Walk request sent.");
             }
             catch (Exception ex)
@@ -1093,6 +1094,7 @@ namespace Client.Main.Networking.Services
             try
             {
                 await _connectionManager.Connection.SendHitRequestAsync(targetId, attackAnimation, lookingDirection);
+                LatencyMonitor.NoteHitSent(targetId);
 
                 _logger.LogInformation("Hit request sent.");
             }
