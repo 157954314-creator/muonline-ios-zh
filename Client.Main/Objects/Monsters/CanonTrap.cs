@@ -12,6 +12,7 @@ namespace Client.Main.Objects.Monsters
 
         public CanonTrap()
         {
+            Interactive = false;
         }
 
         public override async Task Load()

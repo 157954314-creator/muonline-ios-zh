@@ -9,6 +9,7 @@ namespace Client.Main.Objects.Monsters.BloodCastle
         public BloodCastleTrap()
         {
             RenderShadow = false;
+            Interactive = false;
         }
 
         public override async Task Load()

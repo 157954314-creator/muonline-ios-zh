@@ -724,7 +724,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             {
                 if (objects[i] is not MonsterObject mob)
                     continue;
-                if (mob.IsDead || mob.Hidden || mob.IsSummoned)
+                if (!mob.Interactive || mob.IsDead || mob.Hidden || mob.IsSummoned)
                     continue;
                 if (_unreachableUntil.TryGetValue(mob.NetworkId, out double skipUntil) && now < skipUntil)
                     continue;
@@ -904,7 +904,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int count = 0;
             foreach (var monster in world.Monsters)
             {
-                if (monster == null || monster.IsDead || monster.Status == GameControlStatus.Disposed)
+                if (monster == null || !monster.Interactive || monster.IsDead || monster.Status == GameControlStatus.Disposed)
                     continue;
                 if (Vector2.Distance(monster.Location, anchor) <= radius)
                 {

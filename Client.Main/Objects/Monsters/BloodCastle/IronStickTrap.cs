@@ -10,6 +10,7 @@ namespace Client.Main.Objects.Monsters.BloodCastle
         public IronStickTrap()
         {
             RenderShadow = false;
+            Interactive = false;
         }
 
         public override async Task Load()
