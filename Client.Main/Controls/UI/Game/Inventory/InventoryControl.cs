@@ -717,7 +717,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
             else if (IsMobileTouch && leftJustPressed && !_isDragging && _mobileJewelTapMode)
             {
-                RestorePickedItemToOriginalLocation();
+                Point pos = MuGame.Instance.UiMouseState.Position;
+                bool overPartnerWindow =
+                    (VaultControl.Instance is { Visible: true } v && v.DisplayRectangle.Contains(pos)) ||
+                    (ChaosMixControl.Instance is { Visible: true } c && c.DisplayRectangle.Contains(pos)) ||
+                    (Client.Main.Controls.UI.Game.Trade.TradeControl.Instance is { Visible: true } t && t.DisplayRectangle.Contains(pos)) ||
+                    (OwnPlayerShopEditor is { } ps && ps.DisplayRectangle.Contains(pos));
+
+                if (overPartnerWindow)
+                {
+                    HandleDropOutsideInventory();
+                    Scene?.SetMouseInputConsumed();
+                }
+                else
+                {
+                    RestorePickedItemToOriginalLocation();
+                }
             }
             else if (IsMobileTouch && leftJustPressed && !_isDragging && _pickedItemRenderer.Item == null)
             {
@@ -2005,12 +2020,6 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
                     if (_pickedItemRenderer.Item != null)
                     {
-                        if (_mobileJewelTapMode && _itemGrid[gridSlot.X, gridSlot.Y] == null)
-                        {
-                            RestorePickedItemToOriginalLocation();
-                            return;
-                        }
-
                         if (CanPlaceItem(_pickedItemRenderer.Item, gridSlot))
                         {
                             InventoryItem itemToPlace = _pickedItemRenderer.Item;
@@ -3004,10 +3013,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     showUse = true;
                     useLabel = "放入合成";
                 }
-                else if (_mobilePreviewItem.Definition?.IsUpgradeJewel() == true)
+                else if (_mobilePreviewItem.Definition?.IsJewel() == true)
                 {
                     showUse = true;
-                    useLabel = "强化装备";
+                    useLabel = "移动";
                 }
                 else if (CanMobileConsumeItem(_mobilePreviewItem))
                 {
@@ -3090,9 +3099,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     if (TryQuickMoveItemToChaosMachine(target))
                         ClearMobilePreview();
                 }
-                else if (useLabel == "强化装备" && target != null && _items.Contains(target))
+                else if (useLabel == "移动" && target != null && _items.Contains(target))
                 {
-                    BeginMobileJewelEnhanceMode(target);
+                    BeginMobileJewelMoveMode(target);
                 }
                 else if (!TryMobileUseOrLearnItem(target))
                 {
@@ -3146,7 +3155,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (_mobileJewelTapMode && _pickedItemRenderer.Item != null)
             {
                 string jewelName = _pickedItemRenderer.Item.Definition?.Name ?? "宝石";
-                string prompt = $"强化模式({jewelName})：点击装备（含已穿戴）";
+                bool canUpgrade = IsUpgradeJewel(_pickedItemRenderer.Item);
+                string prompt = canUpgrade
+                    ? $"移动({jewelName})：点空格移动，或点装备强化"
+                    : $"移动({jewelName})：点击目标空格放置";
                 const float promptScale = 0.36f;
                 Vector2 psz = font.MeasureString(prompt) * promptScale;
                 float textX = _mobileActionBarRect.X + 10;
@@ -3396,9 +3408,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool _network_manager_exists() => _networkManager != null;
 
-        private void BeginMobileJewelEnhanceMode(InventoryItem jewel)
+        private void BeginMobileJewelMoveMode(InventoryItem jewel)
         {
-            if (jewel == null || !IsUpgradeJewel(jewel) || !_items.Contains(jewel))
+            if (jewel == null || jewel.Definition?.IsJewel() != true || !_items.Contains(jewel))
                 return;
 
             _pickedItemRenderer.PickUpItem(jewel);
@@ -3411,7 +3423,6 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _items.Remove(jewel);
             ClearMobilePreview();
             SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-            ShowInventoryNotice("请点击要强化的装备（背包或已穿戴装备均可直接点击强化）");
         }
 
         private bool TryQuickMoveItemToChaosMachine(InventoryItem item)
@@ -3571,6 +3582,19 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (targetItem == null)
             {
                 return false;
+            }
+
+            if (_mobileJewelTapMode && targetItem.Definition?.IsJewel() == true)
+            {
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                RestorePickedItemToOriginalLocation();
+                if (IsMobileTouch && _items.Contains(targetItem))
+                {
+                    _mobilePreviewItem = targetItem;
+                    _mobilePreviewEquipSlot = -1;
+                    _hoveredItem = targetItem;
+                }
+                return true;
             }
 
             if (picked.Definition?.IsCraftingJewel() == true)
@@ -4850,9 +4874,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     : (ChaosMixControl.Instance?.Visible == true)
                         ? "点下方「放入合成」或长按拖入合成槽"
                         : isJewelUpgrade
-                            ? "点下方「强化装备」后点击装备（含已穿戴），或长按拖动"
+                            ? "点下方「移动」拿起后点空格移动，或点装备强化"
                             : isCraftingJewel
-                                ? "用于仙踪林玛雅哥布林合成（非直接强化）"
+                                ? "点下方「移动」拿起后点空格移动，或长按拖动"
                                 : isLearned
                                     ? "该技能已学习（无需重复学习）"
                                     : isSkillBook
