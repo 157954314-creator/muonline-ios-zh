@@ -145,6 +145,10 @@ namespace Client.Main.Objects.Player
         private int _attackSequence;
         private ushort _lastAttackSpeedStat = ushort.MaxValue;
         private ushort _lastMagicSpeedStat = ushort.MaxValue;
+        private CharacterClassNumber _lastAppliedSpeedClass = (CharacterClassNumber)byte.MaxValue;
+        private int _appliedBaseActionSpeedGeneration = -1;
+        private static BMD _initializedBaseActionSpeedModel;
+        private static int _baseActionSpeedGeneration;
 
         private readonly object _inventoryAppearanceUpdateSync = new();
         private bool _inventoryAppearanceUpdateRunning;
@@ -1344,6 +1348,18 @@ namespace Client.Main.Objects.Player
 
         private void InitializeActionSpeeds()
         {
+            if (Model?.Actions == null)
+                return;
+
+            // Player/Player.bmd is shared across all PlayerObjects and human NPCs.
+            // Only initialize the baseline table once per loaded BMD instance so newly
+            // spawned remote players never overwrite the local hero's AttackSpeed/MagicSpeed PlaySpeeds.
+            if (ReferenceEquals(_initializedBaseActionSpeedModel, Model))
+                return;
+
+            _initializedBaseActionSpeedModel = Model;
+            unchecked { _baseActionSpeedGeneration++; }
+
             // Mirrors SourceMain5.2 ZzzOpenData.cpp player action PlaySpeed table.
             SetActionSpeedRange(PlayerAction.PlayerStopMale, PlayerAction.PlayerStopRideWeapon, 0.28f);
             SetActionSpeed(PlayerAction.PlayerStopSword, 0.26f);
@@ -1451,26 +1467,61 @@ namespace Client.Main.Objects.Player
             ushort attackSpeed = state.AttackSpeed;
             ushort magicSpeed = state.MagicSpeed;
 
-            if (attackSpeed == _lastAttackSpeedStat && magicSpeed == _lastMagicSpeedStat)
+            if (attackSpeed == _lastAttackSpeedStat &&
+                magicSpeed == _lastMagicSpeedStat &&
+                CharacterClass == _lastAppliedSpeedClass &&
+                _appliedBaseActionSpeedGeneration == _baseActionSpeedGeneration)
+            {
                 return;
+            }
 
             ApplyAttackSpeedToActions(attackSpeed, magicSpeed);
             _lastAttackSpeedStat = attackSpeed;
             _lastMagicSpeedStat = magicSpeed;
+            _lastAppliedSpeedClass = CharacterClass;
+            _appliedBaseActionSpeedGeneration = _baseActionSpeedGeneration;
         }
 
         private void ApplyAttackSpeedToActions(ushort attackSpeed, ushort magicSpeed)
         {
-            // Boost sluggish vanilla combat PlaySpeed so local hero swings/casts feel crisp and
-            // visibly outpace Lorencia/Devias monsters (actual dispatch cadence stays strictly
-            // guarded by CombatImpactSync.GetSafeMinAttackIntervalMs against OpenMU speedhack).
-            const float CombatAnimSpeedBoost = 1.28f;
+            // Mirrors SourceMain5.2 ZzzCharacter.cpp SetAttackSpeed() (1.0x authentic Season 6 cadence,
+            // including RGZ_FIX_ATTACK_SPEED high-speed tiers and local Summoner PlaySpeed floors).
             void SetCombatSpeed(PlayerAction action, float speed) =>
-                SetActionSpeed(action, MathF.Min(1.60f, speed * CombatAnimSpeedBoost));
+                SetActionSpeed(action, MathF.Min(1.60f, speed));
 
-            float attackSpeed1 = attackSpeed * 0.004f;
-            float magicSpeed1 = magicSpeed * 0.004f;
-            float magicSpeed2 = magicSpeed * 0.002f;
+            float attackSpeed1 = attackSpeed switch
+            {
+                >= 509 and <= 549 => attackSpeed * 0.0026000f,
+                >= 550 and <= 750 => attackSpeed * 0.0017000f,
+                _ => attackSpeed * 0.0040000f,
+            };
+
+            float magicSpeed1 = magicSpeed switch
+            {
+                >= 509 and <= 549 => magicSpeed * 0.0026000f,
+                >= 550 and <= 750 => magicSpeed * 0.0017000f,
+                _ => magicSpeed * 0.0040000f,
+            };
+
+            float magicSpeed2 = magicSpeed switch
+            {
+                >= 455 and <= 479 => magicSpeed * 0.0024700f,
+                >= 605 and <= 636 => magicSpeed * 0.0019000f,
+                >= 637 and <= 668 => magicSpeed * 0.0018000f,
+                >= 669 and <= 688 => magicSpeed * 0.0017000f,
+                >= 855 and <= 1040 => magicSpeed * 0.0016300f,
+                >= 1041 and <= 1104 => magicSpeed * 0.0015500f,
+                >= 1301 and <= 1500 => magicSpeed * 0.0017500f,
+                >= 1501 and <= 1524 => magicSpeed * 0.0015000f,
+                >= 1525 and <= 1800 => magicSpeed * 0.0014500f,
+                >= 1801 and <= 1999 => magicSpeed * 0.0013000f,
+                >= 2000 and <= 2167 => magicSpeed * 0.0012500f,
+                >= 2168 and <= 2354 => magicSpeed * 0.0011500f,
+                >= 2855 and <= 3011 => magicSpeed * 0.0009000f,
+                > 3011 => magicSpeed * 0.0008100f,
+                _ => magicSpeed * 0.0020000f,
+            };
+
             float rageAttackSpeed = attackSpeed * 0.002f;
 
             SetCombatSpeed(PlayerAction.PlayerAttackFist, 0.6f + attackSpeed1);
@@ -1585,6 +1636,27 @@ namespace Client.Main.Objects.Player
             SetCombatSpeed(PlayerAction.PlayerSkillAttUpOurforces, 0.35f);
             SetCombatSpeed(PlayerAction.PlayerSkillHpUpOurforces, 0.35f);
             SetCombatSpeed(PlayerAction.PlayerRageFenrirAttackRight, 0.25f + rageAttackSpeed);
+
+            // Summoner-only animation speed floor (local player only, mirrors ZzzCharacter.cpp:1035-1062).
+            if (IsSummonerClass(CharacterClass) && Model?.Actions is { Length: > 0 } actions)
+            {
+                void ApplySpeedFloor(PlayerAction action, float minSpeed)
+                {
+                    int idx = (int)action;
+                    if (idx < actions.Length && actions[idx].PlaySpeed < minSpeed)
+                        actions[idx].PlaySpeed = minSpeed;
+                }
+
+                ApplySpeedFloor(PlayerAction.PlayerSkillElf1, 0.58f);
+                ApplySpeedFloor(PlayerAction.PlayerAttackSwordRight1, 0.58f);
+                ApplySpeedFloor(PlayerAction.PlayerAttackSwordRight2, 0.58f);
+                ApplySpeedFloor(PlayerAction.PlayerSkillWeapon1, 0.50f);
+                ApplySpeedFloor(PlayerAction.PlayerSkillWeapon2, 0.50f);
+                ApplySpeedFloor(PlayerAction.PlayerSkillDrainLife, 0.58f);
+                ApplySpeedFloor(PlayerAction.PlayerSkillLightningShock, 0.50f);
+                ApplySpeedFloor(PlayerAction.PlayerSkillFlamestrike, 0.90f);
+                ApplySpeedFloor(PlayerAction.PlayerSkillGiganticstorm, 0.85f);
+            }
         }
 
         // ───────────────────────────────── UPDATE LOOP ─────────────────────────────────

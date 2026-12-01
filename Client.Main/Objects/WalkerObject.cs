@@ -216,9 +216,8 @@ namespace Client.Main.Objects
 
         /// <summary>
         /// Returns true while the hero's attack/skill animation should still block starting the next
-        /// attack or skill. Allows snappy chaining once the current strike passes ~74% completion
-        /// (skipping sluggish follow-through recovery frames) while strictly respecting the server's
-        /// speedhack interval floor.
+        /// attack or skill. Mirrors SourceMain5.2 SkillExecution.cpp (waits for the current cast/swing
+        /// animation to finish before starting the next cast) while respecting the server's interval floor.
         /// </summary>
         public bool IsAttackOrSkillBlockingNextAction(ushort effectiveSpeed)
         {
@@ -229,12 +228,13 @@ namespace Client.Main.Objects
             if (!IsAttackOrSkillAnimationPlaying())
                 return false;
 
-            // Allow follow-through cancel once the swing/cast has clearly released (>= 74% of keys).
+            // Allow seamless chaining only at the very end of the animation (>= 97% of keys)
+            // so the full cast follow-through plays naturally without premature speed-chopping.
             var actions = Model?.Actions;
             if (actions != null && CurrentAction >= 0 && CurrentAction < actions.Length && actions[CurrentAction] is { } act)
             {
                 int totalFrames = Math.Max(act.LockPositions ? act.NumAnimationKeys - 1 : act.NumAnimationKeys, 1);
-                if (totalFrames > 2 && AnimationFramePosition >= (totalFrames - 1) * 0.74d)
+                if (totalFrames > 2 && AnimationFramePosition >= (totalFrames - 1) * 0.97d)
                     return false;
             }
 

@@ -640,6 +640,7 @@ namespace Client.Main.Core.Client
             _petInfoRequests.Clear();
             SummonHealthPercent = null;
             ServerKeyConfiguration = null;
+            _hasServerAuthoritativeSpeeds = false;
             _logger.LogDebug("Transient session state reset after disconnect.");
         }
 
@@ -1656,12 +1657,19 @@ namespace Client.Main.Core.Client
                 Strength, Agility, Vitality, Energy, Leadership);
         }
 
+        private bool _hasServerAuthoritativeSpeeds;
+
         /// <summary>
         /// Updates attack/magic speeds (server-provided in Season 6).
         /// If the server sends 0, falls back to stat-based calculation.
         /// </summary>
         public void UpdateAttackSpeeds(ushort attackSpeed, ushort magicSpeed, ushort? maximumAttackSpeed = null)
         {
+            if (attackSpeed > 0 || magicSpeed > 0)
+            {
+                _hasServerAuthoritativeSpeeds = true;
+            }
+
             // Fallback to calculated values when server sends 0
             if (attackSpeed == 0)
             {
@@ -1690,20 +1698,20 @@ namespace Client.Main.Core.Client
         }
 
         /// <summary>
-        /// Calculates attack speed based on agility, character class, and equipped items.
+        /// Calculates physical attack speed based on agility, character class, and equipped items
+        /// (mirrors OpenMU CharacterClasses initialization).
         /// Used as fallback when server doesn't provide attack speed.
         /// </summary>
         private ushort CalculateAttackSpeed()
         {
             var agi = TotalAgility;
 
-            // Base attack speed from agility and class
             int baseSpeed = Class switch
             {
                 CharacterClassNumber.DarkKnight or CharacterClassNumber.BladeKnight or CharacterClassNumber.BladeMaster =>
                     agi / 15,
                 CharacterClassNumber.DarkWizard or CharacterClassNumber.SoulMaster or CharacterClassNumber.GrandMaster =>
-                    agi / 10,
+                    agi / 20,
                 CharacterClassNumber.FairyElf or CharacterClassNumber.MuseElf or CharacterClassNumber.HighElf =>
                     agi / 50,
                 CharacterClassNumber.MagicGladiator or CharacterClassNumber.DuelMaster =>
@@ -1717,37 +1725,56 @@ namespace Client.Main.Core.Client
                 _ => 0
             };
 
-            // Add equipment bonuses (weapon speed, excellent options, Wizard's Ring)
-            int equipmentBonus = CalculateEquipmentAttackSpeedBonus();
-            int totalSpeed = baseSpeed + equipmentBonus;
-
-            return (ushort)Math.Max(0, totalSpeed);
+            int equipmentBonus = CalculateEquipmentSpeedBonus(includeGloves: true);
+            return (ushort)Math.Max(0, baseSpeed + equipmentBonus);
         }
 
         /// <summary>
-        /// Calculates magic speed based on agility and character class.
+        /// Calculates magic cast speed based on agility, character class, and equipped items
+        /// (mirrors OpenMU Stats.MagicSpeed: DW/DL agi/10, DK/MG/Sum agi/20, Elf agi/50, RF agi/9).
         /// Used as fallback when server doesn't provide magic speed.
-        /// For most classes, magic speed equals attack speed.
         /// </summary>
         private ushort CalculateMagicSpeed()
         {
-            // For wizard/summoner classes, magic speed might differ
-            // For now, use the same formula as attack speed
-            // This can be adjusted if different formulas are needed
-            return CalculateAttackSpeed();
+            var agi = TotalAgility;
+
+            int baseSpeed = Class switch
+            {
+                CharacterClassNumber.DarkKnight or CharacterClassNumber.BladeKnight or CharacterClassNumber.BladeMaster =>
+                    agi / 20,
+                CharacterClassNumber.DarkWizard or CharacterClassNumber.SoulMaster or CharacterClassNumber.GrandMaster =>
+                    agi / 10,
+                CharacterClassNumber.FairyElf or CharacterClassNumber.MuseElf or CharacterClassNumber.HighElf =>
+                    agi / 50,
+                CharacterClassNumber.MagicGladiator or CharacterClassNumber.DuelMaster =>
+                    agi / 20,
+                CharacterClassNumber.DarkLord or CharacterClassNumber.LordEmperor =>
+                    agi / 10,
+                CharacterClassNumber.Summoner or CharacterClassNumber.BloodySummoner or CharacterClassNumber.DimensionMaster =>
+                    agi / 20,
+                CharacterClassNumber.RageFighter or CharacterClassNumber.FistMaster =>
+                    agi / 9,
+                _ => 0
+            };
+
+            int equipmentBonus = CalculateEquipmentSpeedBonus(includeGloves: false);
+            return (ushort)Math.Max(0, baseSpeed + equipmentBonus);
         }
 
         /// <summary>
         /// Calculates total attack speed bonus from equipped items.
-        /// Includes: weapon attack speed (max from dual-wield), excellent speed options, and Wizard's Ring.
+        /// Includes: weapon attack speed (averaged when dual-wielding), gloves speed, excellent speed options, and Wizard's Ring.
         /// </summary>
-        public int CalculateEquipmentAttackSpeedBonus()
+        public int CalculateEquipmentAttackSpeedBonus() => CalculateEquipmentSpeedBonus(includeGloves: true);
+
+        private int CalculateEquipmentSpeedBonus(bool includeGloves)
         {
             int totalBonus = 0;
 
-            // Equipment slots: 0 = Right Hand, 1 = Left Hand, 10-11 = Rings, 9 = Pendant
+            // Equipment slots: 0 = Right Hand, 1 = Left Hand, 5 = Gloves, 9 = Pendant, 10-11 = Rings
             const byte SLOT_RIGHT_HAND = 0;
             const byte SLOT_LEFT_HAND = 1;
+            const byte SLOT_GLOVES = 5;
             const byte SLOT_RING_LEFT = 10;
             const byte SLOT_RING_RIGHT = 11;
             const byte SLOT_PENDANT = 9;
@@ -1758,28 +1785,44 @@ namespace Client.Main.Core.Client
             const byte EXC_SPEED_BIT = 0b0000_1000;
             const int EXC_SPEED_BONUS = 7; // Excellent Speed option gives +7 attack speed
 
-            // 1. Get max weapon attack speed (from right or left hand)
-            int maxWeaponSpeed = 0;
-
+            // 1. Weapon attack speed (dual-wield averages both weapons; bow+arrows or weapon+shield uses the weapon)
+            int rightSpeed = 0;
+            bool hasRightWeapon = false;
             if (_inventoryItems.TryGetValue(SLOT_RIGHT_HAND, out byte[] rightHandData))
             {
                 var weaponDef = Core.Utilities.ItemDatabase.GetItemDefinition(rightHandData);
-                if (weaponDef != null)
+                if (weaponDef != null && weaponDef.Group < 6 && weaponDef.AttackSpeed > 0)
                 {
-                    maxWeaponSpeed = Math.Max(maxWeaponSpeed, weaponDef.AttackSpeed);
+                    rightSpeed = weaponDef.AttackSpeed;
+                    hasRightWeapon = true;
                 }
             }
 
+            int leftSpeed = 0;
+            bool hasLeftWeapon = false;
             if (_inventoryItems.TryGetValue(SLOT_LEFT_HAND, out byte[] leftHandData))
             {
                 var weaponDef = Core.Utilities.ItemDatabase.GetItemDefinition(leftHandData);
-                if (weaponDef != null)
+                if (weaponDef != null && weaponDef.Group < 6 && weaponDef.AttackSpeed > 0)
                 {
-                    maxWeaponSpeed = Math.Max(maxWeaponSpeed, weaponDef.AttackSpeed);
+                    leftSpeed = weaponDef.AttackSpeed;
+                    hasLeftWeapon = true;
                 }
             }
 
-            totalBonus += maxWeaponSpeed;
+            if (hasRightWeapon && hasLeftWeapon)
+                totalBonus += (rightSpeed + leftSpeed) / 2;
+            else
+                totalBonus += Math.Max(rightSpeed, leftSpeed);
+
+            if (includeGloves && _inventoryItems.TryGetValue(SLOT_GLOVES, out byte[] glovesData))
+            {
+                var glovesDef = Core.Utilities.ItemDatabase.GetItemDefinition(glovesData);
+                if (glovesDef != null && glovesDef.AttackSpeed > 0)
+                {
+                    totalBonus += glovesDef.AttackSpeed;
+                }
+            }
 
             // 2. Check all equipment slots for Excellent Speed option
             foreach (var kvp in _inventoryItems)
@@ -1967,10 +2010,15 @@ namespace Client.Main.Core.Client
 
         /// <summary>
         /// Recalculates attack speeds from current equipment.
-        /// Used when equipment changes and server hasn't sent updated speeds.
+        /// Used only when the server has not provided authoritative AttackSpeed/MagicSpeed values.
         /// </summary>
         private void RecalculateAttackSpeedsFromEquipment()
         {
+            // OpenMU sends authoritative AttackSpeed/MagicSpeed on login (0xF3 0x03) and on every
+            // equipment/buff change (CurrentStatsExtended). Never overwrite server speeds with client estimates.
+            if (_hasServerAuthoritativeSpeeds)
+                return;
+
             // Recalculate using current equipment
             ushort newAttackSpeed = CalculateAttackSpeed();
             ushort newMagicSpeed = CalculateMagicSpeed();
