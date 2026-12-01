@@ -223,14 +223,18 @@ namespace Client.Main.Scenes
                         MainThreadDispatcher.WorkPriority.Critical);
                 }
 
-                if (nextWorld.Status == GameControlStatus.Ready)
+                if (nextWorld.Status == GameControlStatus.Ready &&
+                    nextWorld.Terrain?.Status != GameControlStatus.Error)
                 {
                     _loadingScreen.Progress = 0.55f;
-                    // Stream any queued remote players, NPCs/monsters, and dropped items asynchronously
-                    // so the player arrives immediately without waiting on distant actors or ground drops.
-                    _ = _scopeImportController?.ImportPendingRemotePlayersAsync();
-                    _ = _scopeImportController?.ImportPendingNpcsMonstersAsync();
-                    _ = _scopeImportController?.ImportPendingDroppedItemsAsync();
+                    await (_scopeImportController?.ImportPendingRemotePlayersAsync() ?? Task.CompletedTask);
+                    await (_scopeImportController?.ImportPendingNpcsMonstersAsync() ?? Task.CompletedTask);
+                    await (_scopeImportController?.ImportPendingDroppedItemsAsync() ?? Task.CompletedTask);
+                }
+                else if (nextWorld.Terrain?.Status == GameControlStatus.Error)
+                {
+                    throw new InvalidOperationException(
+                        $"Destination terrain failed to load for {worldType.Name} (WorldIndex={nextWorld.WorldIndex}).");
                 }
                 else
                 {

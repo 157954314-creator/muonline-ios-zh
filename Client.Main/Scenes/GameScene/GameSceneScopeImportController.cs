@@ -272,7 +272,7 @@ namespace Client.Main.Scenes
                                 droppedItem.Recycle();
                                 completion.TrySetResult(false);
                             }
-                        }, MainThreadDispatcher.WorkPriority.Low, $"ScopeImport.PublishDrop.{scopeObject.Id:X4}");
+                        }, MainThreadDispatcher.WorkPriority.High, $"ScopeImport.PublishDrop.{scopeObject.Id:X4}");
                     }
                     catch (Exception ex)
                     {

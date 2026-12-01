@@ -227,9 +227,19 @@ namespace Client.Main.Controls
                 _pendingAmbientLight = null;
             }
 
-            // Post-load processing
+            // Post-load CPU processing (safe on worker thread)
             _lightManager.CreateTerrainNormals();
             _lightManager.CreateFinalLightmap(LightDirection);
+
+            // Marshal back to the MonoGame graphics thread before creating GPU textures and
+            // dynamic vertex buffers (required on OpenGL / Android OpenGL ES).
+            if (!MuGame.IsMainThread)
+            {
+                await MuGame.YieldToNextFrameAsync(
+                    $"TerrainControl.Load.GpuResources.{WorldIndex}",
+                    Controllers.MainThreadDispatcher.WorkPriority.Critical);
+            }
+
             _renderer.CreateHeightMapTexture();
             _grassRenderer.AmbientLight = _renderer.AmbientLight;
 
@@ -340,7 +350,8 @@ namespace Client.Main.Controls
 
 
         // --- Public Query Methods (Facade) ---
-        public int GetHeroTile(float xf, float yf) => _data.Mapping.Layer1[TerrainPhysics.GetTerrainIndex(xf, yf)];
+        public int GetHeroTile(float xf, float yf) =>
+            _data?.Mapping.Layer1 is { } layer1 ? layer1[TerrainPhysics.GetTerrainIndex(xf, yf)] : 0;
         public TWFlags RequestTerrainFlag(int x, int y) => _physics?.RequestTerrainFlag(x, y) ?? 0f;
         public float RequestTerrainHeight(float xf, float yf) => _physics?.RequestTerrainHeight(xf, yf) ?? 0f;
 

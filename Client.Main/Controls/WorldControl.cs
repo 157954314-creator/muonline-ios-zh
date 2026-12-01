@@ -614,6 +614,23 @@ namespace Client.Main.Controls
 
             ConfigureCameraState(ref cameraState);
 
+            // Read terrain OBJ off-thread, then marshal back to the main thread before mutating
+            // Camera, World.Objects, spatial sectors, or _mapPlacementsToInitialize.
+            var objPath = Path.Combine(dataPath, worldFolder, $"EncTerrain{WorldIndex}.obj");
+            OBJ obj = null;
+            if (File.Exists(objPath))
+            {
+                var reader = new OBJReader();
+                obj = await reader.Load(objPath);
+            }
+
+            if (!MuGame.IsMainThread)
+            {
+                await MuGame.YieldToNextFrameAsync(
+                    $"WorldControl.Load.AttachObjects.{WorldIndex}",
+                    MainThreadDispatcher.WorkPriority.Critical);
+            }
+
             if (DeferCameraActivation)
                 _deferredCameraState = cameraState;
             else if (cameraFileLoaded)
@@ -621,11 +638,8 @@ namespace Client.Main.Controls
 
             // Load terrain OBJ: load visible/near-arrival placements synchronously for zero pop-in,
             // and stream off-screen placements radially in the background after entering the map.
-            var objPath = Path.Combine(dataPath, worldFolder, $"EncTerrain{WorldIndex}.obj");
-            if (File.Exists(objPath))
+            if (obj?.Objects != null)
             {
-                var reader = new OBJReader();
-                OBJ obj = await reader.Load(objPath);
                 bool hasStreamingFocus = TryGetInitialStreamingFocus(out Vector2 focusPos);
                 float immediateRadiusSq = ImmediateMapObjectLoadRadius * ImmediateMapObjectLoadRadius;
                 List<(float DistSq, WorldObject Obj)> deferredPlacements = hasStreamingFocus
@@ -675,6 +689,13 @@ namespace Client.Main.Controls
 
             // tasks.Add(Container.Load());
             await Task.WhenAll(tasks);
+
+            if (!MuGame.IsMainThread)
+            {
+                await MuGame.YieldToNextFrameAsync(
+                    $"WorldControl.Load.Finish.{WorldIndex}",
+                    MainThreadDispatcher.WorkPriority.Critical);
+            }
 
             // Maps without their own audio fall back to the per-map defaults. Worlds without
             // WorldInfo (login, character select) keep MapId 0 and must not pick up Lorencia's.
@@ -805,6 +826,9 @@ namespace Client.Main.Controls
                     int lastIdx = _mapPlacementsToInitialize.Count - 1;
                     var obj = _mapPlacementsToInitialize[lastIdx];
                     _mapPlacementsToInitialize.RemoveAt(lastIdx);
+                    if (obj == null)
+                        continue;
+
                     _queuedForInitialization.Remove(obj);
 
                     if (obj.Status != GameControlStatus.NonInitialized || !IsRegisteredRootObject(obj))
@@ -1020,6 +1044,18 @@ namespace Client.Main.Controls
 
         private void EnqueueMapPlacementInitialization(WorldObject obj)
         {
+            if (obj == null)
+                return;
+
+            if (!MuGame.IsMainThread)
+            {
+                MuGame.ScheduleOnMainThread(
+                    () => EnqueueMapPlacementInitialization(obj),
+                    MainThreadDispatcher.WorkPriority.Low,
+                    "WorldControl.EnqueueMapPlacementInitialization");
+                return;
+            }
+
             if (!IsRegisteredRootObject(obj) || obj.Status != GameControlStatus.NonInitialized)
                 return;
 
@@ -1052,6 +1088,9 @@ namespace Client.Main.Controls
             _lastMapPlacementSortFocus = currentFocus;
             _mapPlacementsToInitialize.Sort((a, b) =>
             {
+                if (ReferenceEquals(a, b)) return 0;
+                if (a is null) return -1;
+                if (b is null) return 1;
                 float da = Vector2.DistanceSquared(new Vector2(a.Position.X, a.Position.Y), currentFocus);
                 float db = Vector2.DistanceSquared(new Vector2(b.Position.X, b.Position.Y), currentFocus);
                 return db.CompareTo(da);
@@ -1105,6 +1144,21 @@ namespace Client.Main.Controls
 
         private void EnqueueObjectInitialization(WorldObject obj)
         {
+            if (obj == null)
+                return;
+
+            if (!MuGame.IsMainThread)
+            {
+                var priority = obj.IsMapPlacementObject
+                    ? MainThreadDispatcher.WorkPriority.Low
+                    : MainThreadDispatcher.WorkPriority.High;
+                MuGame.ScheduleOnMainThread(
+                    () => EnqueueObjectInitialization(obj),
+                    priority,
+                    "WorldControl.EnqueueObjectInitialization");
+                return;
+            }
+
             // Status changes are also raised by child models and by roots which are assigned
             // a World before they are published in World.Objects. Only registered root objects
             // may use the world's asynchronous initialization pipeline; otherwise PlayerObject
