@@ -35,6 +35,26 @@ namespace Client.Main.Helpers
             public bool MonsterTopBanner { get; }
         }
 
+        private readonly struct DroppedItemLabelEntry
+        {
+            public DroppedItemLabelEntry(Vector3 screen, string text, Color textColor, Color borderColor, bool highlight, float renderScale)
+            {
+                Screen = screen;
+                Text = text;
+                TextColor = textColor;
+                BorderColor = borderColor;
+                Highlight = highlight;
+                RenderScale = renderScale;
+            }
+
+            public Vector3 Screen { get; }
+            public string Text { get; }
+            public Color TextColor { get; }
+            public Color BorderColor { get; }
+            public bool Highlight { get; }
+            public float RenderScale { get; }
+        }
+
         /// <summary>S6-style F8 toggle: when true, even untouched full-HP monsters show compact 8-segment overhead HP bars.</summary>
         public static bool ShowMonsterOverheadBars { get; set; } = false;
 
@@ -53,6 +73,8 @@ namespace Client.Main.Helpers
         private const int BarSegments = 8;
         private const int MaxRetainedQueueCapacity = 512;
         private static readonly List<QueuedNameplate> s_queue = new(256);
+        private static readonly List<DroppedItemLabelEntry> s_droppedItems = new(64);
+        private static readonly List<Rectangle> s_placedItemRects = new(64);
         public static int LastFrameQueuedNameplates { get; private set; }
 
         private static class Theme
@@ -110,7 +132,23 @@ namespace Client.Main.Helpers
         public static void BeginFrame()
         {
             s_queue.Clear();
+            s_droppedItems.Clear();
+            s_placedItemRects.Clear();
             s_topBannerEntry = default;
+        }
+
+        public static void EnqueueDroppedItemLabel(
+            Vector3 screen,
+            string text,
+            Color textColor,
+            Color borderColor,
+            bool highlight,
+            float renderScale)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return;
+
+            s_droppedItems.Add(new DroppedItemLabelEntry(screen, text, textColor, borderColor, highlight, renderScale));
         }
 
         public static void EnqueueNameplate(SpriteFont font, Vector3 screen, string name, float? healthFraction, float renderScale)
@@ -156,7 +194,8 @@ namespace Client.Main.Helpers
         /// projected in (1 / render scale when drawn on the window).</param>
         public static void FlushQueuedNameplates(SpriteBatch spriteBatch, float targetScale = 1f)
         {
-            if (spriteBatch == null || (s_queue.Count == 0 && string.IsNullOrEmpty(s_topBannerEntry.Name)))
+            if (spriteBatch == null ||
+                (s_queue.Count == 0 && s_droppedItems.Count == 0 && string.IsNullOrEmpty(s_topBannerEntry.Name)))
                 return;
 
             SpriteBatchScope scope = default;
@@ -175,6 +214,22 @@ namespace Client.Main.Helpers
 
             try
             {
+                if (s_droppedItems.Count > 0)
+                {
+                    // Sort lower screen Y first so ground labels closer to the bottom anchor first,
+                    // and overlapping labels behind them nudge cleanly upward without crossing.
+                    s_droppedItems.Sort(static (a, b) => b.Screen.Y.CompareTo(a.Screen.Y));
+                    s_placedItemRects.Clear();
+                    for (int i = 0; i < s_droppedItems.Count; i++)
+                    {
+                        var itemEntry = s_droppedItems[i];
+                        var itemScreen = itemEntry.Screen;
+                        itemScreen.X *= targetScale;
+                        itemScreen.Y *= targetScale;
+                        DrawDroppedItemLabel(spriteBatch, itemScreen, in itemEntry);
+                    }
+                }
+
                 for (int i = 0; i < s_queue.Count; i++)
                 {
                     var entry = s_queue[i];
@@ -219,12 +274,90 @@ namespace Client.Main.Helpers
             {
                 if (hasScope)
                     scope.Dispose();
-                LastFrameQueuedNameplates = s_queue.Count + (string.IsNullOrEmpty(s_topBannerEntry.Name) ? 0 : 1);
+                LastFrameQueuedNameplates = s_queue.Count + s_droppedItems.Count + (string.IsNullOrEmpty(s_topBannerEntry.Name) ? 0 : 1);
                 s_queue.Clear();
+                s_droppedItems.Clear();
+                s_placedItemRects.Clear();
                 s_topBannerEntry = default;
                 if (s_queue.Capacity > MaxRetainedQueueCapacity)
                     s_queue.Capacity = MaxRetainedQueueCapacity;
+                if (s_droppedItems.Capacity > 256)
+                    s_droppedItems.Capacity = 256;
             }
+        }
+
+        private static void DrawDroppedItemLabel(SpriteBatch sb, Vector3 screen, in DroppedItemLabelEntry entry)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null || pixel.IsDisposed)
+                return;
+
+            var viewport = sb.GraphicsDevice.Viewport;
+            float uiScale = Math.Clamp(UiScaler.Scale, 0.85f, 3.0f);
+            float mobileBoost = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 1.15f : 1.0f;
+            var font = GetCrispFont(14.5f * uiScale * mobileBoost, out float fontScale);
+            if (font == null)
+                return;
+
+            Vector2 size = font.MeasureString(entry.Text) * fontScale;
+            int padX = Math.Max(6, (int)MathF.Round(7f * uiScale));
+            int padY = Math.Max(3, (int)MathF.Round(3.5f * uiScale));
+            int accentW = entry.Highlight ? Math.Max(2, (int)MathF.Round(2.5f * uiScale)) : 0;
+
+            int bgW = (int)MathF.Ceiling(size.X) + padX * 2 + accentW;
+            int bgH = (int)MathF.Ceiling(size.Y) + padY * 2;
+            int bgX = (int)MathF.Round(screen.X - bgW * 0.5f);
+            int bgY = (int)MathF.Round(screen.Y - bgH);
+
+            if (bgX + bgW < 0 || bgX > viewport.Width || bgY + bgH < -120 || bgY > viewport.Height + 60)
+                return;
+
+            var bgRect = new Rectangle(bgX, bgY, bgW, bgH);
+            int stackGap = Math.Max(2, (int)MathF.Round(2.5f * uiScale));
+            for (int pass = 0; pass < 6; pass++)
+            {
+                bool moved = false;
+                for (int j = 0; j < s_placedItemRects.Count; j++)
+                {
+                    var placed = s_placedItemRects[j];
+                    if (bgRect.Intersects(placed))
+                    {
+                        bgRect.Y = placed.Top - bgRect.Height - stackGap;
+                        moved = true;
+                    }
+                }
+                if (!moved)
+                    break;
+            }
+
+            if (bgRect.Bottom < 0)
+                return;
+
+            s_placedItemRects.Add(bgRect);
+
+            // Soft drop shadow + high-contrast dark obsidian backing + subtle rarity border (premultiplied AlphaBlend)
+            int shadowOff = Math.Max(1, (int)MathF.Round(1.2f * uiScale));
+            sb.Draw(pixel, new Rectangle(bgRect.X + shadowOff, bgRect.Y + shadowOff, bgRect.Width, bgRect.Height), Color.Black * 0.50f);
+            sb.Draw(pixel, bgRect, new Color(8, 11, 18) * 0.87f);
+            DrawBorder(sb, pixel, bgRect, entry.BorderColor, 0f);
+            if (accentW > 0 && bgRect.Height > 2)
+            {
+                sb.Draw(pixel, new Rectangle(bgRect.X + 1, bgRect.Y + 1, accentW, bgRect.Height - 2), entry.TextColor * 0.92f);
+            }
+
+            float opticalY = Localization.Loc.IsChinese ? -size.Y * 0.08f : 0f;
+            Vector2 textPos = new(
+                MathF.Round(bgRect.X + padX + accentW),
+                MathF.Round(bgRect.Y + padY + opticalY));
+
+            // Crisp 4-direction 1px stroke + bottom-right shadow so CJK strokes never wash out over snow or coins
+            Color stroke = Color.Black * 0.86f;
+            sb.DrawString(font, entry.Text, textPos + new Vector2(-1f, 0f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.Text, textPos + new Vector2(1f, 0f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.Text, textPos + new Vector2(0f, -1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.Text, textPos + new Vector2(0f, 1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.Text, textPos + new Vector2(1f, 1f), Color.Black * 0.92f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.Text, textPos, entry.TextColor, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
         }
 
         public static void DrawNameplate(SpriteBatch spriteBatch, SpriteFont font, Vector3 screen, string name, float? healthFraction, float renderScale)

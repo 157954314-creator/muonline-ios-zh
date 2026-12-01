@@ -61,6 +61,8 @@ namespace Client.Main.Objects
         private bool _isMoney;
         private bool _isFreshDrop;
         private Color _labelColor;
+        private Color _labelBorderColor;
+        private bool _isHighlightDrop;
         private readonly List<ModelObject> _coinModels = new List<ModelObject>(); // Multiple coins for money piles
         private readonly DroppedItemVisual _visual = new();
         private int _loadGeneration;
@@ -194,13 +196,15 @@ namespace Client.Main.Objects
             }
             else if (scope is MoneyScopeObject moneyScope)
             {
-                baseName = $"{moneyScope.Amount} Zen";
+                baseName = Localization.Loc.IsChinese
+                    ? $"{moneyScope.Amount:N0} 金币"
+                    : $"{moneyScope.Amount:N0} Zen";
                 _isMoney = true;
             }
 
             _itemDetails = itemDetails;
             DisplayName = FormatItemDisplayName(baseName, itemDetails);
-            _labelColor = GetLabelColor(scope, itemDetails);
+            GetLabelStyle(scope, itemDetails, out _labelColor, out _labelBorderColor, out _isHighlightDrop);
         }
 
         // =====================================================================
@@ -775,45 +779,83 @@ _modelObj = model;
             return Math.Clamp(coinCount, 3, MaxZenCoins);
         }
 
-        private Color GetLabelColor(ScopeObject s, ItemDatabase.ItemDetails details)
+        private static void GetLabelStyle(
+            ScopeObject s,
+            ItemDatabase.ItemDetails details,
+            out Color textColor,
+            out Color borderColor,
+            out bool highlightDrop)
         {
+            highlightDrop = false;
+
             if (s is MoneyScopeObject)
-                return new Color(255, 204, 26);
+            {
+                textColor = new Color(255, 216, 72);
+                borderColor = new Color(206, 162, 54) * 0.72f;
+                return;
+            }
 
             if (s is ItemScopeObject item && ItemDatabase.IsJewelItem(item.ItemData.Span))
-                return new Color(255, 204, 26);
+            {
+                textColor = new Color(255, 226, 64);
+                borderColor = new Color(246, 196, 62) * 0.88f;
+                highlightDrop = true;
+                return;
+            }
 
             if (details.IsAncient)
-                return new Color(0, 255, 0);
+            {
+                textColor = new Color(72, 255, 208);
+                borderColor = new Color(78, 176, 255) * 0.88f;
+                highlightDrop = true;
+                return;
+            }
 
             if (details.IsExcellent)
-                return new Color(26, 255, 128);
+            {
+                textColor = new Color(52, 255, 138);
+                borderColor = new Color(46, 212, 118) * 0.86f;
+                highlightDrop = true;
+                return;
+            }
 
             if (details.Level >= 7)
-                return new Color(255, 204, 26);
+            {
+                textColor = new Color(255, 216, 56);
+                borderColor = new Color(228, 178, 52) * 0.82f;
+                highlightDrop = true;
+                return;
+            }
 
-            if (details.HasBlueOptions)
-                return new Color(102, 179, 255);
+            if (details.HasBlueOptions || details.Level >= 5)
+            {
+                textColor = new Color(132, 206, 255);
+                borderColor = new Color(92, 164, 232) * 0.76f;
+                return;
+            }
 
-            if (details.Level == 0)
-                return new Color(179, 179, 179);
+            if (details.Level >= 3)
+            {
+                textColor = new Color(255, 172, 86);
+                borderColor = new Color(214, 132, 58) * 0.72f;
+                return;
+            }
 
-            if (details.Level < 3)
-                return new Color(230, 230, 230);
+            if (details.Level >= 1)
+            {
+                textColor = new Color(255, 246, 220);
+                borderColor = new Color(172, 156, 120) * 0.66f;
+                return;
+            }
 
-            if (details.Level < 5)
-                return new Color(255, 128, 51);
-
-            return new Color(102, 179, 255);
+            textColor = new Color(244, 246, 250);
+            borderColor = new Color(138, 148, 168) * 0.62f;
         }
 
         public override void DrawHoverName()
         {
-            if (!_terrainPlacementReady)
+            if (!_terrainPlacementReady || string.IsNullOrEmpty(DisplayName))
                 return;
-
-            if (_font == null)
-                _font = GraphicsManager.Instance.SmallFont ?? GraphicsManager.Instance.Font;
 
             bool near = false;
             if (World is Controls.WalkableWorldControl w && w.Walker != null)
@@ -822,23 +864,23 @@ _modelObj = model;
             if (!near || World?.Scene?.Status != GameControlStatus.Ready)
                 return;
 
-            // Dropped item labels are batched in BaseScene.Draw() with a single
-            // Begin/End. Callers ensure a SpriteBatch is active before calling.
-            if (!SpriteBatchScope.BatchIsBegun)
-                return;
-
             Vector3 anchor = new(Position.X, Position.Y, BoundingBoxWorld.Max.Z + LabelOffsetZ);
-            WorldLabelRenderer.DrawWorldLabel(
-                GraphicsManager.Instance.Sprite,
-                GraphicsDevice,
-                _font,
-                DisplayName,
+            Vector3 screen = GraphicsDevice.Viewport.Project(
                 anchor,
-                _labelColor,
-                Color.Black * 0.42f,
                 Camera.Instance.Projection,
                 Camera.Instance.View,
-                (11f / 14f) * UiScaler.Scale * Constants.RENDER_SCALE);
+                Matrix.Identity);
+
+            if (screen.Z < 0f || screen.Z > 1f)
+                return;
+
+            OverheadNameplateRenderer.EnqueueDroppedItemLabel(
+                screen,
+                DisplayName,
+                _labelColor,
+                _labelBorderColor,
+                _isHighlightDrop,
+                Constants.RENDER_SCALE);
         }
 
         public void ResetPickupState()

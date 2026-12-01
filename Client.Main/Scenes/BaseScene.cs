@@ -581,20 +581,12 @@ namespace Client.Main.Scenes
                 }
             }
 
-            // --- Pass 2b: Render batched dropped-item labels (always visible) ---
-            using (new SpriteBatchScope(
-                       GraphicsManager.Instance.Sprite,
-                       SpriteSortMode.Deferred,
-                       BlendState.AlphaBlend,
-                       SamplerState.LinearClamp,
-                       DepthStencilState.None))
+            // --- Pass 2b: Project & enqueue dropped-item labels for crisp native-resolution rendering ---
+            for (int i = 0; i < droppedItems.Count; i++)
             {
-                for (int i = 0; i < droppedItems.Count; i++)
-                {
-                    var item = droppedItems[i];
-                    if (item == null) continue;
-                    item.DrawHoverName();
-                }
+                var item = droppedItems[i];
+                if (item == null) continue;
+                item.DrawHoverName();
             }
 
             // --- Pass 2c: Personal shop titles above the players' heads (always visible) ---
