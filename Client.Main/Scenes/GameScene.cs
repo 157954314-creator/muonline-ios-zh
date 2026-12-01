@@ -536,7 +536,6 @@ namespace Client.Main.Scenes
             {
                 Text = "FPS: --",
                 Align = ControlAlign.Top | ControlAlign.Right,
-                Margin = new Margin { Top = 5, Right = 5 },
                 FontSize = 10,
                 TextColor = Color.LightGreen
             };
@@ -546,11 +545,11 @@ namespace Client.Main.Scenes
             {
                 Text = "延迟: --",
                 Align = ControlAlign.Top | ControlAlign.Right,
-                Margin = new Margin { Top = 22, Right = 5 },
                 FontSize = 10,
                 TextColor = Color.White
             };
             Controls.Add(_pingLabel);
+            ApplyTopRightStatsLayout();
 
             await MuGame.YieldToNextFrameAsync(
                 "GameScene.BuildShell.Hud",
@@ -1623,10 +1622,28 @@ namespace Client.Main.Scenes
             _skillController?.NotifyLocalSkillAnimation(skillId);
         }
 
+        protected override void OnScreenSizeChanged()
+        {
+            base.OnScreenSizeChanged();
+            ApplyTopRightStatsLayout();
+            ApplyChatThemeLayout();
+        }
+
         private void HandleUiThemeChanged(object sender, UiThemeChangedEventArgs e)
         {
+            ApplyTopRightStatsLayout();
             ApplyChatThemeLayout();
             ApplyUiThemeVisibility();
+        }
+
+        private void ApplyTopRightStatsLayout()
+        {
+            bool classic = UiThemeManager.CurrentId == UiThemeId.Season6;
+            int rightMargin = UiScaler.SafeInsetRight + (classic ? 146 : 14);
+            if (_fpsLabel != null)
+                _fpsLabel.Margin = new Margin { Top = 28, Right = rightMargin };
+            if (_pingLabel != null)
+                _pingLabel.Margin = new Margin { Top = 46, Right = rightMargin };
         }
 
         private void ApplyChatThemeLayout()

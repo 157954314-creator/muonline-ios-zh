@@ -39,7 +39,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             X = classic
                 ? Math.Max(12, UiScaler.VirtualSize.X - safeRight - 248)
                 : Math.Max(12, UiScaler.VirtualSize.X - safeRight - BtnWidth - 14);
-            Y = classic ? 12 : 44;
+            Y = classic ? 26 : 68;
         }
 
         protected override void OnScreenSizeChanged()

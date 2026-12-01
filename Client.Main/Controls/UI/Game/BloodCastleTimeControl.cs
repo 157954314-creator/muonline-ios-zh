@@ -58,10 +58,10 @@ namespace Client.Main.Controls.UI.Game
             AutoViewSize = false;
             Interactive = false;
             Visible = false;
-            // Position at top-right
+            // Position at top-right below FPS / Ping / MiniMap toggle button
             Align = ControlAlign.Top | ControlAlign.Right;
-            X = -10; // Offset from right edge
-            Y = 10;  // Offset from top edge
+            X = -14; // Offset from right edge
+            Y = 108; // Offset from top edge
         }
 
         public override bool NonDisposable => true;
