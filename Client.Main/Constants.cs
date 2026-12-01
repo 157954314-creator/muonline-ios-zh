@@ -161,6 +161,11 @@ namespace Client.Main
         public static float MOBILE_JOYSTICK_SCALE = 1.0f;
         public static float MOBILE_JOYSTICK_OFFSET_X = 0f;
         public static float MOBILE_JOYSTICK_OFFSET_Y = 0f;
+        public static int MOBILE_SKILL_LAYOUT_MODE = 0; // 0 = 王者四键, 1 = 王者三键, 2 = 经典七键
+        public static float MOBILE_SKILL_SCALE = 1.0f;
+        public static float MOBILE_SKILL_OFFSET_X = 0f;
+        public static float MOBILE_SKILL_OFFSET_Y = 0f;
+        public static float MOBILE_CONTROLS_OPACITY = 0.95f;
         /// <summary>The camera follows the hero's height smoothly instead of every terrain step.</summary>
         public static bool SMOOTH_CAMERA_HEIGHT = true;
 

@@ -15,71 +15,49 @@ using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using Microsoft.Xna.Framework.Input.Touch;
 
-// Action buttons used by the Classic mobile HUD.
 namespace Client.Main.Controls.UI.Game.Hud
 {
     /// <summary>
-    /// Touch action cluster in the lower-right corner, based on the MU Immortal layout:
-    /// one large attack button and up to seven skill buttons on an arc. Artwork comes from
-    /// MU Immortal (atlas_main: Attack, skill_frame, img_guang).
-    /// Arc positions come from the main_mainskillui prefab anchored bottom-right.
+    /// Customizable mobile right-hand combat &amp; skill cluster inspired by Honor of Kings (王者荣耀).
+    /// Supports:
+    /// - Layout presets: 0 = 王者四键 (4-skill MOBA arc), 1 = 王者三键 (3-skill large MOBA arc), 2 = 经典七键 (7-skill double arc)
+    /// - Dual target micro-buttons hugging Basic Attack: [补刀] (monster-only) + [锁敌] (PvP target cycle/lock)
+    /// - Directional skill aiming wheel on press-and-drag + [松手取消施法] cancel zone
+    /// - Full position, scale, and opacity customization via Settings or MobileHudLayoutEditorControl
     /// </summary>
     public sealed class TouchActionButtonsControl : UIControl
     {
         private const string AttackTexPath = "Interface/DH/mi_attack.OZP";
         private const string SkillFrameTexPath = "Interface/DH/mi_skill_frame.OZP";
         private const string SkillGlowTexPath = "Interface/DH/mi_skill_glow.OZP";
-        // Skill Settings socket stack: silver ring from bg_allShow, ty_bg_skillBg disc,
-        // and img_guang glow. Proportions use the 75px settings icon.
         private const string SocketRingTexPath = "Interface/SkillWin/socket_ring.OZP";
         private const string HoleBaseTexPath = "Interface/SkillWin/hole_base.OZP";
         private const string HoleGlowTexPath = "Interface/SkillWin/hole_glow.OZP";
         private const string AttackRingTexPath = "Interface/SkillWin/attack_ring.OZP";
         private const string AttackIconTexPath = "Interface/SkillWin/attack_icon.OZP";
 
-        // Keep all seven skill slots available and use a separate circular target for reset.
-        private const int ResetSize = 56;
-        private const int ModernTacticalSize = 52;
-        private const int ModernMainSize = 104;
-        private const int ModernSkillSize = 62;
-        private static readonly Vector2 ResetCenter = new(-320f, 58f);
-
-        // ════════════════════════════════════════════════════════════════════════
-        // Exact positions from the main_mainskillui.u3d prefab. They are derived from each
-        // button's RectTransform and should not be changed without updating the source data.
-        // The root is 350x350 at the lower-right anchor; BtnCommon is 142x132 at Zone(71,-44).
-        // The global scale fits the larger prefab into our virtual UI.
-        // ════════════════════════════════════════════════════════════════════════
+        private const int ResetSize = 54;
         private const float PrefabScale = 0.80f;
-
-        // Prefab sizes (sizeDelta) multiplied by Scale.
-        private static readonly int AttackSize = (int)(142f * PrefabScale);  // BtnCommon 142x132
-        private static readonly int SkillSize = (int)(77f * PrefabScale);    // BtnSkill 77x78
-
-        // Without the full-width footer plate, the arc can be lowered for the reference mock.
-        private const int BottomHudLift = 0;
+        private static readonly int ClassicAttackSize = (int)(142f * PrefabScale);
+        private static readonly int ClassicSkillSize = (int)(77f * PrefabScale);
+        private static readonly Vector2 ClassicResetCenter = new(-320f, 58f);
+        private static readonly Vector2 ClassicAttackCenter = new(-104.0f * PrefabScale, 131.0f * PrefabScale);
 
         private const int SkillCount = 7;
-        // Exact prefab anchored positions relative to the lower-right corner.
         private static readonly Vector2[] SkillArcRaw =
         {
-            new(-46.0f,   278.0f),  // BtnSkill1
-            new(-140.0f,  244.8f),  // BtnSkill2
-            new(-213.8f,  174.8f),  // BtnSkill3
-            new(-260.0f,  81.4f),   // BtnSkill4
-            new(-134.9f,  343.6f),  // BtnSkill5
-            new(-236.2f,  272.0f),  // BtnSkill6
-            new(-307.0f,  170.9f),  // BtnSkill7
+            new(-46.0f,   278.0f),
+            new(-140.0f,  244.8f),
+            new(-213.8f,  174.8f),
+            new(-260.0f,  81.4f),
+            new(-134.9f,  343.6f),
+            new(-236.2f,  272.0f),
+            new(-307.0f,  170.9f),
         };
-        private static readonly Vector2[] SkillArc = new Vector2[SkillCount];
-        // BtnCommon center relative to the lower-right corner.
-        private static readonly Vector2 AttackCenter = new(-104.0f * PrefabScale, 131.0f * PrefabScale);
 
-        private static void BuildFan()
-        {
-            for (int i = 0; i < SkillCount; i++)
-                SkillArc[i] = SkillArcRaw[i] * PrefabScale;
-        }
+        // Honor of Kings concentric skill angles (degrees in screen space: 180° = left, 270° = up)
+        private static readonly float[] HokFourSkillAnglesDeg = { 177f, 206f, 235f, 264f };
+        private static readonly float[] HokThreeSkillAnglesDeg = { 182f, 222f, 262f };
 
         private Texture2D _texAttack;
         private Texture2D _texSkillFrame;
@@ -92,42 +70,65 @@ namespace Client.Main.Controls.UI.Game.Hud
         private Texture2D _medallionGold;
         private Texture2D _medallionSafe;
         private Texture2D _medallionPk;
+        private Texture2D _medallionCyan;
         private UiThemeId _loadedTheme = (UiThemeId)(-1);
 
         private Rectangle _attackRect;
-        private Rectangle _resetRect;
-        private Rectangle _pkModeRect;
-        private Rectangle _pickupRect;
-        private readonly Rectangle[] _skillRects = new Rectangle[SkillArc.Length];
-        private readonly int[] _modernArcHotbarIndices = new int[4];
+        private Rectangle _minionAttackRect; // [补刀] Monster-only attack (lower-left of Basic Attack)
+        private Rectangle _resetRect;        // [锁敌] PvP target cycle/lock (upper-right of Basic Attack) or Classic Reset
+        private Rectangle _pkModeRect;       // [和平/PK] toggle
+        private Rectangle _pickupRect;       // [拾取] manual loot
+        private Rectangle _rebindRect;       // [换技] quick skill slot rebind toggle
+        private Rectangle _cancelSkillRect;  // [松手取消施法] drag-to-cancel zone
+        private Rectangle _clusterBounds;
+        private readonly Rectangle[] _skillRects = new Rectangle[SkillCount];
+
         private bool _attackPressed;
+        private bool _minionPressed;
         private double _lastBasicAttackSec;
         private bool _pkPressed;
         private bool _lockPressed;
         private bool _pickupPressed;
-        private int _pressedSkill = -1;
+        private bool _rebindPressed;
+        private bool _rebindMode;
+
         private bool _prevAttackPressed;
+        private bool _prevMinionPressed;
         private bool _prevPkPressed;
         private bool _prevLockPressed;
         private bool _prevPickupPressed;
-        private int _prevPressedSkill = -1;
+        private bool _prevRebindPressed;
+
+        // Honor of Kings skill press / hold / directional drag-aim state
+        private int _pressedSkill = -1;
+        private int _aimingSlot = -1;
+        private int _skillTouchId = -1; // >=0 touch id, -2 mouse fallback, -1 idle
+        private Vector2 _aimStartPos;
+        private Vector2 _aimDragOffset;
+        private double _pressStartSec;
+        private bool _isDraggingAim;
+        private bool _isOverCancelZone;
+        private bool _holdCastStarted;
+
         private ushort _pendingManualPickupRawId;
         private Vector2 _pendingManualPickupTile;
         private double _pendingManualPickupExpireSec;
 
-        /// <summary>
-        /// Alpha global do cluster (0..1), animado pelo TouchMenuControl pra fazer o
-        /// crossfade suave quando o menu/painel abre. Abaixo de ~0.95 o input é ignorado
-        /// (barra em fade não deve capturar toques).
-        /// </summary>
         public float MasterAlpha { get; set; } = 1f;
+
+        private static int EffectiveLayoutMode => Math.Clamp(Constants.MOBILE_SKILL_LAYOUT_MODE, 0, 2);
+        private static float EffectiveScale => MathHelper.Clamp(Constants.MOBILE_SKILL_SCALE, 0.70f, 1.50f);
+        private static float EffectiveOffsetX => MathHelper.Clamp(Constants.MOBILE_SKILL_OFFSET_X, -24f, 260f);
+        private static float EffectiveOffsetY => MathHelper.Clamp(Constants.MOBILE_SKILL_OFFSET_Y, -80f, 240f);
+        private static float EffectiveOpacity => MathHelper.Clamp(Constants.MOBILE_CONTROLS_OPACITY, 0.40f, 1.00f);
+
+        private static bool IsHokMode => EffectiveLayoutMode != 2;
 
         public TouchActionButtonsControl()
         {
             Interactive = true;
             AutoViewSize = false;
-            // Cobre o canto inferior direito (área toda do cluster).
-            int w = 360;
+            int w = 420;
             int h = 380;
             ControlSize = new Point(w, h);
             ViewSize = new Point(w, h);
@@ -153,88 +154,188 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private bool IsModernOverlay => UiThemeManager.CurrentId == UiThemeId.Modern;
 
-        private SkillEntryState ResolveModernMainSkill(GameScene gs, IReadOnlyList<SkillEntryState> skills)
-        {
-            var selected = gs.ModernHud?.SelectedSkill;
-            if (selected != null)
-                return selected;
-            for (int i = 0; i < skills.Count; i++)
-            {
-                if (skills[i] != null)
-                    return skills[i];
-            }
-            return null;
-        }
-
-        private void RebuildModernArcMapping(GameScene gs, IReadOnlyList<SkillEntryState> skills)
-        {
-            // Direct 1..4 mapping around the dedicated Basic Attack corner button
-            for (int i = 0; i < _modernArcHotbarIndices.Length; i++)
-                _modernArcHotbarIndices[i] = i;
-        }
-
         protected override void OnScreenSizeChanged()
         {
             base.OnScreenSizeChanged();
             LayoutButtons();
         }
 
+        internal Rectangle GetClusterBoundsForLayoutEditor()
+        {
+            LayoutButtons();
+            return _clusterBounds;
+        }
+
         private void LayoutButtons()
         {
-            // Canto inferior direito da tela em coords de UI virtual, levantado acima do HUD.
             bool modernOverlay = IsModernOverlay;
-            int lift = modernOverlay ? 112 : BottomHudLift;
+            int mode = EffectiveLayoutMode;
+            float s = EffectiveScale;
+            float offX = EffectiveOffsetX;
+            float offY = EffectiveOffsetY;
+
+            int baseLift = modernOverlay ? 112 : 14;
             int safeRight = UiScaler.SafeInsetRight;
-            X = Math.Max(0, UiScaler.VirtualSize.X - safeRight - ViewSize.X);
-            Y = UiScaler.VirtualSize.Y - ViewSize.Y - lift;
 
-            float cornerX = UiScaler.VirtualSize.X - safeRight;
-            float cornerY = UiScaler.VirtualSize.Y - lift;
+            float clusterSpanW = (mode == 2 ? 355f : 376f) * s;
+            float clusterSpanH = (mode == 2 ? 365f : 250f) * s;
 
-            if (modernOverlay)
+            float cornerX = Math.Clamp(
+                UiScaler.VirtualSize.X - safeRight - offX,
+                clusterSpanW + 8f,
+                UiScaler.VirtualSize.X - 4f);
+            float cornerY = Math.Clamp(
+                UiScaler.VirtualSize.Y - baseLift - offY,
+                clusterSpanH + 16f,
+                UiScaler.VirtualSize.Y - 6f);
+
+            int ctrlW = (int)MathF.Ceiling(clusterSpanW + 24f);
+            int ctrlH = (int)MathF.Ceiling(clusterSpanH + 24f);
+            ControlSize = new Point(ctrlW, ctrlH);
+            ViewSize = new Point(ctrlW, ctrlH);
+            X = (int)MathF.Round(cornerX - ctrlW);
+            Y = (int)MathF.Round(cornerY - ctrlH);
+
+            for (int i = 0; i < _skillRects.Length; i++)
+                _skillRects[i] = Rectangle.Empty;
+
+            if (mode != 2)
             {
-                // Ergonomic Modern layout: 1 big Basic Attack button in the corner +
-                // 4 skill slots (1/2/3/4) on the arc + 2 tactical buttons ([和平/PK], [锁人]).
-                var ac = new Vector2(cornerX - 72f, cornerY - 88f);
-                _attackRect = CenteredRect(ac, ModernMainSize / 2f);
+                // ── Honor of Kings (王者荣耀) Layout ─────────────────────────────────────
+                var ac = new Vector2(cornerX - 78f * s, cornerY - 78f * s);
+                _attackRect = CenteredRect(ac, 52f * s);
 
-                _skillRects[0] = CenteredRect(new Vector2(cornerX - 48f, cornerY - 196f), ModernSkillSize / 2f);
-                _skillRects[1] = CenteredRect(new Vector2(cornerX - 122f, cornerY - 184f), ModernSkillSize / 2f);
-                _skillRects[2] = CenteredRect(new Vector2(cornerX - 172f, cornerY - 130f), ModernSkillSize / 2f);
-                _skillRects[3] = CenteredRect(new Vector2(cornerX - 182f, cornerY - 60f), ModernSkillSize / 2f);
+                // Dual micro-target buttons hugging Basic Attack:
+                // Lower-left (152°): [补刀] Monster-only attack
+                float radMinion = MathHelper.ToRadians(152f);
+                var minionCenter = ac + new Vector2(MathF.Cos(radMinion), MathF.Sin(radMinion)) * (78f * s);
+                _minionAttackRect = CenteredRect(minionCenter, 22f * s);
 
-                // [拾取], [和平/PK], [锁人] cleanly stacked outside-left of the skill arc
-                _resetRect = CenteredRect(new Vector2(cornerX - 246f, cornerY - 42f), ModernTacticalSize / 2f);
-                _pkModeRect = CenteredRect(new Vector2(cornerX - 246f, cornerY - 104f), ModernTacticalSize / 2f);
-                _pickupRect = CenteredRect(new Vector2(cornerX - 246f, cornerY - 166f), (ModernTacticalSize + 2) / 2f);
-                return;
+                // Upper-right (-62°): [锁敌] PvP enemy cycle/lock
+                float radLock = MathHelper.ToRadians(-62f);
+                var lockCenter = ac + new Vector2(MathF.Cos(radLock), MathF.Sin(radLock)) * (78f * s);
+                _resetRect = CenteredRect(lockCenter, 22f * s);
+
+                // Concentric skill fan around Basic Attack
+                if (mode == 0)
+                {
+                    float arcR = 142f * s;
+                    float skillHalf = 31f * s;
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float rad = MathHelper.ToRadians(HokFourSkillAnglesDeg[i]);
+                        var sc = ac + new Vector2(MathF.Cos(rad), MathF.Sin(rad)) * arcR;
+                        _skillRects[i] = CenteredRect(sc, skillHalf);
+                    }
+                }
+                else
+                {
+                    float arcR = 138f * s;
+                    float skillHalf = 34f * s;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        float rad = MathHelper.ToRadians(HokThreeSkillAnglesDeg[i]);
+                        var sc = ac + new Vector2(MathF.Cos(rad), MathF.Sin(rad)) * arcR;
+                        _skillRects[i] = CenteredRect(sc, skillHalf);
+                    }
+                }
+
+                // [换技] quick rebind micro-button above [锁敌]
+                _rebindRect = CenteredRect(new Vector2(cornerX - 30f * s, cornerY - 212f * s), 20f * s);
+
+                // Horizontal bottom utility row left of Skill 1 (like 王者荣耀 [回城] [恢复] [闪现])
+                _pickupRect = CenteredRect(new Vector2(cornerX - 282f * s, cornerY - 38f * s), 24f * s);
+                _pkModeRect = CenteredRect(new Vector2(cornerX - 342f * s, cornerY - 38f * s), 24f * s);
+            }
+            else
+            {
+                // ── Classic 7-Skill Double-Arc Layout (with custom scale & offset) ─────
+                _minionAttackRect = Rectangle.Empty;
+                _rebindRect = Rectangle.Empty;
+
+                var classicAc = new Vector2(cornerX + ClassicAttackCenter.X * s, cornerY - ClassicAttackCenter.Y * s);
+                _attackRect = CenteredRect(classicAc, ClassicAttackSize * s * 0.5f);
+
+                var resetCenter = new Vector2(cornerX + ClassicResetCenter.X * s, cornerY - ClassicResetCenter.Y * s);
+                _resetRect = CenteredRect(resetCenter, ResetSize * s * 0.5f);
+                _pickupRect = CenteredRect(new Vector2(cornerX + ClassicResetCenter.X * s, cornerY - (ClassicResetCenter.Y + 64f) * s), ResetSize * s * 0.5f);
+                _pkModeRect = CenteredRect(new Vector2(cornerX + ClassicResetCenter.X * s, cornerY - (ClassicResetCenter.Y + 128f) * s), ResetSize * s * 0.5f);
+
+                for (int i = 0; i < SkillArcRaw.Length; i++)
+                {
+                    Vector2 raw = SkillArcRaw[i] * PrefabScale * s;
+                    var c = new Vector2(cornerX + raw.X, cornerY - raw.Y);
+                    _skillRects[i] = CenteredRect(c, ClassicSkillSize * s * 0.5f);
+                }
             }
 
-            var classicAc = new Vector2(cornerX + AttackCenter.X, cornerY - AttackCenter.Y);
-            _attackRect = CenteredRect(classicAc, AttackSize / 2f);
+            // [松手取消施法] zone positioned comfortably above the skill arc
+            int cancelW = 148;
+            int cancelH = 44;
+            int cancelX = Math.Clamp((int)MathF.Round(cornerX - 215f * s - cancelW * 0.5f), 160, Math.Max(160, UiScaler.VirtualSize.X - cancelW - 24));
+            int cancelY = Math.Max(56, (int)MathF.Round(cornerY - (mode == 2 ? 385f : 292f) * s));
+            _cancelSkillRect = new Rectangle(cancelX, cancelY, cancelW, cancelH);
 
-            var resetCenter = new Vector2(cornerX + ResetCenter.X, cornerY - ResetCenter.Y);
-            _resetRect = CenteredRect(resetCenter, ResetSize / 2f);
-            _pickupRect = CenteredRect(new Vector2(cornerX + ResetCenter.X, cornerY - ResetCenter.Y - 66f), ResetSize / 2f);
-            _pkModeRect = Rectangle.Empty;
+            ComputeClusterBounds();
+        }
 
-            BuildFan();
-            for (int i = 0; i < SkillArc.Length; i++)
+        private void ComputeClusterBounds()
+        {
+            Rectangle union = _attackRect;
+            int visible = VisibleCount;
+            for (int i = 0; i < visible && i < _skillRects.Length; i++)
             {
-                var c = new Vector2(cornerX + SkillArc[i].X, cornerY - SkillArc[i].Y);
-                _skillRects[i] = CenteredRect(c, SkillSize / 2f);
+                if (_skillRects[i] != Rectangle.Empty)
+                    union = UnionRect(union, _skillRects[i]);
             }
+            if (_minionAttackRect != Rectangle.Empty) union = UnionRect(union, _minionAttackRect);
+            if (_resetRect != Rectangle.Empty) union = UnionRect(union, _resetRect);
+            if (_pickupRect != Rectangle.Empty) union = UnionRect(union, _pickupRect);
+            if (_pkModeRect != Rectangle.Empty) union = UnionRect(union, _pkModeRect);
+            if (_rebindRect != Rectangle.Empty) union = UnionRect(union, _rebindRect);
+            _clusterBounds = Expand(union, 8);
+        }
+
+        private static Rectangle UnionRect(Rectangle a, Rectangle b)
+        {
+            if (a == Rectangle.Empty) return b;
+            if (b == Rectangle.Empty) return a;
+            int left = Math.Min(a.Left, b.Left);
+            int top = Math.Min(a.Top, b.Top);
+            int right = Math.Max(a.Right, b.Right);
+            int bottom = Math.Max(a.Bottom, b.Bottom);
+            return new Rectangle(left, top, right - left, bottom - top);
         }
 
         private IReadOnlyList<SkillEntryState> Skills =>
-            (Scene as GameScene)?.ModernHud?.HotbarSkills ?? System.Array.Empty<SkillEntryState>();
+            (Scene as GameScene)?.ModernHud?.HotbarSkills ?? Array.Empty<SkillEntryState>();
 
-        // Modern PK overlay shows exactly 3 cohesive arc slots (Combo 2/3 + Control/Teleport 4)
-        // around 1 Main Skill button so players never feel overwhelmed during PK.
-        private int VisibleCount =>
-            IsModernOverlay
-                ? 4
-                : System.Math.Min(SkillArc.Length, (Scene as GameScene)?.ModernHud?.VisibleSkillCount ?? SkillCount);
+        private int VisibleCount
+        {
+            get
+            {
+                int mode = EffectiveLayoutMode;
+                if (mode == 0) return 4;
+                if (mode == 1) return 3;
+                return Math.Min(SkillCount, (Scene as GameScene)?.ModernHud?.VisibleSkillCount ?? SkillCount);
+            }
+        }
+
+        private void ResetInputStates()
+        {
+            _attackPressed = false;
+            _minionPressed = false;
+            _pkPressed = false;
+            _lockPressed = false;
+            _pickupPressed = false;
+            _rebindPressed = false;
+            _pressedSkill = -1;
+            _aimingSlot = -1;
+            _skillTouchId = -1;
+            _isDraggingAim = false;
+            _isOverCancelZone = false;
+            _holdCastStarted = false;
+        }
 
         public override void Update(GameTime gameTime)
         {
@@ -242,159 +343,323 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (!Visible || Scene is not GameScene gs)
                 return;
 
-            if (gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
+            LayoutButtons();
+
+            if (gs.IsMobileHudLayoutEditorOpen || gs.PauseMenu?.IsSettingsOpen == true ||
+                gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
                 gs.InventoryControl?.Visible == true || gs.CharacterInfoWindow?.Visible == true ||
                 VaultControl.Instance?.Visible == true ||
                 NpcShopControl.IsOpen || ChaosMixControl.Instance?.Visible == true ||
                 Trade.TradeControl.Instance?.Visible == true)
             {
-                _attackPressed = false;
-                _pkPressed = false;
-                _lockPressed = false;
-                _pickupPressed = false;
-                _pressedSkill = -1;
+                ResetInputStates();
                 return;
             }
 
-            UpdatePendingManualPickup(gs, gameTime.TotalGameTime.TotalSeconds);
+            double nowSec = gameTime.TotalGameTime.TotalSeconds;
+            UpdatePendingManualPickup(gs, nowSec);
 
-            LayoutButtons();
-            bool modernOverlay = IsModernOverlay;
-            var skills = Skills;
-            if (modernOverlay)
-                RebuildModernArcMapping(gs, skills);
-
-            // Em fade (menu/painel abertos) o cluster não captura toques.
             if (MasterAlpha < 0.95f)
             {
-                _attackPressed = false;
-                _pkPressed = false;
-                _lockPressed = false;
-                _pickupPressed = false;
-                _pressedSkill = -1;
+                ResetInputStates();
                 return;
             }
 
-            // True multi-touch support on mobile: check ALL active fingers so pressing a skill
-            // with the right thumb works even while the left thumb steers the virtual joystick!
+            var skills = Skills;
             var touches = MuGame.Instance.Touch;
             int visible = VisibleCount;
+            bool hokMode = IsHokMode;
+
+            // 1. Update active Honor-of-Kings skill aiming / hold finger first so sliding outside
+            //    the skill button keeps aiming smoothly without triggering neighboring buttons!
+            if (_aimingSlot >= 0)
+            {
+                UpdateActiveSkillAim(gs, skills, touches, nowSec);
+            }
+
+            // 2. Scan remaining touches (ignoring the left joystick finger and active skill-aim finger)
             bool down = false;
-            int hitSkill = -1;
+            int newSkillPress = -1;
+            int newSkillTouchId = -1;
+            Vector2 newSkillTouchPos = Vector2.Zero;
+
             bool hitAttack = false;
+            bool hitMinion = false;
             bool hitPk = false;
             bool hitLock = false;
             bool hitPickup = false;
+            bool hitRebind = false;
 
             if (touches.Count > 0)
             {
                 for (int tIdx = 0; tIdx < touches.Count; tIdx++)
                 {
                     var t = touches[tIdx];
+                    if (t.Id == VirtualJoystickControl.ActiveTouchId || t.Id == _skillTouchId)
+                        continue;
                     if (t.State != TouchLocationState.Pressed && t.State != TouchLocationState.Moved)
                         continue;
 
-                    var tp = MuGame.Instance.ConvertTouchToVirtual(t.Position);
-                    int skillIdx = -1;
-                    for (int i = 0; i < _skillRects.Length && i < visible; i++)
+                    Point tp = MuGame.Instance.ConvertTouchToVirtual(t.Position);
+
+                    if (_aimingSlot < 0 && t.State == TouchLocationState.Pressed)
                     {
-                        if (_skillRects[i].Contains(tp)) { skillIdx = i; break; }
+                        for (int i = 0; i < visible && i < _skillRects.Length; i++)
+                        {
+                            if (_skillRects[i] != Rectangle.Empty && _skillRects[i].Contains(tp))
+                            {
+                                newSkillPress = i;
+                                newSkillTouchId = t.Id;
+                                newSkillTouchPos = tp.ToVector2();
+                                break;
+                            }
+                        }
+                        if (newSkillPress >= 0)
+                        {
+                            down = true;
+                            continue;
+                        }
                     }
-                    if (skillIdx >= 0) { hitSkill = skillIdx; down = true; continue; }
+
+                    if (_rebindRect != Rectangle.Empty && _rebindRect.Contains(tp)) { hitRebind = true; down = true; continue; }
                     if (_pickupRect != Rectangle.Empty && _pickupRect.Contains(tp)) { hitPickup = true; down = true; continue; }
-                    if (modernOverlay && _pkModeRect.Contains(tp)) { hitPk = true; down = true; continue; }
-                    if (_resetRect.Contains(tp)) { hitLock = true; down = true; continue; }
+                    if (_pkModeRect != Rectangle.Empty && _pkModeRect.Contains(tp)) { hitPk = true; down = true; continue; }
+                    if (_resetRect != Rectangle.Empty && _resetRect.Contains(tp)) { hitLock = true; down = true; continue; }
+                    if (_minionAttackRect != Rectangle.Empty && _minionAttackRect.Contains(tp)) { hitMinion = true; down = true; continue; }
                     if (_attackRect.Contains(tp)) { hitAttack = true; down = true; }
                 }
             }
-            else
+            else if (_aimingSlot < 0)
             {
                 var mouse = MuGame.Instance.UiMouseState;
+                var prevMouse = MuGame.Instance.PrevUiMouseState;
                 down = mouse.LeftButton == ButtonState.Pressed;
-                var p = new Point(mouse.Position.X, mouse.Position.Y);
+                bool justDown = down && prevMouse.LeftButton == ButtonState.Released;
+                var p = mouse.Position;
+
                 if (down)
                 {
-                    for (int i = 0; i < _skillRects.Length && i < visible; i++)
+                    if (justDown)
                     {
-                        if (_skillRects[i].Contains(p)) { hitSkill = i; break; }
+                        for (int i = 0; i < visible && i < _skillRects.Length; i++)
+                        {
+                            if (_skillRects[i] != Rectangle.Empty && _skillRects[i].Contains(p))
+                            {
+                                newSkillPress = i;
+                                newSkillTouchId = -2;
+                                newSkillTouchPos = p.ToVector2();
+                                break;
+                            }
+                        }
                     }
-                    if (hitSkill < 0)
+
+                    if (newSkillPress < 0)
                     {
-                        hitPickup = _pickupRect != Rectangle.Empty && _pickupRect.Contains(p);
-                        hitPk = !hitPickup && modernOverlay && _pkModeRect.Contains(p);
-                        hitLock = !hitPickup && !hitPk && _resetRect.Contains(p);
-                        hitAttack = !hitPickup && !hitPk && !hitLock && _attackRect.Contains(p);
+                        hitRebind = _rebindRect != Rectangle.Empty && _rebindRect.Contains(p);
+                        hitPickup = !hitRebind && _pickupRect != Rectangle.Empty && _pickupRect.Contains(p);
+                        hitPk = !hitRebind && !hitPickup && _pkModeRect != Rectangle.Empty && _pkModeRect.Contains(p);
+                        hitLock = !hitRebind && !hitPickup && !hitPk && _resetRect != Rectangle.Empty && _resetRect.Contains(p);
+                        hitMinion = !hitRebind && !hitPickup && !hitPk && !hitLock && _minionAttackRect != Rectangle.Empty && _minionAttackRect.Contains(p);
+                        hitAttack = !hitRebind && !hitPickup && !hitPk && !hitLock && !hitMinion && _attackRect.Contains(p);
                     }
                 }
             }
 
-            bool skillJustPressed = hitSkill >= 0 && hitSkill != _prevPressedSkill;
-            bool attackJustPressed = hitAttack && !_prevAttackPressed;
-            bool pkJustPressed = hitPk && !_prevPkPressed;
-            bool lockJustPressed = hitLock && !_prevLockPressed;
-            bool pickupJustPressed = hitPickup && !_prevPickupPressed;
-
-            _pressedSkill = hitSkill;
-            _attackPressed = hitAttack;
-            _pkPressed = hitPk;
-            _lockPressed = hitLock;
-            _pickupPressed = hitPickup;
-
-            _prevPressedSkill = hitSkill;
-            _prevAttackPressed = hitAttack;
-            _prevPkPressed = hitPk;
-            _prevLockPressed = hitLock;
-            _prevPickupPressed = hitPickup;
-
-            if (hitSkill >= 0 && down)
+            if (newSkillPress >= 0)
             {
                 Scene.SetMouseInputConsumed();
                 _pendingManualPickupRawId = 0;
-                int hotbarIndex = modernOverlay ? _modernArcHotbarIndices[hitSkill] : hitSkill;
-                SkillEntryState skill = hotbarIndex < skills.Count ? skills[hotbarIndex] : null;
-                if (skill != null)
+                SkillEntryState skill = newSkillPress < skills.Count ? skills[newSkillPress] : null;
+                if (_rebindMode || skill == null)
                 {
-                    gs.SkillController?.CastSkillFromTouch(skill, gs.JoystickWorldDirection, skillJustPressed);
+                    _rebindMode = false;
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    gs.ModernHud?.BeginSkillAssignment(newSkillPress);
                 }
-                else if (skillJustPressed)
+                else
                 {
-                    gs.ModernHud?.BeginSkillAssignment(hotbarIndex);
+                    BeginSkillAim(newSkillPress, newSkillTouchId, newSkillTouchPos, nowSec);
                 }
+            }
+
+            bool attackJustPressed = hitAttack && !_prevAttackPressed;
+            bool minionJustPressed = hitMinion && !_prevMinionPressed;
+            bool pkJustPressed = hitPk && !_prevPkPressed;
+            bool lockJustPressed = hitLock && !_prevLockPressed;
+            bool pickupJustPressed = hitPickup && !_prevPickupPressed;
+            bool rebindJustPressed = hitRebind && !_prevRebindPressed;
+
+            _attackPressed = hitAttack;
+            _minionPressed = hitMinion;
+            _pkPressed = hitPk;
+            _lockPressed = hitLock;
+            _pickupPressed = hitPickup;
+            _rebindPressed = hitRebind;
+            _pressedSkill = _aimingSlot;
+
+            _prevAttackPressed = hitAttack;
+            _prevMinionPressed = hitMinion;
+            _prevPkPressed = hitPk;
+            _prevLockPressed = hitLock;
+            _prevPickupPressed = hitPickup;
+            _prevRebindPressed = hitRebind;
+
+            if (rebindJustPressed)
+            {
+                Scene.SetMouseInputConsumed();
+                _rebindMode = !_rebindMode;
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
             }
             else if (pickupJustPressed)
             {
                 Scene.SetMouseInputConsumed();
+                _rebindMode = false;
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                DoManualPickup(gs, gameTime.TotalGameTime.TotalSeconds);
+                DoManualPickup(gs, nowSec);
             }
-            else if (modernOverlay && pkJustPressed)
+            else if (pkJustPressed)
             {
                 Scene.SetMouseInputConsumed();
+                _rebindMode = false;
                 gs.TogglePkMode();
             }
             else if (lockJustPressed)
             {
                 Scene.SetMouseInputConsumed();
-                if (modernOverlay)
+                _rebindMode = false;
+                if (hokMode || IsModernOverlay)
                     gs.CyclePvpTarget();
                 else
                     gs.ModernHud?.ResetActiveSkillSet();
             }
+            else if (hitMinion && down)
+            {
+                Scene.SetMouseInputConsumed();
+                _rebindMode = false;
+                _pendingManualPickupRawId = 0;
+                if (minionJustPressed || (nowSec - _lastBasicAttackSec >= 0.25))
+                {
+                    _lastBasicAttackSec = nowSec;
+                    DoMonsterOnlyAttack(gs);
+                }
+            }
             else if (hitAttack && down)
             {
                 Scene.SetMouseInputConsumed();
+                _rebindMode = false;
                 _pendingManualPickupRawId = 0;
-                double nowSec = gameTime.TotalGameTime.TotalSeconds;
                 if (attackJustPressed || (nowSec - _lastBasicAttackSec >= 0.25))
                 {
                     _lastBasicAttackSec = nowSec;
-                    DoAttack(gs);
+                    DoPrimaryAttack(gs);
                 }
             }
-            else if (down && (hitPk || hitLock || hitPickup))
+            else if (down && (hitRebind || hitPk || hitLock || hitPickup))
             {
                 Scene.SetMouseInputConsumed();
             }
+        }
+
+        private void BeginSkillAim(int slotIndex, int touchId, Vector2 touchVirtualPos, double nowSec)
+        {
+            _aimingSlot = slotIndex;
+            _pressedSkill = slotIndex;
+            _skillTouchId = touchId;
+            _aimStartPos = Mid(_skillRects[slotIndex]);
+            _aimDragOffset = Vector2.Zero;
+            _pressStartSec = nowSec;
+            _isDraggingAim = false;
+            _isOverCancelZone = false;
+            _holdCastStarted = false;
+        }
+
+        private void UpdateActiveSkillAim(GameScene gs, IReadOnlyList<SkillEntryState> skills, TouchCollection touches, double nowSec)
+        {
+            Scene.SetMouseInputConsumed();
+            SkillEntryState skill = (_aimingSlot >= 0 && _aimingSlot < skills.Count) ? skills[_aimingSlot] : null;
+            if (skill == null)
+            {
+                ResetSkillAim();
+                return;
+            }
+
+            bool stillDown = false;
+            Vector2 curPos = _aimStartPos + _aimDragOffset;
+
+            if (_skillTouchId >= 0)
+            {
+                for (int i = 0; i < touches.Count; i++)
+                {
+                    var t = touches[i];
+                    if (t.Id != _skillTouchId)
+                        continue;
+                    curPos = MuGame.Instance.ConvertTouchToVirtual(t.Position).ToVector2();
+                    stillDown = t.State == TouchLocationState.Pressed || t.State == TouchLocationState.Moved;
+                    break;
+                }
+            }
+            else if (_skillTouchId == -2)
+            {
+                var mouse = MuGame.Instance.UiMouseState;
+                curPos = mouse.Position.ToVector2();
+                stillDown = mouse.LeftButton == ButtonState.Pressed;
+            }
+
+            float s = EffectiveScale;
+            float aimWheelR = 68f * s;
+            float dragThreshold = 18f * s;
+
+            Vector2 delta = curPos - _aimStartPos;
+            float dist = delta.Length();
+            if (dist > dragThreshold)
+                _isDraggingAim = true;
+
+            _aimDragOffset = dist > aimWheelR && dist > 0.001f
+                ? (delta / dist) * aimWheelR
+                : delta;
+
+            _isOverCancelZone = _isDraggingAim && Expand(_cancelSkillRect, 14).Contains(curPos.ToPoint());
+
+            if (stillDown)
+            {
+                // Stationary press-and-hold engages continuous MU skill casting (Evil Spirit, Twisting Slash, etc.)
+                if (!_isDraggingAim && (nowSec - _pressStartSec) >= 0.12)
+                {
+                    gs.SkillController?.CastSkillFromTouch(skill, gs.JoystickWorldDirection, !_holdCastStarted, null);
+                    _holdCastStarted = true;
+                }
+                return;
+            }
+
+            // Finger / mouse button released!
+            if (_isOverCancelZone)
+            {
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+            }
+            else if (_isDraggingAim && _aimDragOffset.LengthSquared() > 4f)
+            {
+                Vector2 isoDir = new(_aimDragOffset.X + _aimDragOffset.Y, _aimDragOffset.X - _aimDragOffset.Y);
+                if (isoDir.LengthSquared() > 0.0001f)
+                    isoDir.Normalize();
+                gs.SkillController?.CastSkillFromTouch(skill, gs.JoystickWorldDirection, justPressed: true, explicitAimWorldDirection: isoDir);
+            }
+            else if (!_holdCastStarted)
+            {
+                gs.SkillController?.CastSkillFromTouch(skill, gs.JoystickWorldDirection, justPressed: true, explicitAimWorldDirection: null);
+            }
+
+            ResetSkillAim();
+        }
+
+        private void ResetSkillAim()
+        {
+            _aimingSlot = -1;
+            _pressedSkill = -1;
+            _skillTouchId = -1;
+            _aimDragOffset = Vector2.Zero;
+            _isDraggingAim = false;
+            _isOverCancelZone = false;
+            _holdCastStarted = false;
         }
 
         private void DoManualPickup(GameScene gs, double nowSec)
@@ -419,7 +684,6 @@ namespace Client.Main.Controls.UI.Game.Hud
             var walkable = gs.World as WalkableWorldControl;
             var itemTile = new Vector2(nearest.PositionX, nearest.PositionY);
 
-            // Only pick up immediately when the character has actually stepped onto the item's tile.
             if (ItemPickupHelper.HasArrivedAtPickupTile(walkable, hero, itemTile))
             {
                 _pendingManualPickupRawId = 0;
@@ -427,7 +691,6 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
             }
 
-            // Walk to the item's tile first, then auto-pick on arrival.
             _pendingManualPickupRawId = nearest.RawId;
             _pendingManualPickupTile = itemTile;
             _pendingManualPickupExpireSec = nowSec + 6.5;
@@ -448,7 +711,6 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
             }
 
-            // Cancel if item already vanished from scope
             ushort maskedId = (ushort)(_pendingManualPickupRawId & 0x7FFF);
             var scopeObj = scope.GetScopeObjectByMaskedId(maskedId);
             if (scopeObj == null)
@@ -500,17 +762,36 @@ namespace Client.Main.Controls.UI.Game.Hud
             return nearest;
         }
 
-        private void DoAttack(GameScene gs)
+        private static void DoPrimaryAttack(GameScene gs)
         {
-            var target = FindNearestMonster(gs);
-            if (target != null)
-                gs.Hero.Attack(target);
+            if (gs.Hero == null || gs.Hero.IsDead)
+                return;
+
+            var state = MuGame.Network?.GetCharacterState();
+            bool preferPlayer = gs.IsPkModeEnabled || gs.LockedPvpTargetId != 0 || state?.IsDuelActive == true;
+            if (preferPlayer)
+            {
+                PlayerObject pvp = gs.GetLockedOrNearestPvpTarget(11f);
+                if (pvp != null && gs.CanAttackPlayer(pvp))
+                {
+                    gs.Hero.Attack(pvp);
+                    return;
+                }
+            }
+
+            var monster = FindNearestMonster(gs);
+            if (monster != null)
+                gs.Hero.Attack(monster);
         }
 
-        private void CastSkill(GameScene gs, SkillEntryState skill)
+        private static void DoMonsterOnlyAttack(GameScene gs)
         {
-            var target = FindNearestMonster(gs);
-            gs.SkillController?.CastSkillFromHotbar(skill, target);
+            if (gs.Hero == null || gs.Hero.IsDead)
+                return;
+
+            var monster = FindNearestMonster(gs);
+            if (monster != null)
+                gs.Hero.Attack(monster);
         }
 
         private static MonsterObject FindNearestMonster(GameScene gs)
@@ -520,13 +801,13 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (world?.Monsters == null || hero == null)
                 return null;
             MonsterObject nearest = null;
-            float best = 12f * 12f; // ignore far-away monsters (>12 tiles) so touch attack feels responsive
+            float best = 12f * 12f;
             var hloc = hero.Location;
             var monsters = world.Monsters;
             for (int i = 0; i < monsters.Count; i++)
             {
                 var m = monsters[i];
-                if (m == null || m.IsDead || m.IsSummoned || m.World != world) continue;
+                if (m == null || !m.Interactive || m.IsDead || m.IsSummoned || m.World != world) continue;
                 float d = Vector2.DistanceSquared(hloc, m.Location);
                 if (d < best) { best = d; nearest = m; }
             }
@@ -536,70 +817,86 @@ namespace Client.Main.Controls.UI.Game.Hud
         public override void Draw(GameTime gameTime)
         {
             if (!Visible || Scene is not GameScene gs) return;
-            if (gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
+
+            bool layoutPreview = gs.IsMobileHudLayoutEditorOpen || gs.PauseMenu?.IsSettingsOpen == true;
+            if (!layoutPreview && (
+                gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
                 gs.InventoryControl?.Visible == true || gs.CharacterInfoWindow?.Visible == true ||
                 VaultControl.Instance?.Visible == true ||
                 NpcShopControl.IsOpen || ChaosMixControl.Instance?.Visible == true ||
-                Trade.TradeControl.Instance?.Visible == true)
+                Trade.TradeControl.Instance?.Visible == true))
+            {
                 return;
+            }
+
             var sb = GraphicsManager.Instance?.Sprite;
             if (sb == null) return;
 
             LayoutButtons();
-            bool modernOverlay = IsModernOverlay;
+            bool hokMode = IsHokMode;
+            bool modernStyle = hokMode || IsModernOverlay;
             var skills = Skills;
-            if (modernOverlay)
-                RebuildModernArcMapping(gs, skills);
 
             var pixel = GraphicsManager.Instance?.Pixel;
             var font = GraphicsManager.Instance?.SmallFont ?? GraphicsManager.Instance?.Font;
 
-            // Botões de skill: disco escuro translúcido (fundo do slot, como na referência)
-            // + o aro mi_skill_frame por cima. Ícone só quando há skill no slot da hotbar.
-            if (MasterAlpha <= 0.01f)
+            float baseAlpha = MasterAlpha * EffectiveOpacity;
+            if (baseAlpha <= 0.01f)
             {
                 base.Draw(gameTime);
                 return;
             }
 
-            if (modernOverlay)
-                EnsureOrnateMedallions();
+            EnsureOrnateMedallions();
 
-            // Escopo LinearClamp próprio: o batch da cena usa PointClamp e o reescalonamento
-            // dos sprites do soquete/aro sai serrilhado ("falhado" — feedback do usuário);
-            // bilinear = o acabamento liso do mobile. Mesmo padrão do SkillPanelControl.
             sb.End();
             sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, null, null, UiScaler.SpriteTransform);
 
-            int visibleDraw = VisibleCount;
-            for (int i = 0; i < _skillRects.Length && i < visibleDraw; i++)
-            {
-                int hotbarIndex = modernOverlay ? _modernArcHotbarIndices[i] : i;
-                var skill = (hotbarIndex < skills.Count) ? skills[hotbarIndex] : null;
-                float a = ((_pressedSkill == i) ? 0.72f : 1f) * MasterAlpha;
-                var rect = (_pressedSkill == i) ? Shrink(_skillRects[i], 3) : _skillRects[i];
-                const float InnerScale = 0.855f;
-                var inner = ScaledRect(rect, InnerScale);
+            double nowSec = gameTime.TotalGameTime.TotalSeconds;
+            float pulse = 0.65f + 0.35f * MathF.Sin((float)(nowSec * 6.0));
 
-                if (modernOverlay && Tex(_medallionGold))
+            // 1. Skill Arc Slots
+            int visibleDraw = VisibleCount;
+            for (int i = 0; i < visibleDraw && i < _skillRects.Length; i++)
+            {
+                if (_skillRects[i] == Rectangle.Empty)
+                    continue;
+
+                var skill = (i < skills.Count) ? skills[i] : null;
+                bool isPressed = _pressedSkill == i;
+                float a = (isPressed ? 0.85f : 1f) * baseAlpha;
+                var rect = isPressed ? Shrink(_skillRects[i], 2) : _skillRects[i];
+
+                if (modernStyle && Tex(_medallionGold))
                 {
                     sb.Draw(_medallionGold, ScaledRect(rect, 1.06f), Color.White * a);
                     bool drewIconModern = skill != null && DrawSkillIcon(sb, ScaledRect(rect, 0.78f), skill, a);
+
+                    if (_rebindMode && pixel != null)
+                    {
+                        DrawRing(sb, pixel, Mid(rect), rect.Width * 0.5f + 2f, 2.6f, new Color(255, 220, 95) * (pulse * a));
+                    }
+
                     if (font != null)
                     {
-                        string slotNum = ((hotbarIndex + 1) % 10).ToString();
-                        float badgeScale = drewIconModern ? 0.50f : 0.64f;
-                        var bsz = font.MeasureString(slotNum) * badgeScale;
-                        var bpos = drewIconModern
-                            ? new Vector2(rect.X + (rect.Width - bsz.X) / 2f, rect.Bottom - bsz.Y - 4f)
+                        string label = _rebindMode
+                            ? (Localization.Loc.IsChinese ? "换" : "SET")
+                            : (skill == null ? "+" : ((i + 1) % 10).ToString());
+                        float badgeScale = (drewIconModern && !_rebindMode) ? 0.46f : 0.66f;
+                        var bsz = font.MeasureString(label) * badgeScale;
+                        var bpos = (drewIconModern && !_rebindMode)
+                            ? new Vector2(rect.X + (rect.Width - bsz.X) / 2f, rect.Bottom - bsz.Y - 3f)
                             : new Vector2(rect.X + (rect.Width - bsz.X) / 2f, rect.Y + (rect.Height - bsz.Y) / 2f);
-                        Color numCol = drewIconModern ? new Color(255, 228, 145) : new Color(215, 182, 118, 210);
-                        sb.DrawString(font, slotNum, bpos + Vector2.One, Color.Black * 0.9f * a, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
-                        sb.DrawString(font, slotNum, bpos, numCol * a, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
+                        Color numCol = _rebindMode
+                            ? new Color(255, 238, 120)
+                            : (drewIconModern ? new Color(255, 228, 145) : new Color(225, 198, 132));
+                        sb.DrawString(font, label, bpos + Vector2.One, Color.Black * (0.92f * a), 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
+                        sb.DrawString(font, label, bpos, numCol * a, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
                     }
                     continue;
                 }
 
+                var inner = ScaledRect(rect, 0.855f);
                 bool drewIcon = skill != null && DrawSkillIcon(sb, rect, skill, a);
                 if (drewIcon)
                 {
@@ -621,13 +918,86 @@ namespace Client.Main.Controls.UI.Game.Hud
                     DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 1f, new Color(16, 18, 24) * (0.72f * a));
                     DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, 2.5f, new Color(195, 160, 95) * (0.90f * a));
                 }
-                else if (drewIcon && _texHoleGlow == null && pixel != null)
+            }
+
+            // 2. [补刀] Monster-Only Attack Micro-Button (Honor of Kings lower-left of Basic Attack)
+            if (_minionAttackRect != Rectangle.Empty)
+            {
+                float a = (_minionPressed ? 0.74f : 1f) * baseAlpha;
+                var rect = _minionPressed ? Shrink(_minionAttackRect, 2) : _minionAttackRect;
+                if (Tex(_medallionCyan))
+                    sb.Draw(_medallionCyan, ScaledRect(rect, 1.08f), Color.White * a);
+                else if (pixel != null)
                 {
-                    DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, 2.5f, new Color(225, 185, 105) * (0.92f * a));
+                    DrawDisc(sb, pixel, Mid(rect), rect.Width * 0.5f - 1f, new Color(12, 28, 36) * (0.86f * a));
+                    DrawRing(sb, pixel, Mid(rect), rect.Width * 0.5f, 2.2f, new Color(110, 215, 245) * (0.95f * a));
+                }
+
+                if (font != null)
+                {
+                    string text = Localization.Loc.IsChinese ? "补刀" : "MOB";
+                    float ts = Math.Clamp(0.46f * EffectiveScale, 0.38f, 0.58f);
+                    DrawCenteredShadowText(sb, font, text, rect, ts, new Color(185, 242, 255) * a, a);
                 }
             }
 
-            // Dedicated Manual Pickup button: [拾取] (works in both Modern and Classic mobile HUD)
+            // 3. [锁敌] PvP Target Lock/Cycle Micro-Button (Honor of Kings upper-right of Basic Attack, or Classic Reset)
+            if (_resetRect != Rectangle.Empty)
+            {
+                float a = (_lockPressed ? 0.75f : 1f) * baseAlpha;
+                var rect = _lockPressed ? Shrink(_resetRect, 2) : _resetRect;
+                bool isPvpBtn = hokMode || IsModernOverlay;
+                bool hasLock = isPvpBtn && gs.LockedPvpTargetId != 0;
+
+                if (modernStyle && Tex(hasLock ? _medallionPk : _medallionGold))
+                {
+                    sb.Draw(hasLock ? _medallionPk : _medallionGold, ScaledRect(rect, 1.08f), Color.White * a);
+                    if (hasLock && pixel != null)
+                        DrawRing(sb, pixel, Mid(rect), rect.Width * 0.5f + 1.5f, 2.0f, new Color(255, 95, 85) * (pulse * a));
+                }
+                else if (pixel != null)
+                {
+                    Color ringTint = hasLock ? new Color(255, 85, 85) : new Color(210, 172, 100);
+                    DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 1f, new Color(18, 20, 26) * (0.84f * a));
+                    DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, 2.4f, ringTint * (0.95f * a));
+                }
+
+                if (font != null)
+                {
+                    string text = isPvpBtn
+                        ? (Localization.Loc.IsChinese ? "锁敌" : "PVP")
+                        : "R";
+                    float ts = Math.Clamp(0.46f * EffectiveScale, 0.38f, 0.58f);
+                    Color textCol = hasLock ? new Color(255, 175, 160) : new Color(245, 214, 138);
+                    DrawCenteredShadowText(sb, font, text, rect, ts, textCol * a, a);
+                }
+            }
+
+            // 4. [换技] Quick Skill Slot Rebind Toggle Micro-Button
+            if (_rebindRect != Rectangle.Empty)
+            {
+                float a = (_rebindPressed ? 0.75f : 1f) * baseAlpha;
+                var rect = _rebindPressed ? Shrink(_rebindRect, 2) : _rebindRect;
+                if (Tex(_medallionGold))
+                    sb.Draw(_medallionGold, ScaledRect(rect, 1.06f), (_rebindMode ? new Color(255, 245, 180) : new Color(205, 205, 205)) * a);
+                else if (pixel != null)
+                {
+                    DrawDisc(sb, pixel, Mid(rect), rect.Width * 0.5f - 1f, new Color(22, 20, 28) * (0.84f * a));
+                    DrawRing(sb, pixel, Mid(rect), rect.Width * 0.5f, 2.0f, new Color(220, 190, 118) * (0.92f * a));
+                }
+                if (_rebindMode && pixel != null)
+                    DrawRing(sb, pixel, Mid(rect), rect.Width * 0.5f + 1.5f, 2.2f, new Color(255, 226, 102) * (pulse * a));
+
+                if (font != null)
+                {
+                    string text = Localization.Loc.IsChinese ? "换技" : "SET";
+                    float ts = Math.Clamp(0.42f * EffectiveScale, 0.36f, 0.52f);
+                    Color col = _rebindMode ? new Color(255, 240, 130) : new Color(218, 204, 172);
+                    DrawCenteredShadowText(sb, font, text, rect, ts, col * a, a);
+                }
+            }
+
+            // 5. [拾取] Dedicated Manual Pickup Button + Loot Count Badge
             if (_pickupRect != Rectangle.Empty)
             {
                 int nearbyDrops = 0;
@@ -636,10 +1006,10 @@ namespace Client.Main.Controls.UI.Game.Hud
                     FindNearestGroundDrop(gs.Hero.Location, scope, maxDistTiles: 9f, out _, out nearbyDrops);
 
                 bool hasLoot = nearbyDrops > 0;
-                float a = (_pickupPressed ? 0.74f : 1f) * MasterAlpha;
+                float a = (_pickupPressed ? 0.74f : 1f) * baseAlpha;
                 var rect = _pickupPressed ? Shrink(_pickupRect, 2) : _pickupRect;
 
-                if (modernOverlay && Tex(_medallionGold))
+                if (modernStyle && Tex(_medallionGold))
                 {
                     sb.Draw(_medallionGold, ScaledRect(rect, 1.08f), (hasLoot ? Color.White : new Color(215, 215, 215)) * a);
                     if (hasLoot && pixel != null)
@@ -655,20 +1025,17 @@ namespace Client.Main.Controls.UI.Game.Hud
 
                 if (font != null)
                 {
-                    const float textScale = 0.56f;
+                    float ts = Math.Clamp(0.50f * EffectiveScale, 0.40f, 0.60f);
                     string text = Localization.Loc.IsChinese ? "拾取" : "LOOT";
-                    var size = font.MeasureString(text) * textScale;
-                    var pos = new Vector2(rect.X + (rect.Width - size.X) / 2f, rect.Y + (rect.Height - size.Y) / 2f);
                     Color textCol = hasLoot ? new Color(255, 236, 148) : new Color(220, 204, 165);
-                    sb.DrawString(font, text, pos + Vector2.One, Color.Black * 0.92f * a, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
-                    sb.DrawString(font, text, pos, textCol * a, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
+                    DrawCenteredShadowText(sb, font, text, rect, ts, textCol * a, a);
 
                     if (hasLoot && pixel != null)
                     {
                         string badge = nearbyDrops > 9 ? "9+" : nearbyDrops.ToString();
                         const float bScale = 0.44f;
                         var bsz = font.MeasureString(badge) * bScale;
-                        var badgeCenter = new Vector2(rect.Right - 6f, rect.Y + 6f);
+                        var badgeCenter = new Vector2(rect.Right - 5f, rect.Y + 5f);
                         DrawDisc(sb, pixel, badgeCenter, 9.5f, new Color(195, 118, 22) * (0.95f * a));
                         DrawRing(sb, pixel, badgeCenter, 10f, 1.5f, new Color(255, 236, 160) * a);
                         var bpos = new Vector2(badgeCenter.X - bsz.X / 2f, badgeCenter.Y - bsz.Y / 2f);
@@ -677,11 +1044,11 @@ namespace Client.Main.Controls.UI.Game.Hud
                 }
             }
 
-            // Upper-left tactical button in Modern overlay: [和平 / PK] Mode Toggle
-            if (modernOverlay && _pkModeRect != Rectangle.Empty)
+            // 6. [和平 / PK] Mode Toggle Button
+            if (_pkModeRect != Rectangle.Empty)
             {
                 bool pkOn = gs.IsPkModeEnabled;
-                float a = (_pkPressed ? 0.75f : 1f) * MasterAlpha;
+                float a = (_pkPressed ? 0.75f : 1f) * baseAlpha;
                 var rect = _pkPressed ? Shrink(_pkModeRect, 2) : _pkModeRect;
                 var medTex = pkOn ? _medallionPk : _medallionSafe;
                 if (Tex(medTex))
@@ -698,66 +1065,18 @@ namespace Client.Main.Controls.UI.Game.Hud
 
                 if (font != null)
                 {
-                    const float textScale = 0.58f;
-                    string text = pkOn
-                        ? "PK"
-                        : (Localization.Loc.IsChinese ? "和平" : "SAFE");
-                    var size = font.MeasureString(text) * textScale;
-                    var pos = new Vector2(rect.X + (rect.Width - size.X) / 2f, rect.Y + (rect.Height - size.Y) / 2f);
+                    float ts = Math.Clamp(0.50f * EffectiveScale, 0.40f, 0.60f);
+                    string text = pkOn ? "PK" : (Localization.Loc.IsChinese ? "和平" : "SAFE");
                     Color textCol = pkOn ? new Color(255, 175, 160) : new Color(165, 250, 195);
-                    sb.DrawString(font, text, pos + Vector2.One, Color.Black * 0.92f * a, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
-                    sb.DrawString(font, text, pos, textCol * a, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
+                    DrawCenteredShadowText(sb, font, text, rect, ts, textCol * a, a);
                 }
             }
 
-            // Lower-left tactical button: [锁人] PvP Target Lock/Cycle in Modern overlay (or Reset in Classic)
+            // 7. Main Corner [普攻] (Basic Attack) Disc
             {
-                float a = (_lockPressed ? 0.75f : 1f) * MasterAlpha;
-                var rect = _lockPressed ? Shrink(_resetRect, 2) : _resetRect;
-                bool hasLock = modernOverlay && gs.LockedPvpTargetId != 0;
-                if (modernOverlay && Tex(hasLock ? _medallionPk : _medallionGold))
-                {
-                    sb.Draw(hasLock ? _medallionPk : _medallionGold, ScaledRect(rect, 1.08f), Color.White * a);
-                }
-                else
-                {
-                    Color ringTint = hasLock ? new Color(255, 85, 85) : new Color(210, 172, 100);
-                    if (Tex(_texSocketRing))
-                        sb.Draw(_texSocketRing, ScaledRect(rect, 88f / 75f), ringTint * a);
-                    if (Tex(_texHoleBase))
-                        sb.Draw(_texHoleBase, ScaledRect(rect, 0.855f), (hasLock ? new Color(150, 40, 40) : Color.White) * a);
-                    else if (pixel != null)
-                    {
-                        Color fill = hasLock ? new Color(75, 16, 18) : new Color(18, 20, 26);
-                        DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 1f, fill * (0.84f * a));
-                        DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, 2.5f, ringTint * (0.95f * a));
-                    }
-                }
-
-                if (font != null)
-                {
-                    float textScale = modernOverlay ? 0.56f : 0.56f;
-                    string text = modernOverlay
-                        ? (Localization.Loc.IsChinese ? "锁人" : "LOCK")
-                        : "R";
-                    var size = font.MeasureString(text) * textScale;
-                    var pos = new Vector2(
-                        rect.X + (rect.Width - size.X) / 2f,
-                        rect.Y + (rect.Height - size.Y) / 2f);
-                    Color textCol = hasLock ? new Color(255, 165, 150) : new Color(245, 214, 138);
-                    sb.DrawString(font, text, pos + Vector2.One, Color.Black * 0.9f * a,
-                        0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
-                    sb.DrawString(font, text, pos, textCol * a,
-                        0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
-                }
-            }
-
-            // Main Corner Button: in Modern PK overlay, renders Current Main Skill (hold-to-repeat!),
-            // completely eliminating the unused Basic Attack button.
-            {
-                float a = (_attackPressed ? 0.72f : 1f) * MasterAlpha;
+                float a = (_attackPressed ? 0.74f : 1f) * baseAlpha;
                 var rect = _attackPressed ? Shrink(_attackRect, 4) : _attackRect;
-                if (modernOverlay && Tex(gs.IsPkModeEnabled ? _medallionPk : _medallionGold))
+                if (modernStyle && Tex(gs.IsPkModeEnabled ? _medallionPk : _medallionGold))
                 {
                     sb.Draw(gs.IsPkModeEnabled ? _medallionPk : _medallionGold, ScaledRect(rect, 1.06f), Color.White * a);
                 }
@@ -765,18 +1084,16 @@ namespace Client.Main.Controls.UI.Game.Hud
                 {
                     if (pixel != null && !Tex(_texAttackRing))
                     {
-                        Color mainRing = (modernOverlay && gs.IsPkModeEnabled) ? new Color(245, 85, 80) : new Color(220, 180, 105);
+                        Color mainRing = gs.IsPkModeEnabled ? new Color(245, 85, 80) : new Color(220, 180, 105);
                         DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 2f, new Color(18, 16, 20) * (0.84f * a));
                         DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, 3.5f, mainRing * (0.95f * a));
-                        DrawRing(sb, pixel, Mid(rect), rect.Width / 2f - 6f, 1.5f, mainRing * (0.45f * a));
                     }
                     if (Tex(_texAttackRing))
                     {
                         var mid = Mid(rect);
                         int rw = rect.Width;
                         int rh = (int)MathF.Round(rw * 133f / 142f);
-                        Color ringCol = (modernOverlay && gs.IsPkModeEnabled) ? new Color(255, 190, 185) : Color.White;
-                        sb.Draw(_texAttackRing, new Rectangle((int)(mid.X - rw / 2f), (int)(mid.Y - rh / 2f), rw, rh), ringCol * a);
+                        sb.Draw(_texAttackRing, new Rectangle((int)(mid.X - rw / 2f), (int)(mid.Y - rh / 2f), rw, rh), Color.White * a);
                     }
                 }
 
@@ -787,40 +1104,115 @@ namespace Client.Main.Controls.UI.Game.Hud
                     const float IconScale = 0.78f;
                     int iw = (int)MathF.Round(rect.Width * 84f / 142f * IconScale);
                     int ih = (int)MathF.Round(rect.Height * 94f / 133f * IconScale);
-                    sb.Draw(_texAttackIcon, new Rectangle((int)(mid2.X - iw / 2f), (int)(mid2.Y - ih / 2f) - (modernOverlay ? 4 : 0), iw, ih), Color.White * a);
+                    sb.Draw(_texAttackIcon, new Rectangle((int)(mid2.X - iw / 2f), (int)(mid2.Y - ih / 2f) - 4, iw, ih), Color.White * a);
                     drewAttackIcon = true;
                 }
-                else if (_texAttack != null && !_texAttack.IsDisposed)
+                else if (Tex(_texAttack))
                 {
                     sb.Draw(_texAttack, rect, Color.White * a);
                     drewAttackIcon = true;
                 }
 
-                if (modernOverlay && font != null)
+                if (font != null)
                 {
                     string mainTag = Localization.Loc.IsChinese ? "普攻" : "ATK";
-                    float tagScale = drewAttackIcon ? 0.52f : 0.78f;
+                    float tagScale = (drewAttackIcon ? 0.50f : 0.74f) * Math.Clamp(EffectiveScale, 0.85f, 1.25f);
                     var tsz = font.MeasureString(mainTag) * tagScale;
                     var tpos = drewAttackIcon
-                        ? new Vector2(rect.X + (rect.Width - tsz.X) / 2f, rect.Bottom - tsz.Y - 8f)
+                        ? new Vector2(rect.X + (rect.Width - tsz.X) / 2f, rect.Bottom - tsz.Y - 8f * EffectiveScale)
                         : new Vector2(rect.X + (rect.Width - tsz.X) / 2f, rect.Y + (rect.Height - tsz.Y) / 2f);
                     Color tagCol = gs.IsPkModeEnabled ? new Color(255, 195, 170) : new Color(248, 218, 140);
-                    sb.DrawString(font, mainTag, tpos + Vector2.One, Color.Black * 0.92f * a, 0f, Vector2.Zero, tagScale, SpriteEffects.None, 0f);
+                    sb.DrawString(font, mainTag, tpos + Vector2.One, Color.Black * (0.92f * a), 0f, Vector2.Zero, tagScale, SpriteEffects.None, 0f);
                     sb.DrawString(font, mainTag, tpos, tagCol * a, 0f, Vector2.Zero, tagScale, SpriteEffects.None, 0f);
                 }
             }
 
-            // Restaura o batch padrão da cena (PointClamp) pros próximos controles.
+            // 8. Honor of Kings Directional Skill Aiming Wheel + [松手取消施法] Overlay
+            if (_aimingSlot >= 0 && pixel != null && (_isDraggingAim || (nowSec - _pressStartSec) >= 0.10))
+            {
+                DrawSkillAimOverlay(sb, pixel, font);
+            }
+
             sb.End();
             sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, null, null, UiScaler.SpriteTransform);
 
             base.Draw(gameTime);
         }
 
+        private void DrawSkillAimOverlay(SpriteBatch sb, Texture2D pixel, SpriteFont font)
+        {
+            float s = EffectiveScale;
+            float wheelR = 68f * s;
+            bool cancel = _isOverCancelZone;
+
+            // 1. [松手取消施法] Capsule above the cluster
+            Rectangle cRect = cancel ? Expand(_cancelSkillRect, 4) : _cancelSkillRect;
+            Color cBg = cancel ? new Color(185, 28, 32, 238) : new Color(46, 18, 22, 205);
+            Color cBorder = cancel ? new Color(255, 130, 120) : new Color(215, 78, 78);
+            sb.Draw(pixel, cRect, cBg);
+            DrawRectBorder(sb, pixel, cRect, cancel ? 2 : 1, cBorder);
+            if (font != null)
+            {
+                string cancelText = cancel
+                    ? (Localization.Loc.IsChinese ? "× 松手立即取消" : "× RELEASE TO CANCEL")
+                    : (Localization.Loc.IsChinese ? "× 拖至此处取消" : "× DRAG HERE TO CANCEL");
+                DrawCenteredShadowText(sb, font, cancelText, cRect, 0.50f, cancel ? Color.White : new Color(255, 198, 192), 1f);
+            }
+
+            // 2. Directional Aiming Wheel around the pressed skill button
+            if (_isDraggingAim)
+            {
+                Color wheelTint = cancel ? new Color(245, 78, 78) : new Color(96, 218, 255);
+                DrawDisc(sb, pixel, _aimStartPos, wheelR, new Color(10, 18, 28) * 0.42f);
+                DrawRing(sb, pixel, _aimStartPos, wheelR, 2.4f, wheelTint * 0.88f);
+
+                Vector2 puckPos = _aimStartPos + _aimDragOffset;
+                if (_aimDragOffset.LengthSquared() > 9f)
+                {
+                    DrawLine(sb, pixel, _aimStartPos, puckPos, 3.2f, wheelTint * 0.85f);
+
+                    // Arrowhead on the outer rim pointing in aimed direction
+                    Vector2 dir = Vector2.Normalize(_aimDragOffset);
+                    Vector2 perp = new(-dir.Y, dir.X);
+                    Vector2 tip = _aimStartPos + dir * (wheelR + 12f * s);
+                    Vector2 wingL = _aimStartPos + dir * (wheelR - 2f * s) + perp * (9f * s);
+                    Vector2 wingR = _aimStartPos + dir * (wheelR - 2f * s) - perp * (9f * s);
+                    DrawLine(sb, pixel, wingL, tip, 3.0f, wheelTint);
+                    DrawLine(sb, pixel, wingR, tip, 3.0f, wheelTint);
+                }
+
+                DrawDisc(sb, pixel, puckPos, 15f * s, wheelTint * 0.92f);
+                DrawRing(sb, pixel, puckPos, 16f * s, 2.0f, Color.White * 0.95f);
+            }
+        }
+
+        private static void DrawCenteredShadowText(SpriteBatch sb, SpriteFont font, string text, Rectangle rect, float scale, Color color, float alpha)
+        {
+            var sz = font.MeasureString(text) * scale;
+            var pos = new Vector2(rect.X + (rect.Width - sz.X) * 0.5f, rect.Y + (rect.Height - sz.Y) * 0.5f);
+            sb.DrawString(font, text, pos + Vector2.One, Color.Black * (0.92f * alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(font, text, pos, color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+        }
+
+        private static void DrawRectBorder(SpriteBatch sb, Texture2D pixel, Rectangle r, int t, Color color)
+        {
+            sb.Draw(pixel, new Rectangle(r.X, r.Y, r.Width, t), color);
+            sb.Draw(pixel, new Rectangle(r.X, r.Bottom - t, r.Width, t), color);
+            sb.Draw(pixel, new Rectangle(r.X, r.Y, t, r.Height), color);
+            sb.Draw(pixel, new Rectangle(r.Right - t, r.Y, t, r.Height), color);
+        }
+
+        private static void DrawLine(SpriteBatch sb, Texture2D pixel, Vector2 a, Vector2 b, float thickness, Color color)
+        {
+            Vector2 d = b - a;
+            float len = d.Length();
+            if (len < 0.5f) return;
+            float angle = MathF.Atan2(d.Y, d.X);
+            sb.Draw(pixel, a, null, color, angle, new Vector2(0f, 0.5f), new Vector2(len, thickness), SpriteEffects.None, 0f);
+        }
+
         private bool DrawSkillIcon(SpriteBatch sb, Rectangle frameRect, SkillEntryState skill, float alpha)
         {
-            // Ícone pré-cortado (detecta célula VAZIA no atlas e devolve null — sem isso
-            // o scanline "desenha" texels transparentes e o slot fica vazado no chão).
             bool unusable = !global::Client.Main.Core.Client.SkillManager.MeetsDemandConditions(skill.SkillId);
             var cut = global::Client.Main.Controls.UI.Game.Skills.SkillIconRenderer.GetCircleIconTexture(skill.SkillId, disabled: unusable);
             if (cut != null)
@@ -834,7 +1226,6 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private static Vector2 Mid(Rectangle r) => new(r.X + r.Width / 2f, r.Y + r.Height / 2f);
 
-        // Disco cheio desenhado com o pixel branco (varredura por linha).
         private static void DrawDisc(SpriteBatch sb, Texture2D pixel, Vector2 c, float r, Color color)
         {
             int ir = (int)r;
@@ -874,11 +1265,6 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private static bool Tex(Texture2D t) => t != null && !t.IsDisposed;
 
-        // Retângulo concêntrico ao dado, escalado pelo fator (pilha de soquete).
-        // Arredonda as BORDAS (não posição+largura separadas): assim o centro é
-        // preservado EXATAMENTE para qualquer fator, e aro + base ficam 100%
-        // concêntricos (antes, Round(pos) e Round(w) independentes deslocavam o
-        // centro em sub-pixel → a skill parecia ~99% centralizada no aro).
         private static Rectangle ScaledRect(Rectangle r, float factor)
         {
             float cx = r.X + r.Width / 2f;
@@ -893,7 +1279,7 @@ namespace Client.Main.Controls.UI.Game.Hud
         }
 
         private static Rectangle CenteredRect(Vector2 c, float r)
-            => new((int)(c.X - r), (int)(c.Y - r), (int)(r * 2f), (int)(r * 2f));
+            => new((int)MathF.Round(c.X - r), (int)MathF.Round(c.Y - r), (int)MathF.Round(r * 2f), (int)MathF.Round(r * 2f));
         private static Rectangle Shrink(Rectangle r, int by)
             => new(r.X + by, r.Y + by, r.Width - by * 2, r.Height - by * 2);
         private static Rectangle Expand(Rectangle r, int by)
@@ -935,6 +1321,16 @@ namespace Client.Main.Controls.UI.Game.Hud
                     coreEdge: new Vector3(88, 20, 22),
                     gemColor: new Vector3(255, 76, 56));
             }
+            if (!Tex(_medallionCyan))
+            {
+                _medallionCyan = CreateOrnateMedallionTexture(
+                    gd,
+                    rimLight: new Vector3(130, 228, 255),
+                    rimDark: new Vector3(28, 86, 118),
+                    coreCenter: new Vector3(10, 22, 32),
+                    coreEdge: new Vector3(18, 48, 68),
+                    gemColor: new Vector3(95, 235, 255));
+            }
         }
 
         private static Texture2D CreateOrnateMedallionTexture(
@@ -963,48 +1359,40 @@ namespace Client.Main.Controls.UI.Game.Hud
                         continue;
                     }
 
-                    // Directional light from top-left (-0.65, -0.76) for 3D metallic bevel
                     float light = Math.Clamp((-nx * 0.65f - ny * 0.76f) * 0.5f + 0.5f, 0f, 1f);
                     Vector3 rgb;
                     float alpha;
 
                     if (dist > 0.90f)
                     {
-                        // Soft outer drop shadow
                         float t = 1f - (dist - 0.90f) / 0.10f;
                         rgb = Vector3.Zero;
                         alpha = t * t * 0.55f;
                     }
                     else if (dist > 0.77f)
                     {
-                        // Outer metallic bevel ring with subtle radial crest
                         float ringT = (dist - 0.77f) / 0.13f;
-                        float crest = MathF.Sin(ringT * MathF.PI); // brightest along middle of bevel
+                        float crest = MathF.Sin(ringT * MathF.PI);
                         float shade = Math.Clamp(light * 0.75f + crest * 0.35f, 0f, 1f);
                         rgb = Vector3.Lerp(rimDark, rimLight, shade);
-                        // Crisp dark outer hairline
                         if (dist > 0.885f)
                             rgb *= 0.45f;
                         alpha = 0.98f;
                     }
                     else if (dist > 0.735f)
                     {
-                        // Recessed dark-bronze inner groove
                         rgb = rimDark * 0.42f;
                         alpha = 0.96f;
                     }
                     else if (dist > 0.715f)
                     {
-                        // Thin bright inner bezel highlight
                         rgb = Vector3.Lerp(rimDark, rimLight, 0.7f * light + 0.25f);
                         alpha = 0.95f;
                     }
                     else
                     {
-                        // Obsidian-glass inner disc with radial glow + top specular crescent
                         float coreT = dist / 0.715f;
                         rgb = Vector3.Lerp(coreCenter, coreEdge, coreT * coreT);
-                        // Top-half curved glass highlight
                         if (ny < 0.05f)
                         {
                             float spec = Math.Clamp((0.05f - ny) * 1.4f, 0f, 1f) * (1f - coreT * 0.65f);
@@ -1013,7 +1401,6 @@ namespace Client.Main.Controls.UI.Game.Hud
                         alpha = 0.86f;
                     }
 
-                    // 4 ornate cardinal gem rivets at N/S/E/W along the metallic bezel (r = 0.835)
                     const float gemR = 0.835f;
                     const float gemSize = 0.048f;
                     float dN = MathF.Sqrt(nx * nx + (ny + gemR) * (ny + gemR));
@@ -1028,7 +1415,6 @@ namespace Client.Main.Controls.UI.Game.Hud
                         alpha = 1f;
                     }
 
-                    // Anti-alias outer rim transition smoothly
                     if (dist > 0.96f)
                         alpha *= Math.Clamp((1.0f - dist) / 0.04f, 0f, 1f);
 
@@ -1053,6 +1439,8 @@ namespace Client.Main.Controls.UI.Game.Hud
             _medallionSafe = null;
             _medallionPk?.Dispose();
             _medallionPk = null;
+            _medallionCyan?.Dispose();
+            _medallionCyan = null;
             base.Dispose();
         }
     }

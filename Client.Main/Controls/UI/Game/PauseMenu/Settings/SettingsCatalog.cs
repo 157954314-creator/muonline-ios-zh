@@ -478,7 +478,76 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             var list = new List<SettingOption>();
             if (IsMobile)
             {
-                list.Add(new SettingHeader { Label = "移动摇杆（手机端）" });
+                string[] skillModes = { "王者四键", "王者三键", "经典七键" };
+
+                list.Add(new SettingHeader { Label = "手机操控自定义（参考王者荣耀）" });
+                list.Add(new SettingButton
+                {
+                    Label = "可视化拖拽按键布局",
+                    ButtonText = "进入自由拖拽",
+                    Description = "进入全屏可视化布局界面，直接按住左下摇杆或右下技能区自由拖动位置、调整缩放与透明度。",
+                    OnClick = () =>
+                    {
+                        if (MuGame.Instance?.ActiveScene is Scenes.GameScene gs)
+                            gs.OpenMobileHudLayoutEditor();
+                    }
+                });
+                list.Add(new SettingChoice
+                {
+                    Label = "右侧技能布局预设",
+                    Description = "王者四键（普攻+补刀+锁敌+四技能扇形，推荐）、王者三键（更大按键）或经典七键。",
+                    Choices = skillModes,
+                    GetIndex = () => Math.Clamp(Constants.MOBILE_SKILL_LAYOUT_MODE, 0, skillModes.Length - 1),
+                    SetIndex = i => Constants.MOBILE_SKILL_LAYOUT_MODE = Math.Clamp(i, 0, skillModes.Length - 1)
+                });
+                list.Add(new SettingSlider
+                {
+                    Label = "按键全局透明度",
+                    Description = "调整手机端摇杆与右侧技能按钮的整体不透明度（40%~100%），减少遮挡视野。",
+                    Min = 40f,
+                    Max = 100f,
+                    Step = 5f,
+                    Suffix = "%",
+                    Get = () => MathF.Round(Constants.MOBILE_CONTROLS_OPACITY * 100f),
+                    Set = v => Constants.MOBILE_CONTROLS_OPACITY = MathHelper.Clamp(v, 40f, 100f) / 100f
+                });
+
+                list.Add(new SettingHeader { Label = "右侧技能轮盘（手机端）" });
+                list.Add(new SettingSlider
+                {
+                    Label = "技能轮盘大小",
+                    Description = "调整右下角普攻与技能扇形区的整体尺寸大小（70%~150%）。",
+                    Min = 70f,
+                    Max = 150f,
+                    Step = 5f,
+                    Suffix = "%",
+                    Get = () => MathF.Round(Constants.MOBILE_SKILL_SCALE * 100f),
+                    Set = v => Constants.MOBILE_SKILL_SCALE = MathHelper.Clamp(v, 70f, 150f) / 100f
+                });
+                list.Add(new SettingSlider
+                {
+                    Label = "技能轮盘左右边距",
+                    Description = "向左或向右平移右下角技能操作区位置。",
+                    Min = -24f,
+                    Max = 260f,
+                    Step = 10f,
+                    Suffix = "px",
+                    Get = () => Constants.MOBILE_SKILL_OFFSET_X,
+                    Set = v => Constants.MOBILE_SKILL_OFFSET_X = MathHelper.Clamp(v, -24f, 260f)
+                });
+                list.Add(new SettingSlider
+                {
+                    Label = "技能轮盘上下位置",
+                    Description = "向上或向下调节右下角技能操作区的高度位置。",
+                    Min = -80f,
+                    Max = 240f,
+                    Step = 10f,
+                    Suffix = "px",
+                    Get = () => Constants.MOBILE_SKILL_OFFSET_Y,
+                    Set = v => Constants.MOBILE_SKILL_OFFSET_Y = MathHelper.Clamp(v, -80f, 240f)
+                });
+
+                list.Add(new SettingHeader { Label = "左侧移动摇杆（手机端）" });
                 list.Add(new SettingSlider
                 {
                     Label = "摇杆大小",
@@ -494,23 +563,23 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 {
                     Label = "摇杆左右位置",
                     Description = "向右移动手机端左下角摇杆，方便大屏单手拇指操控。",
-                    Min = -20f,
-                    Max = 180f,
+                    Min = -24f,
+                    Max = 260f,
                     Step = 10f,
                     Suffix = "px",
                     Get = () => Constants.MOBILE_JOYSTICK_OFFSET_X,
-                    Set = v => Constants.MOBILE_JOYSTICK_OFFSET_X = MathHelper.Clamp(v, -20f, 180f)
+                    Set = v => Constants.MOBILE_JOYSTICK_OFFSET_X = MathHelper.Clamp(v, -24f, 260f)
                 });
                 list.Add(new SettingSlider
                 {
                     Label = "摇杆上下位置",
                     Description = "向上或向下微调手机端左下角摇杆的高度位置。",
-                    Min = -60f,
-                    Max = 160f,
+                    Min = -80f,
+                    Max = 240f,
                     Step = 10f,
                     Suffix = "px",
                     Get = () => Constants.MOBILE_JOYSTICK_OFFSET_Y,
-                    Set = v => Constants.MOBILE_JOYSTICK_OFFSET_Y = MathHelper.Clamp(v, -60f, 160f)
+                    Set = v => Constants.MOBILE_JOYSTICK_OFFSET_Y = MathHelper.Clamp(v, -80f, 240f)
                 });
             }
 

@@ -780,11 +780,19 @@ namespace Client.Main.Scenes
         /// Smart touch skill execution supporting PvP player lock, open-world PK mode,
         /// auto-chase into skill range, and joystick-directional Wizard Teleport.
         /// </summary>
-        internal bool CastSkillFromTouch(Core.Client.SkillEntryState skill, Vector2 worldMoveDirection, bool justPressed)
+        internal bool CastSkillFromTouch(
+            Core.Client.SkillEntryState skill,
+            Vector2 worldMoveDirection,
+            bool justPressed,
+            Vector2? explicitAimWorldDirection = null)
         {
             var hero = _scene.Hero;
             if (skill == null || hero == null || hero.IsDead || _scene.World is not WalkableWorldControl walkableWorld)
                 return false;
+
+            Vector2 effectiveMoveDir = explicitAimWorldDirection is { } aim && aim.LengthSquared() > 0.01f
+                ? Vector2.Normalize(aim)
+                : worldMoveDirection;
 
             if (IsDarkRavenCommandSkill(skill.SkillId))
             {
@@ -804,13 +812,13 @@ namespace Client.Main.Scenes
 
             uint allowedRange = GetEffectiveSkillRange(skill.SkillId);
 
-            // Wizard Teleport (SkillId 6): blink in current joystick direction (or hero facing direction)
+            // Wizard Teleport (SkillId 6): blink in aimed direction (or joystick / hero facing direction)
             if (skill.SkillId == TeleportSkillId)
             {
                 if (!justPressed)
                     return false;
 
-                Vector2 dir = worldMoveDirection;
+                Vector2 dir = effectiveMoveDir;
                 if (dir.LengthSquared() < 0.001f)
                 {
                     float az = hero.Angle.Z;
@@ -851,6 +859,45 @@ namespace Client.Main.Scenes
             {
                 WalkerObject nearTarget = ResolvePrimaryCombatTarget(10f);
                 return UseAreaSkill(skill, nearTarget?.NetworkId ?? 0);
+            }
+
+            // Honor of Kings style right-thumb directional wheel aiming:
+            if (explicitAimWorldDirection is { } aimVec && aimVec.LengthSquared() > 0.01f)
+            {
+                Vector2 aimDir = Vector2.Normalize(aimVec);
+                WalkerObject coneTarget = ResolveDirectionalCombatTarget(aimDir, Math.Max(allowedRange + 3u, 9u), minCos: 0.42f);
+                if (IsAreaSkill(skill.SkillId))
+                {
+                    if (coneTarget != null && IsInSkillRange(coneTarget.Location, allowedRange))
+                        return UseAreaSkill(skill, coneTarget.NetworkId, coneTarget.Location);
+
+                    int castDist = (int)Math.Clamp(allowedRange > 0 ? allowedRange : 5u, 2u, 7u);
+                    for (int step = castDist; step >= 1; step--)
+                    {
+                        int tx = Math.Clamp((int)MathF.Round(hero.Location.X + aimDir.X * step), 0, Constants.TERRAIN_SIZE - 1);
+                        int ty = Math.Clamp((int)MathF.Round(hero.Location.Y + aimDir.Y * step), 0, Constants.TERRAIN_SIZE - 1);
+                        var aimTile = new Vector2(tx, ty);
+                        if (!walkableWorld.Terrain.RequestTerrainFlag(tx, ty).HasFlag(TWFlags.NoGround))
+                            return UseAreaSkill(skill, coneTarget?.NetworkId ?? 0, aimTile);
+                    }
+                }
+                else if (coneTarget != null)
+                {
+                    if (coneTarget is PlayerObject aimedPlayer)
+                    {
+                        if (IsInSkillRange(aimedPlayer.Location, allowedRange))
+                            return UseSkillOnPlayerTarget(skill, aimedPlayer);
+                        QueueSkillCast(skill, aimedPlayer, allowedRange, isAreaSkill: false, fromTouch: true);
+                        return true;
+                    }
+                    if (coneTarget is MonsterObject aimedMonster)
+                    {
+                        if (IsInSkillRange(aimedMonster.Location, allowedRange))
+                            return UseSkillOnTarget(skill, aimedMonster);
+                        QueueSkillCast(skill, aimedMonster, allowedRange, isAreaSkill: false, fromTouch: true);
+                        return true;
+                    }
+                }
             }
 
             WalkerObject target = ResolvePrimaryCombatTarget(13f);
@@ -913,7 +960,7 @@ namespace Client.Main.Scenes
             for (int i = 0; i < monsters.Count; i++)
             {
                 var m = monsters[i];
-                if (m == null || m.IsDead || m.IsSummoned || m.World != world)
+                if (m == null || !m.Interactive || m.IsDead || m.IsSummoned || m.World != world)
                     continue;
                 float d = Vector2.DistanceSquared(hloc, m.Location);
                 if (d < best)
@@ -923,6 +970,90 @@ namespace Client.Main.Scenes
                 }
             }
             return nearest;
+        }
+
+        private WalkerObject ResolveDirectionalCombatTarget(Vector2 aimWorldDir, float maxTiles, float minCos)
+        {
+            var world = _scene.World;
+            var hero = _scene.Hero;
+            if (world == null || hero == null || aimWorldDir.LengthSquared() < 0.001f)
+                return null;
+
+            Vector2 dir = Vector2.Normalize(aimWorldDir);
+            Vector2 hloc = hero.Location;
+            float maxDistSq = maxTiles * maxTiles;
+
+            var state = MuGame.Network?.GetCharacterState();
+            bool preferPlayer = _scene.IsPkModeEnabled ||
+                                _scene.LockedPvpTargetId != 0 ||
+                                state?.IsDuelActive == true;
+
+            if (preferPlayer && world.Players != null)
+            {
+                PlayerObject bestPlayer = null;
+                float bestPlayerScore = float.MaxValue;
+                var players = world.Players;
+                for (int i = 0; i < players.Count; i++)
+                {
+                    var p = players[i];
+                    if (p == null || p == hero || p.IsDead || p.World != world || !_scene.CanAttackPlayer(p))
+                        continue;
+                    if (MuGame.Network?.GetPartyManager()?.IsMember(p.NetworkId) == true)
+                        continue;
+
+                    Vector2 delta = p.Location - hloc;
+                    float dSq = delta.LengthSquared();
+                    if (dSq < 0.01f || dSq > maxDistSq)
+                        continue;
+
+                    float dist = MathF.Sqrt(dSq);
+                    float cos = Vector2.Dot(delta / dist, dir);
+                    if (cos < minCos)
+                        continue;
+
+                    float score = dist / MathF.Max(0.25f, cos * cos);
+                    if (score < bestPlayerScore)
+                    {
+                        bestPlayerScore = score;
+                        bestPlayer = p;
+                    }
+                }
+
+                if (bestPlayer != null)
+                    return bestPlayer;
+            }
+
+            if (world.Monsters == null)
+                return null;
+
+            MonsterObject bestMonster = null;
+            float bestScore = float.MaxValue;
+            var monsters = world.Monsters;
+            for (int i = 0; i < monsters.Count; i++)
+            {
+                var m = monsters[i];
+                if (m == null || !m.Interactive || m.IsDead || m.IsSummoned || m.World != world)
+                    continue;
+
+                Vector2 delta = m.Location - hloc;
+                float dSq = delta.LengthSquared();
+                if (dSq < 0.01f || dSq > maxDistSq)
+                    continue;
+
+                float dist = MathF.Sqrt(dSq);
+                float cos = Vector2.Dot(delta / dist, dir);
+                if (cos < minCos)
+                    continue;
+
+                float score = dist / MathF.Max(0.25f, cos * cos);
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestMonster = m;
+                }
+            }
+
+            return bestMonster;
         }
 
         internal bool CastSkillFromHotbar(Core.Client.SkillEntryState skill, MonsterObject target)

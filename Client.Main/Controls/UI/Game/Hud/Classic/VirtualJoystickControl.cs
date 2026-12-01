@@ -65,8 +65,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         private void ApplyPosition()
         {
             float scale = EffectiveScale;
-            float offsetX = MathHelper.Clamp(Constants.MOBILE_JOYSTICK_OFFSET_X, -20f, 180f);
-            float offsetY = MathHelper.Clamp(Constants.MOBILE_JOYSTICK_OFFSET_Y, -60f, 160f);
+            float offsetX = MathHelper.Clamp(Constants.MOBILE_JOYSTICK_OFFSET_X, -24f, 260f);
+            float offsetY = MathHelper.Clamp(Constants.MOBILE_JOYSTICK_OFFSET_Y, -80f, 240f);
             _appliedScale = scale;
             _appliedOffsetX = offsetX;
             _appliedOffsetY = offsetY;
@@ -79,6 +79,12 @@ namespace Client.Main.Controls.UI.Game.Hud
             ViewSize = new Point(size, size);
             X = Math.Clamp(marginX, 6, Math.Max(6, UiScaler.VirtualSize.X - size - 6));
             Y = Math.Clamp(UiScaler.VirtualSize.Y - size - marginBottom, 6, Math.Max(6, UiScaler.VirtualSize.Y - size - 6));
+        }
+
+        internal Rectangle GetBoundsForLayoutEditor()
+        {
+            SyncLayoutFromSettingsIfNeeded();
+            return DisplayRectangle;
         }
 
         private void SyncLayoutFromSettingsIfNeeded()
@@ -163,7 +169,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                 Inventory.InventoryControl.Instance?.Visible == true ||
                 NpcShopControl.IsOpen ||
                 ChaosMixControl.Instance?.Visible == true ||
-                Trade.TradeControl.Instance?.Visible == true)
+                Trade.TradeControl.Instance?.Visible == true ||
+                (Scene as GameScene)?.IsMobileHudLayoutEditorOpen == true)
             {
                 return true;
             }
@@ -441,6 +448,12 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private bool IsSettingsWindowVisible()
         {
+            if (Scene is GameScene gs &&
+                (gs.IsMobileHudLayoutEditorOpen || gs.PauseMenu?.IsSettingsOpen == true))
+            {
+                return true;
+            }
+
             if (Scene == null)
                 return false;
 
@@ -459,6 +472,7 @@ namespace Client.Main.Controls.UI.Game.Hud
         public override void Draw(GameTime gameTime)
         {
             if (!Visible) return;
+            SyncLayoutFromSettingsIfNeeded();
             bool previewingInSettings = false;
             if (ShouldSuppressForOpenUi())
             {
@@ -474,7 +488,8 @@ namespace Client.Main.Controls.UI.Game.Hud
             _center = _active && _isFloatingOrigin ? _floatingCenter : Center;
             Vector2 knobPos = _center + (_active ? _knob : Vector2.Zero);
 
-            float alpha = _active ? 1.0f : (previewingInSettings ? 0.85f : 0.52f);
+            float userOpacity = MathHelper.Clamp(Constants.MOBILE_CONTROLS_OPACITY, 0.40f, 1.00f);
+            float alpha = (_active ? 1.0f : (previewingInSettings ? 0.90f : 0.62f)) * userOpacity;
 
             // Arte real do Dragon Havoc, se carregada; senão desenho procedural.
             if (_texBase != null && !_texBase.IsDisposed && _texKnob != null && !_texKnob.IsDisposed)

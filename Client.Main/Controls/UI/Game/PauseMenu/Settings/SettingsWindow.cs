@@ -283,6 +283,10 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                         SettingsPersistence.Save();
                     }
                     break;
+                case SettingButton button:
+                    PlayClickSound();
+                    button.OnClick?.Invoke();
+                    break;
             }
         }
 
@@ -421,6 +425,12 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                         hoverLeft: Clicks.Hover == HitRow + index * 4 + PartLeft,
                         hoverRight: Clicks.Hover == HitRow + index * 4 + PartRight,
                         controlAlpha);
+                    break;
+                case SettingButton button:
+                    int btnHit = HitRow + index * 4 + PartRow;
+                    var btnRect = new Rectangle(control.X + 24, control.Y + 3, control.Width - 24, control.Height - 6);
+                    OrnateWidgets.Button(sb, btnRect, button.ButtonText ?? "打开",
+                        new WidgetState(hovered, Clicks.IsPressed(btnHit)), controlAlpha, overhang: 0.2f);
                     break;
             }
         }

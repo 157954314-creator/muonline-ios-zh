@@ -63,6 +63,17 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
         public Action<int> SetIndex { get; init; }
     }
 
+    internal sealed class SettingButton : SettingOption
+    {
+        public SettingButton()
+        {
+            Persist = false;
+        }
+
+        public string ButtonText { get; init; }
+        public Action OnClick { get; init; }
+    }
+
     internal sealed class SettingsCategory
     {
         public string Name { get; init; }

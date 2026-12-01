@@ -37,18 +37,30 @@ namespace Client.Main.Controls.UI.Game.PauseMenu
             BackgroundColor = Color.Transparent;
 
             bool zh = Localization.Loc.IsChinese;
-            _menu = new OrnateMenuWindow(zh ? "游戏菜单" : "GAME MENU", new[]
+            bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            var entries = new System.Collections.Generic.List<OrnateMenuEntry>
             {
                 new OrnateMenuEntry(zh ? "继续游戏" : "Resume Game", "resume", ResumeGame),
                 new OrnateMenuEntry(zh ? "系统设置" : "Settings", "settings", OpenSettings),
-                new OrnateMenuEntry(zh ? "返回选人" : "Character Select", "character", () => _ = ReturnToCharacterSelectAsync()),
-                new OrnateMenuEntry(zh ? "切换线路" : "Server Select", "server", () =>
+            };
+            if (isMobile)
+            {
+                entries.Add(new OrnateMenuEntry(zh ? "自定义按键" : "Customize HUD", "settings", () =>
                 {
-                    ServerSelectClicked?.Invoke(this, EventArgs.Empty);
-                    _ = HandleReturnToServerSelectAsync();
-                }),
-                new OrnateMenuEntry(zh ? "退出游戏" : "Exit Game", "exit", () => _ = ExitAsync(), Danger: true),
-            })
+                    ResumeGame();
+                    if (Scene is Scenes.GameScene gs)
+                        gs.OpenMobileHudLayoutEditor();
+                }));
+            }
+            entries.Add(new OrnateMenuEntry(zh ? "返回选人" : "Character Select", "character", () => _ = ReturnToCharacterSelectAsync()));
+            entries.Add(new OrnateMenuEntry(zh ? "切换线路" : "Server Select", "server", () =>
+            {
+                ServerSelectClicked?.Invoke(this, EventArgs.Empty);
+                _ = HandleReturnToServerSelectAsync();
+            }));
+            entries.Add(new OrnateMenuEntry(zh ? "退出游戏" : "Exit Game", "exit", () => _ = ExitAsync(), Danger: true));
+
+            _menu = new OrnateMenuWindow(zh ? "游戏菜单" : "GAME MENU", entries)
             {
                 InfoLine = CharacterInfoLine,
                 Footer = zh ? "ESC  -  继续游戏" : "ESC  -  Resume Game"

@@ -52,6 +52,7 @@ namespace Client.Main.Scenes
         private TouchMenuControl _classicTouchMenu;
         private NearbyNpcPromptControl _nearbyNpcPrompt;
         private VirtualJoystickControl _classicJoystick;
+        private MobileHudLayoutEditorControl _mobileHudLayoutEditor;
         private SkillImprintControl _classicSkillImprint;
         private PotionImprintControl _classicPotionImprint;
         private Controls.UI.Game.Skills.MasterSkillTreeControl _masteryTree;
@@ -144,6 +145,23 @@ namespace Client.Main.Scenes
         public ushort LockedPvpTargetId { get; private set; }
         public bool IsJoystickActive => _classicJoystick?.IsActive == true;
         public Vector2 JoystickWorldDirection => _classicJoystick?.CurrentWorldDirection ?? Vector2.Zero;
+        internal bool IsMobileHudLayoutEditorOpen => _mobileHudLayoutEditor?.Visible == true;
+
+        internal void OpenMobileHudLayoutEditor()
+        {
+            if (_pauseMenu?.Visible == true)
+                _pauseMenu.ResumeGame();
+            if (_classicTouchActions != null)
+            {
+                _classicTouchActions.Visible = true;
+                _classicTouchActions.MasterAlpha = 1f;
+            }
+            if (_classicJoystick != null)
+                _classicJoystick.Visible = true;
+            _mobileHudLayoutEditor?.Open();
+            Cursor?.BringToFront();
+        }
+
         public void PickupNearestItem() => _hotkeys?.TriggerPickupNearestItem();
 
         public bool CanAttackPlayer(PlayerObject targetPlayer)
@@ -155,7 +173,7 @@ namespace Client.Main.Scenes
             if (_duelController?.IsDuelAttackTarget(targetPlayer) == true)
                 return true;
             var kb = MuGame.Instance.Keyboard;
-            return IsPkModeEnabled || kb.IsKeyDown(Keys.LeftControl) || kb.IsKeyDown(Keys.RightControl);
+            return IsPkModeEnabled || LockedPvpTargetId == targetPlayer.NetworkId || kb.IsKeyDown(Keys.LeftControl) || kb.IsKeyDown(Keys.RightControl);
         }
 
         public void TogglePkMode()
@@ -553,6 +571,7 @@ namespace Client.Main.Scenes
             _classicBottomBar = new BottomBarControl(characterState, _modernHud);
             _classicTouchActions = new TouchActionButtonsControl();
             _classicJoystick = new VirtualJoystickControl();
+            _mobileHudLayoutEditor = new MobileHudLayoutEditorControl(_classicJoystick, _classicTouchActions);
             _classicSkillImprint = new SkillImprintControl(characterState, _modernHud);
             _classicPotionImprint = new PotionImprintControl(characterState, _modernHud);
             _classicTouchMenu = new TouchMenuControl
@@ -565,6 +584,7 @@ namespace Client.Main.Scenes
             Controls.Add(_classicBottomBar);
             Controls.Add(_classicTouchActions);
             Controls.Add(_classicJoystick);
+            Controls.Add(_mobileHudLayoutEditor);
             Controls.Add(_nearbyNpcPrompt);
             Controls.Add(_classicSkillImprint);
             Controls.Add(_classicPotionImprint);
