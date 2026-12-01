@@ -491,8 +491,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             _pickedItemRenderer.Visible = false;
 
-            // Reset repair mode when reopening inventory
+            // Reset repair mode and stale mobile bar release latch when reopening inventory
             _isRepairMode = false;
+            _swallowReleaseAfterMobileBar = false;
 
             InvalidateStaticSurface();
         }
@@ -539,6 +540,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 ReleasePickedItem();
             }
 
+            _swallowReleaseAfterMobileBar = false;
             Visible = false;
             if (Scene?.FocusControl == this)
             {
@@ -1577,6 +1579,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
             }
 
+            Point? prevPreviewGrid = _mobilePreviewItem != null && _mobilePreviewEquipSlot < 0 ? _mobilePreviewItem.GridPosition : null;
+            int prevPreviewEquipSlot = _mobilePreviewEquipSlot;
+            int prevPreviewGroup = _mobilePreviewItem?.Definition?.Group ?? -1;
+            int prevPreviewId = _mobilePreviewItem?.Definition?.Id ?? -1;
+
             _items.Clear();
             _itemGrid = new InventoryItem[Columns, Rows];
             _equippedItems.Clear();
@@ -1650,6 +1657,36 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (preloadTasks.Count > 0)
             {
                 _ = Task.WhenAll(preloadTasks);
+            }
+
+            if (_mobilePreviewItem != null)
+            {
+                if (prevPreviewEquipSlot >= 0)
+                {
+                    if (_equippedItems.TryGetValue((byte)prevPreviewEquipSlot, out var newEq) &&
+                        newEq?.Definition?.Group == prevPreviewGroup &&
+                        newEq?.Definition?.Id == prevPreviewId)
+                    {
+                        _mobilePreviewItem = newEq;
+                    }
+                    else
+                    {
+                        ClearMobilePreview();
+                    }
+                }
+                else if (prevPreviewGrid is { } pg &&
+                         pg.X >= 0 && pg.X < Columns && pg.Y >= 0 && pg.Y < Rows &&
+                         _itemGrid[pg.X, pg.Y] is { } newBagItem &&
+                         newBagItem.GridPosition == pg &&
+                         newBagItem.Definition?.Group == prevPreviewGroup &&
+                         newBagItem.Definition?.Id == prevPreviewId)
+                {
+                    _mobilePreviewItem = newBagItem;
+                }
+                else
+                {
+                    ClearMobilePreview();
+                }
             }
 
             InvalidateStaticSurface();
@@ -2189,6 +2226,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             SoundController.Instance.PlayBuffer("Sound/pDrink.wav");
                         }
 
+                        bool isSkillBook = _hoveredItem.Definition.IsSkillLearningConsumable();
+                        int learnSkillId = isSkillBook ? _hoveredItem.Definition.GetLearnableSkillId(_hoveredItem.Details.Level) : 0;
+                        string skillDisplayName = isSkillBook
+                            ? Localization.Loc.SkillName(learnSkillId, _hoveredItem.Definition.Name)
+                            : (_hoveredItem.Definition.Name ?? "物品");
+                        string unmetRequirementNotice = isSkillBook ? BuildUnmetSkillRequirementNotice(_hoveredItem, skillDisplayName) : null;
+
                         byte itemSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
 
                         if (_networkManager != null)
@@ -2197,10 +2241,25 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             _ = Task.Run(async () =>
                             {
                                 await svc.SendConsumeItemRequestAsync(itemSlot);
-                                await Task.Delay(300);
+                                await Task.Delay(380);
 
                                 var state = _networkManager.GetCharacterState();
-                                MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+                                MuGame.ScheduleOnMainThread(() =>
+                                {
+                                    state.RaiseInventoryChanged();
+                                    if (!isSkillBook)
+                                        return;
+
+                                    bool learnedNow = (learnSkillId > 0 && state.HasSkill((ushort)learnSkillId)) || !state.HasInventoryItem(itemSlot);
+                                    if (learnedNow)
+                                    {
+                                        ShowInventoryNotice($"已成功学习技能：{skillDisplayName}");
+                                    }
+                                    else
+                                    {
+                                        ShowInventoryNotice(unmetRequirementNotice ?? $"无法学习【{skillDisplayName}】：职业、等级或属性不满足要求。");
+                                    }
+                                });
                             });
                         }
                     }
@@ -2931,6 +2990,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     return true;
                 }
 
+                bool isSkillBook = item.Definition.IsSkillLearningConsumable();
+                int learnSkillId = isSkillBook ? item.Definition.GetLearnableSkillId(item.Details.Level) : 0;
+                string skillDisplayName = isSkillBook
+                    ? Localization.Loc.SkillName(learnSkillId, item.Definition.Name)
+                    : (item.Definition.Name ?? "物品");
+                string unmetRequirementNotice = isSkillBook ? BuildUnmetSkillRequirementNotice(item, skillDisplayName) : null;
+
                 string itemName = item.Definition?.Name?.ToLowerInvariant() ?? string.Empty;
                 SoundController.Instance.PlayBuffer(itemName.Contains("apple") ? "Sound/pEatApple.wav" : "Sound/pDrink.wav");
                 byte itemSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
@@ -2941,15 +3007,58 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     _ = Task.Run(async () =>
                     {
                         await svc.SendConsumeItemRequestAsync(itemSlot);
-                        await Task.Delay(300);
+                        await Task.Delay(380);
                         var state = _networkManager.GetCharacterState();
-                        MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+                        MuGame.ScheduleOnMainThread(() =>
+                        {
+                            state.RaiseInventoryChanged();
+                            if (!isSkillBook)
+                                return;
+
+                            bool learnedNow = (learnSkillId > 0 && state.HasSkill((ushort)learnSkillId)) || !state.HasInventoryItem(itemSlot);
+                            if (learnedNow)
+                            {
+                                ShowInventoryNotice($"已成功学习技能：{skillDisplayName}");
+                            }
+                            else
+                            {
+                                ShowInventoryNotice(unmetRequirementNotice ?? $"无法学习【{skillDisplayName}】：职业、等级或属性不满足要求。");
+                            }
+                        });
                     });
                 }
                 return true;
             }
 
             return false;
+        }
+
+        private string BuildUnmetSkillRequirementNotice(InventoryItem item, string skillDisplayName)
+        {
+            try
+            {
+                var lines = ItemUiHelper.BuildTooltipLines(item, new Core.Utilities.ItemTooltip.ItemTooltipContext
+                {
+                    Type = Core.Utilities.ItemTooltip.ItemTooltipType.Inventory,
+                    NpcShopOpen = false,
+                    IsEquipped = false,
+                });
+                var redParts = new List<string>();
+                foreach (var (text, color) in lines)
+                {
+                    if (string.IsNullOrWhiteSpace(text))
+                        continue;
+                    if (color.R >= 210 && color.G <= 115 && color.B <= 115)
+                        redParts.Add(text.Trim());
+                }
+                if (redParts.Count > 0)
+                    return $"无法学习【{skillDisplayName}】：{string.Join("，", redParts)}";
+            }
+            catch
+            {
+                // Ignore tooltip formatting edge cases and use generic message.
+            }
+            return $"无法学习【{skillDisplayName}】：职业、等级或属性不满足要求。";
         }
 
         private void StartMobileSell(InventoryItem item)
@@ -3038,23 +3147,23 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             // Dock the mobile action bar INSIDE the bottom footer strip of InventoryControl.DisplayRectangle
             // so it never overlaps ModernBottomHud (Character/Settings buttons) and never passes clicks through.
-            const int barH = 38;
-            const int pad = 6;
+            const int barH = 44;
+            const int pad = 5;
             const int gap = 6;
-            const int insetX = 8;
+            const int insetX = 6;
             int barW = Math.Max(200, DisplayRectangle.Width - insetX * 2);
             int barX = Math.Clamp(DisplayRectangle.X + insetX, 8, Math.Max(8, UiScaler.VirtualSize.X - barW - 8));
-            int barY = Math.Clamp(DisplayRectangle.Bottom - barH - 6, 8, Math.Max(8, UiScaler.VirtualSize.Y - barH - 8));
+            int barY = Math.Clamp(DisplayRectangle.Bottom - barH - 4, 8, Math.Max(8, UiScaler.VirtualSize.Y - barH - 8));
 
             _mobileActionBarRect = new Rectangle(barX, barY, barW, barH);
 
             int btnCount = (showUse ? 1 : 0) + (showSell ? 1 : 0) + 1; // + Close
             int innerW = barW - pad * 2 - gap * (btnCount - 1);
-            int closeW = 54;
+            int closeW = 58;
             int mainCount = btnCount - 1;
             int mainW = Math.Max(68, (innerW - closeW) / Math.Max(1, mainCount));
-            int btnY = barY + 5;
-            int btnH = barH - 10;
+            int btnY = barY + 4;
+            int btnH = barH - 8;
             int curX = barX + pad;
 
             if (showUse)
@@ -3076,9 +3185,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (_mobileActionBarRect.IsEmpty || !_mobileActionBarRect.Contains(screenPos))
                 return false;
 
+            // Use full-height zero-dead-zone hit rectangles across _mobileActionBarRect so tapping near
+            // the top/bottom/side edges of "学习技能" / "穿戴" / "关闭" never falls into a silent border gap.
+            Rectangle closeHit = new(_mobileCloseBtnRect.X - 3, _mobileActionBarRect.Y, _mobileActionBarRect.Right - (_mobileCloseBtnRect.X - 3), _mobileActionBarRect.Height);
+
             if (_mobileJewelTapMode && _pickedItemRenderer.Item != null)
             {
-                if (_mobileCloseBtnRect.Contains(screenPos))
+                if (closeHit.Contains(screenPos))
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     RestorePickedItemToOriginalLocation();
@@ -3086,9 +3199,16 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return true;
             }
 
+            Rectangle useHit = showUse
+                ? new Rectangle(_mobileActionBarRect.X, _mobileActionBarRect.Y, (_mobileUseBtnRect.Right + 3) - _mobileActionBarRect.X, _mobileActionBarRect.Height)
+                : Rectangle.Empty;
+            Rectangle sellHit = showSell
+                ? new Rectangle(_mobileSellBtnRect.X - 3, _mobileActionBarRect.Y, _mobileSellBtnRect.Width + 6, _mobileActionBarRect.Height)
+                : Rectangle.Empty;
+
             var target = _mobilePreviewItem;
             int previewEquipSlot = _mobilePreviewEquipSlot;
-            if (showUse && _mobileUseBtnRect.Contains(screenPos))
+            if (showUse && useHit.Contains(screenPos))
             {
                 if (previewEquipSlot >= 0)
                 {
@@ -3109,12 +3229,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 }
                 return true;
             }
-            if (showSell && _mobileSellBtnRect.Contains(screenPos))
+            if (showSell && sellHit.Contains(screenPos))
             {
                 StartMobileSell(target);
                 return true;
             }
-            if (_mobileCloseBtnRect.Contains(screenPos))
+            if (closeHit.Contains(screenPos))
             {
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                 ClearMobilePreview();

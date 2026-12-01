@@ -1753,8 +1753,16 @@ namespace Client.Main
                 MouseInBackBuffer = touchBackBufferPos;
                 _lastValidMouseInBackBuffer = touchBackBufferPos;
 
-                // Touch as left mouse button
-                var leftButtonState = (touch.State == TouchLocationState.Pressed || touch.State == TouchLocationState.Moved)
+                // Touch as left mouse button.
+                // If a very fast tap pressed AND released inside the same frame without ever
+                // emitting a Pressed frame in PrevTouchState, synthesize one Pressed frame now
+                // so single-tap UI buttons (e.g. Inventory "学习技能") respond on the first tap.
+                bool activeTouch = touch.State == TouchLocationState.Pressed || touch.State == TouchLocationState.Moved;
+                bool subFrameQuickTap = !activeTouch
+                    && touch.State == TouchLocationState.Released
+                    && PrevUiMouseState.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released
+                    && !WasTouchActiveInCollection(PrevTouchState, touch.Id);
+                var leftButtonState = (activeTouch || subFrameQuickTap)
                     ? Microsoft.Xna.Framework.Input.ButtonState.Pressed
                     : Microsoft.Xna.Framework.Input.ButtonState.Released;
 
@@ -1863,12 +1871,39 @@ namespace Client.Main
             }
         }
 
+        private static bool WasTouchActiveInCollection(TouchCollection touches, int touchId)
+        {
+            for (int i = 0; i < touches.Count; i++)
+            {
+                var t = touches[i];
+                if (t.Id == touchId && (t.State == TouchLocationState.Pressed || t.State == TouchLocationState.Moved))
+                    return true;
+            }
+            return false;
+        }
+
         private static TouchLocation SelectPrimaryTouch(TouchCollection touches)
         {
             if (touches.Count <= 1)
                 return touches[0];
 
             int joystickTouchId = Controls.UI.Game.Hud.VirtualJoystickControl.ActiveTouchId;
+
+            // 1. Prefer a newly Pressed non-joystick touch so a fresh tap never loses to an older Released finger.
+            for (int i = 0; i < touches.Count; i++)
+            {
+                if (touches[i].Id != joystickTouchId && touches[i].State == TouchLocationState.Pressed)
+                    return touches[i];
+            }
+
+            // 2. Next prefer an actively Moved non-joystick touch.
+            for (int i = 0; i < touches.Count; i++)
+            {
+                if (touches[i].Id != joystickTouchId && touches[i].State == TouchLocationState.Moved)
+                    return touches[i];
+            }
+
+            // 3. Fallback to any non-joystick touch, then touches[0].
             if (joystickTouchId >= 0)
             {
                 for (int i = 0; i < touches.Count; i++)
