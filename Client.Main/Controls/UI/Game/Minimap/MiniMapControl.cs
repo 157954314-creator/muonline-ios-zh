@@ -120,8 +120,8 @@ namespace Client.Main.Controls.UI.Game
         {
             _gameScene = scene ?? throw new ArgumentNullException(nameof(scene));
 
-            Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
-            Offset = new Point(0, -55);
+            Align = ControlAlign.Top | ControlAlign.Right;
+            Offset = new Point(-(UiScaler.SafeInsetRight + 14), 104);
             AutoViewSize = false;
             ControlSize = new Point(WindowWidth, WindowHeight);
             ViewSize = ControlSize;
@@ -129,11 +129,18 @@ namespace Client.Main.Controls.UI.Game
             Visible = false;
         }
 
+        protected override void OnScreenSizeChanged()
+        {
+            base.OnScreenSizeChanged();
+            Offset = new Point(-(UiScaler.SafeInsetRight + 14), 104);
+        }
+
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
         {
             base.OnThemeChanged(e);
             ControlSize = new Point(WindowWidth, WindowHeight);
             ViewSize = ControlSize;
+            Offset = new Point(-(UiScaler.SafeInsetRight + 14), 104);
         }
 
         public override async Task Load()
