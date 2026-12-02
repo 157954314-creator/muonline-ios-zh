@@ -693,7 +693,6 @@ namespace Client.Main.Scenes
             _fpsLabel.BringToFront();
             _pingLabel.BringToFront();
             _chatInput.BringToFront();
-            _pauseMenu.BringToFront();
             _modernHud.BringToFront();
             _classicBottomBar.BringToFront();
             _classicTouchActions.BringToFront();
@@ -711,6 +710,7 @@ namespace Client.Main.Scenes
             _xShopWindow.BringToFront();
             duelHud.BringToFront();
             DevilSquareCountdownControl.Instance.BringToFront();
+            _pauseMenu.BringToFront();
             DebugPanel.BringToFront();
             Cursor.BringToFront();
 

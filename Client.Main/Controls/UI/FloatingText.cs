@@ -66,6 +66,15 @@ namespace Client.Main.Controls.UI
 
         // ────────────────────────── Public API ───────────────────────────
         /// <summary>
+        /// Updates the horizontal center for layout in NotificationManager.
+        /// </summary>
+        internal void SetCenterX(float newCenterX)
+        {
+            _center.X = newCenterX;
+            UpdatePosition();
+        }
+
+        /// <summary>
         /// Updates the vertical center for layout in NotificationManager.
         /// </summary>
         internal void SetCenterY(float newCenterY)

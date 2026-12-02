@@ -1054,7 +1054,11 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             switch (index)
             {
-                case 0: gs.PauseMenu.Visible = !gs.PauseMenu.Visible; break;
+                case 0:
+                    gs.PauseMenu.Visible = !gs.PauseMenu.Visible;
+                    if (gs.PauseMenu.Visible)
+                        gs.PauseMenu.BringToFront();
+                    break;
                 case 1:
                     if (gs.CharacterInfoWindow != null)
                     {

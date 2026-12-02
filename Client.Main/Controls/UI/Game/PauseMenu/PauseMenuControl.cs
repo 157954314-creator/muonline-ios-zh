@@ -126,13 +126,24 @@ namespace Client.Main.Controls.UI.Game.PauseMenu
                 : null;
         }
 
+        protected override void OnScreenSizeChanged()
+        {
+            base.OnScreenSizeChanged();
+            ViewSize = new Point(UiScaler.VirtualSize.X, UiScaler.VirtualSize.Y);
+            ControlSize = ViewSize;
+        }
+
         public override void Update(GameTime gameTime)
         {
             if (Visible && !_wasVisible)
             {
-                // Freshly opened: always start on the game menu and fade in.
+                // Freshly opened: always start on the game menu, fade in, and sit on the topmost UI layer
+                // above HUD bars, inventory/character panels, and system notifications.
                 _openSeconds = 0f;
                 CloseSettings();
+                ViewSize = new Point(UiScaler.VirtualSize.X, UiScaler.VirtualSize.Y);
+                ControlSize = ViewSize;
+                BringToFront();
             }
             _wasVisible = Visible;
 
