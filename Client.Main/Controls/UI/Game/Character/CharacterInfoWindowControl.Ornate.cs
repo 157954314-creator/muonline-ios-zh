@@ -69,6 +69,7 @@ namespace Client.Main.Controls.UI.Game.Character
         private int _ornateHoveredStep = -1;
         private int _ornateHoveredPlus = -1;
         private int _ornatePressedPlus = -1;
+        private bool _ornatePlusTriggeredOnPress;
         private int _s6HoveredBottomBtn = -1;
         private int _s6PressedBottomBtn = -1;
         private float _ornateHoldElapsed;
@@ -140,8 +141,8 @@ namespace Client.Main.Controls.UI.Game.Character
 
             _ornateCards.Clear();
             int statCount = s.IsDarkLordFamily ? 5 : 4;
-            int detailLineH = s.IsDarkLordFamily ? 18 : (_ornateHasLevelUpPoints ? 19 : 21);
-            int blockGap = s.IsDarkLordFamily ? 6 : (_ornateHasLevelUpPoints ? 8 : 11);
+            int detailLineH = s.IsDarkLordFamily ? 17 : (_ornateHasLevelUpPoints ? 19 : 21);
+            int blockGap = s.IsDarkLordFamily ? 5 : (_ornateHasLevelUpPoints ? 8 : 11);
 
             for (int i = 0; i < statCount; i++)
             {
@@ -190,8 +191,8 @@ namespace Client.Main.Controls.UI.Game.Character
                 }
 
                 card.HeaderLocal = new Rectangle(16, y, OrnateWidth - 32, StatHeaderHeight);
-                int plusW = _statAddStep > 1 ? 46 : 26;
-                int plusH = _statAddStep > 1 ? 24 : 24;
+                int plusW = _statAddStep > 1 ? 48 : 28;
+                int plusH = 24;
                 card.PlusLocal = new Rectangle(
                     card.HeaderLocal.Right - plusW - 3,
                     card.HeaderLocal.Y + (StatHeaderHeight - plusH) / 2,
@@ -245,6 +246,12 @@ namespace Client.Main.Controls.UI.Game.Character
             bool released = !down && previous.LeftButton == ButtonState.Pressed;
 
             Point hit = OrnateToLayout(PointerForHitTest(mouse.Position));
+            Rectangle panelBounds = OrnateAt(new Rectangle(0, 0, OrnateWidth, OrnateHeight));
+            if (pressed && panelBounds.Contains(hit))
+            {
+                BringToFront();
+            }
+
             _closeHovered = InflateHitRect(OrnateCloseRect, 5).Contains(hit);
             if (released && _closeHovered)
             {
@@ -335,7 +342,7 @@ namespace Client.Main.Controls.UI.Game.Character
             _ornateHoveredPlus = -1;
             foreach (var card in _ornateCards)
             {
-                if (card.CanAdd && InflateHitRect(OrnateAt(card.PlusLocal), 5).Contains(hit))
+                if (card.CanAdd && InflateHitRect(OrnateAt(card.PlusLocal), 6).Contains(hit))
                 {
                     _ornateHoveredPlus = card.Index;
                     break;
@@ -345,9 +352,19 @@ namespace Client.Main.Controls.UI.Game.Character
             if (pressed && _ornateHoveredPlus >= 0)
             {
                 _ornatePressedPlus = _ornateHoveredPlus;
+                _ornatePlusTriggeredOnPress = true;
                 _ornateHoldElapsed = 0f;
                 _ornateHoldRepeatTimer = 0f;
                 OnStatButtonClicked(_ornatePressedPlus, _statAddStep);
+                return;
+            }
+
+            if (released && !_ornatePlusTriggeredOnPress && _ornateHoveredPlus >= 0)
+            {
+                OnStatButtonClicked(_ornateHoveredPlus, _statAddStep);
+                _ornatePressedPlus = -1;
+                _ornateHoldElapsed = 0f;
+                _ornateHoldRepeatTimer = 0f;
                 return;
             }
 
@@ -377,6 +394,7 @@ namespace Client.Main.Controls.UI.Game.Character
             if (!down)
             {
                 _ornatePressedPlus = -1;
+                _ornatePlusTriggeredOnPress = false;
                 _ornateHoldElapsed = 0f;
                 _ornateHoldRepeatTimer = 0f;
             }
@@ -451,15 +469,12 @@ namespace Client.Main.Controls.UI.Game.Character
                 for (int i = 0; i < StatAddSteps.Length; i++)
                 {
                     if (_ornateStepLocals[i].IsEmpty) continue;
-                    S6ClassicFrame.DrawThreeFramePillButton(
+                    DrawOrnateStepPill(
                         sb,
                         OrnateAt(_ornateStepLocals[i]),
                         $"+{StatAddSteps[i]}",
                         hovered: _ornateHoveredStep == i,
-                        pressed: false,
                         selected: _statAddStep == StatAddSteps[i],
-                        disabled: false,
-                        fontSize: 12.5f,
                         alpha: alpha);
                 }
             }
@@ -512,15 +527,7 @@ namespace Client.Main.Controls.UI.Game.Character
                 Rectangle plusRect = OrnateAt(card.PlusLocal);
                 bool hov = _ornateHoveredPlus == card.Index;
                 bool prs = _ornatePressedPlus == card.Index;
-                if (_statAddStep == 1)
-                {
-                    S6ClassicFrame.DrawSmallIconButton(sb, S6ClassicFrame.BtnPlus, plusRect, hov, prs, alpha: alpha);
-                }
-                else
-                {
-                    S6ClassicFrame.DrawThreeFramePillButton(sb, plusRect, $"+{_statAddStep}", hov, prs,
-                        selected: false, disabled: false, fontSize: 12f, alpha: alpha);
-                }
+                DrawOrnateStatAddButton(sb, plusRect, _statAddStep, hov, prs, alpha);
             }
 
             int y = hdr.Bottom + 4;
@@ -531,6 +538,92 @@ namespace Client.Main.Controls.UI.Game.Character
                 OrnateDraw.TextLeft(sb, text, row, 12.5f, color, alpha);
                 y += card.DetailLineHeight;
             }
+        }
+
+        private static void DrawOrnateStepPill(SpriteBatch sb, Rectangle rect, string label, bool hovered, bool selected, float alpha)
+        {
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (selected && pixel != null)
+            {
+                Color top = new(184, 128, 38);
+                Color bottom = new(112, 72, 18);
+                UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2), top * alpha, bottom * alpha, 6);
+                sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 1, Math.Max(0, rect.Width - 4), 1), new Color(255, 232, 160) * (0.65f * alpha));
+                UiDrawHelper.DrawBorder(sb, rect, new Color(255, 214, 96) * alpha, 1);
+                OrnateDraw.TextCentered(sb, label, rect, 12.8f, Color.White, alpha, bold: true);
+                return;
+            }
+
+            S6ClassicFrame.DrawThreeFramePillButton(
+                sb,
+                rect,
+                label,
+                hovered: hovered,
+                pressed: false,
+                selected: false,
+                disabled: false,
+                fontSize: 12.5f,
+                alpha: alpha);
+            if (hovered && pixel != null)
+            {
+                UiDrawHelper.DrawBorder(sb, rect, new Color(235, 198, 112) * (0.78f * alpha), 1);
+            }
+        }
+
+        /// <summary>
+        /// Draws the per-stat add-point button in high-contrast S6 bronze/gold for both +1 (authentic BtnPlus icon)
+        /// and +10/+50/+100 batch pills so batch buttons never blend into the dark recessed stat bar.
+        /// </summary>
+        private static void DrawOrnateStatAddButton(SpriteBatch sb, Rectangle rect, int step, bool hovered, bool pressed, float alpha)
+        {
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (step == 1)
+            {
+                S6ClassicFrame.DrawSmallIconButton(sb, S6ClassicFrame.BtnPlus, rect, hovered, pressed, alpha: alpha);
+                if (pixel != null)
+                {
+                    Color rim = pressed
+                        ? new Color(255, 214, 96) * (0.95f * alpha)
+                        : hovered
+                            ? new Color(255, 230, 140) * (0.9f * alpha)
+                            : new Color(224, 174, 78) * (0.48f * alpha);
+                    UiDrawHelper.DrawBorder(sb, rect, rim, 1);
+                }
+                return;
+            }
+
+            Rectangle drawRect = pressed ? new Rectangle(rect.X, rect.Y + 1, rect.Width, rect.Height) : rect;
+            if (pixel != null)
+            {
+                Color top = pressed
+                    ? new Color(138, 92, 26)
+                    : hovered ? new Color(216, 158, 56) : new Color(182, 126, 40);
+                Color bottom = pressed
+                    ? new Color(86, 54, 14)
+                    : hovered ? new Color(138, 92, 26) : new Color(108, 68, 20);
+                UiDrawHelper.DrawVerticalGradient(
+                    sb,
+                    new Rectangle(drawRect.X + 1, drawRect.Y + 1, Math.Max(1, drawRect.Width - 2), Math.Max(1, drawRect.Height - 2)),
+                    top * alpha,
+                    bottom * alpha,
+                    6);
+
+                if (!pressed)
+                {
+                    sb.Draw(pixel, new Rectangle(drawRect.X + 2, drawRect.Y + 1, Math.Max(0, drawRect.Width - 4), 1),
+                        new Color(255, 234, 168) * (0.58f * alpha));
+                }
+
+                Color border = pressed
+                    ? new Color(245, 198, 92) * alpha
+                    : hovered
+                        ? new Color(255, 232, 142) * alpha
+                        : new Color(238, 190, 88) * (0.95f * alpha);
+                UiDrawHelper.DrawBorder(sb, drawRect, border, 1);
+            }
+
+            Color textCol = hovered ? Color.White : new Color(255, 248, 224);
+            OrnateDraw.TextCentered(sb, $"+{step}", drawRect, 12.2f, textCol, alpha, bold: true);
         }
 
         /// <summary>

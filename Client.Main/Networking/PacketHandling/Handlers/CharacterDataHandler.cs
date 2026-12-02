@@ -973,9 +973,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     && packet.Length >= CharacterStatIncreaseResponseExtended.Length)
                 {
                     var resp = new CharacterStatIncreaseResponseExtended(packet);
-                    success = true;
                     attr = resp.Attribute;
                     addedAmount = resp.AddedAmount;
+                    success = addedAmount > 0;
                     maxHp = resp.UpdatedMaximumHealth;
                     maxSd = resp.UpdatedMaximumShield;
                     maxMana = resp.UpdatedMaximumMana;

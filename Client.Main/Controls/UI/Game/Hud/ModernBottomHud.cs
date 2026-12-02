@@ -1055,7 +1055,23 @@ namespace Client.Main.Controls.UI.Game.Hud
             switch (index)
             {
                 case 0: gs.PauseMenu.Visible = !gs.PauseMenu.Visible; break;
-                case 1: ToggleWindow<Character.CharacterInfoWindowControl>(gs); break;
+                case 1:
+                    if (gs.CharacterInfoWindow != null)
+                    {
+                        if (gs.CharacterInfoWindow.Visible)
+                        {
+                            gs.CharacterInfoWindow.HideWindow();
+                        }
+                        else
+                        {
+                            gs.CharacterInfoWindow.ShowWindow();
+                        }
+                    }
+                    else
+                    {
+                        ToggleWindow<Character.CharacterInfoWindowControl>(gs);
+                    }
+                    break;
                 case 2:
                     if (gs.InventoryControl != null)
                     {

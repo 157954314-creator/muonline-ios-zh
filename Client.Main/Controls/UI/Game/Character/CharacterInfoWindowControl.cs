@@ -174,6 +174,7 @@ namespace Client.Main.Controls.UI.Game.Character
         private int _s6HoveredStep = -1;
         private int _statBatchInFlight;
         private bool _closeHovered;
+        private bool _wasVisible;
 
         private CharacterState _characterState;
         private CharacterState _subscribedCharacterState;
@@ -694,7 +695,26 @@ namespace Client.Main.Controls.UI.Game.Character
         {
             if (!Visible)
             {
+                _wasVisible = false;
                 return;
+            }
+
+            if (!_wasVisible)
+            {
+                _wasVisible = true;
+                _pressedButtonIndex = -1;
+                _hoveredButtonIndex = -1;
+                _ornatePressedPlus = -1;
+                _ornateHoldElapsed = 0f;
+                _ornateHoldRepeatTimer = 0f;
+                _hasCachedSnapshot = false;
+                _equipmentBonusesDirty = true;
+                if (!IsSeason6)
+                {
+                    _ = S6ClassicFrame.EnsureLoadedAsync();
+                    DockForS6Layout();
+                }
+                BringToFront();
             }
 
             if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Escape) &&
@@ -707,6 +727,7 @@ namespace Client.Main.Controls.UI.Game.Character
 
             base.Update(gameTime);
 
+            UpdateDisplayData();
             HandleButtonInput(gameTime);
             UpdateDisplayData();
         }
@@ -737,11 +758,15 @@ namespace Client.Main.Controls.UI.Game.Character
 
             var mouseState = MuGame.Instance.UiMouseState;
             var prevMouseState = MuGame.Instance.PrevUiMouseState;
-            var mousePosition = mouseState.Position;
+            var mousePosition = PointerForHitTest(mouseState.Position);
 
             bool leftPressed = mouseState.LeftButton == ButtonState.Pressed;
             bool leftJustPressed = leftPressed && prevMouseState.LeftButton == ButtonState.Released;
             bool leftJustReleased = mouseState.LeftButton == ButtonState.Released && prevMouseState.LeftButton == ButtonState.Pressed;
+            if (leftJustPressed && DisplayRectangle.Contains(mousePosition))
+            {
+                BringToFront();
+            }
             float controlScale = Scale;
             _closeHovered = GetHeaderCloseRectangle(controlScale).Contains(mousePosition);
 
@@ -1080,6 +1105,15 @@ namespace Client.Main.Controls.UI.Game.Character
 
         private void UpdateDisplayData()
         {
+            var currentNetwork = MuGame.Network;
+            if (currentNetwork != null && !ReferenceEquals(_networkManager, currentNetwork))
+            {
+                _networkManager = currentNetwork;
+                _characterState = _networkManager.GetCharacterState();
+                _hasCachedSnapshot = false;
+                _equipmentBonusesDirty = true;
+            }
+
             if (_characterState == null)
             {
                 _networkManager ??= MuGame.Network;
@@ -1265,6 +1299,13 @@ namespace Client.Main.Controls.UI.Game.Character
         {
             SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
 
+            var network = MuGame.Network ?? _networkManager;
+            if (network != null)
+            {
+                _networkManager = network;
+                _characterState ??= network.GetCharacterState();
+            }
+
             if ((uint)statIndex >= BTN_STAT_COUNT || _characterState == null || _characterState.LevelUpPoints == 0)
             {
                 return;
@@ -1324,20 +1365,30 @@ namespace Client.Main.Controls.UI.Game.Character
                 return;
             }
 
+            var activeNetwork = _networkManager;
+            var activeState = _characterState;
             _ = Task.Run(async () =>
             {
                 try
                 {
                     for (int i = 0; i < toSend; i++)
                     {
-                        if (!Visible || _networkManager == null || !_networkManager.IsConnected ||
-                            _networkManager.CurrentState < ClientConnectionState.InGame ||
-                            _characterState == null || _characterState.LevelUpPoints == 0)
+                        if (!Visible || activeNetwork == null || !activeNetwork.IsConnected ||
+                            activeNetwork.CurrentState < ClientConnectionState.InGame ||
+                            activeState == null || activeState.LevelUpPoints == 0)
                         {
                             break;
                         }
 
-                        await service.SendIncreaseCharacterStatPointRequestAsync(attributeToSend).ConfigureAwait(false);
+                        var sendTask = service.SendIncreaseCharacterStatPointRequestAsync(attributeToSend);
+                        var completed = await Task.WhenAny(sendTask, Task.Delay(1500)).ConfigureAwait(false);
+                        if (completed != sendTask)
+                        {
+                            _logger.LogWarning("Timed out sending batch stat increase for {Attribute}.", attributeToSend);
+                            break;
+                        }
+                        await sendTask.ConfigureAwait(false);
+
                         if (i + 1 < toSend)
                             await Task.Delay(12).ConfigureAwait(false);
                     }
@@ -1363,6 +1414,7 @@ namespace Client.Main.Controls.UI.Game.Character
         public void ShowWindow()
         {
             Visible = true;
+            _wasVisible = true;
             _pressedButtonIndex = -1;
             _hoveredButtonIndex = -1;
             _ornatePressedPlus = -1;
@@ -1398,6 +1450,7 @@ namespace Client.Main.Controls.UI.Game.Character
         public void HideWindow()
         {
             Visible = false;
+            _wasVisible = false;
             _ornatePressedPlus = -1;
             _s6PressedBottomBtn = -1;
             if (Scene != null && Scene.FocusControl == this)
