@@ -302,6 +302,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 // Update CharacterState
                 _logger.LogInformation("Character name: {Name}", _characterState.Name ?? "NOT SET");
 
+                // Clear any stale buffs/visuals from a previous session or character before entering world;
+                // active persistent effects (e.g. seals, GM mark) are re-sent by the server right after.
+                _characterState.ClearActiveBuffs();
+                _buffManager.Clear();
+
                 _characterState.UpdatePosition(x, y);
                 _characterState.UpdateMap(mapId);
                 _characterState.UpdateDirection(direction); // Update direction based on packet data or default
@@ -419,6 +424,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _characterState.UpdateMap(mapId);
                 _characterState.UpdateDirection(direction);
                 _characterState.ClearDeadOnRespawn();
+                _characterState.ClearBuffsOnDeath();
+                _buffManager.ClearPlayerBuffs((ushort)(_characterState.Id & 0x7FFF));
                 _characterState.UpdateCurrentHealthShield(currentHp, currentShield);
                 _characterState.UpdateCurrentManaAbility(currentMana, currentAbility);
                 _characterState.Experience = experience;

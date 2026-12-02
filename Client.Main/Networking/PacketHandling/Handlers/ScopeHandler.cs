@@ -2038,6 +2038,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     {
                         _logger.LogWarning("💀 Local player (ID: {Id:X4}) died!", maskedId);
                         _characterState.MarkDead();
+                        MuGame.Network?.GetBuffManager()?.ClearPlayerBuffs((ushort)(_characterState.Id & 0x7FFF));
                         MuGame.ScheduleOnMainThread(() =>
                         {
                             if (MuGame.Instance.ActiveScene?.World is WalkableWorldControl walkableWorld &&
@@ -2667,6 +2668,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 {
                     _logger.LogWarning("💀 You died! Killed by {Killer}", killerName);
                     _characterState.MarkDead();
+                    MuGame.Network?.GetBuffManager()?.ClearPlayerBuffs((ushort)(_characterState.Id & 0x7FFF));
 
                     // CRITICAL: Don't remove local player from scope - let respawn handle it
                     // _scopeManager.RemoveObjectFromScope(killed); // REMOVED THIS LINE
@@ -2674,6 +2676,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 else
                 {
                     _logger.LogInformation("💀 {Killed} died. Killed by {Killer}", killedName, killerName);
+                    MuGame.Network?.GetBuffManager()?.ClearPlayerBuffs((ushort)(killed & 0x7FFF));
                     InvalidateAndClearNpcSpawn(killed);
                     _monsterNameOverrides.TryRemove(killed, out _);
                     _scopeManager.RemoveObjectFromScope(killed);

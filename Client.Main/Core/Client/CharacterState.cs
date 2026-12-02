@@ -642,6 +642,7 @@ namespace Client.Main.Core.Client
             ServerKeyConfiguration = null;
             _hasServerAuthoritativeSpeeds = false;
             _isDeadAwaitingRespawn = false;
+            ClearActiveBuffs();
             _logger.LogDebug("Transient session state reset after disconnect.");
         }
 
@@ -1542,6 +1543,7 @@ namespace Client.Main.Core.Client
         {
             _isDeadAwaitingRespawn = true;
             UpdateCurrentHealthShield(0, 0);
+            ClearBuffsOnDeath();
         }
 
         public void ClearDeadOnRespawn()
@@ -2272,6 +2274,40 @@ namespace Client.Main.Core.Client
             ActiveBuffsChanged?.Invoke();
             _logger.LogDebug("All active buffs cleared.");
         }
+
+        /// <summary>
+        /// Clears combat, skill, NPC, and debuff effects on local player death while preserving
+        /// server-timed persistent cash-shop seals (which survive death on the server).
+        /// </summary>
+        public void ClearBuffsOnDeath()
+        {
+            if (_activeBuffs.IsEmpty)
+                return;
+
+            ushort selfMasked = (ushort)(Id & 0x7FFF);
+            bool changed = false;
+
+            foreach (var kv in _activeBuffs)
+            {
+                if (kv.Key.PlayerIdMasked != selfMasked)
+                    continue;
+
+                var buff = kv.Value;
+                if (buff.DurationFromServer && IsPersistentSealEffect(buff.EffectId))
+                    continue;
+
+                changed |= _activeBuffs.TryRemove(kv.Key, out _);
+            }
+
+            if (changed)
+            {
+                ActiveBuffsChanged?.Invoke();
+                _logger.LogDebug("Cleared non-persistent active buffs on local player death.");
+            }
+        }
+
+        private static bool IsPersistentSealEffect(byte effectId) => effectId is
+            40 or 41 or 42 or 43 or 87 or 88 or 91 or 92 or 93 or 94;
 
         // --- Display Methods ---
 
