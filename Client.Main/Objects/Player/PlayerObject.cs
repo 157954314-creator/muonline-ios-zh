@@ -121,12 +121,13 @@ namespace Client.Main.Objects.Player
         private const float FenrirSpeedExcellent = 19f;
         private const float CursedTempleQuicknessSpeedUnits = 20f;
 
-        private const float NpcInteractionRangeTiles = 2.30f;
-        private const float NpcFallbackInteractionRangeTiles = 4.0f;
+        private const float NpcAdjacentRangeTiles = 1.65f;
+        private const float NpcCounterRangeTiles = 2.30f;
+        private const float NpcFallbackInteractionRangeTiles = 3.50f;
         private const int NpcApproachSearchRadius = 5;
         private ushort _pendingNpcNetworkId;
         private Vector2 _pendingNpcTargetTile;
-        private float _pendingNpcTriggerRange = NpcInteractionRangeTiles;
+        private float _pendingNpcTriggerRange = NpcAdjacentRangeTiles;
         private bool _pendingNpcPathReady;
         private CancellationTokenSource _npcApproachCancellation;
 
@@ -3669,6 +3670,9 @@ namespace Client.Main.Objects.Player
             base.MoveTo(targetLocation, sendToServer, usePathfinding);
         }
 
+        private Vector2 GetVisualTilePosition() =>
+            new((Position.X / Constants.TERRAIN_SCALE) - 0.5f, (Position.Y / Constants.TERRAIN_SCALE) - 0.5f);
+
         public bool TryQueueNpcInteraction(NPCObject npc)
         {
             if (!IsMainWalker || npc == null)
@@ -3682,8 +3686,9 @@ namespace Client.Main.Objects.Player
 
             ClearPendingNpcInteraction();
 
-            float distance = Vector2.Distance(Location, npc.Location);
-            if (distance <= NpcInteractionRangeTiles)
+            // Use actual rendered world position (not Location, which jumps ahead to the next step target before walking).
+            float visualDistance = Vector2.Distance(GetVisualTilePosition(), npc.Location);
+            if (visualDistance <= NpcAdjacentRangeTiles)
             {
                 if (IsMoving || (_currentPath?.Count ?? 0) > 0 || MovementIntent)
                     StopMovement();
@@ -3693,7 +3698,7 @@ namespace Client.Main.Objects.Player
 
             _pendingNpcNetworkId = npc.NetworkId;
             _pendingNpcTargetTile = npc.Location;
-            _pendingNpcTriggerRange = NpcInteractionRangeTiles;
+            _pendingNpcTriggerRange = NpcAdjacentRangeTiles;
             _pendingNpcPathReady = false;
             QueueMoveNearNpc(npc, world);
             return true;
@@ -3707,7 +3712,10 @@ namespace Client.Main.Objects.Player
             _movementIntent = true;
             OnPlayerMoved();
 
-            Vector2 start = new((int)Location.X, (int)Location.Y);
+            Vector2 visualTile = GetVisualTilePosition();
+            Vector2 start = new((int)MathF.Round(visualTile.X), (int)MathF.Round(visualTile.Y));
+            if (!IsWithinMapBounds(start) || !world.IsWalkable(start))
+                start = new Vector2((int)Location.X, (int)Location.Y);
             Vector2 npcTile = new((int)npc.Location.X, (int)npc.Location.Y);
             Vector2 npcForward = GetForwardTileVector(npc.Direction);
             ushort npcNetworkId = npc.NetworkId;
@@ -3753,16 +3761,18 @@ namespace Client.Main.Objects.Player
                             Vector2 destination = path[^1];
                             float destDist = Vector2.Distance(destination, npcTile);
                             _pendingNpcTargetTile = destination;
-                            _pendingNpcTriggerRange = Math.Max(NpcInteractionRangeTiles, destDist + 0.35f);
+                            _pendingNpcTriggerRange = Math.Max(NpcAdjacentRangeTiles, destDist + 0.35f);
                             _pendingNpcPathReady = true;
                             ApplyPathOnMainThread(path, sendToServer: true, world, start, 0);
                         }
                         else
                         {
                             _movementIntent = false;
+                            // Only interact immediately if we are ALREADY standing at a counter-front tile
+                            // (no closer adjacent tile exists, e.g. right against a 1-tile shop counter).
                             if (world.TryGetWalkerById(npcNetworkId, out var fallbackWalker) &&
                                 fallbackWalker is NPCObject fallbackNpc &&
-                                Vector2.Distance(Location, fallbackNpc.Location) <= NpcFallbackInteractionRangeTiles)
+                                Vector2.Distance(GetVisualTilePosition(), fallbackNpc.Location) <= NpcCounterRangeTiles)
                             {
                                 FaceTowardsObject(fallbackNpc, immediate: true);
                                 ClearPendingNpcInteraction();
@@ -3820,14 +3830,18 @@ namespace Client.Main.Objects.Player
             if (!_pendingNpcPathReady)
                 return;
 
-            float distanceToNpc = Vector2.Distance(Location, npc.Location);
-            float distanceToTargetTile = Vector2.Distance(Location, _pendingNpcTargetTile);
-            bool isMoving = IsMoving || (_currentPath?.Count ?? 0) > 0 || MovementIntent;
+            // Measure from the hero's ACTUAL continuous world position (never Location, which jumps ahead
+            // to the queued step tile before the character has visually walked there!).
+            Vector2 visualPos = GetVisualTilePosition();
+            float visualDistToNpc = Vector2.Distance(visualPos, npc.Location);
+            float visualDistToTargetTile = Vector2.Distance(visualPos, _pendingNpcTargetTile);
+            bool hasQueuedSteps = (_currentPath?.Count ?? 0) > 0;
+            bool isMoving = IsMoving || hasQueuedSteps || MovementIntent;
 
-            bool reachedFrontTile = distanceToTargetTile <= 0.65f && distanceToNpc <= _pendingNpcTriggerRange;
-            bool stoppedInRange = !isMoving && distanceToNpc <= _pendingNpcTriggerRange;
+            bool arrivedAtFrontTile = !hasQueuedSteps && visualDistToTargetTile <= 0.35f && visualDistToNpc <= _pendingNpcTriggerRange;
+            bool stoppedInRange = !isMoving && visualDistToNpc <= _pendingNpcTriggerRange;
 
-            if (reachedFrontTile || stoppedInRange)
+            if (arrivedAtFrontTile || stoppedInRange)
             {
                 if (isMoving)
                     StopMovement();
@@ -3837,7 +3851,7 @@ namespace Client.Main.Objects.Player
                 return;
             }
 
-            if (!isMoving && distanceToNpc > _pendingNpcTriggerRange)
+            if (!isMoving && visualDistToNpc > _pendingNpcTriggerRange)
             {
                 ClearPendingNpcInteraction();
             }
@@ -3847,7 +3861,7 @@ namespace Client.Main.Objects.Player
         {
             _pendingNpcNetworkId = 0;
             _pendingNpcPathReady = false;
-            _pendingNpcTriggerRange = NpcInteractionRangeTiles;
+            _pendingNpcTriggerRange = NpcAdjacentRangeTiles;
             CancelPendingNpcApproach();
         }
 
@@ -3930,12 +3944,16 @@ namespace Client.Main.Objects.Player
             WalkableWorldControl world,
             CancellationToken cancellationToken)
         {
-            float closeRangeSq = NpcInteractionRangeTiles * NpcInteractionRangeTiles;
+            float adjacentRangeSq = NpcAdjacentRangeTiles * NpcAdjacentRangeTiles;
+            float counterRangeSq = NpcCounterRangeTiles * NpcCounterRangeTiles;
             float fallbackRangeSq = NpcFallbackInteractionRangeTiles * NpcFallbackInteractionRangeTiles;
 
-            // Pass 1: close walkable tiles right in front of / adjacent to NPC (<= 2.30 tiles, covers 1-tile open & 2-tile counters).
-            // Pass 2 (only if Pass 1 has no reachable tile): wider fallback ring (up to 4 tiles, e.g. extra-wide counters).
-            var closeCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpc, float FrontBonus)>();
+            // Strict 3-tier approach:
+            // Tier 1 (<= 1.65 tiles): directly adjacent (1 tile) to open-standing NPCs like Vault Keeper / Chaos Goblin.
+            // Tier 2 (<= 2.30 tiles): right in front of 1-tile shop counters (Lorencia Barmaid / Blacksmith / Devias Izabel).
+            // Tier 3 (<= 3.50 tiles): fallback only if neither Tier 1 nor Tier 2 has any reachable tile.
+            var adjacentCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpc, float FrontBonus)>();
+            var counterCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpc, float FrontBonus)>();
             var fallbackCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpc, float FrontBonus)>();
 
             for (int dy = -NpcApproachSearchRadius; dy <= NpcApproachSearchRadius; dy++)
@@ -3956,21 +3974,38 @@ namespace Client.Main.Objects.Player
                     float distToNpc = MathF.Sqrt(distToNpcSq);
                     Vector2 dirFromNpc = new Vector2(dx, dy) / distToNpc;
                     float frontDot = Vector2.Dot(dirFromNpc, npcForward); // +1 directly in front, -1 behind
-                    float frontPenalty = (1f - frontDot) * 1.4f;          // 0 in front, ~2.8 behind
+                    float frontPenalty = (1f - frontDot) * 1.6f;          // 0 in front, ~3.2 behind
 
                     int chebyshevFromStart = Math.Max((int)MathF.Abs(tile.X - start.X), (int)MathF.Abs(tile.Y - start.Y));
                     float distToPlayerSq = Vector2.DistanceSquared(start, tile);
 
-                    if (distToNpcSq <= closeRangeSq)
-                        closeCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpc, frontPenalty));
+                    if (distToNpcSq <= adjacentRangeSq)
+                        adjacentCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpc, frontPenalty));
+                    else if (distToNpcSq <= counterRangeSq)
+                        counterCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpc, frontPenalty));
                     else
                         fallbackCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpc, frontPenalty));
                 }
             }
 
-            var best = FindBestNpcCandidatePath(start, closeCandidates, world, cancellationToken);
-            if (best != null && best.Count > 0)
-                return best;
+            var bestAdj = FindBestNpcCandidatePath(start, adjacentCandidates, world, cancellationToken);
+            var bestCounter = FindBestNpcCandidatePath(start, counterCandidates, world, cancellationToken);
+
+            // Always prefer standing right next to the NPC (Tier 1) unless Tier 1 requires a big wall detour
+            // around a building (e.g. counter NPC backed up against an outer wall like Devias Izabel).
+            if (bestAdj != null && bestAdj.Count > 0)
+            {
+                if (bestCounter == null || bestCounter.Count == 0 || bestAdj.Count <= bestCounter.Count + 6)
+                    return bestAdj;
+            }
+
+            // If no directly adjacent tile is reachable (e.g. 1-tile counter NPC) and the hero is
+            // already standing right against the counter (<= 2.30 tiles), stay put and interact immediately.
+            if (Vector2.DistanceSquared(start, npcTile) <= counterRangeSq)
+                return null;
+
+            if (bestCounter != null && bestCounter.Count > 0)
+                return bestCounter;
 
             return FindBestNpcCandidatePath(start, fallbackCandidates, world, cancellationToken);
         }

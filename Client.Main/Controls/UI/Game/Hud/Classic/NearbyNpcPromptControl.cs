@@ -19,7 +19,7 @@ namespace Client.Main.Controls.UI.Game.Hud
     /// </summary>
     public sealed class NearbyNpcPromptControl : UIControl
     {
-        private const float InteractRadiusTiles = 4.5f;
+        private const float InteractRadiusTiles = 3.5f;
         private const double ScanIntervalMs = 120.0;
         private const int MinWidth = 148;
         private const int MaxWidth = 280;
