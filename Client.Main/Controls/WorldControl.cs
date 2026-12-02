@@ -255,6 +255,9 @@ namespace Client.Main.Controls
         /// </summary>
         private void ApplyWorldGrade(Graphics.SceneBloom glow)
         {
+            glow.Intensity = Math.Clamp(Constants.WORLD_BLOOM_INTENSITY, 0f, 1.5f);
+            glow.Sharpen = Math.Clamp(Constants.WORLD_SHARPEN_STRENGTH, 0f, 1f);
+
             bool mapGrade = Constants.ENABLE_MAP_COLOR_GRADE;
             if (_appliedMapGrade == mapGrade)
                 return;

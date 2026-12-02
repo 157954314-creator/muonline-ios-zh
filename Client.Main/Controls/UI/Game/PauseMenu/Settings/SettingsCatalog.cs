@@ -112,7 +112,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
 
         private static List<SettingOption> BuildGraphics()
         {
-            GraphicsQualityPreset[] presets = { GraphicsQualityPreset.Auto, GraphicsQualityPreset.Low, GraphicsQualityPreset.Medium, GraphicsQualityPreset.High };
+            GraphicsQualityPreset[] presets = { GraphicsQualityPreset.Auto, GraphicsQualityPreset.Low, GraphicsQualityPreset.Medium, GraphicsQualityPreset.High, GraphicsQualityPreset.Ultra };
             Constants.ShadowQuality[] shadows =
             {
                 Constants.ShadowQuality.Off, Constants.ShadowQuality.Low, Constants.ShadowQuality.Medium,
@@ -127,16 +127,16 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     Label = "画质预设",
                     Persist = false,
                     Description = IsMobile
-                        ? "手机端安全画质预设：低 65%、中 75%、高 85% 渲染比例，兼顾流畅与画质。"
-                        : "自动检测显卡；低 0.75x、中 0.90x、高 1.00x 渲染比例。",
-                    Choices = new[] { "自动", "低", "中", "高" },
+                        ? "手机端安全预设：低 65%、中 85%+高清贴图、高 95%+草丛+FXAA、极致 100%原生满分辨率。"
+                        : "低(流畅) / 中(FXAA+调色+高度雾) / 高(+实时阴影+草丛) / 极致(MSAA 4x+SSAO+高阴影+锐化)。",
+                    Choices = new[] { "自动", "低", "中", "高", "极致" },
                     GetIndex = () => Array.IndexOf(presets, GraphicsQualityManager.UserPreset),
                     SetIndex = i => SettingsActions.ApplyQualityPreset(presets[i])
                 },
                 new SettingToggle
                 {
                     Label = "高清贴图",
-                    Description = "为场景与角色启用全分辨率贴图。",
+                    Description = "启用全分辨率 Mipmap 与 8x 各向异性过滤，显著消除地面与盔甲锯齿闪烁。",
                     Get = () => Constants.HIGH_QUALITY_TEXTURES,
                     Set = v => Constants.HIGH_QUALITY_TEXTURES = v
                 }
@@ -226,6 +226,28 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     Description = "为火焰、魔法与灯火添加柔和泛光及轻度调色暗角。",
                     Get = () => Constants.ENABLE_WORLD_BLOOM,
                     Set = v => Constants.ENABLE_WORLD_BLOOM = v
+                });
+                list.Add(new SettingSlider
+                {
+                    Label = "泛光强度",
+                    Description = "独立调节场景泛光亮度（默认 55%，需开启场景泛光）。",
+                    Min = 0f,
+                    Max = 150f,
+                    Step = 5f,
+                    Get = () => Constants.WORLD_BLOOM_INTENSITY * 100f,
+                    Set = v => Constants.WORLD_BLOOM_INTENSITY = v / 100f,
+                    IsAvailable = () => Constants.ENABLE_WORLD_BLOOM
+                });
+                list.Add(new SettingSlider
+                {
+                    Label = "画面锐化",
+                    Description = "原生后处理细节锐化，让装备纹理与地面更通透（默认 25%，需开启场景泛光）。",
+                    Min = 0f,
+                    Max = 100f,
+                    Step = 5f,
+                    Get = () => Constants.WORLD_SHARPEN_STRENGTH * 100f,
+                    Set = v => Constants.WORLD_SHARPEN_STRENGTH = v / 100f,
+                    IsAvailable = () => Constants.ENABLE_WORLD_BLOOM
                 });
                 list.Add(new SettingToggle
                 {

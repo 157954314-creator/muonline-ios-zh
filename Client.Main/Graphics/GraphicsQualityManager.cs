@@ -1,6 +1,7 @@
 using System;
 using System.Reflection;
 using Client.Main.Configuration;
+using Client.Main.Controllers;
 using Microsoft.Extensions.Logging;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -11,7 +12,8 @@ namespace Client.Main.Graphics
         Auto,
         Low,
         Medium,
-        High
+        High,
+        Ultra
     }
 
     public readonly struct GraphicsAdapterInfo
@@ -135,50 +137,97 @@ namespace Client.Main.Graphics
                 case GraphicsQualityPreset.Low:
                     Constants.RENDER_SCALE = 0.75f;
                     Constants.MSAA_SAMPLES = 0;
+                    GraphicsManager.Instance.IsFXAAEnabled = false;
                     Constants.ENABLE_DYNAMIC_LIGHTS = false;
                     Constants.ENABLE_DYNAMIC_LIGHTING_SHADER = CanEnableLowGpuModels(adapter);
                     Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;
                     Constants.OPTIMIZE_FOR_INTEGRATED_GPU = true;
                     Constants.HIGH_QUALITY_TEXTURES = false;
                     Constants.DRAW_GRASS = false;
+                    GroundShadowMask.Enabled = false;
                     Constants.ENABLE_ITEM_MATERIAL_SHADER = false;
                     Constants.ENABLE_MONSTER_MATERIAL_SHADER = false;
                     Constants.ENABLE_WEAPON_TRAIL = false;
                     Constants.ENABLE_WORLD_BLOOM = false;
+                    Constants.ENABLE_MAP_COLOR_GRADE = false;
+                    Constants.ENABLE_HEIGHT_FOG = false;
+                    Constants.WORLD_BLOOM_INTENSITY = 0.45f;
+                    Constants.WORLD_SHARPEN_STRENGTH = 0f;
                     Constants.ENABLE_SSAO = false;
+                    Constants.ApplyShadowQualityPreset(Constants.ShadowQuality.Off);
                     break;
 
                 case GraphicsQualityPreset.Medium:
-                    Constants.RENDER_SCALE = 0.9f;
+                    Constants.RENDER_SCALE = 0.95f;
                     Constants.MSAA_SAMPLES = 0;
+                    GraphicsManager.Instance.IsFXAAEnabled = true;
                     Constants.ENABLE_DYNAMIC_LIGHTS = true;
                     Constants.ENABLE_DYNAMIC_LIGHTING_SHADER = true;
                     Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;
                     Constants.OPTIMIZE_FOR_INTEGRATED_GPU = true;
-                    Constants.HIGH_QUALITY_TEXTURES = false;
+                    Constants.HIGH_QUALITY_TEXTURES = true;
                     Constants.DRAW_GRASS = false;
+                    GroundShadowMask.Enabled = false;
                     Constants.ENABLE_ITEM_MATERIAL_SHADER = true;
                     Constants.ENABLE_MONSTER_MATERIAL_SHADER = true;
                     Constants.ENABLE_WEAPON_TRAIL = true;
                     Constants.ENABLE_WORLD_BLOOM = true;
+                    Constants.ENABLE_MAP_COLOR_GRADE = true;
+                    Constants.ENABLE_HEIGHT_FOG = true;
+                    Constants.WORLD_BLOOM_INTENSITY = 0.50f;
+                    Constants.WORLD_SHARPEN_STRENGTH = 0.25f;
                     Constants.ENABLE_SSAO = false;
+                    Constants.ApplyShadowQualityPreset(Constants.ShadowQuality.Off);
                     break;
 
-                case GraphicsQualityPreset.High:
-                default:
+                case GraphicsQualityPreset.Ultra:
                     Constants.RENDER_SCALE = 1.0f;
-                    Constants.MSAA_SAMPLES = 0;
+                    Constants.MSAA_SAMPLES = 4;
+                    GraphicsManager.Instance.IsFXAAEnabled = false;
                     Constants.ENABLE_DYNAMIC_LIGHTS = true;
                     Constants.ENABLE_DYNAMIC_LIGHTING_SHADER = true;
                     Constants.ENABLE_TERRAIN_GPU_LIGHTING = true;
                     Constants.OPTIMIZE_FOR_INTEGRATED_GPU = false;
                     Constants.HIGH_QUALITY_TEXTURES = true;
                     Constants.DRAW_GRASS = true;
+                    GroundShadowMask.Enabled = true;
                     Constants.ENABLE_ITEM_MATERIAL_SHADER = true;
                     Constants.ENABLE_MONSTER_MATERIAL_SHADER = true;
                     Constants.ENABLE_WEAPON_TRAIL = true;
                     Constants.ENABLE_WORLD_BLOOM = true;
+                    Constants.ENABLE_MAP_COLOR_GRADE = true;
+                    Constants.ENABLE_HEIGHT_FOG = true;
+                    Constants.WORLD_BLOOM_INTENSITY = 0.60f;
+                    Constants.WORLD_SHARPEN_STRENGTH = 0.35f;
+                    Constants.ENABLE_SSAO = true;
+                    Constants.SSAO_STRENGTH = 1.0f;
+                    Constants.RIM_LIGHT_STRENGTH = 0.6f;
+                    Constants.ApplyShadowQualityPreset(Constants.ShadowQuality.High);
+                    break;
+
+                case GraphicsQualityPreset.High:
+                default:
+                    Constants.RENDER_SCALE = 1.0f;
+                    Constants.MSAA_SAMPLES = 0;
+                    GraphicsManager.Instance.IsFXAAEnabled = true;
+                    Constants.ENABLE_DYNAMIC_LIGHTS = true;
+                    Constants.ENABLE_DYNAMIC_LIGHTING_SHADER = true;
+                    Constants.ENABLE_TERRAIN_GPU_LIGHTING = true;
+                    Constants.OPTIMIZE_FOR_INTEGRATED_GPU = false;
+                    Constants.HIGH_QUALITY_TEXTURES = true;
+                    Constants.DRAW_GRASS = true;
+                    GroundShadowMask.Enabled = true;
+                    Constants.ENABLE_ITEM_MATERIAL_SHADER = true;
+                    Constants.ENABLE_MONSTER_MATERIAL_SHADER = true;
+                    Constants.ENABLE_WEAPON_TRAIL = true;
+                    Constants.ENABLE_WORLD_BLOOM = true;
+                    Constants.ENABLE_MAP_COLOR_GRADE = true;
+                    Constants.ENABLE_HEIGHT_FOG = true;
+                    Constants.WORLD_BLOOM_INTENSITY = 0.55f;
+                    Constants.WORLD_SHARPEN_STRENGTH = 0.30f;
                     Constants.ENABLE_SSAO = false;
+                    Constants.RIM_LIGHT_STRENGTH = 0.5f;
+                    Constants.ApplyShadowQualityPreset(Constants.ShadowQuality.Medium);
                     break;
             }
 
@@ -188,26 +237,50 @@ namespace Client.Main.Graphics
                 Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;
             }
 
-            // On mobile OpenGL ES, prioritize steady 50-60 FPS while keeping crisp dynamic lights and
-            // item/monster shaders. High keeps 0.85x scale + 3D grass; Medium (Auto default) uses
-            // 0.75x scale without heavy alpha-tested grass overdraw; Low uses 0.65x.
+            // On mobile OpenGL ES, strictly guard against desktop-only multi-sampler/MSAA/shadow passes
+            // while unlocking safe crispness: mipmaps + 8x anisotropic filtering (Medium+), higher render
+            // scales (0.65 / 0.85 / 0.95 / 1.00), single-pass FXAA (High/Ultra), and wider view distance.
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
             {
                 Constants.RENDER_SCALE = preset switch
                 {
                     GraphicsQualityPreset.Low => 0.65f,
-                    GraphicsQualityPreset.Medium => 0.75f,
-                    _ => 0.85f
+                    GraphicsQualityPreset.Medium => 0.85f,
+                    GraphicsQualityPreset.High => 0.95f,
+                    _ => 1.0f
                 };
+                Constants.HIGH_QUALITY_TEXTURES = preset != GraphicsQualityPreset.Low;
+                Constants.DRAW_GRASS = preset is GraphicsQualityPreset.High or GraphicsQualityPreset.Ultra;
+                GraphicsManager.Instance.IsFXAAEnabled = preset is GraphicsQualityPreset.High or GraphicsQualityPreset.Ultra;
                 Constants.OPTIMIZE_FOR_INTEGRATED_GPU = true;
                 Constants.ENABLE_FAST_MATERIAL_SHADERS = true;
                 Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;
                 Constants.MSAA_SAMPLES = 0;
                 Constants.ENABLE_SSAO = false;
                 Constants.ENABLE_WORLD_BLOOM = false;
-                Constants.DYNAMIC_LIGHT_VERTEX_DISTANCE = 1000f;
-                Constants.DISTANCE_FOG_START = 2100f;
-                Constants.DISTANCE_FOG_END = 2850f;
+                Constants.ENABLE_SHADOW_MAPPING = false;
+                GroundShadowMask.Enabled = false;
+                Constants.DYNAMIC_LIGHT_VERTEX_DISTANCE = preset switch
+                {
+                    GraphicsQualityPreset.Low => 900f,
+                    GraphicsQualityPreset.Medium => 1200f,
+                    GraphicsQualityPreset.High => 1450f,
+                    _ => 1800f
+                };
+                Constants.DISTANCE_FOG_START = preset switch
+                {
+                    GraphicsQualityPreset.Low => 2000f,
+                    GraphicsQualityPreset.Medium => 2200f,
+                    GraphicsQualityPreset.High => 2350f,
+                    _ => 2550f
+                };
+                Constants.DISTANCE_FOG_END = preset switch
+                {
+                    GraphicsQualityPreset.Low => 2750f,
+                    GraphicsQualityPreset.Medium => 2950f,
+                    GraphicsQualityPreset.High => 3150f,
+                    _ => 3350f
+                };
             }
         }
 

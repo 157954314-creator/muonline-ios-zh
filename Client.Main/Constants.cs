@@ -140,10 +140,14 @@ namespace Client.Main
         public static bool ENABLE_MENU_SCENE_EFFECTS = true;
         /// <summary>Gameplay worlds: soft glow around bright light (fire, spells, lamps) plus a light colour grade and vignette.</summary>
         public static bool ENABLE_WORLD_BLOOM = true;
+        /// <summary>Gameplay world glow strength (0..1.5, default 0.55).</summary>
+        public static float WORLD_BLOOM_INTENSITY = 0.55f;
+        /// <summary>Unsharp-mask sharpening applied in the world glow combine pass (0..1, default 0.25).</summary>
+        public static float WORLD_SHARPEN_STRENGTH = 0.25f;
         /// <summary>Per-map colour grade (tint, saturation, contrast, vignette) on top of the world glow.</summary>
-        public static bool ENABLE_MAP_COLOR_GRADE = false;
+        public static bool ENABLE_MAP_COLOR_GRADE = true;
         /// <summary>Ground-hugging height fog on worlds that define one.</summary>
-        public static bool ENABLE_HEIGHT_FOG = false;
+        public static bool ENABLE_HEIGHT_FOG = true;
         /// <summary>Screen-space ambient occlusion (half resolution, needs the world glow pass).</summary>
         public static bool ENABLE_SSAO;
         /// <summary>SSAO amount, 1 = default (0..2).</summary>

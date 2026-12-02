@@ -124,8 +124,12 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             {
                 var adapter = GraphicsManager.Instance?.GraphicsDevice?.Adapter ?? GraphicsAdapter.DefaultAdapter;
                 GraphicsQualityManager.ApplyPreset(preset, adapter, Logger);
+                if (Constants.DRAW_GRASS)
+                    (MuGame.Instance?.ActiveScene as BaseScene)?.World?.Terrain?.ReloadGrassIfNeeded();
+                OnShadowSettingChanged();
                 MuGame.Instance?.ApplyGraphicsOptions();
                 GraphicsManager.Instance?.UpdateRenderScale();
+                SettingsPersistence.Save();
             });
 
             if (MuGame.AppSettings?.Graphics != null)
