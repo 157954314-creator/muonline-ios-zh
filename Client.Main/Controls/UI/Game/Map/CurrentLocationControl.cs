@@ -154,8 +154,8 @@ namespace Client.Main.Controls.UI.Game.Map
                 ? Math.Clamp(MathF.Min(scaleX, scaleY), 0.90f, 1.20f)
                 : Math.Clamp(MathF.Min(scaleX, scaleY), 0.82f, 1.35f);
 
-            X = ScaleValue(IsSeason6 ? 16 : BaseX, scale) + UiScaler.SafeInsetLeft;
-            Y = ScaleValue(IsSeason6 ? 16 : BaseY, scale);
+            X = ScaleValue(IsSeason6 ? 16 : BaseX, scale) + UiScaler.SafeInsetLeft + (IsMobile ? 6 : 0);
+            Y = ScaleValue(IsSeason6 ? 26 : (IsMobile ? 28 : 16), scale);
 
             int baseW = IsSeason6 ? 320 : BaseWidth;
             int baseH = IsSeason6 ? 32 : BaseHeight;

@@ -1655,11 +1655,12 @@ namespace Client.Main.Scenes
             bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
             if (classic || mobile)
             {
-                // Place compact chat/system log below top-left location & MU Helper bar
-                // so it never overlaps the lower-left virtual movement joystick or HP orb.
-                _chatLog.X = 12;
-                _chatLog.Y = 44;
-                _chatInput.X = 12;
+                // Place compact chat/system log cleanly below the shifted top-left location & MU Helper bar
+                // so pickup/EXP/system lines never touch the top bar or lower-left joystick/HP orb.
+                int leftInset = UiScaler.SafeInsetLeft + (mobile ? 18 : 12);
+                _chatLog.X = leftInset;
+                _chatLog.Y = mobile ? 78 : 58;
+                _chatInput.X = leftInset;
                 _chatInput.Y = UiScaler.VirtualSize.Y - UiThemeManager.Current.Metrics.ChatInputSize.Y - 8;
             }
             else

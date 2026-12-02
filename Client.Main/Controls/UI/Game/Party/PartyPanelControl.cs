@@ -39,8 +39,8 @@ namespace Client.Main.Controls.UI.Game.Party
         private void ApplyThemeLayout()
         {
             Margin = IsSeason6
-                ? new Margin { Top = 62, Left = 16 }
-                : new Margin { Top = 10, Left = 10 };
+                ? new Margin { Top = 78, Left = 16 }
+                : new Margin { Top = 78, Left = 14 };
         }
 
         public override async Task Load()
