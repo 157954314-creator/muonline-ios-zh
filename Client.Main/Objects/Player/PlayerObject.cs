@@ -121,9 +121,13 @@ namespace Client.Main.Objects.Player
         private const float FenrirSpeedExcellent = 19f;
         private const float CursedTempleQuicknessSpeedUnits = 20f;
 
-        private const float NpcInteractionRangeTiles = 4f;
-        private const int NpcApproachSearchRadius = 6;
+        private const float NpcInteractionRangeTiles = 2.30f;
+        private const float NpcFallbackInteractionRangeTiles = 4.0f;
+        private const int NpcApproachSearchRadius = 5;
         private ushort _pendingNpcNetworkId;
+        private Vector2 _pendingNpcTargetTile;
+        private float _pendingNpcTriggerRange = NpcInteractionRangeTiles;
+        private bool _pendingNpcPathReady;
         private CancellationTokenSource _npcApproachCancellation;
 
         private const byte BuffCursedTempleQuickness = 32;
@@ -3680,9 +3684,17 @@ namespace Client.Main.Objects.Player
 
             float distance = Vector2.Distance(Location, npc.Location);
             if (distance <= NpcInteractionRangeTiles)
+            {
+                if (IsMoving || (_currentPath?.Count ?? 0) > 0 || MovementIntent)
+                    StopMovement();
+                FaceTowardsObject(npc, immediate: true);
                 return false;
+            }
 
             _pendingNpcNetworkId = npc.NetworkId;
+            _pendingNpcTargetTile = npc.Location;
+            _pendingNpcTriggerRange = NpcInteractionRangeTiles;
+            _pendingNpcPathReady = false;
             QueueMoveNearNpc(npc, world);
             return true;
         }
@@ -3697,6 +3709,7 @@ namespace Client.Main.Objects.Player
 
             Vector2 start = new((int)Location.X, (int)Location.Y);
             Vector2 npcTile = new((int)npc.Location.X, (int)npc.Location.Y);
+            Vector2 npcForward = GetForwardTileVector(npc.Direction);
             ushort npcNetworkId = npc.NetworkId;
 
             CancelPendingNpcApproach();
@@ -3705,6 +3718,7 @@ namespace Client.Main.Objects.Player
             _ = ComputeNpcApproachPathAsync(
                 start,
                 npcTile,
+                npcForward,
                 npcNetworkId,
                 world,
                 cancellation);
@@ -3713,6 +3727,7 @@ namespace Client.Main.Objects.Player
         private async Task ComputeNpcApproachPathAsync(
             Vector2 start,
             Vector2 npcTile,
+            Vector2 npcForward,
             ushort npcNetworkId,
             WalkableWorldControl world,
             CancellationTokenSource cancellation)
@@ -3721,7 +3736,7 @@ namespace Client.Main.Objects.Player
             try
             {
                 List<Vector2> path = await Pathfinding.RunBoundedAsync(
-                    ct => BuildNpcApproachPath(start, npcTile, world, ct),
+                    ct => BuildNpcApproachPath(start, npcTile, npcForward, world, ct),
                     token).ConfigureAwait(false);
 
                 if (token.IsCancellationRequested)
@@ -3733,7 +3748,31 @@ namespace Client.Main.Objects.Player
                         _pendingNpcNetworkId == npcNetworkId &&
                         ReferenceEquals(World, world))
                     {
-                        ApplyPathOnMainThread(path, sendToServer: true, world, start, 0);
+                        if (path != null && path.Count > 0)
+                        {
+                            Vector2 destination = path[^1];
+                            float destDist = Vector2.Distance(destination, npcTile);
+                            _pendingNpcTargetTile = destination;
+                            _pendingNpcTriggerRange = Math.Max(NpcInteractionRangeTiles, destDist + 0.35f);
+                            _pendingNpcPathReady = true;
+                            ApplyPathOnMainThread(path, sendToServer: true, world, start, 0);
+                        }
+                        else
+                        {
+                            _movementIntent = false;
+                            if (world.TryGetWalkerById(npcNetworkId, out var fallbackWalker) &&
+                                fallbackWalker is NPCObject fallbackNpc &&
+                                Vector2.Distance(Location, fallbackNpc.Location) <= NpcFallbackInteractionRangeTiles)
+                            {
+                                FaceTowardsObject(fallbackNpc, immediate: true);
+                                ClearPendingNpcInteraction();
+                                fallbackNpc.ExecuteInteraction();
+                            }
+                            else
+                            {
+                                ClearPendingNpcInteraction();
+                            }
+                        }
                     }
                 });
             }
@@ -3777,10 +3816,18 @@ namespace Client.Main.Objects.Player
                 return;
             }
 
-            float distance = Vector2.Distance(Location, npc.Location);
+            // Wait until the background approach path has been applied so the hero walks right up in front of the NPC.
+            if (!_pendingNpcPathReady)
+                return;
+
+            float distanceToNpc = Vector2.Distance(Location, npc.Location);
+            float distanceToTargetTile = Vector2.Distance(Location, _pendingNpcTargetTile);
             bool isMoving = IsMoving || (_currentPath?.Count ?? 0) > 0 || MovementIntent;
 
-            if (distance <= NpcInteractionRangeTiles)
+            bool reachedFrontTile = distanceToTargetTile <= 0.65f && distanceToNpc <= _pendingNpcTriggerRange;
+            bool stoppedInRange = !isMoving && distanceToNpc <= _pendingNpcTriggerRange;
+
+            if (reachedFrontTile || stoppedInRange)
             {
                 if (isMoving)
                     StopMovement();
@@ -3790,7 +3837,7 @@ namespace Client.Main.Objects.Player
                 return;
             }
 
-            if (!isMoving && distance > NpcInteractionRangeTiles)
+            if (!isMoving && distanceToNpc > _pendingNpcTriggerRange)
             {
                 ClearPendingNpcInteraction();
             }
@@ -3799,7 +3846,29 @@ namespace Client.Main.Objects.Player
         private void ClearPendingNpcInteraction()
         {
             _pendingNpcNetworkId = 0;
+            _pendingNpcPathReady = false;
+            _pendingNpcTriggerRange = NpcInteractionRangeTiles;
             CancelPendingNpcApproach();
+        }
+
+        private static Vector2 GetForwardTileVector(Client.Main.Models.Direction direction)
+        {
+            // Inverse of DirectionExtensions.GetDirectionFromMovementDelta
+            Vector2 v = direction switch
+            {
+                Client.Main.Models.Direction.West => new Vector2(-1f, -1f),
+                Client.Main.Models.Direction.SouthWest => new Vector2(0f, -1f),
+                Client.Main.Models.Direction.South => new Vector2(1f, -1f),
+                Client.Main.Models.Direction.SouthEast => new Vector2(1f, 0f),
+                Client.Main.Models.Direction.East => new Vector2(1f, 1f),
+                Client.Main.Models.Direction.NorthEast => new Vector2(0f, 1f),
+                Client.Main.Models.Direction.North => new Vector2(-1f, 1f),
+                Client.Main.Models.Direction.NorthWest => new Vector2(-1f, 0f),
+                _ => new Vector2(1f, -1f),
+            };
+            if (v.LengthSquared() > 0.001f)
+                v.Normalize();
+            return v;
         }
 
         private void CancelPendingNpcApproach()
@@ -3821,18 +3890,18 @@ namespace Client.Main.Objects.Player
         private static List<Vector2> BuildNpcApproachPath(
             Vector2 start,
             Vector2 npcTile,
+            Vector2 npcForward,
             WalkableWorldControl world,
             CancellationToken cancellationToken)
         {
             if (cancellationToken.IsCancellationRequested)
                 return null;
 
-            // Always pick the SHORTEST walkable path into NPC interaction range (<= NpcInteractionRangeTiles)
-            // instead of blindly pathing to the NPC's own tile or a radius-1 tile on the far side of a wall.
-            // This prevents detouring out of buildings (e.g. Devias Wizard Izabel behind a counter against an outer wall).
-            var shortestInRangePath = FindShortestPathIntoNpcRange(start, npcTile, world, cancellationToken);
-            if (shortestInRangePath != null && shortestInRangePath.Count > 0)
-                return shortestInRangePath;
+            // Walk to a close walkable tile in front of the NPC (1-tile adjacent for open NPCs,
+            // 2-tile counter-front for shop counters) without detouring out of rooms around outer walls.
+            var bestFrontPath = FindShortestPathIntoNpcRange(start, npcTile, npcForward, world, cancellationToken);
+            if (bestFrontPath != null && bestFrontPath.Count > 0)
+                return bestFrontPath;
 
             var directPath = Pathfinding.FindPath(start, npcTile, world, cancellationToken);
             if (directPath != null && directPath.Count > 0)
@@ -3857,16 +3926,17 @@ namespace Client.Main.Objects.Player
         private static List<Vector2> FindShortestPathIntoNpcRange(
             Vector2 start,
             Vector2 npcTile,
+            Vector2 npcForward,
             WalkableWorldControl world,
             CancellationToken cancellationToken)
         {
-            int interactRadius = (int)MathF.Floor(NpcInteractionRangeTiles);
-            float maxRangeSq = NpcInteractionRangeTiles * NpcInteractionRangeTiles;
+            float closeRangeSq = NpcInteractionRangeTiles * NpcInteractionRangeTiles;
+            float fallbackRangeSq = NpcFallbackInteractionRangeTiles * NpcFallbackInteractionRangeTiles;
 
-            // Pass 1: all walkable tiles within actual interaction range (<= 4 tiles from NPC).
-            // Pass 2 (only if none reachable): slightly wider approach ring (5..NpcApproachSearchRadius).
-            var inRangeCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpcSq)>();
-            var outerCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpcSq)>();
+            // Pass 1: close walkable tiles right in front of / adjacent to NPC (<= 2.30 tiles, covers 1-tile open & 2-tile counters).
+            // Pass 2 (only if Pass 1 has no reachable tile): wider fallback ring (up to 4 tiles, e.g. extra-wide counters).
+            var closeCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpc, float FrontBonus)>();
+            var fallbackCandidates = new List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpc, float FrontBonus)>();
 
             for (int dy = -NpcApproachSearchRadius; dy <= NpcApproachSearchRadius; dy++)
             {
@@ -3876,48 +3946,56 @@ namespace Client.Main.Objects.Player
                         continue;
 
                     var tile = new Vector2(npcTile.X + dx, npcTile.Y + dy);
-                    if (!IsWithinMapBounds(tile) || !world.IsWalkable(tile))
+                    if (tile == start || !IsWithinMapBounds(tile) || !world.IsWalkable(tile))
                         continue;
 
                     float distToNpcSq = (dx * dx) + (dy * dy);
+                    if (distToNpcSq > fallbackRangeSq)
+                        continue;
+
+                    float distToNpc = MathF.Sqrt(distToNpcSq);
+                    Vector2 dirFromNpc = new Vector2(dx, dy) / distToNpc;
+                    float frontDot = Vector2.Dot(dirFromNpc, npcForward); // +1 directly in front, -1 behind
+                    float frontPenalty = (1f - frontDot) * 1.4f;          // 0 in front, ~2.8 behind
+
                     int chebyshevFromStart = Math.Max((int)MathF.Abs(tile.X - start.X), (int)MathF.Abs(tile.Y - start.Y));
                     float distToPlayerSq = Vector2.DistanceSquared(start, tile);
 
-                    if (distToNpcSq <= maxRangeSq && Math.Max(Math.Abs(dx), Math.Abs(dy)) <= interactRadius)
-                        inRangeCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpcSq));
+                    if (distToNpcSq <= closeRangeSq)
+                        closeCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpc, frontPenalty));
                     else
-                        outerCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpcSq));
+                        fallbackCandidates.Add((tile, chebyshevFromStart, distToPlayerSq, distToNpc, frontPenalty));
                 }
             }
 
-            var best = FindShortestCandidatePath(start, inRangeCandidates, world, cancellationToken);
+            var best = FindBestNpcCandidatePath(start, closeCandidates, world, cancellationToken);
             if (best != null && best.Count > 0)
                 return best;
 
-            return FindShortestCandidatePath(start, outerCandidates, world, cancellationToken);
+            return FindBestNpcCandidatePath(start, fallbackCandidates, world, cancellationToken);
         }
 
-        private static List<Vector2> FindShortestCandidatePath(
+        private static List<Vector2> FindBestNpcCandidatePath(
             Vector2 start,
-            List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpcSq)> candidates,
+            List<(Vector2 Tile, int LowerBoundSteps, float DistToPlayerSq, float DistToNpc, float FrontPenalty)> candidates,
             WalkableWorldControl world,
             CancellationToken cancellationToken)
         {
             if (candidates.Count == 0)
                 return null;
 
-            // Sort by minimum possible steps from player first (then Euclidean distance to player, then closer to NPC)
+            // Order by admissible lower-bound total score: steps from player + front-of-NPC preference + closeness to NPC
             candidates.Sort((a, b) =>
             {
-                int cmp = a.LowerBoundSteps.CompareTo(b.LowerBoundSteps);
+                float scoreA = a.LowerBoundSteps + a.FrontPenalty + (a.DistToNpc * 0.7f);
+                float scoreB = b.LowerBoundSteps + b.FrontPenalty + (b.DistToNpc * 0.7f);
+                int cmp = scoreA.CompareTo(scoreB);
                 if (cmp != 0) return cmp;
-                cmp = a.DistToPlayerSq.CompareTo(b.DistToPlayerSq);
-                if (cmp != 0) return cmp;
-                return a.DistToNpcSq.CompareTo(b.DistToNpcSq);
+                return a.DistToPlayerSq.CompareTo(b.DistToPlayerSq);
             });
 
             List<Vector2> bestPath = null;
-            int bestSteps = int.MaxValue;
+            float bestScore = float.MaxValue;
             int evaluations = 0;
             const int MaxCandidateEvaluations = 24;
 
@@ -3926,17 +4004,20 @@ namespace Client.Main.Objects.Player
                 if (cancellationToken.IsCancellationRequested)
                     return null;
 
-                // Admissible lower-bound pruning: Chebyshev distance is the minimum possible 8-dir step count.
-                // Since candidates are sorted by LowerBoundSteps, no later candidate can beat bestSteps!
-                if (candidates[i].LowerBoundSteps >= bestSteps)
+                var cand = candidates[i];
+                float lowerBoundScore = cand.LowerBoundSteps + cand.FrontPenalty + (cand.DistToNpc * 0.7f);
+                if (lowerBoundScore >= bestScore)
                     break;
 
                 evaluations++;
-                if (TryFindPathToCandidate(start, candidates[i].Tile, world, cancellationToken, out var path) &&
-                    path.Count < bestSteps)
+                if (TryFindPathToCandidate(start, cand.Tile, world, cancellationToken, out var path))
                 {
-                    bestPath = path;
-                    bestSteps = path.Count;
+                    float score = path.Count + cand.FrontPenalty + (cand.DistToNpc * 0.7f);
+                    if (score < bestScore)
+                    {
+                        bestPath = path;
+                        bestScore = score;
+                    }
                 }
             }
 
