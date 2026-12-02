@@ -1045,6 +1045,7 @@ namespace Client.Main.Scenes
             if (Status != GameControlStatus.Ready)
             {
                 _mapController?.UpdateLoading(gameTime);
+                SchedulePendingWorldActivation();
                 return;
             }
 
@@ -1093,6 +1094,7 @@ namespace Client.Main.Scenes
                 World.Status != GameControlStatus.Ready)
             {
                 _mapController?.UpdateLoading(gameTime);
+                SchedulePendingWorldActivation();
                 return;
             }
 

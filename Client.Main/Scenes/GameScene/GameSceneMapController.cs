@@ -196,7 +196,7 @@ namespace Client.Main.Scenes
                 // simultaneously during map changes (especially entering Devias with snow meshes)
                 // can trigger the OS Low Memory Killer. Since the loading screen now covers the
                 // viewport, release the previous world before initializing the destination world.
-                if (previousWorld != null && (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()))
+                if (previousWorld != null)
                 {
                     previousWorld.Objects.Remove(_scene.Hero);
                     _scene.Hero.World = null;
@@ -208,10 +208,11 @@ namespace Client.Main.Scenes
                     }
                     catch (Exception disposeEx)
                     {
-                        _logger?.LogWarning(disposeEx, "GameScene.ChangeMap: Error disposing previous world early on mobile.");
+                        _logger?.LogWarning(disposeEx, "GameScene.ChangeMap: Error disposing previous world early.");
                     }
                     previousWorld = null;
-                    GC.Collect(1, GCCollectionMode.Optimized, blocking: false);
+                    if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+                        GC.Collect(1, GCCollectionMode.Optimized, blocking: false);
                 }
 
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: Initializing hidden world...", worldType.Name);

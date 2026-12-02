@@ -205,7 +205,13 @@ namespace Client.Main.Scenes
             }
 
             if (loadTasks.Count > 0)
-                await Task.WhenAll(loadTasks).ConfigureAwait(false);
+            {
+                var allPlayersTask = Task.WhenAll(loadTasks);
+                if (await Task.WhenAny(allPlayersTask, Task.Delay(5000)).ConfigureAwait(false) != allPlayersTask)
+                {
+                    _logger.LogWarning("Timed out waiting for {Count} pending remote player imports during map transition.", loadTasks.Count);
+                }
+            }
         }
 
         public Task ImportPendingDroppedItemsAsync()
@@ -280,7 +286,7 @@ namespace Client.Main.Scenes
                         droppedItem.Recycle();
                         completion.TrySetResult(false);
                     }
-                }, TaskScheduler.Priority.Low, $"ScopeImport.LoadDrop.{scopeObject.Id:X4}");
+                }, TaskScheduler.Priority.High, $"ScopeImport.LoadDrop.{scopeObject.Id:X4}");
 
                 if (!queued)
                 {
@@ -289,7 +295,11 @@ namespace Client.Main.Scenes
                 }
             }
 
-            return loadTasks.Count == 0 ? Task.CompletedTask : Task.WhenAll(loadTasks);
+            if (loadTasks.Count == 0)
+                return Task.CompletedTask;
+
+            var allDropsTask = Task.WhenAll(loadTasks);
+            return Task.WhenAny(allDropsTask, Task.Delay(5000));
         }
 
         public void ClearObjectTracking()
