@@ -1448,13 +1448,16 @@ namespace Client.Main.Scenes
         // These skills aim at the selected tile but send the caster's tile in the request
         // (so OpenMU's GetAttackablesInRange(targetAreaCenter, range) covers the entire caster-anchored frustum/ring).
         private static bool UsesCasterTileForAreaRequest(ushort skillId) =>
-            skillId is TwisterSkillId or 41 or 330 or 332 or 481 or 236 or 237 or 76 or 230 or 456 or 24 or 52
-                or 62 or 512 or 516 or 65 or 78 or 518 or 238; // 41: Twisting Slash; 24/52/65/78/238/518: frustum from caster; 62/512/516: Earthshake around Dark Horse
+            skillId is TwisterSkillId or 12 or 24 or 41 or 52 or 55 or 56 or 62 or 65 or 76 or 78
+                or 230 or 235 or 236 or 237 or 238
+                or 330 or 332 or 414 or 416 or 418 or 456 or 481 or 482 or 490 or 512 or 516 or 518;
 
         private static bool IsDrainLife(ushort skillId) => skillId is 214 or 458;
 
-        // ZzzInterface.cpp:6373: Drain Life and Chain Lightning send the selected character's key with the area request.
-        private static bool RequiresAreaTarget(ushort skillId) => IsDrainLife(skillId) || skillId == 215;
+        // ZzzInterface.cpp:6373 & OpenMU SkillType=5 (AreaSkillExplicitTarget):
+        // Drain Life, Chain Lightning (+Master), Dragon Roar (+Master), and Phoenix Shot send the selected target key with the 0x1E area request.
+        private static bool RequiresAreaTarget(ushort skillId) =>
+            IsDrainLife(skillId) || skillId is 215 or 455 or 264 or 560 or 270;
 
         private void QueueAreaSkillCast(Core.Client.SkillEntryState skill, Vector2 targetLocation, uint allowedRange)
         {

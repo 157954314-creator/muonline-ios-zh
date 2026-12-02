@@ -8,11 +8,8 @@ namespace Client.Main.Objects.Effects.Skills
     /// SourceMain uses the same sequence for the five Earth Shake master variants.
     /// </summary>
     [SkillVisualEffect(62)]
-    [SkillVisualEffect(515)]
+    [SkillVisualEffect(512)]
     [SkillVisualEffect(516)]
-    [SkillVisualEffect(517)]
-    [SkillVisualEffect(518)]
-    [SkillVisualEffect(519)]
     public sealed class DarkHorseEarthquakeSkillEffect : ISkillVisualEffect
     {
         public WorldObject? CreateEffect(SkillEffectContext context)

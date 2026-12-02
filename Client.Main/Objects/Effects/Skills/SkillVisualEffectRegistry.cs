@@ -212,16 +212,16 @@ namespace Client.Main.Objects.Effects.Skills
             Register(new MeteoriteSkillEffect(), 2);
             Register(new LightningSkillEffect(), 3);
             Register(new FireBallSkillEffect(), 4);
-            Register(new FlameSkillEffect(), 5);
+            Register(new FlameSkillEffect(), 5, 378, 483);
             Register(new TeleportSkillEffect(), 6);
             Register(new IceSkillEffect(), 7);
             Register(new TwisterSkillEffect(), 8);
-            Register(new EvilSpiritSkillEffect(), 9);
-            Register(new HellFireSkillEffect(), 10);
+            Register(new EvilSpiritSkillEffect(), 9, 385, 487);
+            Register(new HellFireSkillEffect(), 10, 388);
             Register(new PowerWaveSkillEffect(), 11);
             Register(new AquaBeamSkillEffect(), 12);
-            Register(new CometfallSkillEffect(), 13);
-            Register(new InfernoSkillEffect(), 14);
+            Register(new CometfallSkillEffect(), 13, 382, 484);
+            Register(new InfernoSkillEffect(), 14, 381, 486);
             Register(new TeleportAllySkillEffect(), 15);
             Register(new SoulBarrierSkillEffect(), 16);
             Register(new EnergyBallSkillEffect(), 17);
@@ -254,9 +254,9 @@ namespace Client.Main.Objects.Effects.Skills
             // Dark Lord / Siege / Fenrir
             Register(new DarkLordForceSkillEffect(), 60, 66, 509);
             Register(new FireBurstSkillEffect(), 61, 508, 514);
-            Register(new DarkHorseEarthquakeSkillEffect(), 62, 512, 515, 516, 517, 519);
+            Register(new DarkHorseEarthquakeSkillEffect(), 62, 512, 516);
             Register(new PartySummonSkillEffect(), 63);
-            Register(new CriticalDamageSkillEffect(), 64);
+            Register(new CriticalDamageSkillEffect(), 64, 511, 515, 517);
             Register(new ElectricSpikeSkillEffect(), 65);
             Register(new StunSkillEffect(), 67);
             Register(new CancelFlashSkillEffect(), 68, 71);
@@ -272,8 +272,8 @@ namespace Client.Main.Objects.Effects.Skills
             Register(new ChaoticDiseierSkillEffect(), 238);
 
             // Summoner
-            Register(new DrainLifeSkillEffect(), 214);
-            Register(new ChainLightningSkillEffect(), 215);
+            Register(new DrainLifeSkillEffect(), 214, 458);
+            Register(new ChainLightningSkillEffect(), 215, 455);
             Register(new LightningOrbSkillEffect(), 216);
             Register(new ThornsSkillEffect(), 217);
             Register(new BerserkerSkillEffect(), 218);
@@ -291,7 +291,7 @@ namespace Client.Main.Objects.Effects.Skills
             Register(new BeastUppercutSkillEffect(), 261);
             Register(new ChainDriveSkillEffect(), 262);
             Register(new DarkSideSkillEffect(), 263);
-            Register(new DragonRoarSkillEffect(), 264);
+            Register(new DragonRoarSkillEffect(), 264, 560);
             Register(new DragonSlasherSkillEffect(), 265);
             Register(new RageBuffSkillEffect(), 266, 267, 268);
             Register(new ChargeSkillEffect(), 269);

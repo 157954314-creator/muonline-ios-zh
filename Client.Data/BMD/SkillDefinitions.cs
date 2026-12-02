@@ -111,6 +111,7 @@ namespace Client.Data.BMD
             { 214, SkillType.Area },   // Drain Life (area request with target key)
             { 458, SkillType.Area },   // Drain Life Strengthener
             { 215, SkillType.Area },   // Chain Lightning
+            { 455, SkillType.Area },   // Chain Lightning Strengthener (OpenMU SkillType=5 AreaSkillExplicitTarget)
             { 217, SkillType.Self },   // Damage Reflection
             { 218, SkillType.Self },   // Berserker
             { 219, SkillType.Target }, // Sleep
@@ -135,13 +136,14 @@ namespace Client.Data.BMD
             { 261, SkillType.Target }, // Beast Uppercut
             { 262, SkillType.Target }, // Chain Drive
             { 263, SkillType.Target }, // Dark Side
-            { 264, SkillType.Target }, // Dragon Roar
+            { 264, SkillType.Area },   // Dragon Roar (OpenMU SkillType=5 AreaSkillExplicitTarget)
+            { 560, SkillType.Area },   // Dragon Roar Strengthener (OpenMU SkillType=5 AreaSkillExplicitTarget)
             { 265, SkillType.Target }, // Dragon Slasher (OpenMU SkillType=0 DirectHit)
             { 266, SkillType.Self },   // Ignore Defense
             { 267, SkillType.Self },   // Increase Health
             { 268, SkillType.Self },   // Increase Block
             { 269, SkillType.Target }, // Charge
-            { 270, SkillType.Target }, // Phoenix Shot
+            { 270, SkillType.Area },   // Phoenix Shot (OpenMU SkillType=5 AreaSkillExplicitTarget)
 
             // Master Tree Area Skills (OpenMU SkillType=3 AreaSkillAutomaticHits)
             { 330, SkillType.Area },   // Twisting Slash Strengthener (DK)
@@ -175,12 +177,12 @@ namespace Client.Data.BMD
             { 305, SkillType.Area },   // Ice Up IV
             { 306, SkillType.Area },   // Ice Up V
 
-            // Earthquake master variants (Earth Shake I-V)
-            { 515, SkillType.Area },
-            { 516, SkillType.Area },
-            { 517, SkillType.Area },
-            { 518, SkillType.Area },
-            { 519, SkillType.Area },
+            // Dark Lord master skills (OpenMU S6: 511/515/517 = Critical DMG Inc PowUp Buff, 512/516 = Earthshake, 518 = Fire Scream)
+            { 511, SkillType.Self },   // Critical DMG Inc PowUp (DL Buff)
+            { 515, SkillType.Self },   // Critical DMG Inc PowUp (2) (DL Buff)
+            { 516, SkillType.Area },   // Earthshake Mastery (DL)
+            { 517, SkillType.Self },   // Critical DMG Inc PowUp (3) (DL Buff)
+            { 518, SkillType.Area },   // Fire Scream Strengthener (DL)
 
             // ID 495: Earth Prison
             { 495, SkillType.Area },   // Earth Prison
@@ -269,6 +271,7 @@ namespace Client.Data.BMD
             Add(214, 168);  // Drain Life → PlayerSkillDrainLife
             Add(458, 168);  // Drain Life Strengthener → PlayerSkillDrainLife
             Add(215, 160);  // Chain Lightning → PlayerSkillChainLightning
+            Add(455, 160);  // Chain Lightning Strengthener → PlayerSkillChainLightning
             Add(217, 156);  // Thorns → PlayerSkillSleep (WSclient.cpp:4598)
             Add(219, 156);  // Sleep → PlayerSkillSleep
             Add(220, 156);  // Blind → PlayerSkillSleep (WSclient.cpp:4590)
@@ -289,10 +292,7 @@ namespace Client.Data.BMD
             Add(57, 136);   // Spiral Slash → PlayerAttackOneFlash
             Add(62, 87);    // Earthquake → PlayerAttackDarkhorse
             Add(512, 87);   // Earthshake Strengthener → PlayerAttackDarkhorse
-            Add(515, 87);   // Earth Shake I → PlayerAttackDarkhorse
             Add(516, 87);   // Earthshake Mastery → PlayerAttackDarkhorse
-            Add(517, 87);   // Earth Shake III → PlayerAttackDarkhorse
-            Add(519, 87);   // Earth Shake V → PlayerAttackDarkhorse
 
             // ELF SKILLS
             Add(234, 246);  // Recovery → PlayerRecoverSkill
@@ -306,6 +306,7 @@ namespace Client.Data.BMD
             Add(262, 249);  // Chain Drive → PlayerSkillGiantswing
             Add(263, 250);  // Dark Side → PlayerSkillDarksideReady
             Add(264, 253);  // Dragon Roar → PlayerSkillDragonlore (MonkSystem: AT_SKILL_DRAGON_LOWER)
+            Add(560, 253);  // Dragon Roar Strengthener → PlayerSkillDragonlore
             Add(265, 252);  // Dragon Slasher → PlayerSkillDragonkick (MonkSystem: AT_SKILL_DRAGON_KICK)
             Add(269, 137);  // Charge → PlayerAttackRush (ReceiveMagic: AT_SKILL_OCCUPY)
             Add(270, 254);  // Phoenix Shot → PlayerSkillPhoenixShot
@@ -395,10 +396,7 @@ namespace Client.Data.BMD
             map[509] = map[60];                            // Force Wave Strengthener (ID 509)
             map[62] = "Sound/sDarkEarthQuake.wav";       // Earthshake (ID 62)
             map[512] = map[62];                            // Earthshake Strengthener (ID 512)
-            map[515] = map[62];                            // Earth Shake I
             map[516] = map[62];                            // Earthshake Mastery (ID 516)
-            map[517] = map[62];                            // Earth Shake III
-            map[519] = map[62];                            // Earth Shake V
             map[61] = "Sound/eFirebust.wav";             // Fire Burst (ID 61)
             map[508] = "Sound/eFirebust.wav";            // Fire Burst Strength
             map[514] = "Sound/eFirebust.wav";            // Fire Burst Mastery
@@ -429,6 +427,7 @@ namespace Client.Data.BMD
             map[262] = "Sound/Ragefighter/Rage_Giantswing.wav";
             map[263] = "Sound/Ragefighter/Rage_Darkside.wav";
             map[264] = "Sound/Ragefighter/Rage_Dragonlower.wav";
+            map[560] = map[264];
             map[265] = "Sound/Ragefighter/Rage_Dragonkick.wav";
             map[269] = "Sound/sKnightSkill2.wav"; // Occupy
             map[44] = "Sound/sKnightSkill2.wav";  // Crescent Moon Slash (AT_SKILL_RUSH): ReceiveMagic SOUND_SKILL_SWORD2
