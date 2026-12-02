@@ -329,9 +329,8 @@ namespace Client.Main.Helpers
             Vector2 size = font.MeasureString(entry.Text) * fontScale;
             int padX = Math.Max(4, (int)MathF.Round(5f * uiScale));
             int padY = Math.Max(2, (int)MathF.Round(2f * uiScale));
-            int accentW = entry.Highlight ? Math.Max(2, (int)MathF.Round(2f * uiScale)) : 0;
 
-            int bgW = (int)MathF.Ceiling(size.X) + padX * 2 + accentW;
+            int bgW = (int)MathF.Ceiling(size.X) + padX * 2;
             int bgH = (int)MathF.Ceiling(size.Y) + padY * 2;
             int bgX = (int)MathF.Round(screen.X - bgW * 0.5f);
             int bgY = (int)MathF.Round(screen.Y - bgH);
@@ -350,19 +349,12 @@ namespace Client.Main.Helpers
             if (entry.Owner != null)
                 s_currentFrameDroppedItemHits.Add((bgRect, entry.Owner));
 
-            // Soft drop shadow + high-contrast dark obsidian backing + subtle rarity border (premultiplied AlphaBlend)
-            int shadowOff = Math.Max(1, (int)MathF.Round(1.2f * uiScale));
-            sb.Draw(pixel, new Rectangle(bgRect.X + shadowOff, bgRect.Y + shadowOff, bgRect.Width, bgRect.Height), Color.Black * 0.50f);
-            sb.Draw(pixel, bgRect, new Color(8, 11, 18) * 0.87f);
-            DrawBorder(sb, pixel, bgRect, entry.BorderColor, 0f);
-            if (accentW > 0 && bgRect.Height > 2)
-            {
-                sb.Draw(pixel, new Rectangle(bgRect.X + 1, bgRect.Y + 1, accentW, bgRect.Height - 2), entry.TextColor * 0.92f);
-            }
+            // Borderless dark translucent backing for clean ground item labels
+            sb.Draw(pixel, bgRect, new Color(8, 11, 18) * 0.78f);
 
             float opticalY = Localization.Loc.IsChinese ? -size.Y * 0.08f : 0f;
             Vector2 textPos = new(
-                MathF.Round(bgRect.X + padX + accentW),
+                MathF.Round(bgRect.X + padX),
                 MathF.Round(bgRect.Y + padY + opticalY));
 
             // Crisp 4-direction 1px stroke + bottom-right shadow so CJK strokes never wash out over snow or coins

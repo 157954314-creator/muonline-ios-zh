@@ -852,9 +852,15 @@ _modelObj = model;
             borderColor = new Color(138, 148, 168) * 0.62f;
         }
 
+        /// <summary>Global toggle for showing ground item name labels (off by default; toggled via HUD button).</summary>
+        public static bool ShowGroundItemNames { get; set; }
+
         public override void DrawHoverName()
         {
             if (!_terrainPlacementReady || string.IsNullOrEmpty(DisplayName))
+                return;
+
+            if (!ShowGroundItemNames && !IsMouseHover && !WorldHoverSystem.IsAltPressed())
                 return;
 
             bool near = false;
