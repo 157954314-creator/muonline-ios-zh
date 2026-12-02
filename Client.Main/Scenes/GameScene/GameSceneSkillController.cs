@@ -1084,6 +1084,14 @@ namespace Client.Main.Scenes
             if (skill == null || hero == null || hero.IsDead)
                 return false;
 
+            if (skill.SkillId is 30 or 31 or 32 or 33 or 34 or 35 or 36 or 442 &&
+                _scene.World is WalkableWorldControl walkable &&
+                walkable.Terrain.RequestTerrainFlag((int)hero.Location.X, (int)hero.Location.Y).HasFlag(TWFlags.SafeZone))
+            {
+                _scene.ChatLog?.AddMessage("System", "安全区内无法召唤怪物，请走出安全区后再使用。", Models.MessageType.System);
+                return false;
+            }
+
             if (!TryBeginSkillCast(skill, hero))
                 return false;
 
