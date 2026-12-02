@@ -1,8 +1,10 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
+using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Game.Hud;
 using Client.Main.Controls.UI.Game.Skills;
 using Client.Main.Controls.UI.Ornate;
@@ -103,6 +105,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private const int HitAutoPickupMaster = FirstHitId + 87;
 
         // Footer
+        private const int HitFooterExit = FirstHitId + 89;
         private const int HitReset = FirstHitId + 90;
         private const int HitSave = FirstHitId + 91;
         private const int HitStartStop = FirstHitId + 92;
@@ -168,7 +171,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         public MuHelperWindow(MuHelperController controller) : base(new Point(WindowWidth, WindowHeight))
         {
             _controller = controller;
-            Title = "游戏助手设置";
+            Title = "奇迹助手";
             ShowCloseButton = true;
             ModalDim = 0.22f;
             Margin = new Margin { Bottom = 52 };
@@ -189,9 +192,29 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Controls.Add(_extraItemField);
         }
 
+        protected override Rectangle CloseButtonBounds => S6ClassicFrame.GetBuiltInCloseRect(Frame);
+
+        public override async Task Load()
+        {
+            await base.Load();
+            await S6ClassicFrame.EnsureLoadedAsync();
+        }
+
+        protected override void DrawFrame(SpriteBatch sb, Rectangle frame, float alpha)
+        {
+            S6ClassicFrame.DrawWindowFrame(sb, frame, Title, alpha);
+        }
+
+        protected override void DrawChrome(SpriteBatch sb, Rectangle frame, float alpha)
+        {
+            if (ShowCloseButton)
+                S6ClassicFrame.DrawBuiltInCloseHover(sb, frame, Clicks.IsHover(HitClose), alpha);
+        }
+
         public void Show()
         {
-            Title = $"游戏助手 · {MuHelperConfig.GetClassFamilyDisplayName(_controller.ClassFamily)}";
+            _ = S6ClassicFrame.EnsureLoadedAsync();
+            Title = "奇迹助手";
             _subPanel = SubPanel.None;
             _editingSkillSlot = -1;
             Visible = true;
@@ -260,12 +283,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private Rectangle TabRect(int idx)
         {
-            const int tabW = 90;
-            const int gap = 4;
-            return At(PadX + 3 + idx * (tabW + gap), NavY + 3, tabW, NavH - 6);
+            const int tabW = 94;
+            const int gap = 3;
+            return At(PadX + idx * (tabW + gap), NavY + 1, tabW, NavH - 1);
         }
 
-        private Rectangle StatusPillRect => At(WindowWidth - PadX - 92, NavY + 4, 89, NavH - 8);
+        private Rectangle StatusPillRect => At(WindowWidth - PadX - 84, NavY + 4, 84, NavH - 6);
 
         // Tab 0 cards
         private Rectangle HuntTopCard => At(PadX, BodyY, ContentW, 84);
@@ -314,7 +337,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle DrAutoRect => At(PadX + 12, BodyY + 288, 108, 22);
         private Rectangle DrCeaseRect => At(PadX + 126, BodyY + 288, 108, 22);
         private Rectangle DrTogetherRect => At(PadX + 240, BodyY + 288, 126, 22);
-        private Rectangle FallbackCheckRect => At(PadX + 12, BodyY + 318, 160, 16);
+        private Rectangle FallbackCheckRect => At(PadX + 12, BodyY + 316, 194, 18);
 
         private Rectangle AutoBuffCheckRect => At(PadX + 12, BodyY + 354, 150, 22);
         private Rectangle BuffIntDecRect => At(PadX + 242, BodyY + 354, 22, 22);
@@ -360,10 +383,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle AutoGuildCheckRect => At(PadX + 12, BodyY + 70, 280, 24);
         private Rectangle AutoPickupMasterRect => At(PadX + 12, BodyY + 100, 280, 24);
 
-        // Footer
-        private Rectangle ResetButtonRect => At(PadX, WindowHeight - 52, 92, 36);
-        private Rectangle SaveButtonRect => At(PadX + 100, WindowHeight - 52, 134, 36);
-        private Rectangle StartStopButtonRect => At(PadX + 242, WindowHeight - 52, 138, 36);
+        // Footer (Image 2 authentic S6 bottom row: [X] [初始化] [设置储存] + [开始/停止挂机])
+        private Rectangle FooterExitButtonRect => At(PadX, WindowHeight - 54, 48, 38);
+        private Rectangle ResetButtonRect => At(PadX + 56, WindowHeight - 54, 94, 38);
+        private Rectangle SaveButtonRect => At(PadX + 158, WindowHeight - 54, 108, 38);
+        private Rectangle StartStopButtonRect => At(PadX + 274, WindowHeight - 54, 106, 38);
 
         // Sub-panel overlay bounds
         private Rectangle SubBoxRect => _subPanel switch
@@ -490,6 +514,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (TabRect(1).Contains(p)) return HitTabPickup;
             if (TabRect(2).Contains(p)) return HitTabOther;
 
+            if (FooterExitButtonRect.Contains(p)) return HitFooterExit;
             if (ResetButtonRect.Contains(p)) return HitReset;
             if (SaveButtonRect.Contains(p)) return HitSave;
             if (StartStopButtonRect.Contains(p)) return HitStartStop;
@@ -898,6 +923,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     else cfg.TertiarySkillSubCon = 3;
                     break;
 
+                case HitFooterExit:
+                    Hide();
+                    return;
+
                 case HitReset:
                     ResetToDefaults(cfg);
                     _selectedExtraIndex = -1;
@@ -993,45 +1022,28 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private void DrawTopTabs(SpriteBatch sb, float alpha)
         {
             var pixel = GraphicsManager.Instance.Pixel;
-            OrnateDraw.Inset(sb, NavBarRect, alpha, 0.55f);
-            UiDrawHelper.DrawBorder(sb, NavBarRect, CardBorder * (0.55f * alpha));
-
-            string[] titles = { "狩猎", "拾取", "其他" };
+            string[] titles = { "杀怪设置", "拾取设置", "其他设置" };
             int[] hits = { HitTabHunt, HitTabPickup, HitTabOther };
             for (int i = 0; i < 3; i++)
             {
                 var r = TabRect(i);
                 bool active = _activeTab == i;
                 bool hover = _subPanel == SubPanel.None && Clicks.IsHover(hits[i]);
-                if (active)
-                {
-                    UiDrawHelper.DrawVerticalGradient(sb, r,
-                        new Color(120, 76, 28) * (0.94f * alpha),
-                        new Color(58, 34, 14) * (0.96f * alpha), 8);
-                    if (pixel != null)
-                        sb.Draw(pixel, new Rectangle(r.X + 8, r.Bottom - 2, r.Width - 16, 2), OrnateStyle.Gold * alpha);
-                    UiDrawHelper.DrawBorder(sb, r, OrnateStyle.GoldDim * (0.85f * alpha));
-                }
-                else if (hover && pixel != null)
-                {
-                    sb.Draw(pixel, r, new Color(180, 140, 72) * (0.14f * alpha));
-                }
-                OrnateDraw.TextCentered(sb, titles[i], r, 12.5f,
-                    active ? OrnateStyle.Gold : hover ? OrnateStyle.TextLight : OrnateStyle.TextMuted, alpha, bold: active);
+                S6ClassicFrame.DrawTabButton(sb, r, titles[i], active, hover, alpha);
             }
 
-            // Compact live status badge
+            // Compact live status badge aligned beside the S6 tabs
             var pill = StatusPillRect;
             bool running = _controller.IsRunning;
             if (pixel != null)
             {
-                sb.Draw(pixel, pill, (running ? new Color(18, 46, 28) : new Color(18, 20, 26)) * (0.85f * alpha));
-                UiDrawHelper.DrawBorder(sb, pill, (running ? StatusGreen : CardBorder) * (0.55f * alpha));
-                sb.Draw(pixel, new Rectangle(pill.X + 10, pill.Center.Y - 3, 6, 6),
+                sb.Draw(pixel, pill, (running ? new Color(18, 46, 28) : new Color(16, 18, 22)) * (0.88f * alpha));
+                UiDrawHelper.DrawBorder(sb, pill, (running ? StatusGreen : new Color(128, 124, 116)) * (0.65f * alpha));
+                sb.Draw(pixel, new Rectangle(pill.X + 9, pill.Center.Y - 3, 6, 6),
                     (running ? StatusGreen : OrnateStyle.TextMuted) * alpha);
             }
-            OrnateDraw.TextLeft(sb, running ? "运行中" : "待机中",
-                new Rectangle(pill.X + 22, pill.Y, pill.Width - 24, pill.Height),
+            OrnateDraw.TextLeft(sb, running ? "挂机中" : "待机中",
+                new Rectangle(pill.X + 20, pill.Y, pill.Width - 22, pill.Height),
                 11.5f, running ? StatusGreen : OrnateStyle.TextMuted, alpha, bold: running);
         }
 
@@ -1041,17 +1053,18 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             var family = _controller.ClassFamily;
             var pixel = GraphicsManager.Instance.Pixel;
 
-            // Card 1: Range & Potion
+            // Card 1: Range & Potion (Image 2 authentic split tables)
             DrawCardFrame(sb, HuntTopCard, alpha);
-            OrnateDraw.TextLeft(sb, $"狩猎范围：{cfg.HuntingRange}", At(PadX + 12, BodyY + 14, 150, 20), 12f, OrnateStyle.Gold, alpha, bold: true);
+            OrnateDraw.TextLeft(sb, "杀怪范围", At(PadX + 12, BodyY + 11, 86, 20), 12f, Color.White, alpha, bold: true);
+            OrnateDraw.TextCentered(sb, cfg.HuntingRange.ToString(), At(PadX + 94, BodyY + 8, 28, 28), 18f, OrnateStyle.Gold, alpha, bold: true);
             DrawRangeSegments(sb, At(PadX + 12, BodyY + 51, 108, 16), cfg.HuntingRange, 8, alpha);
             DrawMiniBtn(sb, HuntRangeDecRect, "-", Clicks.IsHover(HitHuntRangeDec), cfg.HuntingRange > 1, alpha);
             DrawMiniBtn(sb, HuntRangeIncRect, "+", Clicks.IsHover(HitHuntRangeInc), cfg.HuntingRange < 8, alpha);
 
             if (pixel != null)
-                sb.Draw(pixel, At(PadX + 186, BodyY + 10, 1, 64), CardBorder * (0.4f * alpha));
+                sb.Draw(pixel, At(PadX + 186, BodyY + 8, 1, 68), new Color(138, 134, 126) * (0.55f * alpha));
 
-            DrawCheckBox(sb, PotionCheckRect, "药水", cfg.AutoHealEnabled, Clicks.IsHover(HitPotionCheck), alpha);
+            DrawCheckBox(sb, PotionCheckRect, "自动喝药", cfg.AutoHealEnabled, Clicks.IsHover(HitPotionCheck), alpha);
             DrawCompactBtn(sb, PotionConfigBtnRect, "设置", Clicks.IsHover(HitPotionConfigBtn), alpha);
 
             if (family == MuHelperClassFamily.FairyElf)
@@ -1065,23 +1078,23 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             // Card 2: Movement
             DrawCardFrame(sb, HuntMoveCard, alpha);
             DrawCheckBox(sb, LongRangeCheckRect, "远距离反击", cfg.LongRangeCounterAttack, Clicks.IsHover(HitLongRange), alpha);
-            DrawCheckBox(sb, ReturnOriginCheckRect, "返回原点", cfg.ReturnToOrigin, Clicks.IsHover(HitReturnOrigin), alpha);
-            OrnateDraw.TextRight(sb, "距离", At(PadX + 196, BodyY + 126, 40, 22), 11.5f, OrnateStyle.TextMuted, alpha);
+            DrawCheckBox(sb, ReturnOriginCheckRect, "返回原位", cfg.ReturnToOrigin, Clicks.IsHover(HitReturnOrigin), alpha);
+            OrnateDraw.TextRight(sb, "间隔", At(PadX + 196, BodyY + 126, 40, 22), 11.5f, OrnateStyle.TextLight, alpha);
             DrawMiniBtn(sb, MaxAwayDecRect, "-", Clicks.IsHover(HitMaxAwayDec), cfg.MaxSecondsAway > 0, alpha);
-            DrawValueWell(sb, At(PadX + 266, BodyY + 126, 52, 22), cfg.MaxSecondsAway == 0 ? "空闲" : $"{cfg.MaxSecondsAway}秒", alpha);
+            DrawValueWell(sb, At(PadX + 266, BodyY + 126, 52, 22), cfg.MaxSecondsAway == 0 ? "0 s" : $"{cfg.MaxSecondsAway} s", alpha);
             DrawMiniBtn(sb, MaxAwayIncRect, "+", Clicks.IsHover(HitMaxAwayInc), cfg.MaxSecondsAway < 60, alpha);
 
             // Card 3: Skill Slots (Exact S6 visual icon slots + Delay / Condition!)
             DrawCardFrame(sb, HuntSkillCard, alpha);
-            OrnateDraw.TextLeft(sb, "基础技能", At(PadX + 10, BodyY + 170, 68, 18), 11f, OrnateStyle.GoldDim, alpha);
+            OrnateDraw.TextLeft(sb, "基本技能", At(PadX + 10, BodyY + 170, 68, 18), 11.5f, Color.White, alpha);
             DrawSkillSlot(sb, SkillSlotRect(0), cfg.BasicSkillId, Clicks.IsHover(HitSkillSlotBase + 0), "自动", alpha);
 
-            OrnateDraw.TextLeft(sb, "激活技能 1", At(PadX + 82, BodyY + 170, 74, 18), 11f, OrnateStyle.GoldDim, alpha);
+            OrnateDraw.TextLeft(sb, "发动技能1", At(PadX + 82, BodyY + 170, 74, 18), 11.5f, Color.White, alpha);
             DrawSkillSlot(sb, SkillSlotRect(1), cfg.SecondarySkillId, Clicks.IsHover(HitSkillSlotBase + 1), "空", alpha);
 
             DrawCheckBox(sb, SecDelayCheckRect, "延迟", cfg.SecondarySkillUseDelay, Clicks.IsHover(HitSecDelayCheck), alpha);
             DrawMiniBtn(sb, SecIntDecRect, "-", Clicks.IsHover(HitSecIntervalDec), cfg.SecondarySkillIntervalSec > 1, alpha);
-            DrawValueWell(sb, At(PadX + 268, BodyY + 188, 52, 22), $"{cfg.SecondarySkillIntervalSec} 秒", alpha);
+            DrawValueWell(sb, At(PadX + 268, BodyY + 188, 52, 22), $"{cfg.SecondarySkillIntervalSec} s", alpha);
             DrawMiniBtn(sb, SecIntIncRect, "+", Clicks.IsHover(HitSecIntervalInc), cfg.SecondarySkillIntervalSec < 60, alpha);
 
             DrawCheckBox(sb, SecConCheckRect, "条件", cfg.SecondarySkillUseCondition, Clicks.IsHover(HitSecConCheck), alpha);
@@ -1109,12 +1122,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     DrawCompactBtn(sb, PartyConfigBtnRect, "设置", Clicks.IsHover(HitPartyConfigBtn), alpha);
                 }
 
-                OrnateDraw.TextLeft(sb, "激活技能 2", At(PadX + 82, BodyY + 246, 74, 18), 11f, OrnateStyle.GoldDim, alpha);
+                OrnateDraw.TextLeft(sb, "发动技能2", At(PadX + 82, BodyY + 246, 74, 18), 11.5f, Color.White, alpha);
                 DrawSkillSlot(sb, SkillSlotRect(2), cfg.TertiarySkillId, Clicks.IsHover(HitSkillSlotBase + 2), "空", alpha);
 
                 DrawCheckBox(sb, TerDelayCheckRect, "延迟", cfg.TertiarySkillUseDelay, Clicks.IsHover(HitTerDelayCheck), alpha);
                 DrawMiniBtn(sb, TerIntDecRect, "-", Clicks.IsHover(HitTerIntervalDec), cfg.TertiarySkillIntervalSec > 1, alpha);
-                DrawValueWell(sb, At(PadX + 268, BodyY + 264, 52, 22), $"{cfg.TertiarySkillIntervalSec} 秒", alpha);
+                DrawValueWell(sb, At(PadX + 268, BodyY + 264, 52, 22), $"{cfg.TertiarySkillIntervalSec} s", alpha);
                 DrawMiniBtn(sb, TerIntIncRect, "+", Clicks.IsHover(HitTerIntervalInc), cfg.TertiarySkillIntervalSec < 60, alpha);
 
                 DrawCheckBox(sb, TerConCheckRect, "条件", cfg.TertiarySkillUseCondition, Clicks.IsHover(HitTerConCheck), alpha);
@@ -1124,15 +1137,15 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         At(PadX + 268, BodyY + 290, 102, 20), 10.5f, OrnateStyle.GoldDim, alpha);
             }
 
-            DrawCheckBox(sb, FallbackCheckRect, "普攻兜底", cfg.FallbackBasicAttack, Clicks.IsHover(HitFallbackAttack), alpha);
-            OrnateDraw.TextRight(sb, "左键选技能 · 右键清空", At(PadX + 190, BodyY + 317, 178, 18), 10.5f, OrnateStyle.TextMuted, alpha);
+            DrawCheckBox(sb, FallbackCheckRect, "技能不可用时普通攻击", cfg.FallbackBasicAttack, Clicks.IsHover(HitFallbackAttack), alpha);
+            OrnateDraw.TextRight(sb, "左键选技能 · 右键清空", At(PadX + 206, BodyY + 317, 162, 18), 10.5f, OrnateStyle.TextMuted, alpha);
 
             // Card 4: Buffs (3 visual Buff Skill Icon Slots!)
             DrawCardFrame(sb, HuntBuffCard, alpha);
-            DrawCheckBox(sb, AutoBuffCheckRect, "增益持续时间", cfg.AutoBuffEnabled, Clicks.IsHover(HitAutoBuff), alpha);
-            OrnateDraw.TextRight(sb, "间隔", At(PadX + 196, BodyY + 354, 40, 22), 11.5f, OrnateStyle.TextMuted, alpha);
+            DrawCheckBox(sb, AutoBuffCheckRect, "维持Buff", cfg.AutoBuffEnabled, Clicks.IsHover(HitAutoBuff), alpha);
+            OrnateDraw.TextRight(sb, "间隔", At(PadX + 196, BodyY + 354, 40, 22), 11.5f, OrnateStyle.TextLight, alpha);
             DrawMiniBtn(sb, BuffIntDecRect, "-", Clicks.IsHover(HitBuffIntervalDec), cfg.BuffIntervalSec > 5, alpha);
-            DrawValueWell(sb, At(PadX + 266, BodyY + 354, 52, 22), $"{cfg.BuffIntervalSec}秒", alpha);
+            DrawValueWell(sb, At(PadX + 266, BodyY + 354, 52, 22), $"{cfg.BuffIntervalSec} s", alpha);
             DrawMiniBtn(sb, BuffIntIncRect, "+", Clicks.IsHover(HitBuffIntervalInc), cfg.BuffIntervalSec < 300, alpha);
 
             DrawSkillSlot(sb, SkillSlotRect(3), cfg.BuffSkill0Id, Clicks.IsHover(HitSkillSlotBase + 3), "增益1", alpha);
@@ -1257,12 +1270,17 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private void DrawFooter(SpriteBatch sb, float alpha)
         {
-            OrnateDraw.Divider(sb, At(PadX, WindowHeight - 64, ContentW, 10), alpha * 0.85f);
+            S6ClassicFrame.DrawSquareActionButton(sb, S6ClassicFrame.BtnExit, FooterExitButtonRect,
+                Clicks.IsHover(HitFooterExit), Clicks.IsPressed(HitFooterExit), alpha: alpha);
 
-            DrawActionBtn(sb, ResetButtonRect, "重置", ButtonKind.Subtle,
-                new WidgetState(Clicks.IsHover(HitReset), Clicks.IsPressed(HitReset)), alpha);
-            DrawActionBtn(sb, SaveButtonRect, "保存设置", ButtonKind.Gold,
-                new WidgetState(Clicks.IsHover(HitSave), Clicks.IsPressed(HitSave)), alpha);
+            S6ClassicFrame.DrawThreeFramePillButton(sb, ResetButtonRect, "初始化",
+                hovered: Clicks.IsHover(HitReset), pressed: Clicks.IsPressed(HitReset),
+                selected: false, disabled: false, fontSize: 12.5f, alpha: alpha, useSmall: true);
+
+            S6ClassicFrame.DrawThreeFramePillButton(sb, SaveButtonRect, "设置储存",
+                hovered: Clicks.IsHover(HitSave), pressed: Clicks.IsPressed(HitSave),
+                selected: false, disabled: false, fontSize: 12.5f, alpha: alpha, useSmall: true);
+
             DrawActionBtn(sb, StartStopButtonRect, _controller.IsRunning ? "停止挂机" : "开始挂机",
                 _controller.IsRunning ? ButtonKind.Crimson : ButtonKind.Emerald,
                 new WidgetState(Clicks.IsHover(HitStartStop), Clicks.IsPressed(HitStartStop)), alpha);
@@ -1410,41 +1428,34 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 new Rectangle(box.X + 18, box.Bottom - 70, box.Width - 36, 20), 11f, OrnateStyle.TextMuted, alpha);
         }
 
-        // --- Refined Primitives ---------------------------------------------------------------------
+        // --- Authentic S6 Primitives (POT-cropped newui_* / MacroUI_*) ------------------------------
 
-        private static void DrawCardFrame(SpriteBatch sb, Rectangle rect, float alpha, float bgOpacity = 0.72f)
+        private static void DrawCardFrame(SpriteBatch sb, Rectangle rect, float alpha, float bgOpacity = 0.68f)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-            sb.Draw(pixel, rect, CardBg * (bgOpacity * alpha));
-            UiDrawHelper.DrawBorder(sb, rect, CardBorder * (0.58f * alpha));
-            sb.Draw(pixel, new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, 1), CardHighlight * (0.18f * alpha));
+            S6ClassicFrame.DrawTableBox(sb, rect, alpha, fillDarkness: bgOpacity);
         }
 
-        private static void DrawCardWithHeader(SpriteBatch sb, Rectangle rect, string title, float alpha, float bgOpacity = 0.76f)
+        private static void DrawCardWithHeader(SpriteBatch sb, Rectangle rect, string title, float alpha, float bgOpacity = 0.88f)
         {
+            S6ClassicFrame.DrawTableBox(sb, rect, alpha, fillDarkness: bgOpacity);
             var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-            sb.Draw(pixel, rect, CardBg * (bgOpacity * alpha));
-            var header = new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, 27);
-            UiDrawHelper.DrawVerticalGradient(sb, header, CardHeaderTop * (0.95f * alpha), CardHeaderBot * (0.95f * alpha), 8);
-            UiDrawHelper.DrawBorder(sb, rect, CardBorder * (0.72f * alpha));
-            sb.Draw(pixel, new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, 1), CardHighlight * (0.26f * alpha));
-            sb.Draw(pixel, new Rectangle(rect.X + 1, rect.Y + 28, rect.Width - 2, 1), CardBorder * (0.55f * alpha));
-            sb.Draw(pixel, new Rectangle(rect.X + 10, rect.Y + 11, 4, 6), OrnateStyle.Gold * alpha);
-            OrnateDraw.TextLeft(sb, title, new Rectangle(rect.X + 20, rect.Y, rect.Width - 28, 28), 12f, OrnateStyle.Gold, alpha, bold: true);
+            if (pixel != null)
+            {
+                var header = new Rectangle(rect.X + 4, rect.Y + 4, Math.Max(1, rect.Width - 8), 24);
+                UiDrawHelper.DrawVerticalGradient(sb, header, new Color(46, 48, 54) * (0.92f * alpha), new Color(20, 22, 26) * (0.94f * alpha), 6);
+                sb.Draw(pixel, new Rectangle(rect.X + 4, rect.Y + 28, Math.Max(1, rect.Width - 8), 1), new Color(138, 134, 126) * (0.65f * alpha));
+            }
+            OrnateDraw.TextCentered(sb, title, new Rectangle(rect.X + 8, rect.Y + 3, rect.Width - 16, 25), 12f, Color.White, alpha, bold: true);
         }
 
         private static void DrawSkillSlot(SpriteBatch sb, Rectangle rect, ushort skillId, bool hover, string emptyLabel, float alpha, bool highlightGold = false)
         {
+            S6ClassicFrame.DrawTableBox(sb, rect, alpha, fillDarkness: 0.86f);
             var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel != null)
+            if (pixel != null && (highlightGold || hover))
             {
-                sb.Draw(pixel, rect, new Color(12, 14, 20) * (0.92f * alpha));
-                Color border = highlightGold ? OrnateStyle.Gold : hover ? CardHighlight : CardBorder * 0.8f;
-                UiDrawHelper.DrawBorder(sb, rect, border * alpha);
-                if (highlightGold)
-                    UiDrawHelper.DrawBorder(sb, new Rectangle(rect.X - 1, rect.Y - 1, rect.Width + 2, rect.Height + 2), OrnateStyle.Gold * (0.4f * alpha));
+                Color border = highlightGold ? OrnateStyle.Gold : CardHighlight;
+                UiDrawHelper.DrawBorder(sb, rect, border * alpha, highlightGold ? 2 : 1);
             }
 
             bool drewIcon = false;
@@ -1456,7 +1467,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     var tex = SkillIconRenderer.GetIconTexture(frame.TexturePath, false, out Color tint);
                     if (tex != null)
                     {
-                        var inner = new Rectangle(rect.X + 3, rect.Y + 3, rect.Width - 6, rect.Height - 6);
+                        var inner = new Rectangle(rect.X + 4, rect.Y + 4, Math.Max(1, rect.Width - 8), Math.Max(1, rect.Height - 8));
                         sb.Draw(tex, inner, frame.SourceRectangle, tint * alpha);
                         drewIcon = true;
                     }
@@ -1471,17 +1482,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private static void DrawCheckBox(SpriteBatch sb, Rectangle rect, string label, bool isChecked, bool hover, float alpha)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            var box = new Rectangle(rect.X, rect.Center.Y - 7, 14, 14);
-            if (pixel != null)
-            {
-                sb.Draw(pixel, box, (isChecked ? new Color(82, 54, 18) : WellBg) * alpha);
-                UiDrawHelper.DrawBorder(sb, box, (isChecked || hover ? OrnateStyle.Gold : CardBorder) * alpha);
-                if (isChecked)
-                    sb.Draw(pixel, new Rectangle(box.X + 3, box.Y + 3, 8, 8), OrnateStyle.Gold * alpha);
-            }
-            OrnateDraw.TextLeft(sb, label, new Rectangle(box.Right + 7, rect.Y, rect.Width - 22, rect.Height),
-                11.5f, hover ? Color.White : (isChecked ? OrnateStyle.TextLight : OrnateStyle.TextMuted), alpha);
+            var box = new Rectangle(rect.X, rect.Center.Y - 8, 16, 16);
+            S6ClassicFrame.DrawCheckBoxIcon(sb, box, isChecked, hover, alpha);
+            OrnateDraw.TextLeft(sb, label, new Rectangle(box.Right + 6, rect.Y, Math.Max(10, rect.Width - 22), rect.Height),
+                11.5f, hover ? OrnateStyle.Gold : Color.White, alpha);
         }
 
         private static void DrawRadio(SpriteBatch sb, Rectangle rect, string label, bool selected, bool hover, float alpha)
@@ -1534,17 +1538,18 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private static void DrawValueWell(SpriteBatch sb, Rectangle rect, string text, float alpha)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel != null)
-            {
-                sb.Draw(pixel, rect, WellBg * alpha);
-                UiDrawHelper.DrawBorder(sb, rect, CardBorder * (0.65f * alpha));
-            }
-            OrnateDraw.TextCentered(sb, text, rect, 11.5f, OrnateStyle.Gold, alpha, bold: true);
+            S6ClassicFrame.DrawInputBox(sb, rect, text, alpha);
         }
 
         private static void DrawMiniBtn(SpriteBatch sb, Rectangle rect, string glyph, bool hover, bool enabled, float alpha)
         {
+            Texture2D tex = glyph == "+" ? S6ClassicFrame.BtnPlus : S6ClassicFrame.BtnMinus;
+            if (tex != null && !tex.IsDisposed)
+            {
+                S6ClassicFrame.DrawSmallIconButton(sb, tex, rect, hover, false, disabled: !enabled, alpha: alpha);
+                return;
+            }
+
             var pixel = GraphicsManager.Instance.Pixel;
             if (pixel != null)
             {
@@ -1556,15 +1561,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private static void DrawCompactBtn(SpriteBatch sb, Rectangle rect, string label, bool hover, float alpha)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel != null)
-            {
-                UiDrawHelper.DrawVerticalGradient(sb, rect,
-                    (hover ? new Color(86, 62, 30) : new Color(48, 36, 22)) * alpha,
-                    (hover ? new Color(46, 32, 16) : new Color(26, 20, 14)) * alpha, 6);
-                UiDrawHelper.DrawBorder(sb, rect, (hover ? OrnateStyle.Gold : CardBorder) * alpha);
-            }
-            OrnateDraw.TextCentered(sb, label, rect, 11.5f, hover ? Color.White : OrnateStyle.Gold, alpha, bold: hover);
+            S6ClassicFrame.DrawThreeFramePillButton(sb, rect, label, hovered: hover, pressed: false,
+                selected: false, disabled: false, fontSize: 11.5f, alpha: alpha, useSmall: true);
         }
 
         private static void DrawPresetChip(SpriteBatch sb, Rectangle rect, string label, bool selected, bool hover, float alpha)

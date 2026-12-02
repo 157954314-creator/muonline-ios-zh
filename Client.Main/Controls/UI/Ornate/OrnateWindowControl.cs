@@ -64,7 +64,7 @@ namespace Client.Main.Controls.UI.Ornate
         /// <summary>Rectangle relative to the window's top-left corner.</summary>
         protected Rectangle At(int x, int y, int width, int height) => new(Frame.X + x, Frame.Y + y, width, height);
 
-        protected Rectangle CloseButtonBounds => At(Frame.Width - 56, 16, 34, 34);
+        protected virtual Rectangle CloseButtonBounds => At(Frame.Width - 56, 16, 34, 34);
 
         public override async Task Load()
         {
@@ -140,14 +140,24 @@ namespace Client.Main.Controls.UI.Ornate
                 sb.Draw(GraphicsManager.Instance.Pixel, new Rectangle(0, 0, screen.X, screen.Y), Color.Black * (ModalDim * alpha));
             }
 
-            OrnateDraw.Window(sb, frame, alpha);
+            DrawFrame(sb, frame, alpha);
             DrawContent(sb, alpha);
+            DrawChrome(sb, frame, alpha);
+
+            base.Draw(gameTime);
+        }
+
+        protected virtual void DrawFrame(SpriteBatch sb, Rectangle frame, float alpha)
+        {
+            OrnateDraw.Window(sb, frame, alpha);
+        }
+
+        protected virtual void DrawChrome(SpriteBatch sb, Rectangle frame, float alpha)
+        {
             if (ShowCloseButton)
                 OrnateWidgets.CloseButton(sb, CloseButtonBounds, Clicks.IsHover(HitClose), alpha);
             if (!string.IsNullOrEmpty(Title))
                 OrnateDraw.TitlePlaque(sb, Title, frame.Center.X, frame.Y + 2, TitlePlateHeight, alpha);
-
-            base.Draw(gameTime);
         }
 
         protected abstract void DrawContent(SpriteBatch sb, float alpha);

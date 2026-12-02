@@ -1398,9 +1398,17 @@ namespace Client.Main.Controls.UI.Game.Character
         public void HideWindow()
         {
             Visible = false;
+            _ornatePressedPlus = -1;
+            _s6PressedBottomBtn = -1;
             if (Scene != null && Scene.FocusControl == this)
             {
                 Scene.FocusControl = null;
+            }
+
+            // Authentic S6 behavior: when Character Info closes, snap open Inventory back to the far right edge.
+            if (!IsSeason6 && InventoryControl.Instance is { Visible: true } inv)
+            {
+                inv.DockForS6Layout();
             }
         }
 

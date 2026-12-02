@@ -12,13 +12,40 @@ namespace Client.Main.Controls.UI.Game.Common
 {
     /// <summary>
     /// Shared loader and renderer for authentic MU Season 6 vertical panel assets
-    /// (NewUICharacterInfoWindow / NewUIMyInventory, 190x429 native ratio scaled to 304x644).
-    /// All textures come directly from the standard client Data/Interface archive.
+    /// (NewUICharacterInfoWindow / NewUIMyInventory / NewUIMuHelper, 190x429 native ratio).
+    /// IMPORTANT: OZTReader pads every .OZT texture to the nearest power-of-two dimensions
+    /// (transparent pixels on the right/bottom). Every draw MUST pass the exact logical
+    /// source rectangle (nx x ny) so frames, boxes, slots, and buttons render 1:1 edge-to-edge.
     /// </summary>
     internal static class S6ClassicFrame
     {
         public const int PanelWidth = 304;
         public const int PanelHeight = 644;
+
+        // Exact logical (non-POT-padded) pixel rects verified from Data/Interface/*.OZT headers:
+        public static readonly Rectangle TopSrc = new(0, 0, 190, 64);
+        public static readonly Rectangle SideSrc = new(0, 0, 21, 320);
+        public static readonly Rectangle BottomSrc = new(0, 0, 190, 45);
+        public static readonly Rectangle TableCornerSrc = new(0, 0, 14, 14);
+        public static readonly Rectangle TableHorizSrc = new(0, 0, 1, 14);
+        public static readonly Rectangle TableVertSrc = new(0, 0, 14, 1);
+        public static readonly Rectangle StatHeaderSrc = new(0, 0, 170, 21);
+        public static readonly Rectangle ItemBoxSrc = new(0, 0, 21, 21);
+        public static readonly Rectangle MoneyBarSrc = new(0, 0, 170, 26);
+        public static readonly Rectangle InputNumberSrc = new(0, 0, 28, 15);
+
+        public const int SquareBtnW = 36;
+        public const int SquareBtnH = 29;   // 36x58 (2 frames) inside 64x64 POT
+        public const int SmallIconBtnW = 16;
+        public const int SmallIconBtnH = 15; // 16x30 (2 frames) inside 16x32 POT
+        public const int VerySmallPillW = 54;
+        public const int VerySmallPillH = 23; // 54x69 (3 frames) inside 64x128 POT
+        public const int SmallPillW = 64;
+        public const int SmallPillH = 29;     // 64x87 (3 frames) inside 64x128 POT
+        public const int TabW = 56;
+        public const int TabH = 22;           // 56x44 (2 frames) inside 64x64 POT
+        public const int CheckBoxW = 15;
+        public const int CheckBoxH = 15;      // 15x30 (2 frames: 0=checked, 1=unchecked) inside 16x32 POT
 
         private static readonly string[] s_allPaths =
         {
@@ -45,6 +72,7 @@ namespace Client.Main.Controls.UI.Game.Common
             "Interface/newui_Bt_openshop.tga",
             "Interface/newui_Bt_closeshop.tga",
             "Interface/newui_btn_empty_very_small.tga",
+            "Interface/newui_btn_empty_small.tga",
             "Interface/newui_item_box.tga",
             "Interface/newui_item_money.tga",
             "Interface/newui_item_weapon(L).tga",
@@ -57,7 +85,11 @@ namespace Client.Main.Controls.UI.Game.Common
             "Interface/newui_item_wing.tga",
             "Interface/newui_item_fairy.tga",
             "Interface/newui_item_necklace.tga",
-            "Interface/newui_item_ring.tga"
+            "Interface/newui_item_ring.tga",
+            "Interface/newui_guild_tab04.tga",
+            "Interface/newui_option_check.tga",
+            "Interface/MacroUI/MacroUI_RangeMinus.tga",
+            "Interface/MacroUI/MacroUI_InputNumber.tga"
         };
 
         public static IReadOnlyList<string> PreloadPaths => s_allPaths;
@@ -79,6 +111,7 @@ namespace Client.Main.Controls.UI.Game.Common
 
         public static Texture2D StatHeaderBox { get; private set; }
         public static Texture2D BtnPlus { get; private set; }
+        public static Texture2D BtnMinus { get; private set; }
         public static Texture2D BtnQuest { get; private set; }
         public static Texture2D BtnPet { get; private set; }
         public static Texture2D BtnMaster { get; private set; }
@@ -87,6 +120,10 @@ namespace Client.Main.Controls.UI.Game.Common
         public static Texture2D BtnOpenShop { get; private set; }
         public static Texture2D BtnCloseShop { get; private set; }
         public static Texture2D BtnPill { get; private set; }
+        public static Texture2D BtnSmallPill { get; private set; }
+        public static Texture2D TabBg { get; private set; }
+        public static Texture2D CheckBox { get; private set; }
+        public static Texture2D InputNumberBox { get; private set; }
 
         public static Texture2D ItemBox { get; private set; }
         public static Texture2D MoneyBar { get; private set; }
@@ -97,11 +134,28 @@ namespace Client.Main.Controls.UI.Game.Common
         public static Texture2D GetEquipSlotTexture(byte slot)
             => slot < s_equipSlotTextures.Length ? s_equipSlotTextures[slot] : null;
 
+        public static Rectangle GetEquipSlotSourceRect(byte slot) => slot switch
+        {
+            0 or 1 or 3 => new Rectangle(0, 0, 46, 66),
+            7 => new Rectangle(0, 0, 61, 46),
+            9 or 10 or 11 => new Rectangle(0, 0, 28, 28),
+            _ => new Rectangle(0, 0, 46, 46)
+        };
+
         private static bool IsUsable(Texture2D t) => t != null && !t.IsDisposed;
+
+        private static Rectangle ClampSrc(Texture2D tex, Rectangle src)
+        {
+            int x = Math.Clamp(src.X, 0, Math.Max(0, tex.Width - 1));
+            int y = Math.Clamp(src.Y, 0, Math.Max(0, tex.Height - 1));
+            int w = Math.Clamp(src.Width, 1, Math.Max(1, tex.Width - x));
+            int h = Math.Clamp(src.Height, 1, Math.Max(1, tex.Height - y));
+            return new Rectangle(x, y, w, h);
+        }
 
         public static Task EnsureLoadedAsync()
         {
-            if (IsUsable(Top) && IsUsable(ItemBox) && IsUsable(StatHeaderBox))
+            if (IsUsable(Top) && IsUsable(ItemBox) && IsUsable(StatHeaderBox) && IsUsable(BtnSmallPill))
                 return Task.CompletedTask;
 
             if (s_loadTask != null && !s_loadTask.IsCompleted)
@@ -139,6 +193,7 @@ namespace Client.Main.Controls.UI.Game.Common
 
             StatHeaderBox = await SafeLoad(tl, "Interface/newui_cha_textbox02.tga");
             BtnPlus = await SafeLoad(tl, "Interface/newui_chainfo_btn_level.tga");
+            BtnMinus = await SafeLoad(tl, "Interface/MacroUI/MacroUI_RangeMinus.tga");
             BtnQuest = await SafeLoad(tl, "Interface/newui_chainfo_btn_quest.tga");
             BtnPet = await SafeLoad(tl, "Interface/newui_chainfo_btn_pet.tga");
             BtnMaster = await SafeLoad(tl, "Interface/newui_chainfo_btn_master.tga");
@@ -147,13 +202,15 @@ namespace Client.Main.Controls.UI.Game.Common
             BtnOpenShop = await SafeLoad(tl, "Interface/newui_Bt_openshop.tga");
             BtnCloseShop = await SafeLoad(tl, "Interface/newui_Bt_closeshop.tga");
             BtnPill = await SafeLoad(tl, "Interface/newui_btn_empty_very_small.tga");
+            BtnSmallPill = await SafeLoad(tl, "Interface/newui_btn_empty_small.tga");
+            TabBg = await SafeLoad(tl, "Interface/newui_guild_tab04.tga");
+            CheckBox = await SafeLoad(tl, "Interface/newui_option_check.tga");
+            InputNumberBox = await SafeLoad(tl, "Interface/MacroUI/MacroUI_InputNumber.tga");
 
             ItemBox = await SafeLoad(tl, "Interface/newui_item_box.tga");
             MoneyBar = await SafeLoad(tl, "Interface/newui_item_money.tga");
 
-            // Match NewUIMyInventory.cpp::LoadImages() exact mapping:
-            // Slot 0 (Left visual / Right hand weapon) -> newui_item_weapon(L).tga
-            // Slot 1 (Right visual / Left hand shield) -> newui_item_weapon(R).tga
+            // Match NewUIMyInventory.cpp::LoadImages() exact mapping
             s_equipSlotTextures[0] = await SafeLoad(tl, "Interface/newui_item_weapon(L).tga");
             s_equipSlotTextures[1] = await SafeLoad(tl, "Interface/newui_item_weapon(R).tga");
             s_equipSlotTextures[2] = await SafeLoad(tl, "Interface/newui_item_cap.tga");
@@ -170,70 +227,115 @@ namespace Client.Main.Controls.UI.Game.Common
         }
 
         /// <summary>
-        /// Draws the authentic S6 5-piece window frame (newui_msgbox_back + item_back04/02-L/02-R/03)
-        /// plus a subtle outer drop shadow and centered title text.
+        /// Hit rectangle for the built-in golden ornate (X) close icon in the top-right corner of newui_item_back04.tga.
+        /// Native coordinates in 190x64 are roughly (168, 4, 18, 18); scaled cleanly to any panel width.
         /// </summary>
-        public static void DrawWindowFrame(SpriteBatch sb, Rectangle rect, string title, float alpha, string subtitle = null)
+        public static Rectangle GetBuiltInCloseRect(Rectangle frame)
+        {
+            float sx = frame.Width / 190f;
+            int topH = Math.Min(frame.Height / 3, (int)MathF.Round(64f * MathF.Min(sx, 1.75f)));
+            float sy = topH / 64f;
+            int w = Math.Max(24, (int)MathF.Round(20f * sx));
+            int h = Math.Max(24, (int)MathF.Round(20f * sy));
+            int x = frame.Right - (int)MathF.Round(23f * sx);
+            int y = frame.Y + (int)MathF.Round(4f * sy);
+            return new Rectangle(x, y, w, h);
+        }
+
+        /// <summary>
+        /// Draws a subtle warm highlight ring over the built-in golden (X) icon when hovered (no extra boxy X!).
+        /// </summary>
+        public static void DrawBuiltInCloseHover(SpriteBatch sb, Rectangle frame, bool hovered, float alpha)
+        {
+            if (!hovered)
+                return;
+
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (pixel == null)
+                return;
+
+            Rectangle r = GetBuiltInCloseRect(frame);
+            sb.Draw(pixel, r, new Color(255, 220, 120) * (0.24f * alpha));
+            UiDrawHelper.DrawBorder(sb, r, new Color(255, 224, 130) * (0.78f * alpha), 1);
+        }
+
+        /// <summary>
+        /// Draws the authentic S6 5-piece window frame (newui_msgbox_back + item_back04/02-L/02-R/03)
+        /// with exact POT-cropped source rectangles, subtle outer shadow, and S6-positioned title text.
+        /// </summary>
+        public static void DrawWindowFrame(
+            SpriteBatch sb,
+            Rectangle rect,
+            string title,
+            float alpha,
+            string subtitle = null,
+            Color? titleColor = null)
         {
             var pixel = GraphicsManager.Instance?.Pixel;
             Color tint = Color.White * alpha;
 
-            // Soft outer drop shadow so the S6 panel floats cleanly over bright snow or busy maps
             if (pixel != null)
             {
                 sb.Draw(pixel, new Rectangle(rect.X + 4, rect.Y + 5, rect.Width, rect.Height), Color.Black * (0.48f * alpha));
             }
 
-            // Native S6 proportions: 190x429 -> top=64, bottom=45, side=21
-            int topH = (int)MathF.Round(rect.Width * (64f / 190f));
-            int botH = (int)MathF.Round(rect.Width * (45f / 190f));
-            int sideW = (int)MathF.Round(rect.Width * (21f / 190f));
+            // Native S6 proportions (190x429 -> top=64, bottom=45, side=21), clamped for wider panels like MU Helper
+            float scaleX = rect.Width / 190f;
+            int topH = Math.Min(rect.Height / 3, (int)MathF.Round(64f * MathF.Min(scaleX, 1.75f)));
+            int botH = Math.Min(rect.Height / 4, (int)MathF.Round(45f * MathF.Min(scaleX, 1.75f)));
+            int sideW = Math.Max(20, (int)MathF.Round(21f * MathF.Min(scaleX, 1.65f)));
             int midH = Math.Max(0, rect.Height - topH - botH);
 
+            // Stone background inset strictly inside the scrollwork frame
             if (IsUsable(Back))
             {
-                sb.Draw(Back, new Rectangle(rect.X + 4, rect.Y + 4, rect.Width - 8, rect.Height - 8), tint);
+                sb.Draw(Back, new Rectangle(rect.X + 4, rect.Y + 4, Math.Max(1, rect.Width - 8), Math.Max(1, rect.Height - 8)), tint);
             }
             else if (pixel != null)
             {
-                sb.Draw(pixel, rect, new Color(16, 18, 26) * (0.95f * alpha));
+                sb.Draw(pixel, rect, new Color(18, 20, 26) * (0.95f * alpha));
             }
 
             if (IsUsable(Top))
-                sb.Draw(Top, new Rectangle(rect.X, rect.Y, rect.Width, topH), tint);
+                sb.Draw(Top, new Rectangle(rect.X, rect.Y, rect.Width, topH), ClampSrc(Top, TopSrc), tint);
             if (IsUsable(Left) && midH > 0)
-                sb.Draw(Left, new Rectangle(rect.X, rect.Y + topH, sideW, midH), tint);
+                sb.Draw(Left, new Rectangle(rect.X, rect.Y + topH, sideW, midH), ClampSrc(Left, SideSrc), tint);
             if (IsUsable(Right) && midH > 0)
-                sb.Draw(Right, new Rectangle(rect.Right - sideW, rect.Y + topH, sideW, midH), tint);
+                sb.Draw(Right, new Rectangle(rect.Right - sideW, rect.Y + topH, sideW, midH), ClampSrc(Right, SideSrc), tint);
             if (IsUsable(Bottom))
-                sb.Draw(Bottom, new Rectangle(rect.X, rect.Bottom - botH, rect.Width, botH), tint);
+                sb.Draw(Bottom, new Rectangle(rect.X, rect.Bottom - botH, rect.Width, botH), ClampSrc(Bottom, BottomSrc), tint);
 
             if (!string.IsNullOrEmpty(title))
             {
+                // The dark title cutout in newui_item_back04 sits near the top center between the scrolls.
+                int headerInset = Math.Max(44, (int)MathF.Round(30f * scaleX));
+                Color mainTitleCol = titleColor ?? new Color(246, 246, 248);
                 if (string.IsNullOrEmpty(subtitle))
                 {
-                    var titleRect = new Rectangle(rect.X + 26, rect.Y + 12, rect.Width - 52, 28);
-                    OrnateDraw.TextCentered(sb, title, titleRect, 15.5f, new Color(255, 232, 168), alpha, bold: true);
+                    var titleRect = new Rectangle(rect.X + headerInset, rect.Y + 12, Math.Max(10, rect.Width - headerInset * 2), 24);
+                    OrnateDraw.TextCentered(sb, title, titleRect, 14.5f, mainTitleCol, alpha, bold: true);
                 }
                 else
                 {
-                    var titleRect = new Rectangle(rect.X + 26, rect.Y + 8, rect.Width - 52, 22);
-                    var subRect = new Rectangle(rect.X + 26, rect.Y + 29, rect.Width - 52, 18);
-                    OrnateDraw.TextCentered(sb, title, titleRect, 15f, new Color(255, 236, 180), alpha, bold: true);
-                    OrnateDraw.TextCentered(sb, subtitle, subRect, 11.5f, new Color(185, 206, 232), alpha);
+                    var titleRect = new Rectangle(rect.X + headerInset, rect.Y + 11, Math.Max(10, rect.Width - headerInset * 2), 22);
+                    var subRect = new Rectangle(rect.X + 24, rect.Y + 37, Math.Max(10, rect.Width - 48), 18);
+                    OrnateDraw.TextCentered(sb, title, titleRect, 14.5f, mainTitleCol, alpha, bold: true);
+                    OrnateDraw.TextCentered(sb, subtitle, subRect, 12f, new Color(230, 234, 240), alpha);
                 }
             }
         }
 
         /// <summary>
-        /// Draws the authentic S6 recessed metallic info table (newui_item_table01~03).
+        /// Draws the authentic S6 recessed metallic info table (newui_item_table01~03) with exact 14x14 / 1x14 / 14x1 cropping.
         /// </summary>
-        public static void DrawTableBox(SpriteBatch sb, Rectangle rect, float alpha)
+        public static void DrawTableBox(SpriteBatch sb, Rectangle rect, float alpha, float fillDarkness = 0.62f)
         {
             var pixel = GraphicsManager.Instance?.Pixel;
-            if (pixel != null)
-                sb.Draw(pixel, new Rectangle(rect.X + 3, rect.Y + 3, Math.Max(0, rect.Width - 6), Math.Max(0, rect.Height - 6)),
-                    new Color(6, 8, 12) * (0.68f * alpha));
+            if (pixel != null && fillDarkness > 0f)
+            {
+                sb.Draw(pixel, new Rectangle(rect.X + 4, rect.Y + 4, Math.Max(0, rect.Width - 8), Math.Max(0, rect.Height - 8)),
+                    new Color(4, 5, 8) * (fillDarkness * alpha));
+            }
 
             Color tint = Color.White * alpha;
             const int c = 14;
@@ -242,23 +344,23 @@ namespace Client.Main.Controls.UI.Game.Common
             {
                 int innerW = rect.Width - c * 2;
                 int innerH = rect.Height - c * 2;
-                sb.Draw(TableTL, new Rectangle(rect.X, rect.Y, c, c), tint);
-                sb.Draw(TableTR, new Rectangle(rect.Right - c, rect.Y, c, c), tint);
-                sb.Draw(TableBL, new Rectangle(rect.X, rect.Bottom - c, c, c), tint);
-                sb.Draw(TableBR, new Rectangle(rect.Right - c, rect.Bottom - c, c, c), tint);
+                sb.Draw(TableTL, new Rectangle(rect.X, rect.Y, c, c), ClampSrc(TableTL, TableCornerSrc), tint);
+                sb.Draw(TableTR, new Rectangle(rect.Right - c, rect.Y, c, c), ClampSrc(TableTR, TableCornerSrc), tint);
+                sb.Draw(TableBL, new Rectangle(rect.X, rect.Bottom - c, c, c), ClampSrc(TableBL, TableCornerSrc), tint);
+                sb.Draw(TableBR, new Rectangle(rect.Right - c, rect.Bottom - c, c, c), ClampSrc(TableBR, TableCornerSrc), tint);
                 if (innerW > 0)
                 {
                     if (IsUsable(TableTop))
-                        sb.Draw(TableTop, new Rectangle(rect.X + c, rect.Y, innerW, c), tint);
+                        sb.Draw(TableTop, new Rectangle(rect.X + c, rect.Y, innerW, c), ClampSrc(TableTop, TableHorizSrc), tint);
                     if (IsUsable(TableBottom))
-                        sb.Draw(TableBottom, new Rectangle(rect.X + c, rect.Bottom - c, innerW, c), tint);
+                        sb.Draw(TableBottom, new Rectangle(rect.X + c, rect.Bottom - c, innerW, c), ClampSrc(TableBottom, TableHorizSrc), tint);
                 }
                 if (innerH > 0)
                 {
                     if (IsUsable(TableLeft))
-                        sb.Draw(TableLeft, new Rectangle(rect.X, rect.Y + c, c, innerH), tint);
+                        sb.Draw(TableLeft, new Rectangle(rect.X, rect.Y + c, c, innerH), ClampSrc(TableLeft, TableVertSrc), tint);
                     if (IsUsable(TableRight))
-                        sb.Draw(TableRight, new Rectangle(rect.Right - c, rect.Y + c, c, innerH), tint);
+                        sb.Draw(TableRight, new Rectangle(rect.Right - c, rect.Y + c, c, innerH), ClampSrc(TableRight, TableVertSrc), tint);
                 }
             }
             else if (pixel != null)
@@ -268,9 +370,88 @@ namespace Client.Main.Controls.UI.Game.Common
         }
 
         /// <summary>
-        /// Draws an authentic S6 2-frame vertical button sheet (36x58 = 2x 36x29, or 16x30 = 2x 16x15).
+        /// Draws the S6 stat header bar (newui_cha_textbox02.tga cropped cleanly to 170x21).
         /// </summary>
-        public static void DrawTwoFrameButton(
+        public static void DrawStatHeaderBox(SpriteBatch sb, Rectangle dest, float alpha)
+        {
+            if (IsUsable(StatHeaderBox))
+            {
+                sb.Draw(StatHeaderBox, dest, ClampSrc(StatHeaderBox, StatHeaderSrc), Color.White * alpha);
+            }
+            else if (GraphicsManager.Instance?.Pixel is { } pixel)
+            {
+                sb.Draw(pixel, dest, new Color(24, 20, 16) * (0.9f * alpha));
+                UiDrawHelper.DrawBorder(sb, dest, new Color(156, 126, 68) * alpha);
+            }
+        }
+
+        /// <summary>
+        /// Draws an S6 equipment slot icon texture cropped to its exact non-POT logical size.
+        /// </summary>
+        public static void DrawEquipSlotBackground(SpriteBatch sb, byte slot, Rectangle dest, bool occupied, bool hovered, float alpha)
+        {
+            var pixel = GraphicsManager.Instance?.Pixel;
+            Texture2D slotTex = GetEquipSlotTexture(slot);
+            if (IsUsable(slotTex))
+            {
+                // Slightly dim the background silhouette when an item is equipped so the 3D item pops boldly (like original S6).
+                Color tint = occupied ? new Color(150, 150, 158) * alpha : Color.White * alpha;
+                sb.Draw(slotTex, dest, ClampSrc(slotTex, GetEquipSlotSourceRect(slot)), tint);
+            }
+            else if (pixel != null)
+            {
+                sb.Draw(pixel, dest, new Color(18, 20, 26) * (0.9f * alpha));
+                UiDrawHelper.DrawBorder(sb, dest, new Color(128, 108, 68) * alpha);
+            }
+
+            if (hovered && pixel != null)
+            {
+                UiDrawHelper.DrawBorder(sb, dest, new Color(255, 224, 130) * (0.82f * alpha), 1);
+            }
+        }
+
+        /// <summary>
+        /// Draws an authentic S6 inventory grid cell (newui_item_box.tga cropped cleanly to 21x21).
+        /// </summary>
+        public static void DrawItemBoxCell(SpriteBatch sb, Rectangle dest, float alpha)
+        {
+            if (IsUsable(ItemBox))
+            {
+                sb.Draw(ItemBox, dest, ClampSrc(ItemBox, ItemBoxSrc), Color.White * alpha);
+            }
+            else if (GraphicsManager.Instance?.Pixel is { } pixel)
+            {
+                sb.Draw(pixel, dest, new Color(16, 18, 24) * (0.9f * alpha));
+                UiDrawHelper.DrawBorder(sb, dest, new Color(62, 58, 52) * alpha);
+            }
+        }
+
+        /// <summary>
+        /// Draws the authentic S6 Zen bar (newui_item_money.tga cropped cleanly to 170x26).
+        /// </summary>
+        public static void DrawMoneyBar(SpriteBatch sb, Rectangle dest, long zenAmount, float alpha)
+        {
+            if (IsUsable(MoneyBar))
+            {
+                sb.Draw(MoneyBar, dest, ClampSrc(MoneyBar, MoneyBarSrc), Color.White * alpha);
+            }
+            else if (GraphicsManager.Instance?.Pixel is { } pixel)
+            {
+                sb.Draw(pixel, dest, new Color(14, 16, 22) * (0.92f * alpha));
+                UiDrawHelper.DrawBorder(sb, dest, new Color(156, 126, 68) * alpha);
+            }
+
+            // Coin icon occupies left ~46/170 (~27%) of newui_item_money.tga; black number box occupies the remaining ~73%.
+            int textLeft = dest.X + (int)MathF.Round(dest.Width * (49f / 170f));
+            var zenArea = new Rectangle(textLeft, dest.Y + 1, Math.Max(10, dest.Right - textLeft - 14), dest.Height - 2);
+            OrnateDraw.TextLeft(sb, zenAmount.ToString("N0"), zenArea, 14.5f, GetS6GoldColor(zenAmount), alpha, bold: true);
+        }
+
+        /// <summary>
+        /// Draws an authentic S6 2-frame square action button (36x29 per frame inside 64x64 POT:
+        /// newui_exit_00, newui_repair_00, newui_Bt_openshop/closeshop, newui_chainfo_btn_quest/pet/master).
+        /// </summary>
+        public static void DrawSquareActionButton(
             SpriteBatch sb,
             Texture2D tex,
             Rectangle dest,
@@ -280,22 +461,51 @@ namespace Client.Main.Controls.UI.Game.Common
             bool selected = false,
             float alpha = 1f)
         {
+            DrawTwoFrameCroppedButton(sb, tex, SquareBtnW, SquareBtnH, dest, hovered, pressed, disabled, selected, alpha);
+        }
+
+        /// <summary>
+        /// Draws an authentic S6 2-frame compact 16x15 icon button (newui_chainfo_btn_level [+] / MacroUI_RangeMinus [-]).
+        /// </summary>
+        public static void DrawSmallIconButton(
+            SpriteBatch sb,
+            Texture2D tex,
+            Rectangle dest,
+            bool hovered,
+            bool pressed,
+            bool disabled = false,
+            float alpha = 1f)
+        {
+            DrawTwoFrameCroppedButton(sb, tex, SmallIconBtnW, SmallIconBtnH, dest, hovered, pressed, disabled, false, alpha);
+        }
+
+        private static void DrawTwoFrameCroppedButton(
+            SpriteBatch sb,
+            Texture2D tex,
+            int frameW,
+            int frameH,
+            Rectangle dest,
+            bool hovered,
+            bool pressed,
+            bool disabled,
+            bool selected,
+            float alpha)
+        {
             var pixel = GraphicsManager.Instance?.Pixel;
             if (IsUsable(tex))
             {
-                int frameH = Math.Max(1, tex.Height / 2);
                 int frameIndex = (pressed || selected) && !disabled ? 1 : 0;
-                var src = new Rectangle(0, frameIndex * frameH, tex.Width, frameH);
+                var src = ClampSrc(tex, new Rectangle(0, frameIndex * frameH, frameW, frameH));
                 Color tint = disabled
-                    ? new Color(115, 115, 120) * (0.75f * alpha)
+                    ? new Color(110, 110, 118) * (0.72f * alpha)
                     : hovered
-                        ? new Color(255, 245, 218) * alpha
+                        ? new Color(255, 248, 224) * alpha
                         : Color.White * alpha;
                 sb.Draw(tex, dest, src, tint);
                 if (selected && pixel != null)
                     UiDrawHelper.DrawBorder(sb, dest, new Color(248, 198, 76) * (0.9f * alpha), 1);
                 else if (hovered && !disabled && pixel != null)
-                    UiDrawHelper.DrawBorder(sb, dest, new Color(230, 192, 110) * (0.55f * alpha), 1);
+                    UiDrawHelper.DrawBorder(sb, dest, new Color(235, 200, 120) * (0.58f * alpha), 1);
             }
             else if (pixel != null)
             {
@@ -306,7 +516,8 @@ namespace Client.Main.Controls.UI.Game.Common
         }
 
         /// <summary>
-        /// Draws an authentic S6 3-frame bronze pill button (newui_btn_empty_very_small.tga, 54x69 = 3x 54x23).
+        /// Draws an authentic S6 3-frame stone/bronze pill button
+        /// (useSmall = false -> newui_btn_empty_very_small 54x23; useSmall = true -> newui_btn_empty_small 64x29).
         /// </summary>
         public static void DrawThreeFramePillButton(
             SpriteBatch sb,
@@ -317,20 +528,24 @@ namespace Client.Main.Controls.UI.Game.Common
             bool selected = false,
             bool disabled = false,
             float fontSize = 13f,
-            float alpha = 1f)
+            float alpha = 1f,
+            bool useSmall = false)
         {
             var pixel = GraphicsManager.Instance?.Pixel;
-            if (IsUsable(BtnPill))
+            Texture2D tex = useSmall && IsUsable(BtnSmallPill) ? BtnSmallPill : BtnPill;
+            int fw = ReferenceEquals(tex, BtnSmallPill) ? SmallPillW : VerySmallPillW;
+            int fh = ReferenceEquals(tex, BtnSmallPill) ? SmallPillH : VerySmallPillH;
+
+            if (IsUsable(tex))
             {
-                int frameH = Math.Max(1, BtnPill.Height / 3);
                 int frame = disabled ? 0 : (pressed || selected) ? 2 : hovered ? 1 : 0;
-                var src = new Rectangle(0, frame * frameH, BtnPill.Width, frameH);
+                var src = ClampSrc(tex, new Rectangle(0, frame * fh, fw, fh));
                 Color tint = disabled
                     ? new Color(130, 130, 136) * (0.75f * alpha)
                     : selected
-                        ? new Color(255, 232, 165) * alpha
+                        ? new Color(255, 236, 175) * alpha
                         : Color.White * alpha;
-                sb.Draw(BtnPill, dest, src, tint);
+                sb.Draw(tex, dest, src, tint);
                 if (selected && pixel != null)
                     UiDrawHelper.DrawBorder(sb, dest, new Color(255, 214, 96) * (0.92f * alpha), 1);
             }
@@ -347,36 +562,86 @@ namespace Client.Main.Controls.UI.Game.Common
                     ? new Color(145, 145, 155)
                     : (selected || hovered)
                         ? new Color(255, 246, 204)
-                        : new Color(242, 218, 160);
+                        : new Color(238, 232, 216);
                 Rectangle textRect = pressed ? new Rectangle(dest.X, dest.Y + 1, dest.Width, dest.Height) : dest;
                 OrnateDraw.TextCentered(sb, text, textRect, fontSize, textCol, alpha, bold: selected || hovered);
             }
         }
 
         /// <summary>
-        /// Draws a compact S6 top-right corner close button on the title header so mobile players can
-        /// also tap top-right to close (in addition to the classic bottom-left exit icon).
+        /// Draws an authentic S6 tab header (newui_guild_tab04.tga, 56x22 per frame: 0=inactive, 1=active).
         /// </summary>
-        public static void DrawTopCloseX(SpriteBatch sb, Rectangle rect, bool hovered, float alpha)
+        public static void DrawTabButton(SpriteBatch sb, Rectangle dest, string text, bool active, bool hovered, float alpha)
         {
             var pixel = GraphicsManager.Instance?.Pixel;
-            if (pixel != null)
+            if (IsUsable(TabBg))
             {
-                Color bg = hovered ? new Color(135, 38, 32) : new Color(28, 22, 18);
-                sb.Draw(pixel, rect, bg * (0.82f * alpha));
-                UiDrawHelper.DrawBorder(sb, rect, (hovered ? new Color(255, 204, 108) : new Color(156, 126, 72)) * (0.9f * alpha));
+                int frame = active ? 1 : 0;
+                var src = ClampSrc(TabBg, new Rectangle(0, frame * TabH, TabW, TabH));
+                Color tint = active ? Color.White * alpha : hovered ? new Color(235, 235, 240) * alpha : new Color(185, 185, 192) * alpha;
+                sb.Draw(TabBg, dest, src, tint);
             }
-            OrnateDraw.TextCentered(sb, "×", new Rectangle(rect.X, rect.Y - 1, rect.Width, rect.Height), 15f,
-                hovered ? Color.White : new Color(235, 212, 162), alpha, bold: true);
+            else if (pixel != null)
+            {
+                sb.Draw(pixel, dest, (active ? new Color(62, 58, 52) : new Color(32, 30, 28)) * alpha);
+                UiDrawHelper.DrawBorder(sb, dest, (active ? new Color(185, 165, 120) : new Color(90, 84, 76)) * alpha);
+            }
+
+            if (!string.IsNullOrEmpty(text))
+            {
+                Color col = active ? Color.White : hovered ? new Color(224, 224, 228) : new Color(165, 165, 172);
+                OrnateDraw.TextCentered(sb, text, dest, 12.5f, col, alpha, bold: active);
+            }
         }
 
         /// <summary>
-        /// Authentic MU Season 6 getGoldColor(dwZen) color progression.
+        /// Draws an authentic S6 checkbox (newui_option_check.tga, 15x15 per frame: 0=checked, 1=unchecked).
+        /// </summary>
+        public static void DrawCheckBoxIcon(SpriteBatch sb, Rectangle dest, bool isChecked, bool hovered, float alpha)
+        {
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (IsUsable(CheckBox))
+            {
+                int frame = isChecked ? 0 : 1;
+                var src = ClampSrc(CheckBox, new Rectangle(0, frame * CheckBoxH, CheckBoxW, CheckBoxH));
+                sb.Draw(CheckBox, dest, src, (hovered ? new Color(255, 248, 220) : Color.White) * alpha);
+            }
+            else if (pixel != null)
+            {
+                sb.Draw(pixel, dest, (isChecked ? new Color(232, 232, 236) : new Color(220, 220, 224)) * alpha);
+                UiDrawHelper.DrawBorder(sb, dest, new Color(40, 40, 44) * alpha);
+                if (isChecked)
+                    OrnateDraw.TextCentered(sb, "✓", dest, 13f, Color.Black, alpha, bold: true);
+            }
+        }
+
+        /// <summary>
+        /// Draws an S6 recessed dark numeric input box (MacroUI_InputNumber.tga 28x15).
+        /// </summary>
+        public static void DrawInputBox(SpriteBatch sb, Rectangle dest, string text, float alpha, Color? textColor = null)
+        {
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (IsUsable(InputNumberBox))
+            {
+                sb.Draw(InputNumberBox, dest, ClampSrc(InputNumberBox, InputNumberSrc), Color.White * alpha);
+            }
+            else if (pixel != null)
+            {
+                sb.Draw(pixel, dest, new Color(10, 10, 12) * (0.92f * alpha));
+                UiDrawHelper.DrawBorder(sb, dest, new Color(120, 106, 82) * alpha);
+            }
+
+            if (!string.IsNullOrEmpty(text))
+                OrnateDraw.TextCentered(sb, text, dest, 12f, textColor ?? new Color(242, 240, 232), alpha);
+        }
+
+        /// <summary>
+        /// Authentic MU Season 6 getGoldColor(dwZen) color progression (matches live S6 crimson-red for 10M+).
         /// </summary>
         public static Color GetS6GoldColor(long zen)
         {
-            if (zen >= 10_000_000) return new Color(255, 128, 48);   // High gold: orange
-            if (zen >= 1_000_000) return new Color(255, 214, 72);    // Millions: classic gold
+            if (zen >= 10_000_000) return new Color(255, 68, 48);    // 10M+: S6 crimson-red (like 23,278,073)
+            if (zen >= 1_000_000) return new Color(255, 206, 56);    // 1M+: classic gold
             if (zen >= 100_000) return new Color(120, 236, 128);     // 100k+: bright green
             return new Color(238, 238, 244);                         // <100k: crisp white
         }
