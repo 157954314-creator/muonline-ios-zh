@@ -2282,6 +2282,21 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         return;
                     }
 
+                    // Right-click adds item directly into Trade when Trade is open.
+                    if (Client.Main.Controls.UI.Game.Trade.TradeControl.Instance?.Visible == true && TryQuickMoveItemToTrade(_hoveredItem))
+                    {
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+
+                    // Right-click sells item directly to NPC Shop when Shop is open (not in repair mode).
+                    if (NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairMode != true)
+                    {
+                        StartMobileSell(_hoveredItem);
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+
                     if (TryUseEventTicket(_hoveredItem))
                     {
                         Scene?.SetMouseInputConsumed();
@@ -4428,6 +4443,28 @@ namespace Client.Main.Controls.UI.Game.Inventory
         public bool TryFindFirstFreeSlotPublic(InventoryItem item, out Point slot)
         {
             return TryFindFirstFreeSlot(item, out slot);
+        }
+
+        private bool TryQuickMoveItemToTrade(InventoryItem item)
+        {
+            var trade = Client.Main.Controls.UI.Game.Trade.TradeControl.Instance;
+            if (item == null || trade == null || !trade.Visible || _networkManager == null || !_items.Contains(item))
+                return false;
+
+            if (!trade.TryFindFreeSlot(item, out Point freeSlot))
+            {
+                ShowInventoryNotice("交易栏空间不足，无法放入。");
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return false;
+            }
+
+            byte fromSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+            RemoveItemFromGrid(item);
+            _items.Remove(item);
+            ClearMobilePreview();
+            trade.AcceptItemFromInventory(item, freeSlot, fromSlot);
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            return true;
         }
 
         private bool TryQuickMoveItemToVault(InventoryItem item)

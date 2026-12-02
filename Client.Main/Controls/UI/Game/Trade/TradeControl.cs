@@ -221,6 +221,28 @@ namespace Client.Main.Controls.UI.Game.Trade
                 TRADE_SQUARE_WIDTH, TRADE_SQUARE_HEIGHT, screenPos);
         }
 
+        public bool TryFindFreeSlot(InventoryItem item, out Point slot)
+        {
+            slot = new Point(-1, -1);
+            if (IsMyTradeLocked || item?.Definition == null)
+                return false;
+
+            for (int y = 0; y <= TRADE_ROWS - item.Definition.Height; y++)
+            {
+                for (int x = 0; x <= TRADE_COLUMNS - item.Definition.Width; x++)
+                {
+                    var candidate = new Point(x, y);
+                    if (CanPlaceAt(candidate, item))
+                    {
+                        slot = candidate;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         public bool CanPlaceAt(Point gridSlot, InventoryItem item)
         {
             return CanPlaceAt(_myGrid, gridSlot, item);
@@ -1336,6 +1358,17 @@ namespace Client.Main.Controls.UI.Game.Trade
                 return;
             }
 
+            bool rightJustPressed = MuGame.Instance.UiMouseState.RightButton == ButtonState.Pressed &&
+                                    MuGame.Instance.PrevUiMouseState.RightButton == ButtonState.Released;
+            if (rightJustPressed && _draggedItem == null && !_hoverIsPartnerGrid && _hoveredItem != null)
+            {
+                if (TryQuickWithdrawToInventory(_hoveredItem))
+                {
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+            }
+
             if (!leftJustPressed) return;
 
             var mousePos = MuGame.Instance.UiMouseState.Position;
@@ -1406,30 +1439,7 @@ namespace Client.Main.Controls.UI.Game.Trade
                 Point invSlot = inventory.GetSlotAtScreenPositionPublic(mousePos);
                 if (invSlot.X >= 0 && inventory.CanPlaceAt(invSlot, _draggedItem))
                 {
-                    // Calculate trade slot and target inventory slot
-                    byte tradeSlot = (byte)(_draggedOriginalSlot.Y * TRADE_COLUMNS + _draggedOriginalSlot.X);
-                    byte targetInventorySlot = (byte)(InventoryControl.InventorySlotOffsetConstant + (invSlot.Y * InventoryControl.Columns) + invSlot.X);
-                    var svc = _networkManager?.GetCharacterService();
-                    var state = _networkManager?.GetCharacterState();
-                    if (svc != null && state != null)
-                    {
-                        byte[] raw = _draggedItem.RawData ?? Array.Empty<byte>();
-
-                        state.RemoveMyTradeItem(tradeSlot);
-                        EnqueueTradeSend(async () =>
-                        {
-                            await svc.SendStorageItemMoveAsync(
-                                ItemStorageKind.Trade,
-                                tradeSlot,
-                                ItemStorageKind.Inventory,
-                                targetInventorySlot,
-                                _networkManager.TargetVersion,
-                                raw);
-                        });
-
-                        MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
-                    }
-
+                    MoveMyTradeItemToInventory(_draggedItem, _draggedOriginalSlot, invSlot, inventory);
                     dropped = true;
                 }
             }
@@ -1443,6 +1453,60 @@ namespace Client.Main.Controls.UI.Game.Trade
             _draggedItem = null;
             _draggedOriginalSlot = new Point(-1, -1);
             _pendingDropSlot = new Point(-1, -1);
+        }
+
+        private bool TryQuickWithdrawToInventory(InventoryItem item)
+        {
+            if (item == null || !_myItems.Contains(item) || IsMyTradeLocked)
+                return false;
+
+            var inventory = InventoryControl.Instance;
+            if (inventory == null)
+                return false;
+
+            if (!inventory.TryFindFirstFreeSlotPublic(item, out Point targetSlot))
+            {
+                MessageWindow.Show("背包空间不足，无法取回。");
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return false;
+            }
+
+            UnacceptTradeIfNeeded();
+            Point origSlot = item.GridPosition;
+            RemoveItemFromGrid(_myGrid, item);
+            MoveMyTradeItemToInventory(item, origSlot, targetSlot, inventory);
+            _hoveredItem = null;
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            return true;
+        }
+
+        private void MoveMyTradeItemToInventory(InventoryItem item, Point origSlot, Point invSlot, InventoryControl inventory)
+        {
+            byte tradeSlot = (byte)(origSlot.Y * TRADE_COLUMNS + origSlot.X);
+            byte targetInventorySlot = (byte)(InventoryControl.InventorySlotOffsetConstant + (invSlot.Y * InventoryControl.Columns) + invSlot.X);
+            var svc = _networkManager?.GetCharacterService();
+            var state = _networkManager?.GetCharacterState();
+            if (svc != null && state != null)
+            {
+                byte[] raw = item.RawData ?? Array.Empty<byte>();
+
+                state.RemoveMyTradeItem(tradeSlot);
+                EnqueueTradeSend(async () =>
+                {
+                    await svc.SendStorageItemMoveAsync(
+                        ItemStorageKind.Trade,
+                        tradeSlot,
+                        ItemStorageKind.Inventory,
+                        targetInventorySlot,
+                        _networkManager.TargetVersion,
+                        raw);
+                });
+
+                MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+            }
+
+            _myItems.Remove(item);
+            inventory?.BringToFront();
         }
 
         private void ReturnDraggedItem()

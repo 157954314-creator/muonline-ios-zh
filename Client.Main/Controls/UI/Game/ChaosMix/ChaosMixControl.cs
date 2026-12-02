@@ -254,13 +254,15 @@ namespace Client.Main.Controls.UI.Game
 
             bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
                                    MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
+            bool rightJustPressed = MuGame.Instance.UiMouseState.RightButton == ButtonState.Pressed &&
+                                    MuGame.Instance.PrevUiMouseState.RightButton == ButtonState.Released;
 
             if (leftJustPressed && HandleChromeClick())
             {
                 return;
             }
 
-            HandleMouseInput(mousePos, leftJustPressed);
+            HandleMouseInput(mousePos, leftJustPressed, rightJustPressed);
         }
 
         public override void Draw(GameTime gameTime)
@@ -771,8 +773,17 @@ namespace Client.Main.Controls.UI.Game
             return header.Contains(mousePos);
         }
 
-        private void HandleMouseInput(Point mousePos, bool leftJustPressed)
+        private void HandleMouseInput(Point mousePos, bool leftJustPressed, bool rightJustPressed)
         {
+            if (rightJustPressed && _draggedItem == null && _hoveredItem != null)
+            {
+                if (TryQuickWithdrawToInventory(_hoveredItem))
+                {
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+            }
+
             if (!leftJustPressed)
             {
                 return;
@@ -1370,6 +1381,34 @@ namespace Client.Main.Controls.UI.Game
                     MuGame.ScheduleOnMainThread(state.RaiseChaosMachineItemsChanged);
                 }
             });
+        }
+
+        private bool TryQuickWithdrawToInventory(InventoryItem item)
+        {
+            if (item == null || !_items.Contains(item))
+                return false;
+
+            var inventory = InventoryControl.Instance;
+            if (inventory == null)
+                return false;
+
+            if (!inventory.TryFindFirstFreeSlotPublic(item, out Point targetSlot))
+            {
+                MessageWindow.Show("背包空间不足，无法取出。");
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return false;
+            }
+
+            Point origSlot = item.GridPosition;
+            RemoveItemFromGrid(item);
+            _draggedItem = item;
+            _draggedOriginalSlot = origSlot;
+            MoveItemToInventory(targetSlot, inventory);
+            _draggedItem = null;
+            _draggedOriginalSlot = new Point(-1, -1);
+            _hoveredItem = null;
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            return true;
         }
 
         private void MoveItemToInventory(Point targetSlot, InventoryControl inventory)

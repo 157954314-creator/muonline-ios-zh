@@ -1038,8 +1038,11 @@ namespace Client.Main.Controls.UI.Game
 
             bool leftJustPressed = mouse.LeftButton == ButtonState.Pressed &&
                                    prev.LeftButton == ButtonState.Released;
+            bool rightJustPressed = !IsMobileTouch &&
+                                    mouse.RightButton == ButtonState.Pressed &&
+                                    prev.RightButton == ButtonState.Released;
 
-            if (!leftJustPressed) return;
+            if (!leftJustPressed && !rightJustPressed) return;
 
             // Prevent input when a modal dialog is open (e.g., sell confirmation)
             if (IsModalDialogOpen()) return;
@@ -1053,6 +1056,20 @@ namespace Client.Main.Controls.UI.Game
             if (DisplayRectangle.Contains(mousePos))
             {
                 Scene?.SetMouseInputConsumed();
+            }
+
+            if (rightJustPressed)
+            {
+                if (_hoveredItem == null) return;
+                _selectedShopItem = _hoveredItem;
+                _quickBuyStatusText = string.Empty;
+                byte rSlot = (byte)(_hoveredItem.GridPosition.Y * SHOP_COLUMNS + _hoveredItem.GridPosition.X);
+                var rSvc = MuGame.Network?.GetCharacterService();
+                if (rSvc != null)
+                {
+                    _ = rSvc.SendBuyItemFromNpcRequestAsync(rSlot);
+                }
+                return;
             }
 
             int qbBtnIndex = GetQuickBuyButtonAtScreenPos(mousePos);
