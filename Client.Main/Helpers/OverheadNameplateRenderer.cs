@@ -1,6 +1,7 @@
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Graphics;
+using Client.Main.Objects;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System;
@@ -37,7 +38,7 @@ namespace Client.Main.Helpers
 
         private readonly struct DroppedItemLabelEntry
         {
-            public DroppedItemLabelEntry(Vector3 screen, string text, Color textColor, Color borderColor, bool highlight, float renderScale)
+            public DroppedItemLabelEntry(Vector3 screen, string text, Color textColor, Color borderColor, bool highlight, float renderScale, DroppedItemObject owner)
             {
                 Screen = screen;
                 Text = text;
@@ -45,6 +46,7 @@ namespace Client.Main.Helpers
                 BorderColor = borderColor;
                 Highlight = highlight;
                 RenderScale = renderScale;
+                Owner = owner;
             }
 
             public Vector3 Screen { get; }
@@ -53,6 +55,7 @@ namespace Client.Main.Helpers
             public Color BorderColor { get; }
             public bool Highlight { get; }
             public float RenderScale { get; }
+            public DroppedItemObject Owner { get; }
         }
 
         /// <summary>S6-style F8 toggle: when true, even untouched full-HP monsters show compact 8-segment overhead HP bars.</summary>
@@ -75,6 +78,8 @@ namespace Client.Main.Helpers
         private static readonly List<QueuedNameplate> s_queue = new(256);
         private static readonly List<DroppedItemLabelEntry> s_droppedItems = new(64);
         private static readonly List<Rectangle> s_placedItemRects = new(64);
+        private static List<(Rectangle Rect, DroppedItemObject Item)> s_lastFrameDroppedItemHits = new(64);
+        private static List<(Rectangle Rect, DroppedItemObject Item)> s_currentFrameDroppedItemHits = new(64);
         public static int LastFrameQueuedNameplates { get; private set; }
 
         private static class Theme
@@ -134,7 +139,25 @@ namespace Client.Main.Helpers
             s_queue.Clear();
             s_droppedItems.Clear();
             s_placedItemRects.Clear();
+            s_currentFrameDroppedItemHits.Clear();
             s_topBannerEntry = default;
+        }
+
+        public static DroppedItemObject HitTestDroppedItemLabel(Point screenPos)
+        {
+            for (int i = s_lastFrameDroppedItemHits.Count - 1; i >= 0; i--)
+            {
+                var (rect, item) = s_lastFrameDroppedItemHits[i];
+                if (rect.Contains(screenPos) &&
+                    item != null &&
+                    item.Status == Models.GameControlStatus.Ready &&
+                    item.Visible &&
+                    item.World != null)
+                {
+                    return item;
+                }
+            }
+            return null;
         }
 
         public static void EnqueueDroppedItemLabel(
@@ -143,12 +166,13 @@ namespace Client.Main.Helpers
             Color textColor,
             Color borderColor,
             bool highlight,
-            float renderScale)
+            float renderScale,
+            DroppedItemObject owner = null)
         {
             if (string.IsNullOrWhiteSpace(text))
                 return;
 
-            s_droppedItems.Add(new DroppedItemLabelEntry(screen, text, textColor, borderColor, highlight, renderScale));
+            s_droppedItems.Add(new DroppedItemLabelEntry(screen, text, textColor, borderColor, highlight, renderScale, owner));
         }
 
         public static void EnqueueNameplate(SpriteFont font, Vector3 screen, string name, float? healthFraction, float renderScale)
@@ -217,9 +241,10 @@ namespace Client.Main.Helpers
                 if (s_droppedItems.Count > 0)
                 {
                     // Sort lower screen Y first so ground labels closer to the bottom anchor first,
-                    // and overlapping labels behind them nudge cleanly upward without crossing.
+                    // and overlapping labels behind them stagger cleanly without forming tall towers.
                     s_droppedItems.Sort(static (a, b) => b.Screen.Y.CompareTo(a.Screen.Y));
                     s_placedItemRects.Clear();
+                    s_currentFrameDroppedItemHits.Clear();
                     for (int i = 0; i < s_droppedItems.Count; i++)
                     {
                         var itemEntry = s_droppedItems[i];
@@ -275,6 +300,8 @@ namespace Client.Main.Helpers
                 if (hasScope)
                     scope.Dispose();
                 LastFrameQueuedNameplates = s_queue.Count + s_droppedItems.Count + (string.IsNullOrEmpty(s_topBannerEntry.Name) ? 0 : 1);
+                (s_lastFrameDroppedItemHits, s_currentFrameDroppedItemHits) = (s_currentFrameDroppedItemHits, s_lastFrameDroppedItemHits);
+                s_currentFrameDroppedItemHits.Clear();
                 s_queue.Clear();
                 s_droppedItems.Clear();
                 s_placedItemRects.Clear();
@@ -313,27 +340,15 @@ namespace Client.Main.Helpers
                 return;
 
             var bgRect = new Rectangle(bgX, bgY, bgW, bgH);
-            int stackGap = Math.Max(1, (int)MathF.Round(1.5f * uiScale));
-            for (int pass = 0; pass < 6; pass++)
-            {
-                bool moved = false;
-                for (int j = 0; j < s_placedItemRects.Count; j++)
-                {
-                    var placed = s_placedItemRects[j];
-                    if (bgRect.Intersects(placed))
-                    {
-                        bgRect.Y = placed.Top - bgRect.Height - stackGap;
-                        moved = true;
-                    }
-                }
-                if (!moved)
-                    break;
-            }
+            int stackGap = Math.Max(2, (int)MathF.Round(2f * uiScale));
+            bgRect = FindNonOverlappingLabelRect(bgRect, viewport, stackGap);
 
             if (bgRect.Bottom < 0)
                 return;
 
             s_placedItemRects.Add(bgRect);
+            if (entry.Owner != null)
+                s_currentFrameDroppedItemHits.Add((bgRect, entry.Owner));
 
             // Soft drop shadow + high-contrast dark obsidian backing + subtle rarity border (premultiplied AlphaBlend)
             int shadowOff = Math.Max(1, (int)MathF.Round(1.2f * uiScale));
@@ -358,6 +373,71 @@ namespace Client.Main.Helpers
             sb.DrawString(font, entry.Text, textPos + new Vector2(0f, 1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
             sb.DrawString(font, entry.Text, textPos + new Vector2(1f, 1f), Color.Black * 0.92f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
             sb.DrawString(font, entry.Text, textPos, entry.TextColor, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+        }
+
+        private static Rectangle FindNonOverlappingLabelRect(Rectangle anchor, Viewport viewport, int gap)
+        {
+            static bool HasOverlap(Rectangle candidate)
+            {
+                for (int j = 0; j < s_placedItemRects.Count; j++)
+                {
+                    if (candidate.Intersects(s_placedItemRects[j]))
+                        return true;
+                }
+                return false;
+            }
+
+            int maxX = Math.Max(4, viewport.Width - anchor.Width - 4);
+            int maxY = Math.Max(4, viewport.Height - anchor.Height - 4);
+            int baseX = Math.Clamp(anchor.X, 4, maxX);
+            int baseY = Math.Clamp(anchor.Y, 4, maxY);
+
+            var direct = new Rectangle(baseX, baseY, anchor.Width, anchor.Height);
+            if (!HasOverlap(direct))
+                return direct;
+
+            int rowStep = anchor.Height + gap;
+            int colStep = Math.Max(anchor.Width / 2 + gap * 3, 64);
+
+            // Try compact staggered rows (up to 4 rows) with horizontal left/right spread before stacking higher.
+            for (int row = 0; row < 4; row++)
+            {
+                int y = baseY - row * rowStep;
+                if (y < 4)
+                    break;
+
+                for (int col = 0; col <= 4; col++)
+                {
+                    if (row == 0 && col == 0)
+                        continue;
+
+                    int sign = (col & 1) == 1 ? -1 : 1;
+                    int mag = (col + 1) / 2;
+                    int x = col == 0 ? baseX : Math.Clamp(baseX + sign * mag * colStep, 4, maxX);
+                    var candidate = new Rectangle(x, y, anchor.Width, anchor.Height);
+                    if (!HasOverlap(candidate))
+                        return candidate;
+                }
+            }
+
+            // Fallback: nudge upward from base position if all staggered slots are occupied.
+            var fallback = direct;
+            for (int pass = 0; pass < 8; pass++)
+            {
+                bool moved = false;
+                for (int j = 0; j < s_placedItemRects.Count; j++)
+                {
+                    var placed = s_placedItemRects[j];
+                    if (fallback.Intersects(placed))
+                    {
+                        fallback.Y = placed.Top - fallback.Height - gap;
+                        moved = true;
+                    }
+                }
+                if (!moved)
+                    break;
+            }
+            return fallback;
         }
 
         public static void DrawNameplate(SpriteBatch spriteBatch, SpriteFont font, Vector3 screen, string name, float? healthFraction, float renderScale)

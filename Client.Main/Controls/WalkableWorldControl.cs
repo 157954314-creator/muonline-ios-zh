@@ -184,6 +184,17 @@ namespace Client.Main.Controls
                 MuGame.Instance.Mouse.LeftButton == ButtonState.Pressed &&
                 _cursorNextMoveTime <= 0f)
             {
+                if (Helpers.OverheadNameplateRenderer.HitTestDroppedItemLabel(MuGame.Instance.Mouse.Position) is { } labelDrop &&
+                    ReferenceEquals(labelDrop.World, this))
+                {
+                    labelDrop.OnClick();
+                    if (Scene is Client.Main.Scenes.BaseScene bs)
+                        bs.SetMouseInputConsumed();
+                    _cursorNextMoveTime = 250f;
+                    base.Update(time);
+                    return;
+                }
+
                 MonsterObject hoveredMonster = Walker is PlayerObject && !WorldHoverSystem.IsAltPressed()
                     ? WorldHoverSystem.FindBestLiveMonster(
                         VisibleObjects,

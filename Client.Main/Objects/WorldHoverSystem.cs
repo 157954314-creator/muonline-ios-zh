@@ -1,4 +1,5 @@
 using Client.Main.Controls;
+using Client.Main.Helpers;
 using Client.Main.Objects.Player;
 using Client.Main.Scenes;
 using Microsoft.Xna.Framework;
@@ -33,6 +34,15 @@ namespace Client.Main.Objects
 
             if (scene.MouseHoverControl is not null && scene.MouseHoverControl != scene.World)
                 return;
+
+            if (OverheadNameplateRenderer.HitTestDroppedItemLabel(MuGame.Instance.Mouse.Position) is { } labelDrop &&
+                ReferenceEquals(labelDrop.World, scene.World))
+            {
+                labelDrop.IsMouseHover = true;
+                scene.MouseHoverObject = labelDrop;
+                _previousHovered = labelDrop;
+                return;
+            }
 
             if (objects == null || objects.Count == 0)
                 return;

@@ -880,7 +880,8 @@ _modelObj = model;
                 _labelColor,
                 _labelBorderColor,
                 _isHighlightDrop,
-                Constants.RENDER_SCALE);
+                Constants.RENDER_SCALE,
+                this);
         }
 
         public void ResetPickupState()
