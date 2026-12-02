@@ -2021,7 +2021,6 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 // Update local player's health/shield
                 if (maskedId == _characterState.Id)
                 {
-                    uint currentHpBeforeHit = _characterState.CurrentHealth;
                     uint newHp = (uint)Math.Max(0, (int)_characterState.CurrentHealth - (int)healthDmg);
                     uint newSd = (uint)Math.Max(0, (int)_characterState.CurrentShield - (int)shieldDmg);
                     _characterState.UpdateCurrentHealthShield(newHp, newSd);
@@ -2033,24 +2032,10 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             gs.Hero.OnPlayerTookDamage();
                         }
                     });
-
-                    if (newHp == 0 && currentHpBeforeHit > 0)
-                    {
-                        _logger.LogWarning("💀 Local player (ID: {Id:X4}) died!", maskedId);
-                        _characterState.MarkDead();
-                        MuGame.Network?.GetBuffManager()?.ClearPlayerBuffs((ushort)(_characterState.Id & 0x7FFF));
-                        MuGame.ScheduleOnMainThread(() =>
-                        {
-                            if (MuGame.Instance.ActiveScene?.World is WalkableWorldControl walkableWorld &&
-                                walkableWorld.Walker != null)
-                            {
-                                var localPlayer = walkableWorld.Walker;
-                                localPlayer.FreezeOnDeath();
-                                localPlayer.PlayAction((ushort)PlayerAction.PlayerDie1);
-                                _logger.LogDebug("Triggered PlayerDie1 animation for local player.");
-                            }
-                        });
-                    }
+                    // Do not call MarkDead() from client-side HP subtraction in ObjectHit (0x11):
+                    // slight client/server HP drift can hit 0 locally on a non-fatal blow and lock the
+                    // client at 0 HP forever if the server never sends RespawnAfterDeath. Authoritative
+                    // death is always delivered immediately by ObjectGotKilled (0x17).
                 }
             }
             catch (Exception ex)
@@ -2706,6 +2691,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         // Handle local player death differently
                         if (killed == _characterState.Id && walker is PlayerObject localPlayer)
                         {
+                            // Guard against main-thread queue reordering when ObjectGotKilled (Normal)
+                            // executes after RespawnAfterDeath / MapChanged (Critical) already revived the hero.
+                            if (!_characterState.IsDeadAwaitingRespawn)
+                                return;
+
                             PlayPlayerDeathSound(localPlayer, world);
                             localPlayer.FreezeOnDeath();
 

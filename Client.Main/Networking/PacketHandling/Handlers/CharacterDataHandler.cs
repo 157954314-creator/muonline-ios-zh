@@ -376,6 +376,24 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         "🔄 Respawn (Extended): Pos=({X},{Y}), Map={Map}, HP={HP}, MP={MP}, SD={SD}, AG={AG}, Zen={Zen}",
                         x, y, mapNumber, currentHp, currentMana, currentShield, currentAbility, money);
                 }
+                else if (_targetVersion == TargetProtocolVersion.Season6
+                    && packet.Length >= RespawnAfterDeath.Length)
+                {
+                    var respawn = new RespawnAfterDeath(packet);
+                    x = respawn.PositionX;
+                    y = respawn.PositionY;
+                    mapNumber = respawn.MapNumber;
+                    direction = respawn.Direction;
+                    currentHp = respawn.CurrentHealth;
+                    currentMana = respawn.CurrentMana;
+                    currentShield = respawn.CurrentShield;
+                    currentAbility = respawn.CurrentAbility;
+                    experience = respawn.Experience;
+                    money = respawn.Money;
+                    _logger.LogInformation(
+                        "🔄 Respawn (S6): Pos=({X},{Y}), Map={Map}, HP={HP}, MP={MP}, SD={SD}, AG={AG}, Zen={Zen}",
+                        x, y, mapNumber, currentHp, currentMana, currentShield, currentAbility, money);
+                }
                 else if ((_targetVersion == TargetProtocolVersion.Season6 || _targetVersion == TargetProtocolVersion.Version097)
                     && packet.Length >= RespawnAfterDeath095.Length)
                 {
@@ -426,6 +444,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _characterState.ClearDeadOnRespawn();
                 _characterState.ClearBuffsOnDeath();
                 _buffManager.ClearPlayerBuffs((ushort)(_characterState.Id & 0x7FFF));
+                if (currentHp == 0)
+                    currentHp = Math.Max(1u, _characterState.MaximumHealth);
                 _characterState.UpdateCurrentHealthShield(currentHp, currentShield);
                 _characterState.UpdateCurrentManaAbility(currentMana, currentAbility);
                 _characterState.Experience = experience;
@@ -483,9 +503,24 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
             // End teleport state if active (show hero, allow movement)
             bool wasTeleporting = _characterState.IsTeleporting;
+            bool wasDead = _characterState.IsDeadAwaitingRespawn;
             _characterState.EndTeleport();
             _characterState.ClearPendingPickedItem();
             _characterState.ClearPendingPickupRawId();
+
+            // A map change (e.g. warp/minigame/duel safezone return or respawn fallback) always places
+            // the character alive at the destination; clear any stale death lock so HP updates aren't clamped to 0.
+            if (wasDead || _characterState.CurrentHealth == 0)
+            {
+                _characterState.ClearDeadOnRespawn();
+                if (wasDead)
+                {
+                    _characterState.ClearBuffsOnDeath();
+                    _buffManager.ClearPlayerBuffs((ushort)(_characterState.Id & 0x7FFF));
+                }
+                if (_characterState.CurrentHealth == 0)
+                    _characterState.UpdateCurrentHealthShield(Math.Max(1u, _characterState.MaximumHealth), _characterState.MaximumShield);
+            }
 
             // Update state & notify
             _characterState.UpdatePosition(x, y);

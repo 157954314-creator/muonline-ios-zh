@@ -585,6 +585,10 @@ namespace Client.Main.Networking
             _characterState.UpdateMap(mapId);
             _characterState.UpdatePosition(x, y);
             _characterState.IsInGame = true;
+            if (_characterState.IsDeadAwaitingRespawn)
+                _characterState.ClearDeadOnRespawn();
+            if (_characterState.CurrentHealth == 0)
+                _characterState.UpdateCurrentHealthShield(Math.Max(1u, _characterState.MaximumHealth), _characterState.MaximumShield);
 
             MuGame.ScheduleOnMainThread(
                 () => ProcessCharacterRespawnOnMainThreadAsync(mapId, x, y, direction),

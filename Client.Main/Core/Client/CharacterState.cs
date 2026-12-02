@@ -652,6 +652,7 @@ namespace Client.Main.Core.Client
             ServerKeyConfiguration = null;
             _hasServerAuthoritativeSpeeds = false;
             _isDeadAwaitingRespawn = false;
+            _deadMarkedTickMs = 0;
             ClearLastInteractedNpc();
             ClearActiveBuffs();
             _logger.LogDebug("Transient session state reset after disconnect.");
@@ -1547,12 +1548,15 @@ namespace Client.Main.Core.Client
             _logger.LogInformation("CORE CharacterState updated for {Name}. HP/MP/Stats/Zen will be updated by subsequent packets.", name);
         }
 
+        private const long DeathRegenSuppressWindowMs = 4000;
         private bool _isDeadAwaitingRespawn;
+        private long _deadMarkedTickMs;
         public bool IsDeadAwaitingRespawn => _isDeadAwaitingRespawn;
 
         public void MarkDead()
         {
             _isDeadAwaitingRespawn = true;
+            _deadMarkedTickMs = Environment.TickCount64;
             UpdateCurrentHealthShield(0, 0);
             ClearBuffsOnDeath();
         }
@@ -1560,14 +1564,26 @@ namespace Client.Main.Core.Client
         public void ClearDeadOnRespawn()
         {
             _isDeadAwaitingRespawn = false;
+            _deadMarkedTickMs = 0;
         }
 
         public void UpdateCurrentHealthShield(uint currentHealth, uint currentShield)
         {
             if (_isDeadAwaitingRespawn)
             {
-                currentHealth = 0;
-                currentShield = 0;
+                // OpenMU respawns a dead player after 3 seconds. Suppress stale HP regen ticks
+                // during the death animation window, but never let the dead flag trap the client
+                // at 0 HP forever if an authoritative HP > 0 arrives after the respawn window.
+                if (currentHealth > 0 && (Environment.TickCount64 - _deadMarkedTickMs) >= DeathRegenSuppressWindowMs)
+                {
+                    _isDeadAwaitingRespawn = false;
+                    _deadMarkedTickMs = 0;
+                }
+                else
+                {
+                    currentHealth = 0;
+                    currentShield = 0;
+                }
             }
             CurrentHealth = currentHealth;
             CurrentShield = currentShield;
