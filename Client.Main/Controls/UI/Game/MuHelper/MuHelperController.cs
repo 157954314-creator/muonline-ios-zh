@@ -52,6 +52,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private double _lastReturnTime;
         private double _lastRepairCheckTime;
         private double _lastAmmoEquipTime;
+        private double _lastAmmoWarnTime;
         private double _awayFromOriginSince;
         private int _comboStep;
         private double _comboLastStepTime;
@@ -145,6 +146,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _lastBuffCycleTime = -999; // trigger initial buff cast shortly after start
             _lastSecondarySkillTime = -999;
             _lastTertiarySkillTime = -999;
+            _lastAmmoWarnTime = 0;
             _comboStep = 0;
             _comboLastStepTime = 0;
             _appliedDarkRavenMode = -1;
@@ -361,6 +363,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 var def = ItemDatabase.GetItemDefinition(data);
                 if (def == null || def.BaseDurability <= 1)
                     continue;
+                if (def.Group == 4 && (def.Id == 7 || def.Id == 15))
+                    continue; // skip Arrows/Bolts (consumable ammo cannot be repaired)
 
                 var details = ItemDatabase.ParseItemDetails(data);
                 int maxDur = Common.ItemUiHelper.CalculateMaxDurability(def, details, isStaff: def.Group == 5);
@@ -866,20 +870,43 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (Config.UseActiveSkill && _scene.SkillController != null)
             {
                 var primary = GetPreferredActiveSkill();
-                if (primary != null && IsElfArrowSkill(primary.SkillId) && !HasEquippedAmmoForWeapon(out int neededAmmoId, out byte ammoEquipSlot))
+                int neededAmmoId = 15;
+                byte ammoEquipSlot = 0;
+                bool missingArrowAmmo = primary != null && IsElfArrowSkill(primary.SkillId) &&
+                    !HasInfinityArrowActive(hero) &&
+                    !HasEquippedAmmoForWeapon(out neededAmmoId, out ammoEquipSlot);
+
+                if (missingArrowAmmo)
                 {
                     TryAutoEquipAmmoFromBag(now, neededAmmoId, ammoEquipSlot);
+                    // Re-check synchronously in case an earlier async equip just completed
+                    missingArrowAmmo = !HasEquippedAmmoForWeapon(out _, out _);
                 }
 
-                bool waitOnCooldown = primary == null || !IsElfArrowSkill(primary.SkillId) || HasEquippedAmmoForWeapon(out _, out _);
-                if (TryCastAttackSkill(now, hero, target, dist, primary, waitOnCooldown: waitOnCooldown))
+                if (!missingArrowAmmo)
+                {
+                    if (TryCastAttackSkill(now, hero, target, dist, primary, waitOnCooldown: true))
+                        return;
+                }
+
+                // If primary skill is temporarily blocked by AG/Mana (e.g. MG Fire Slash / Flame Strike)
+                // or out of ammo, use another affordable learned attack skill before falling back.
+                var altSkill = FindAffordableFallbackAttackSkill(primary?.SkillId ?? 0);
+                if (altSkill != null &&
+                    (!IsElfArrowSkill(altSkill.SkillId) || HasInfinityArrowActive(hero) || HasEquippedAmmoForWeapon(out _, out _)) &&
+                    TryCastAttackSkill(now, hero, target, dist, altSkill, waitOnCooldown: true))
                     return;
 
-                // If primary skill is temporarily blocked by AG/Mana (e.g. MG Fire Slash / Flame Strike),
-                // use another affordable learned attack skill before falling back to melee basic attacks.
-                var altSkill = FindAffordableFallbackAttackSkill(primary?.SkillId ?? 0);
-                if (altSkill != null && TryCastAttackSkill(now, hero, target, dist, altSkill, waitOnCooldown: true))
+                if (missingArrowAmmo)
+                {
+                    StatusSummary = "缺少箭矢";
+                    if (!_state.IsAnyInventoryMoveInFlight && now - _lastAmmoWarnTime >= 15.0)
+                    {
+                        _lastAmmoWarnTime = now;
+                        Notify("游戏助手：箭矢/弩箭已耗尽，请补充箭矢或开启无影箭。");
+                    }
                     return;
+                }
             }
 
             // 3. Fallback: basic attack (uses equipped weapon range: ~1.75 melee, ~2.3 spear, ~6.2 bow)
@@ -1013,6 +1040,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private static bool IsElfArrowSkill(ushort skillId) =>
             skillId is 24 or 51 or 52 or 235 or 414 or 416 or 418;
 
+        private bool HasInfinityArrowActive(Objects.Player.PlayerObject hero) =>
+            _state.HasActiveBuff(6, _state.Id) || (hero != null && hero.NetworkId != 0 && _state.HasActiveBuff(6, hero.NetworkId));
+
         private bool HasEquippedAmmoForWeapon(out int neededAmmoId, out byte targetEquipSlot)
         {
             neededAmmoId = 15; // Arrows default
@@ -1030,8 +1060,16 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 var def = ItemDatabase.GetItemDefinition(raw);
                 if (def == null || def.Group != 4)
                     continue;
-                if (def.Id == 15) hasArrows = true;
-                else if (def.Id == 7) hasBolts = true;
+                if (def.Id == 15)
+                {
+                    if (ItemDatabase.GetItemDurability(raw) > 0)
+                        hasArrows = true;
+                }
+                else if (def.Id == 7)
+                {
+                    if (ItemDatabase.GetItemDurability(raw) > 0)
+                        hasBolts = true;
+                }
                 else if ((def.Id >= 0 && def.Id <= 6) || def.Id == 17 || (def.Id >= 20 && def.Id <= 24)) hasBow = true;
                 else hasCrossbow = true;
             }
@@ -1061,7 +1099,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return;
 
             var items = _state.GetInventoryItems();
-            if (items.ContainsKey(targetEquipSlot))
+            if (items.TryGetValue(targetEquipSlot, out var existing) && ItemDatabase.GetItemDurability(existing) > 0)
                 return;
 
             foreach (var kv in items)
@@ -1069,7 +1107,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 if (kv.Key < 12)
                     continue;
                 var def = ItemDatabase.GetItemDefinition(kv.Value);
-                if (def != null && def.Group == 4 && def.Id == ammoId)
+                if (def != null && def.Group == 4 && def.Id == ammoId && ItemDatabase.GetItemDurability(kv.Value) > 0)
                 {
                     _lastAmmoEquipTime = now;
                     byte srcSlot = kv.Key;
