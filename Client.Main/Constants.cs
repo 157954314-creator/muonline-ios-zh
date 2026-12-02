@@ -14,7 +14,7 @@ namespace Client.Main
 
         // Camera control
         public const float MIN_CAMERA_DISTANCE = 800f;
-        public const float MAX_CAMERA_DISTANCE = 1800f;
+        public const float MAX_CAMERA_DISTANCE = 2300f;
         public const float ZOOM_SPEED = 4f;
 
         // Camera rotation
@@ -172,6 +172,12 @@ namespace Client.Main
         public static float MOBILE_CONTROLS_OPACITY = 0.95f;
         /// <summary>The camera follows the hero's height smoothly instead of every terrain step.</summary>
         public static bool SMOOTH_CAMERA_HEIGHT = true;
+
+        /// <summary>Camera elevation / pitch preference in percent (0 = low/flat 156°, 50 = default 135.87°, 100 = high/top-down 112°).</summary>
+        public static float CAMERA_HEIGHT_PERCENT = 50f;
+
+        /// <summary>Camera zoom distance in percent of DEFAULT_CAMERA_DISTANCE (50 = close 850, 100 = default 1700, 135 = wide/high 2295).</summary>
+        public static float CAMERA_DISTANCE_PERCENT = 100f;
 
         /// <summary>Opening the inventory in a safe zone moves the camera in on the hero (off by default).</summary>
         public static bool INVENTORY_CAMERA_SHOWCASE = false;

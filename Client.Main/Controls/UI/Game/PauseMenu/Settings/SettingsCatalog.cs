@@ -616,6 +616,28 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 SetIndex = i => UiThemeManager.SetTheme(i == 1 ? UiThemeId.Classic : UiThemeId.Modern)
             });
             list.Add(new SettingHeader { Label = "移动与镜头" });
+            list.Add(new SettingSlider
+            {
+                Label = "镜头高低",
+                Description = "调节镜头俯仰高低：调高偏俯视视野更开阔，调低偏平视更有临场感（默认 50%）。",
+                Min = 0f,
+                Max = 100f,
+                Step = 5f,
+                Suffix = "%",
+                Get = () => MathF.Round(Constants.CAMERA_HEIGHT_PERCENT),
+                Set = v => Constants.CAMERA_HEIGHT_PERCENT = MathHelper.Clamp(v, 0f, 100f)
+            });
+            list.Add(new SettingSlider
+            {
+                Label = "镜头远近",
+                Description = "拉远或拉近镜头视距：手机与平板也可直接调节视野范围（默认 100%）。",
+                Min = 50f,
+                Max = 135f,
+                Step = 5f,
+                Suffix = "%",
+                Get = () => MathF.Round(Constants.CAMERA_DISTANCE_PERCENT),
+                Set = v => Constants.CAMERA_DISTANCE_PERCENT = MathHelper.Clamp(v, 50f, 135f)
+            });
             list.Add(new SettingToggle
             {
                 Label = "平滑移动",

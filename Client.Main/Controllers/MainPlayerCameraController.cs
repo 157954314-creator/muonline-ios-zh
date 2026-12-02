@@ -15,7 +15,30 @@ internal sealed class MainPlayerCameraController
     private bool _mouseScrollToZoom = true;
     private float _cameraYaw = Constants.DEFAULT_CAMERA_YAW;
     private float _cameraPitch = Constants.DEFAULT_CAMERA_PITCH;
+    private float _targetCameraPitch = Constants.DEFAULT_CAMERA_PITCH;
+    private float _appliedHeightPercent = float.NaN;
+    private float _appliedDistancePercent = float.NaN;
     private int _middleMouseTravel;
+
+    private static readonly float LowCameraPitch = MathHelper.ToRadians(156f);
+    private static readonly float HighCameraPitch = MathHelper.ToRadians(112f);
+
+    private static float ComputePitchFromPercent(float percent)
+    {
+        float p = MathHelper.Clamp(percent, 0f, 100f);
+        if (p <= 50f)
+            return MathHelper.Lerp(LowCameraPitch, Constants.DEFAULT_CAMERA_PITCH, p / 50f);
+        return MathHelper.Lerp(Constants.DEFAULT_CAMERA_PITCH, HighCameraPitch, (p - 50f) / 50f);
+    }
+
+    private static float ComputeDistanceFromPercent(float percent)
+    {
+        float scale = MathHelper.Clamp(percent, 50f, 135f) / 100f;
+        return MathHelper.Clamp(
+            Constants.DEFAULT_CAMERA_DISTANCE * scale,
+            Constants.MIN_CAMERA_DISTANCE,
+            Constants.MAX_CAMERA_DISTANCE);
+    }
 
     // Showcase view while the inventory is open in a safe zone: the camera comes down to half the hero's height, level
     // with them, far enough to frame them from head to toe, with the hero moved to the left of the screen so the window
@@ -60,11 +83,30 @@ internal sealed class MainPlayerCameraController
     public void Update(GameTime gameTime)
     {
         float deltaTime = (float)gameTime.ElapsedGameTime.TotalSeconds;
+
+        // Live-sync user camera height / distance sliders from Settings without fighting mouse zoom/drag.
+        if (float.IsNaN(_appliedHeightPercent) || MathF.Abs(Constants.CAMERA_HEIGHT_PERCENT - _appliedHeightPercent) > 0.01f)
+        {
+            _appliedHeightPercent = Constants.CAMERA_HEIGHT_PERCENT;
+            _targetCameraPitch = ComputePitchFromPercent(_appliedHeightPercent);
+        }
+
+        if (float.IsNaN(_appliedDistancePercent) || MathF.Abs(Constants.CAMERA_DISTANCE_PERCENT - _appliedDistancePercent) > 0.01f)
+        {
+            _appliedDistancePercent = Constants.CAMERA_DISTANCE_PERCENT;
+            _targetCameraDistance = ComputeDistanceFromPercent(_appliedDistancePercent);
+        }
+
         // Exponential approach: the same zoom feel at any frame rate (a plain lerp by speed * dt depends on it).
         _currentCameraDistance = MathHelper.Lerp(
             _currentCameraDistance,
             _targetCameraDistance,
             1f - MathF.Exp(-Constants.ZOOM_SPEED * deltaTime));
+
+        _cameraPitch = MathHelper.Lerp(
+            _cameraPitch,
+            _targetCameraPitch,
+            1f - MathF.Exp(-8f * deltaTime));
 
         float blendTarget = Showcase ? 1f : 0f;
         _showcase = _showcase < blendTarget
@@ -111,6 +153,7 @@ internal sealed class MainPlayerCameraController
                     _cameraPitch - deltaY * Constants.ROTATION_SENSITIVITY,
                     Constants.MIN_PITCH,
                     Constants.MAX_PITCH);
+                _targetCameraPitch = _cameraPitch;
             }
         }
 
@@ -218,10 +261,13 @@ internal sealed class MainPlayerCameraController
     private void ResetToDefault(bool immediateDistance)
     {
         _cameraYaw = Constants.DEFAULT_CAMERA_YAW;
-        _cameraPitch = Constants.DEFAULT_CAMERA_PITCH;
-        _targetCameraDistance = Constants.DEFAULT_CAMERA_DISTANCE;
+        _appliedHeightPercent = Constants.CAMERA_HEIGHT_PERCENT;
+        _appliedDistancePercent = Constants.CAMERA_DISTANCE_PERCENT;
+        _cameraPitch = ComputePitchFromPercent(_appliedHeightPercent);
+        _targetCameraPitch = _cameraPitch;
+        _targetCameraDistance = ComputeDistanceFromPercent(_appliedDistancePercent);
 
         if (immediateDistance)
-            _currentCameraDistance = Constants.DEFAULT_CAMERA_DISTANCE;
+            _currentCameraDistance = _targetCameraDistance;
     }
 }
