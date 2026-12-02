@@ -902,7 +902,7 @@ namespace Client.Main.Objects
             SnapToTerrainHeight();
         }
 
-        private void CancelPendingPathRequest()
+        protected void CancelPendingPathRequest()
         {
             var previous = Interlocked.Exchange(ref _pathRequestCancellation, null);
             if (previous == null)
@@ -916,6 +916,13 @@ namespace Client.Main.Objects
             {
                 previous.Dispose();
             }
+        }
+
+        protected uint BeginExternalPathRequest()
+        {
+            CancelPendingPathRequest();
+            _serverGlideRemaining = 0f;
+            return unchecked(++_moveRequestVersion);
         }
 
         protected void ApplyPathOnMainThread(
@@ -945,6 +952,9 @@ namespace Client.Main.Objects
                 _movementIntent = false;
                 return;
             }
+
+            // Never let a residual server-glide timer accelerate a newly applied walk path.
+            _serverGlideRemaining = 0f;
 
             LastPathBuildDirectionsMs = 0d;
             LastPathSendScheduleMs = 0d;
@@ -1214,18 +1224,26 @@ namespace Client.Main.Objects
 
             if (_serverGlideRemaining > 0f)
             {
-                float glideDt = (float)time.ElapsedGameTime.TotalSeconds;
+                float glideDt = MathF.Min((float)time.ElapsedGameTime.TotalSeconds, 0.05f);
                 _serverGlideRemaining -= glideDt;
-                // Mirrors S6 ZzzCharacter.cpp JumpTime (Speed = 0.2 per 25fps tick -> ~5.5/s exponential ease)
-                float alpha = _serverGlideRemaining <= 0f || remainingDistanceSq <= 4f
-                    ? 1f
-                    : 1f - MathF.Exp(-8.5f * glideDt);
-                Vector3 glided = Vector3.Lerp(MoveTargetPosition, targetPosition, alpha);
-                if (alpha >= 1f)
+
+                // Cap resync glide speed so a server position correction (e.g. truncated walk or
+                // StopMovement settle near an NPC) never blasts the hero forward at 5x-10x walk speed.
+                float maxGlideSpeed = MathF.Max(MoveSpeed, Constants.MOVE_SPEED) * 1.25f;
+                float maxGlideStep = maxGlideSpeed * glideDt;
+                float remainingDist = MathF.Sqrt(remainingDistanceSq);
+
+                Vector3 glided;
+                if (_serverGlideRemaining <= 0f || remainingDist <= MathF.Max(2f, maxGlideStep))
                 {
                     glided = targetPosition;
                     _serverGlideRemaining = 0f;
                 }
+                else
+                {
+                    glided = MoveTargetPosition + remaining * (maxGlideStep / remainingDist);
+                }
+
                 UpdateCameraPosition(glided);
                 return;
             }
@@ -1237,7 +1255,7 @@ namespace Client.Main.Objects
             // - the walking direction turns at a limited rate, so the corners of the tile path become arcs and the
             //   character's facing (which follows the walking direction) never jumps.
             // Every tile is still visited in order (Location, gates and the server path are unchanged).
-            float deltaTime = (float)time.ElapsedGameTime.TotalSeconds;
+            float deltaTime = MathF.Min((float)time.ElapsedGameTime.TotalSeconds, 0.05f);
             float step = MoveSpeed * deltaTime;
             Vector3 position = MoveTargetPosition;
             // Monsters follow crisp tile-to-tile paths without wide-arc corner drifting so feet match facing.

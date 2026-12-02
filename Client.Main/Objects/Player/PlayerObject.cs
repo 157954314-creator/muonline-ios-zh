@@ -3705,13 +3705,19 @@ namespace Client.Main.Objects.Player
             if (npc == null)
                 return;
 
+            // Supersede any in-flight MoveTo / glide cleanly so the hero does not drift off `start`
+            // while the NPC approach path is computed or trigger a fast server resync dash.
+            uint requestVersion = BeginExternalPathRequest();
+            _currentPath?.Clear();
             _movementIntent = true;
             OnPlayerMoved();
 
-            Vector2 visualTile = GetVisualTilePosition();
-            Vector2 start = new((int)MathF.Round(visualTile.X), (int)MathF.Round(visualTile.Y));
+            Vector2 start = new((int)Location.X, (int)Location.Y);
             if (!IsWithinMapBounds(start) || !world.IsWalkable(start))
-                start = new Vector2((int)Location.X, (int)Location.Y);
+            {
+                Vector2 visualTile = GetVisualTilePosition();
+                start = new Vector2((int)MathF.Round(visualTile.X), (int)MathF.Round(visualTile.Y));
+            }
             Vector2 npcTile = new((int)npc.Location.X, (int)npc.Location.Y);
             Vector2 npcForward = GetForwardTileVector(npc.Direction);
             ushort npcNetworkId = npc.NetworkId;
@@ -3725,6 +3731,7 @@ namespace Client.Main.Objects.Player
                 npcForward,
                 npcNetworkId,
                 world,
+                requestVersion,
                 cancellation);
         }
 
@@ -3734,6 +3741,7 @@ namespace Client.Main.Objects.Player
             Vector2 npcForward,
             ushort npcNetworkId,
             WalkableWorldControl world,
+            uint requestVersion,
             CancellationTokenSource cancellation)
         {
             CancellationToken token = cancellation.Token;
@@ -3759,7 +3767,7 @@ namespace Client.Main.Objects.Player
                             _pendingNpcTargetTile = destination;
                             _pendingNpcTriggerRange = Math.Max(NpcAdjacentRangeTiles, destDist + 0.35f);
                             _pendingNpcPathReady = true;
-                            ApplyPathOnMainThread(path, sendToServer: true, world, start, 0);
+                            ApplyPathOnMainThread(path, sendToServer: true, world, start, requestVersion);
                         }
                         else
                         {

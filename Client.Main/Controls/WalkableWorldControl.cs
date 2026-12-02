@@ -216,6 +216,7 @@ namespace Client.Main.Controls
                         if (Scene is Client.Main.Scenes.BaseScene bs)
                             bs.SetMouseInputConsumed();
                         _cursorNextMoveTime = 250f;
+                        base.Update(time);
                         return;
                     }
                 }
