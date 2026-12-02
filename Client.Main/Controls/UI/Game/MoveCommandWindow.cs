@@ -265,6 +265,17 @@ namespace Client.Main.Controls.UI.Game
             UpdateScrollbarState();
         }
 
+        private static int GetWarpSortGroup(MoveCommandInfo mapInfo)
+        {
+            if (string.Equals(mapInfo.ServerMapName, "Vulcanus", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(mapInfo.DisplayName, "火山", StringComparison.Ordinal))
+                return 1;
+            if (string.Equals(mapInfo.ServerMapName, "Arena", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(mapInfo.DisplayName, "古战场", StringComparison.Ordinal))
+                return 2;
+            return 0;
+        }
+
         private void FilterAndSortMaps()
         {
             var playerState = _networkManager.GetCharacterState();
@@ -273,7 +284,8 @@ namespace Client.Main.Controls.UI.Game
                 map.CanMove = CanPlayerMoveTo(map, playerState);
                 return map;
             })
-            .OrderBy(m => GetEffectiveRequiredLevel(m, playerState))
+            .OrderBy(GetWarpSortGroup)
+            .ThenBy(m => GetEffectiveRequiredLevel(m, playerState))
             .ThenBy(m => m.RequiredZen)
             .ThenBy(m => m.Index)
             .ToList();
