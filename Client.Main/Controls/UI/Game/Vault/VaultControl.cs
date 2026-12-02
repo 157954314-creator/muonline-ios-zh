@@ -48,10 +48,11 @@ namespace Client.Main.Controls.UI.Game
         // units around the window's top-left (LayoutRectangle, ToLayout), UiScaler.PushLocalScale shrinks the drawing.
         private const float ModernWindowScale = 0.85f;
 
-        // Modern (ornate) footer: Zen field over the deposit/withdraw buttons.
-        private const int ORNATE_ZEN_HEIGHT = 30;
-        private const int ORNATE_BUTTON_HEIGHT = 32;
-        private const int ORNATE_FOOTER_GAP = 18;
+        // Modern (ornate) footer: Zen field, vault usage fee row, and 4 square action buttons.
+        private const int ORNATE_ZEN_HEIGHT = 28;
+        private const int ORNATE_FEE_HEIGHT = 26;
+        private const int ORNATE_BUTTON_HEIGHT = 36;
+        private const int ORNATE_FOOTER_GAP = 14;
 
         private static int GRID_WIDTH => Columns * VAULT_SQUARE_WIDTH;
         private static int GRID_HEIGHT => VisibleRows * VAULT_SQUARE_HEIGHT;
@@ -60,7 +61,7 @@ namespace Client.Main.Controls.UI.Game
             : GRID_WIDTH + GRID_PADDING * 2 + WINDOW_MARGIN * 2;
         private static int WINDOW_HEIGHT => IsSeason6
             ? VaultLayout.PanelH
-            : HEADER_HEIGHT + GRID_PADDING + GRID_HEIGHT + ORNATE_FOOTER_GAP + ORNATE_ZEN_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT + 22;
+            : HEADER_HEIGHT + GRID_PADDING + GRID_HEIGHT + ORNATE_FOOTER_GAP + ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT + 18;
 
         // ═══════════════════════════════════════════════════════════════
         // MODERN DARK THEME
@@ -124,8 +125,11 @@ namespace Client.Main.Controls.UI.Game
         private Rectangle _gridFrameRect;
         private Rectangle _footerRect;
         private Rectangle _zenFieldRect;
+        private Rectangle _feeFieldRect;
         private Rectangle _depositButtonRect;
         private Rectangle _withdrawButtonRect;
+        private Rectangle _lockButtonRect;
+        private Rectangle _expandButtonRect;
         private Rectangle _closeButtonRect;
         private Rectangle _pagePreviousRect;
         private Rectangle _pageNextRect;
@@ -172,6 +176,8 @@ namespace Client.Main.Controls.UI.Game
         private bool _zenFieldHovered;
         private bool _depositHovered;
         private bool _withdrawHovered;
+        private bool _lockHovered;
+        private bool _expandHovered;
         private bool _isZenInputActive;
         private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
         private TextFieldControl _mobileZenField;
@@ -289,12 +295,14 @@ namespace Client.Main.Controls.UI.Game
             _gridFrameRect = new Rectangle(_gridRect.X - 8, _gridRect.Y - 8, _gridRect.Width + 16, _gridRect.Height + 16);
 
             int footerY = _gridRect.Bottom + ORNATE_FOOTER_GAP;
-            _footerRect = new Rectangle(_gridRect.X, footerY, GRID_WIDTH, ORNATE_ZEN_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT);
+            _footerRect = new Rectangle(_gridRect.X, footerY, GRID_WIDTH, ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT);
             _zenFieldRect = new Rectangle(_gridRect.X, footerY, GRID_WIDTH, ORNATE_ZEN_HEIGHT);
-            int buttonWidth = (GRID_WIDTH - 8) / 2;
-            int buttonY = _zenFieldRect.Bottom + 10;
-            _depositButtonRect = new Rectangle(_gridRect.X, buttonY, buttonWidth, ORNATE_BUTTON_HEIGHT);
-            _withdrawButtonRect = new Rectangle(_gridRect.Right - buttonWidth, buttonY, buttonWidth, ORNATE_BUTTON_HEIGHT);
+            _feeFieldRect = new Rectangle(_gridRect.X, _zenFieldRect.Bottom + 6, GRID_WIDTH, ORNATE_FEE_HEIGHT);
+            int buttonY = _feeFieldRect.Bottom + 10;
+            _depositButtonRect = new Rectangle(_gridRect.X, buttonY, 44, ORNATE_BUTTON_HEIGHT);
+            _withdrawButtonRect = new Rectangle(_gridRect.X + 50, buttonY, 44, ORNATE_BUTTON_HEIGHT);
+            _lockButtonRect = new Rectangle(_gridRect.X + 100, buttonY, 44, ORNATE_BUTTON_HEIGHT);
+            _expandButtonRect = new Rectangle(_gridRect.Right - 44, buttonY, 44, ORNATE_BUTTON_HEIGHT);
             _closeButtonRect = new Rectangle(WINDOW_WIDTH - 46, 12, 32, 32);
             _pagePreviousRect = Rectangle.Empty;
             _pageNextRect = Rectangle.Empty;
@@ -499,6 +507,9 @@ namespace Client.Main.Controls.UI.Game
 
             var wdrRect = Translate(_withdrawButtonRect);
             _withdrawHovered = wdrRect.Contains(mousePos);
+
+            _lockHovered = !IsSeason6 && !_lockButtonRect.IsEmpty && Translate(_lockButtonRect).Contains(mousePos);
+            _expandHovered = !IsSeason6 && !_expandButtonRect.IsEmpty && Translate(_expandButtonRect).Contains(mousePos);
         }
 
         public override void Draw(GameTime gameTime)
@@ -1131,7 +1142,8 @@ namespace Client.Main.Controls.UI.Game
             OrnateDraw.Window(spriteBatch, frame, alpha);
             OrnateItemUi.Grid(spriteBatch, grid, Columns, VisibleRows, VAULT_SQUARE_WIDTH, alpha);
             OrnateDraw.Divider(spriteBatch, new Rectangle(frame.X + 40, grid.Bottom + 4, frame.Width - 80, 14), alpha);
-            OrnateDraw.TitlePlaque(spriteBatch, Localization.Loc.IsChinese ? "仓库" : "Vault", frame.Center.X, frame.Y + 2, 40, alpha);
+            string title = Localization.Loc.IsChinese ? "仓库 (开启状态)" : "Vault (Unlocked)";
+            OrnateDraw.TitlePlaque(spriteBatch, title, frame.Center.X, frame.Y + 2, 40, alpha);
         }
 
         /// <summary>Rim colour of an item's backing plate by rarity (as in the inventory); null for plain items.</summary>
@@ -1183,19 +1195,36 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (!_isZenInputActive)
                 {
-                    OrnateItemUi.ZenField(spriteBatch, zenRect, _vaultZen, Alpha, Localization.Loc.IsChinese ? "仓库金币" : "Vault");
-                    return;
+                    // Zen row: coin glyph on left + dark inset box with white right-aligned Zen
+                    int coinSize = zenRect.Height - 4;
+                    OrnateItemUi.Glyph(spriteBatch, "zen", new Rectangle(zenRect.X + 2, zenRect.Center.Y - coinSize / 2, coinSize, coinSize), Color.White, Alpha);
+                    var zenBox = new Rectangle(zenRect.X + coinSize + 8, zenRect.Y, zenRect.Width - coinSize - 8, zenRect.Height);
+                    OrnateDraw.Inset(spriteBatch, zenBox, Alpha, 0.72f);
+                    UiDrawHelper.DrawBorder(spriteBatch, zenBox, OrnateItemUi.Rim * (0.85f * Alpha));
+                    OrnateDraw.TextRight(spriteBatch, _vaultZen.ToString("N0"), new Rectangle(zenBox.X + 6, zenBox.Y, zenBox.Width - 12, zenBox.Height), 13.5f, Color.White, Alpha);
+                }
+                else
+                {
+                    // Typing an amount: focused field with the direction as caption.
+                    OrnateWidgets.InputFrame(spriteBatch, zenRect, true, false, Alpha);
+                    int coin = zenRect.Height - 6;
+                    OrnateItemUi.Glyph(spriteBatch, "zen", new Rectangle(zenRect.X + 4, zenRect.Center.Y - coin / 2, coin, coin), Color.White, Alpha);
+                    var area = new Rectangle(zenRect.X + coin + 10, zenRect.Y, zenRect.Width - coin - 20, zenRect.Height);
+                    bool deposit = _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault;
+                    OrnateDraw.TextLeft(spriteBatch, deposit ? (Localization.Loc.IsChinese ? "存入" : "Deposit") : (Localization.Loc.IsChinese ? "取出" : "Withdraw"), area, 12f, OrnateStyle.TextMuted, Alpha);
+                    string amount = (_zenInputText.Length == 0 ? "0" : _zenInputText) + (_zenInputShowCursor ? "|" : " ");
+                    OrnateDraw.TextRight(spriteBatch, amount, area, 14f, OrnateStyle.Gold, Alpha, bold: true);
                 }
 
-                // Typing an amount: focused field with the direction as caption.
-                OrnateWidgets.InputFrame(spriteBatch, zenRect, true, false, Alpha);
-                int coin = zenRect.Height - 6;
-                OrnateItemUi.Glyph(spriteBatch, "zen", new Rectangle(zenRect.X + 4, zenRect.Center.Y - coin / 2, coin, coin), Color.White, Alpha);
-                var area = new Rectangle(zenRect.X + coin + 10, zenRect.Y, zenRect.Width - coin - 20, zenRect.Height);
-                bool deposit = _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault;
-                OrnateDraw.TextLeft(spriteBatch, deposit ? (Localization.Loc.IsChinese ? "存入" : "Deposit") : (Localization.Loc.IsChinese ? "取出" : "Withdraw"), area, 12f, OrnateStyle.TextMuted, Alpha);
-                string amount = (_zenInputText.Length == 0 ? "0" : _zenInputText) + (_zenInputShowCursor ? "|" : " ");
-                OrnateDraw.TextRight(spriteBatch, amount, area, 14f, OrnateStyle.Gold, Alpha, bold: true);
+                // Usage fee row: red label "仓库使用费" + right-aligned fee
+                var feeRect = Translate(_feeFieldRect);
+                int labelW = 86;
+                OrnateDraw.TextLeft(spriteBatch, Localization.Loc.IsChinese ? "仓库使用费" : "Fee", new Rectangle(feeRect.X + 4, feeRect.Y, labelW, feeRect.Height), 12f, new Color(225, 76, 68), Alpha);
+                var feeBox = new Rectangle(feeRect.X + labelW + 4, feeRect.Y, feeRect.Width - labelW - 4, feeRect.Height);
+                OrnateDraw.Inset(spriteBatch, feeBox, Alpha, 0.72f);
+                UiDrawHelper.DrawBorder(spriteBatch, feeBox, OrnateItemUi.Rim * (0.85f * Alpha));
+                long fee = CalculateVaultUsageFee();
+                OrnateDraw.TextRight(spriteBatch, fee.ToString("N0"), new Rectangle(feeBox.X + 6, feeBox.Y, feeBox.Width - 12, feeBox.Height), 13f, Color.White, Alpha);
                 return;
             }
 
@@ -1228,11 +1257,10 @@ namespace Client.Main.Controls.UI.Game
             {
                 bool depositOn = _isZenInputActive && _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault;
                 bool withdrawOn = _isZenInputActive && _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.VaultToInventory;
-                bool zh = Localization.Loc.IsChinese;
-                OrnateItemUi.ActionButton(spriteBatch, Translate(_depositButtonRect), "zen", zh ? "存入" : "Deposit",
-                    new WidgetState(Hover: _depositHovered, Selected: depositOn), Alpha, fitLabel: zh ? "存入金币" : "Withdraw");
-                OrnateItemUi.ActionButton(spriteBatch, Translate(_withdrawButtonRect), "zen", zh ? "取出" : "Withdraw",
-                    new WidgetState(Hover: _withdrawHovered, Selected: withdrawOn), Alpha, fitLabel: zh ? "取出金币" : "Withdraw");
+                DrawVaultSquareButton(spriteBatch, Translate(_depositButtonRect), VaultSquareIcon.Deposit, _depositHovered, depositOn);
+                DrawVaultSquareButton(spriteBatch, Translate(_withdrawButtonRect), VaultSquareIcon.Withdraw, _withdrawHovered, withdrawOn);
+                DrawVaultSquareButton(spriteBatch, Translate(_lockButtonRect), VaultSquareIcon.Lock, _lockHovered, false);
+                DrawVaultSquareButton(spriteBatch, Translate(_expandButtonRect), VaultSquareIcon.Expand, _expandHovered, false);
                 return;
             }
 
@@ -2048,7 +2076,85 @@ namespace Client.Main.Controls.UI.Game
                 return true;
             }
 
+            if (_lockHovered)
+            {
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                RequestDialog.ShowInfo("当前仓库状态：开启状态（暂无仓库密码锁）。");
+                return true;
+            }
+
+            if (_expandHovered)
+            {
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                RequestDialog.ShowInfo("当前为标准 120 格仓库（8×15）。");
+                return true;
+            }
+
             return false;
+        }
+
+        private enum VaultSquareIcon { Deposit, Withdraw, Lock, Expand }
+
+        private long CalculateVaultUsageFee()
+        {
+            int level = Math.Max(1, (int)(_characterState?.Level ?? 1));
+            return level * 4L + _items.Count * 20L;
+        }
+
+        private void DrawVaultSquareButton(SpriteBatch sb, Rectangle rect, VaultSquareIcon icon, bool hovered, bool selected)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null) return;
+
+            Color top = selected ? new Color(78, 60, 30) : hovered ? new Color(62, 54, 44) : new Color(40, 36, 32);
+            Color bot = selected ? new Color(44, 34, 18) : hovered ? new Color(36, 31, 26) : new Color(22, 20, 18);
+            UiDrawHelper.DrawVerticalGradient(sb, rect, top * Alpha, bot * Alpha, 10);
+            Color border = selected ? OrnateStyle.Gold : hovered ? new Color(176, 146, 92) : OrnateItemUi.Rim;
+            UiDrawHelper.DrawBorder(sb, rect, border * Alpha);
+
+            int cx = rect.Center.X;
+            int cy = rect.Center.Y;
+
+            switch (icon)
+            {
+                case VaultSquareIcon.Deposit:
+                case VaultSquareIcon.Withdraw:
+                {
+                    var coinRect = new Rectangle(rect.X + 6, cy - 11, 22, 22);
+                    OrnateItemUi.Glyph(sb, "zen", coinRect, Color.White, Alpha);
+                    // Crisp red up/down arrow badge on right
+                    Color arrow = new Color(230, 56, 48) * Alpha;
+                    int ax = rect.Right - 11;
+                    bool up = icon == VaultSquareIcon.Deposit;
+                    for (int row = 0; row < 5; row++)
+                    {
+                        int half = up ? row : (4 - row);
+                        sb.Draw(pixel, new Rectangle(ax - half, cy - 5 + row, half * 2 + 1, 1), arrow);
+                    }
+                    sb.Draw(pixel, new Rectangle(ax - 1, cy + (up ? 0 : -6), 3, 7), arrow);
+                    break;
+                }
+                case VaultSquareIcon.Lock:
+                {
+                    Color gold = new Color(214, 174, 88) * Alpha;
+                    Color dark = new Color(24, 20, 16) * Alpha;
+                    // Shackle (open slightly like unlocked icon in screenshot)
+                    UiDrawHelper.DrawBorder(sb, new Rectangle(cx - 5, cy - 10, 10, 9), gold, 2);
+                    // Lock body
+                    var body = new Rectangle(cx - 7, cy - 2, 14, 11);
+                    sb.Draw(pixel, body, gold);
+                    UiDrawHelper.DrawBorder(sb, body, new Color(120, 90, 38) * Alpha);
+                    sb.Draw(pixel, new Rectangle(cx - 1, cy + 2, 2, 4), dark);
+                    break;
+                }
+                case VaultSquareIcon.Expand:
+                {
+                    Color gold = new Color(220, 182, 96) * Alpha;
+                    sb.Draw(pixel, new Rectangle(cx - 8, cy - 2, 16, 4), gold);
+                    sb.Draw(pixel, new Rectangle(cx - 2, cy - 8, 4, 16), gold);
+                    break;
+                }
+            }
         }
 
         private void BeginZenInput(VaultMoveMoneyRequest.VaultMoneyMoveDirection direction)
