@@ -2689,7 +2689,7 @@ namespace Client.Main.Objects.Player
         /// <summary>Action that should play while standing (gender already cached).</summary>
         private PlayerAction GetIdleAction(MovementMode mode, WeaponContext weapons, bool isInSafeZone, bool isInChaosCastle)
         {
-            if (mode == MovementMode.Fly)
+            if (mode == MovementMode.Fly || mode == MovementMode.Swim)
             {
                 return weapons.PrimaryKind == WeaponKind.Crossbow && !isInSafeZone
                     ? PlayerAction.PlayerStopFlyCrossbow
@@ -3213,7 +3213,7 @@ namespace Client.Main.Objects.Player
             if (relaxedSafeZone)
                 return GetRelaxedIdleAction();
 
-            if (world.WorldIndex == 8 && !flags.HasFlag(TWFlags.SafeZone))
+            if (IsUnderwaterRunMap(world.WorldIndex) && !flags.HasFlag(TWFlags.SafeZone))
             {
                 var weaponContext = GetWeaponContext();
                 return weaponContext.PrimaryKind == WeaponKind.Crossbow
@@ -3298,15 +3298,13 @@ namespace Client.Main.Objects.Player
                     // Sync vehicle animation
                     Vehicle?.SetRiderAnimation(isMoving: false);
                 }
-                else if (world.WorldIndex == 8 && !isInSafeZone && HasEquippedWings)
+                else if (IsUnderwaterRunMap(world.WorldIndex) && !isInSafeZone)
                 {
+                    // SourceMain5.2 ZzzCharacter.cpp:300-325: in Atlans / underwater maps outside
+                    // safe zone, all characters float with buoyancy (PLAYER_STOP_FLY), with or without wings.
                     idleAction = weapons.PrimaryKind == WeaponKind.Crossbow
                         ? PlayerAction.PlayerStopFlyCrossbow
                         : PlayerAction.PlayerStopFly;
-                }
-                else if (world.WorldIndex == 8 && !isInSafeZone)
-                {
-                    idleAction = GetIdleAction(MovementMode.Walk, weapons, isInSafeZone, isInChaosCastle);
                 }
                 else
                 {
@@ -3382,15 +3380,13 @@ namespace Client.Main.Objects.Player
                     // Sync vehicle animation
                     Vehicle?.SetRiderAnimation(isMoving: false);
                 }
-                else if (world.WorldIndex == 8 && !isInSafeZone && HasEquippedWings)
+                else if (IsUnderwaterRunMap(world.WorldIndex) && !isInSafeZone)
                 {
+                    // SourceMain5.2 ZzzCharacter.cpp:300-325: in Atlans / underwater maps outside
+                    // safe zone, all characters float with buoyancy (PLAYER_STOP_FLY), with or without wings.
                     idleAction = weapons.PrimaryKind == WeaponKind.Crossbow
                         ? PlayerAction.PlayerStopFlyCrossbow
                         : PlayerAction.PlayerStopFly;
-                }
-                else if (world.WorldIndex == 8 && !isInSafeZone)
-                {
-                    idleAction = GetIdleAction(MovementMode.Walk, weapons, isInSafeZone, isInChaosCastle);
                 }
                 else
                 {
