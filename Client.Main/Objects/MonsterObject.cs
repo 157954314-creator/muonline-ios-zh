@@ -455,27 +455,16 @@ namespace Client.Main.Objects
                 return;
             }
 
-            // Authentic S6 monster HP display (NewUINameWindow.cpp):
-            // 1. Hovered monster (or active combat target on mobile / MU Helper / skill combat) shows the
-            //    top-center crimson name strip + 20-segment red HP bar.
-            // 2. Overhead shows the compact 8-segment red HP bar when F8/Settings toggle is ON, or during combat when damaged/targeted.
+            // Show only the compact 8-segment overhead HP bar above the monster's head
+            // (top-center banner disabled per user request).
             float? hp = _hasHealthFraction ? _healthFraction : null;
             ushort maskedSelfId = (ushort)(NetworkId & 0x7FFF);
             bool isCombatTarget = maskedSelfId != 0 &&
                                   maskedSelfId == s_activeCombatTargetId &&
                                   System.Environment.TickCount64 <= s_activeCombatTargetUntilTickMs;
 
-            if (IsMouseHover)
-            {
-                OverheadNameplateRenderer.EnqueueMonsterTopBanner(name, hp, Constants.RENDER_SCALE, priority: 2);
-            }
-            else if (isCombatTarget)
-            {
-                OverheadNameplateRenderer.EnqueueMonsterTopBanner(name, hp, Constants.RENDER_SCALE, priority: 1);
-            }
-
             bool isDamaged = _hasHealthFraction && _healthFraction < 0.998f;
-            bool showBar = OverheadNameplateRenderer.ShowMonsterOverheadBars || isDamaged || isCombatTarget;
+            bool showBar = OverheadNameplateRenderer.ShowMonsterOverheadBars || isDamaged || isCombatTarget || IsMouseHover;
             if (showBar && OverheadNameplateRenderer.TryProject(BoundingBoxWorld, NameplateHeightOffset, out var screen))
             {
                 OverheadNameplateRenderer.EnqueueMonsterOverheadBar(screen, hp ?? 1f, Constants.RENDER_SCALE);
