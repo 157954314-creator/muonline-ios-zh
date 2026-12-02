@@ -294,15 +294,15 @@ namespace Client.Main.Helpers
 
             var viewport = sb.GraphicsDevice.Viewport;
             float uiScale = Math.Clamp(UiScaler.Scale, 0.85f, 3.0f);
-            float mobileBoost = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 1.15f : 1.0f;
-            var font = GetCrispFont(14.5f * uiScale * mobileBoost, out float fontScale);
+            float mobileBoost = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 1.05f : 1.0f;
+            var font = GetCrispFont(11.5f * uiScale * mobileBoost, out float fontScale);
             if (font == null)
                 return;
 
             Vector2 size = font.MeasureString(entry.Text) * fontScale;
-            int padX = Math.Max(6, (int)MathF.Round(7f * uiScale));
-            int padY = Math.Max(3, (int)MathF.Round(3.5f * uiScale));
-            int accentW = entry.Highlight ? Math.Max(2, (int)MathF.Round(2.5f * uiScale)) : 0;
+            int padX = Math.Max(4, (int)MathF.Round(5f * uiScale));
+            int padY = Math.Max(2, (int)MathF.Round(2f * uiScale));
+            int accentW = entry.Highlight ? Math.Max(2, (int)MathF.Round(2f * uiScale)) : 0;
 
             int bgW = (int)MathF.Ceiling(size.X) + padX * 2 + accentW;
             int bgH = (int)MathF.Ceiling(size.Y) + padY * 2;
@@ -313,7 +313,7 @@ namespace Client.Main.Helpers
                 return;
 
             var bgRect = new Rectangle(bgX, bgY, bgW, bgH);
-            int stackGap = Math.Max(2, (int)MathF.Round(2.5f * uiScale));
+            int stackGap = Math.Max(1, (int)MathF.Round(1.5f * uiScale));
             for (int pass = 0; pass < 6; pass++)
             {
                 bool moved = false;
