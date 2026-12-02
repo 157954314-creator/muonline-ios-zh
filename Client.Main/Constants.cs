@@ -321,6 +321,47 @@ namespace Client.Main
 #endif
         }
 
+        public static void ResetToDefaults()
+        {
+            ApplyBaseDefaults();
+            ENABLE_MENU_SCENE_EFFECTS = true;
+            ENABLE_WORLD_BLOOM = true;
+            WORLD_BLOOM_INTENSITY = 0.55f;
+            WORLD_SHARPEN_STRENGTH = 0.25f;
+            ENABLE_MAP_COLOR_GRADE = true;
+            ENABLE_HEIGHT_FOG = true;
+            ENABLE_SSAO = false;
+            SSAO_STRENGTH = 1f;
+            RIM_LIGHT_STRENGTH = 0.5f;
+            REMASTERED_TEXTURES = true;
+            TERRAIN_ANTI_TILING = true;
+            CONTINUOUS_PATH_WALK = true;
+            SMOOTH_PATH_CORNERS = true;
+            MOBILE_JOYSTICK_SCALE = 1.0f;
+            MOBILE_JOYSTICK_OFFSET_X = 0f;
+            MOBILE_JOYSTICK_OFFSET_Y = 0f;
+            MOBILE_SKILL_LAYOUT_MODE = 0;
+            MOBILE_SKILL_SCALE = 1.0f;
+            MOBILE_SKILL_OFFSET_X = 0f;
+            MOBILE_SKILL_OFFSET_Y = 0f;
+            MOBILE_CONTROLS_OPACITY = 0.95f;
+            SMOOTH_CAMERA_HEIGHT = true;
+            CAMERA_HEIGHT_PERCENT = 50f;
+            CAMERA_DISTANCE_PERCENT = 100f;
+            INVENTORY_CAMERA_SHOWCASE = false;
+            DISTANCE_FOG_ENABLED = true;
+            DISTANCE_FOG_START = 2600f;
+            DISTANCE_FOG_END = 3400f;
+            SUN_ENABLED = true;
+            SUN_DIRECTION = new Vector3(-1f, 0f, -1f);
+            SUN_STRENGTH = 0.35f;
+            SUN_SHADOW_STRENGTH = 0.6f;
+            SUN_WORLD_INDICES = new short[] { 0, 2, 7, 1, 3 };
+#if DEBUG
+            ApplyDebugDefaults();
+#endif
+        }
+
         private static void ApplyBaseDefaults()
         {
             ENTRY_SCENE = typeof(Scenes.LoadScene);

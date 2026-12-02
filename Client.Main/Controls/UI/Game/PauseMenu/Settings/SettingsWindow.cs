@@ -22,7 +22,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
         private const int ControlWidth = 250;
 
         // Hit ids: buttons, tabs (HitTab + index), rows (HitRow + index * 4 + part).
-        private const int HitBack = FirstHitId, HitResume = FirstHitId + 1, HitTab = 100, HitRow = 1000;
+        private const int HitBack = FirstHitId, HitResume = FirstHitId + 1, HitReset = FirstHitId + 2, HitTab = 100, HitRow = 1000;
         private const int PartRow = 0, PartLeft = 1, PartRight = 2, PartCenter = 3;
 
         private readonly List<SettingsCategory> _categories;
@@ -87,6 +87,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
 
         private Rectangle ResumeBounds => At(ContentRight - 190, WindowHeight - 58, 190, 40);
         private Rectangle BackBounds => At(ContentRight - 190 - 18 - 150, WindowHeight - 58, 150, 40);
+        private Rectangle ResetBounds => At(ContentX, WindowHeight - 58, 170, 40);
         private Rectangle TabBounds(int i) => At(TabX, TabY + i * TabStep, TabWidth, TabHeight);
         private Rectangle InfoBounds => At(ContentX, WindowHeight - 110, ContentRight - ContentX, 40);
         private int RowsWidth => ContentRight - ContentX - (MaxScroll > 0 ? 14 : 0);
@@ -99,6 +100,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
         {
             if (ResumeBounds.Contains(p)) return HitResume;
             if (BackBounds.Contains(p)) return HitBack;
+            if (ResetBounds.Contains(p)) return HitReset;
 
             for (int i = 0; i < _categories.Count; i++)
                 if (TabBounds(i).Contains(p))
@@ -238,6 +240,13 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
 
         protected override void OnActivate(int hit)
         {
+            if (hit == HitReset)
+            {
+                PlayClickSound();
+                SettingsActions.ResetAllSettings(() => _rebuildRequested = true);
+                return;
+            }
+
             if (hit == HitResume || hit == HitBack)
             {
                 PlayClickSound();
@@ -372,10 +381,14 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             Rectangle info = InfoBounds;
             OrnateDraw.Inset(sb, info, a, 0.4f);
             SettingOption hovered = HoveredOption();
-            OrnateDraw.TextLeft(sb, hovered?.Description ?? (zh ? "将鼠标悬停在选项上可查看说明。" : "Hover over an option to see what it does."),
+            string infoText = hovered?.Description ?? (Clicks.IsHover(HitReset)
+                ? (zh ? "恢复所有显示、画质、光照、音频、界面与性能设置为默认值。" : "Restore all display, graphics, lighting, audio, interface and performance settings to defaults.")
+                : (zh ? "将鼠标悬停在选项上可查看说明。" : "Hover over an option to see what it does."));
+            OrnateDraw.TextLeft(sb, infoText,
                 new Rectangle(info.X + 14, info.Y, info.Width - 28, info.Height), 12.5f,
-                hovered != null ? OrnateStyle.TextLight : OrnateStyle.TextMuted, a);
+                hovered != null || Clicks.IsHover(HitReset) ? OrnateStyle.TextLight : OrnateStyle.TextMuted, a);
 
+            OrnateWidgets.Button(sb, ResetBounds, zh ? "还原所有设置" : "Reset All", new WidgetState(Clicks.IsHover(HitReset), Clicks.IsPressed(HitReset)), a, overhang: 0.3f);
             OrnateWidgets.Button(sb, BackBounds, zh ? "返回" : "Back", new WidgetState(Clicks.IsHover(HitBack), Clicks.IsPressed(HitBack)), a, overhang: 0.3f);
             OrnateWidgets.Button(sb, ResumeBounds, zh ? "继续游戏" : "Resume Game", new WidgetState(Clicks.IsHover(HitResume), Clicks.IsPressed(HitResume)), a, overhang: 0.3f);
         }

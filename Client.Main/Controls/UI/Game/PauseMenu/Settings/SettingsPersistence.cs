@@ -86,7 +86,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             SanitizeMobileGraphicsSettings();
         }
 
-        private static void SanitizeMobileGraphicsSettings()
+        internal static void SanitizeMobileGraphicsSettings()
         {
             if (!(OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()))
                 return;

@@ -227,5 +227,66 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     scene.DebugPanel.BringToFront();
             }
         }
+
+        public static void ResetAllSettings(Action rebuild)
+        {
+            bool wasRemastered = Constants.REMASTERED_TEXTURES;
+            Constants.ResetToDefaults();
+            Helpers.OverheadNameplateRenderer.ShowMonsterOverheadBars = false;
+            Objects.DroppedItemObject.ShowGroundItemNames = false;
+            UiThemeManager.SetTheme(UiThemeId.Modern);
+
+            if (MuGame.AppSettings?.Graphics is { } graphics)
+            {
+                if (!(OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()))
+                {
+                    graphics.Width = 1280;
+                    graphics.Height = 720;
+                    graphics.IsFullScreen = false;
+                    MuGame.PersistDisplaySettings(1280, 720, false);
+                }
+
+                graphics.ForceMonsterMeshShadows = false;
+                MuGame.PersistMonsterShadowMode(false);
+                graphics.DynamicLightUpdateFps = Constants.DEFAULT_DYNAMIC_LIGHT_UPDATE_FPS;
+                graphics.AnimationUpdateFps = Constants.DEFAULT_ANIMATION_UPDATE_FPS;
+                MuGame.PersistGraphicsPerformanceCaps(Constants.DEFAULT_DYNAMIC_LIGHT_UPDATE_FPS, Constants.DEFAULT_ANIMATION_UPDATE_FPS);
+                graphics.QualityPreset = GraphicsQualityPreset.Auto.ToString();
+                MuGame.PersistGraphicsPreset(GraphicsQualityPreset.Auto);
+                graphics.RemasteredTextures = true;
+                MuGame.PersistRemasteredTextures(true);
+            }
+
+            if (!wasRemastered)
+            {
+                Constants.REMASTERED_TEXTURES = false;
+                SetRemasteredTextures(true);
+            }
+
+            DynamicBufferPool.SetEnabled(Constants.ENABLE_DYNAMIC_BUFFER_POOL);
+            ApplyBackgroundMusicSetting(Constants.BACKGROUND_MUSIC);
+            SoundController.Instance.ApplyBackgroundMusicVolume();
+            SoundController.Instance.ApplySoundEffectsVolume();
+            ApplyDebugPanelSetting();
+
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                var adapter = GraphicsManager.Instance?.GraphicsDevice?.Adapter ?? GraphicsAdapter.DefaultAdapter;
+                GraphicsQualityManager.ApplyPreset(GraphicsQualityPreset.Auto, adapter, Logger);
+                SettingsPersistence.SanitizeMobileGraphicsSettings();
+
+                if (MuGame.AppSettings?.Graphics is { } g && !(OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()))
+                    MuGame.Instance?.ApplyGraphicsConfiguration(g);
+
+                if (Constants.DRAW_GRASS)
+                    (MuGame.Instance?.ActiveScene as BaseScene)?.World?.Terrain?.ReloadGrassIfNeeded();
+
+                OnShadowSettingChanged();
+                MuGame.Instance?.ApplyGraphicsOptions();
+                GraphicsManager.Instance?.UpdateRenderScale();
+                SettingsPersistence.Save();
+                rebuild?.Invoke();
+            });
+        }
     }
 }
