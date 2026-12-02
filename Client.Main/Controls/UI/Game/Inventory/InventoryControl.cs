@@ -2535,16 +2535,34 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return true;
         }
 
+        private static bool IsOpenMuBowItem(ItemDefinition def) =>
+            def != null && def.Group == 4 &&
+            ((def.Id >= 0 && def.Id <= 6) || def.Id == 17 || (def.Id >= 20 && def.Id <= 24));
+
+        private static int ResolveServerEquipSlot(ItemDefinition def)
+        {
+            if (def == null)
+                return -1;
+            // OpenMU maps Bows (Group 4, 0..6/17/20..24) to RightHand (1) and Arrows (4,15) to LeftHand (0),
+            // whereas item.bmd reports Bow=0 and Arrows=1. Crossbows (0) and Bolts (1) already match.
+            if (IsOpenMuBowItem(def))
+                return 1;
+            if (def.Group == 4 && def.Id == 15)
+                return 0;
+            return def.EquipSlot;
+        }
+
         private static bool IsValidEquipSlotForItem(ItemDefinition def, byte equipSlot)
         {
             if (def == null || !def.IsEquippable())
                 return false;
-            if (def.EquipSlot == equipSlot)
+            int resolvedSlot = ResolveServerEquipSlot(def);
+            if (resolvedSlot == equipSlot)
                 return true;
-            if (def.EquipSlot == 10 && equipSlot == 11)
+            if (resolvedSlot == 10 && equipSlot == 11)
                 return true;
             // Allow equipping one-handed weapons in off-hand slot 1 (dual-wield classes validated by server).
-            if (def.EquipSlot == 0 && equipSlot == 1 && !def.TwoHanded && def.Group >= 0 && def.Group <= 5)
+            if (resolvedSlot == 0 && equipSlot == 1 && !def.TwoHanded && def.Group >= 0 && def.Group <= 5)
                 return true;
             return false;
         }
@@ -2589,7 +2607,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (!IsItemEquippable(item))
                 return false;
 
-            if (def.EquipSlot == 10)
+            int resolvedSlot = ResolveServerEquipSlot(def);
+            if (resolvedSlot == 10)
             {
                 // Rings: prefer an empty ring slot (10 or 11), otherwise swap slot 10.
                 if (!_equippedItems.ContainsKey(10))
@@ -2601,7 +2620,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return true;
             }
 
-            targetSlot = (byte)def.EquipSlot;
+            targetSlot = (byte)resolvedSlot;
             if (!IsEquipSlotEnabledForCurrentClass(targetSlot))
                 return false;
             return true;

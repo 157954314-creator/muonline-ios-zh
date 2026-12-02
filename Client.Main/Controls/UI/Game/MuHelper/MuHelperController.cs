@@ -51,6 +51,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private double _lastPickupTime;
         private double _lastReturnTime;
         private double _lastRepairCheckTime;
+        private double _lastAmmoEquipTime;
         private double _awayFromOriginSince;
         private int _comboStep;
         private double _comboLastStepTime;
@@ -865,7 +866,13 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (Config.UseActiveSkill && _scene.SkillController != null)
             {
                 var primary = GetPreferredActiveSkill();
-                if (TryCastAttackSkill(now, hero, target, dist, primary, waitOnCooldown: true))
+                if (primary != null && IsElfArrowSkill(primary.SkillId) && !HasEquippedAmmoForWeapon(out int neededAmmoId, out byte ammoEquipSlot))
+                {
+                    TryAutoEquipAmmoFromBag(now, neededAmmoId, ammoEquipSlot);
+                }
+
+                bool waitOnCooldown = primary == null || !IsElfArrowSkill(primary.SkillId) || HasEquippedAmmoForWeapon(out _, out _);
+                if (TryCastAttackSkill(now, hero, target, dist, primary, waitOnCooldown: waitOnCooldown))
                     return;
 
                 // If primary skill is temporarily blocked by AG/Mana (e.g. MG Fire Slash / Flame Strike),
@@ -1002,6 +1009,87 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         internal static bool IsNonAttackUtilitySkill(ushort skillId) =>
             skillId is 6 or 15 or 30 or 31 or 32 or 33 or 34 or 35 or 36 or 58 or 120 or 121 or 122 or 123 ||
             IsCastleSiegeOnlySkill(skillId);
+
+        private static bool IsElfArrowSkill(ushort skillId) =>
+            skillId is 24 or 51 or 52 or 235 or 414 or 416 or 418;
+
+        private bool HasEquippedAmmoForWeapon(out int neededAmmoId, out byte targetEquipSlot)
+        {
+            neededAmmoId = 15; // Arrows default
+            targetEquipSlot = 0; // LeftHand for Arrows
+            var items = _state.GetInventoryItems();
+            bool hasBow = false;
+            bool hasCrossbow = false;
+            bool hasArrows = false;
+            bool hasBolts = false;
+
+            for (byte slot = 0; slot <= 1; slot++)
+            {
+                if (!items.TryGetValue(slot, out var raw))
+                    continue;
+                var def = ItemDatabase.GetItemDefinition(raw);
+                if (def == null || def.Group != 4)
+                    continue;
+                if (def.Id == 15) hasArrows = true;
+                else if (def.Id == 7) hasBolts = true;
+                else if ((def.Id >= 0 && def.Id <= 6) || def.Id == 17 || (def.Id >= 20 && def.Id <= 24)) hasBow = true;
+                else hasCrossbow = true;
+            }
+
+            if (hasCrossbow)
+            {
+                neededAmmoId = 7;
+                targetEquipSlot = 1; // RightHand for Bolts
+                return hasBolts;
+            }
+            if (hasBow)
+            {
+                neededAmmoId = 15;
+                targetEquipSlot = 0; // LeftHand for Arrows
+                return hasArrows;
+            }
+            return true;
+        }
+
+        private void TryAutoEquipAmmoFromBag(double now, int ammoId, byte targetEquipSlot)
+        {
+            if (now - _lastAmmoEquipTime < 2.0)
+                return;
+
+            var svc = MuGame.Network?.GetCharacterService();
+            if (svc == null || _state.IsAnyInventoryMoveInFlight)
+                return;
+
+            var items = _state.GetInventoryItems();
+            if (items.ContainsKey(targetEquipSlot))
+                return;
+
+            foreach (var kv in items)
+            {
+                if (kv.Key < 12)
+                    continue;
+                var def = ItemDatabase.GetItemDefinition(kv.Value);
+                if (def != null && def.Group == 4 && def.Id == ammoId)
+                {
+                    _lastAmmoEquipTime = now;
+                    byte srcSlot = kv.Key;
+                    var raw = kv.Value;
+                    var version = MuGame.Network?.TargetVersion ?? TargetProtocolVersion.Season6;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            var ack = _state.BeginPendingInventoryMove(srcSlot, targetEquipSlot);
+                            await svc.SendItemMoveRequestAsync(srcSlot, targetEquipSlot, version, raw).ConfigureAwait(false);
+                            await Task.WhenAny(ack, Task.Delay(2000)).ConfigureAwait(false);
+                            MuGame.ScheduleOnMainThread(() => _state.RaiseInventoryChanged());
+                        }
+                        catch { }
+                    });
+                    return;
+                }
+            }
+        }
 
         private bool CanAffordSkill(ushort skillId)
         {
