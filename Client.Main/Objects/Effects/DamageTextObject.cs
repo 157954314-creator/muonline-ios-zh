@@ -96,6 +96,7 @@ namespace Client.Main.Objects.Effects
         private Vector2 _spawnOffset;
         private Vector2 _screenPosition;
         private Vector3 _worldImpactPoint;
+        private float _impactHeightOffset;
         private Color _sourceColor;
 
         public static int PoolCount => Volatile.Read(ref _poolCount);
@@ -199,6 +200,7 @@ namespace Client.Main.Objects.Effects
             _anchorCaptured = false;
             _recycled = false;
             _worldImpactPoint = Vector3.Zero;
+            _impactHeightOffset = 0f;
             _screenPosition = Vector2.Zero;
 
             Alpha = 1f;
@@ -229,22 +231,52 @@ namespace Client.Main.Objects.Effects
                 return;
             }
 
+            WalkerObject target = ResolveTarget();
             if (!_anchorCaptured)
             {
-                WalkerObject target = ResolveTarget();
                 if (target == null || target.Hidden || target.Status == GameControlStatus.Disposed)
                 {
                     Deactivate();
                     return;
                 }
 
-                // Capture once so the number behaves like an impact effect instead
-                // of following every animation movement of the target's head.
-                _worldImpactPoint = CalculateImpactPoint(target);
+                // Capture the vertical impact offset once so the number never bobs with
+                // idle/hit bone animations, while still tracking the target's world XY/Z.
+                Vector3 impactPoint = CalculateImpactPoint(target);
+                Vector3 basePos = GetTargetBasePosition(target);
+                _impactHeightOffset = impactPoint.Z - basePos.Z;
+                _worldImpactPoint = impactPoint;
                 _anchorCaptured = true;
             }
+            else if (target != null && !target.Hidden && target.Status != GameControlStatus.Disposed)
+            {
+                Vector3 basePos = GetTargetBasePosition(target);
+                _worldImpactPoint = new Vector3(basePos.X, basePos.Y, basePos.Z + _impactHeightOffset);
+            }
 
-            Vector3 projected = GraphicsDevice.Viewport.Project(
+            _progress = MathHelper.Clamp(_elapsed / _lifetime, 0f, 1f);
+            _opacity = CalculateOpacity(_progress);
+
+            // Keep EffectObject state synchronized for systems that inspect Alpha.
+            Alpha = _opacity;
+
+            base.Update(gameTime);
+        }
+
+        private static Vector3 GetTargetBasePosition(WalkerObject target)
+        {
+            Vector3 worldPos = target.WorldPosition.Translation;
+            return worldPos != Vector3.Zero ? worldPos : target.Position;
+        }
+
+        private bool TryUpdateScreenPosition()
+        {
+            var actualSize = UiScaler.ActualSize;
+            var projectionViewport = actualSize.X > 0 && actualSize.Y > 0
+                ? new Viewport(0, 0, actualSize.X, actualSize.Y)
+                : GraphicsDevice.Viewport;
+
+            Vector3 projected = projectionViewport.Project(
                 _worldImpactPoint,
                 Camera.Instance.Projection,
                 Camera.Instance.View,
@@ -253,23 +285,17 @@ namespace Client.Main.Objects.Effects
             if (projected.Z < 0f || projected.Z > 1f)
             {
                 Hidden = true;
-                return;
+                return false;
             }
 
             Hidden = false;
 
             Point virtualPoint = UiScaler.ToVirtual(
-                new Point((int)projected.X, (int)projected.Y));
+                new Point((int)MathF.Round(projected.X), (int)MathF.Round(projected.Y)));
 
             Vector2 anchor = new Vector2(virtualPoint.X, virtualPoint.Y);
-            _progress = MathHelper.Clamp(_elapsed / _lifetime, 0f, 1f);
-            _opacity = CalculateOpacity(_progress);
             _screenPosition = anchor + CalculateMotion(_progress);
-
-            // Keep EffectObject state synchronized for systems that inspect Alpha.
-            Alpha = _opacity;
-
-            base.Update(gameTime);
+            return true;
         }
 
         public override void Draw(GameTime gameTime)
@@ -279,7 +305,13 @@ namespace Client.Main.Objects.Effects
 
         public override void DrawAfter(GameTime gameTime)
         {
-            if (!Visible || Hidden || _recycled || _opacity <= 0.001f || string.IsNullOrEmpty(Text))
+            if (!Visible || _recycled || _opacity <= 0.001f || string.IsNullOrEmpty(Text))
+                return;
+
+            if (_anchorCaptured && !TryUpdateScreenPosition())
+                return;
+
+            if (Hidden)
                 return;
 
             SpriteBatch spriteBatch = GraphicsManager.Instance.Sprite;
@@ -540,7 +572,7 @@ namespace Client.Main.Objects.Effects
                 return player.Position + Vector3.UnitZ * PlayerFallbackHeight;
             }
 
-            if (target is ModelObject model)
+            if (target is ModelObject model && model.WorldPosition != default)
             {
                 Matrix[] bones = model.GetBoneTransforms();
                 if (bones != null && bones.Length > 0)
@@ -556,7 +588,7 @@ namespace Client.Main.Objects.Effects
 
                     if (highestZ > float.MinValue)
                     {
-                        Vector3 modelPosition = model.WorldPosition.Translation;
+                        Vector3 modelPosition = GetTargetBasePosition(target);
                         return new Vector3(
                             modelPosition.X,
                             modelPosition.Y,
