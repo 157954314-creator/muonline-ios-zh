@@ -35,21 +35,21 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         public bool UseActiveSkill { get; set; } = true;
         public ushort BasicSkillId { get; set; } = 0; // 0 = auto (current hotbar skill)
         public ushort SecondarySkillId { get; set; } = 0;
-        public bool SecondarySkillUseDelay { get; set; } = true;
+        public bool SecondarySkillUseDelay { get; set; } = false;
         public bool SecondarySkillUseCondition { get; set; } = false;
         public int SecondarySkillPreCon { get; set; } = 0; // 0=攻击范围内怪物, 1=正在攻击我的怪物
         public int SecondarySkillSubCon { get; set; } = 0; // 0=2只+, 1=3只+, 2=4只+, 3=5只+
-        public int SecondarySkillIntervalSec { get; set; } = 5;
+        public int SecondarySkillIntervalSec { get; set; } = 0;
         public ushort TertiarySkillId { get; set; } = 0; // ActivationSkill2 (all classes except DL)
-        public bool TertiarySkillUseDelay { get; set; } = true;
+        public bool TertiarySkillUseDelay { get; set; } = false;
         public bool TertiarySkillUseCondition { get; set; } = false;
         public int TertiarySkillPreCon { get; set; } = 0;
         public int TertiarySkillSubCon { get; set; } = 0;
-        public int TertiarySkillIntervalSec { get; set; } = 8;
-        public bool ReturnToOrigin { get; set; } = true;
+        public int TertiarySkillIntervalSec { get; set; } = 0;
+        public bool ReturnToOrigin { get; set; } = false;
         public int MaxSecondsAway { get; set; } = 10;
-        public bool LongRangeCounterAttack { get; set; } = true;
-        public bool FallbackBasicAttack { get; set; } = true;
+        public bool LongRangeCounterAttack { get; set; } = false;
+        public bool FallbackBasicAttack { get; set; } = false;
 
         // --- Class-Specific Features (S6 parity) ---
         // Dark Knight: 3-skill Combo (BasicSkillId -> SecondarySkillId -> TertiarySkillId)
@@ -105,22 +105,24 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         public int AutoHealPercent { get; set; } = 60;
         public bool AutoManaEnabled { get; set; } = true;
         public int AutoManaPercent { get; set; } = 40;
-        public bool AutoRepairEnabled { get; set; } = true;
+        public bool AutoRepairEnabled { get; set; } = false;
 
         // --- Pickup & Filters ---
         public bool AutoPickupEnabled { get; set; } = true;
-        public int PickupRange { get; set; } = 6;
-        public bool PickupZen { get; set; } = true;
+        public int PickupRange { get; set; } = 8;
+        public bool PickupZen { get; set; } = false;
         public bool PickupJewels { get; set; } = true;
         public bool PickupExcellent { get; set; } = true;
         public bool PickupAncient { get; set; } = true;
         public bool PickupAll { get; set; } = false;
-        public bool PickupExtraEnabled { get; set; } = false;
+        public bool PickupExtraEnabled { get; set; } = true;
         public List<string> ExtraPickupKeywords { get; set; } = new();
 
         // --- Social / Misc ---
         public bool AutoAcceptFriend { get; set; } = false;
         public bool AutoAcceptGuild { get; set; } = false;
+        public bool PvpCounterAttack { get; set; } = false;
+        public bool DeathScreenshot { get; set; } = true;
 
         private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
 
@@ -175,11 +177,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         public void Clamp()
         {
-            HuntingRange = Math.Clamp(HuntingRange, 2, 12);
-            PickupRange = Math.Clamp(PickupRange, 2, 12);
+            HuntingRange = Math.Clamp(HuntingRange, 1, 12);
+            PickupRange = Math.Clamp(PickupRange, 1, 12);
             MaxSecondsAway = Math.Clamp(MaxSecondsAway, 0, 60);
-            SecondarySkillIntervalSec = Math.Clamp(SecondarySkillIntervalSec, 1, 60);
-            TertiarySkillIntervalSec = Math.Clamp(TertiarySkillIntervalSec, 1, 60);
+            SecondarySkillIntervalSec = Math.Clamp(SecondarySkillIntervalSec, 0, 60);
+            TertiarySkillIntervalSec = Math.Clamp(TertiarySkillIntervalSec, 0, 60);
             BuffIntervalSec = Math.Clamp(BuffIntervalSec, 5, 300);
             AutoHealPercent = Math.Clamp(AutoHealPercent, 10, 90);
             AutoManaPercent = Math.Clamp(AutoManaPercent, 10, 90);
@@ -276,6 +278,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (AutoAcceptFriend) b29 |= 1 << 1;
             if (AutoAcceptGuild) b29 |= 1 << 2;
             if (FallbackBasicAttack) b29 |= 1 << 3;
+            if (PvpCounterAttack) b29 |= 1 << 4;
+            if (DeathScreenshot) b29 |= 1 << 5;
             data[29] = b29;
 
             // Byte 30: MPStatusAutoPotion (tenths, 0 = disabled)
@@ -330,11 +334,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             MaxSecondsAway = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(3, 2));
             BasicSkillId = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(5, 2));
             SecondarySkillId = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(7, 2));
-            int secDelay = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(9, 2));
-            if (secDelay > 0) SecondarySkillIntervalSec = secDelay;
+            SecondarySkillIntervalSec = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(9, 2));
             TertiarySkillId = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(11, 2));
-            int terDelay = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(13, 2));
-            if (terDelay > 0) TertiarySkillIntervalSec = terDelay;
+            TertiarySkillIntervalSec = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(13, 2));
 
             int buffSec = BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(15, 2));
             if (buffSec > 0) BuffIntervalSec = buffSec;
@@ -370,16 +372,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             SecondarySkillUseCondition = (b26 & (1 << 4)) != 0;
             SecondarySkillPreCon = (b26 & (1 << 5)) != 0 ? 1 : 0;
             SecondarySkillSubCon = (b26 >> 6) & 0x03;
-            if (!SecondarySkillUseDelay && !SecondarySkillUseCondition)
-                SecondarySkillUseDelay = true;
 
             byte b27 = data[27];
             TertiarySkillUseDelay = (b27 & (1 << 0)) != 0;
             TertiarySkillUseCondition = (b27 & (1 << 1)) != 0;
             TertiarySkillPreCon = (b27 & (1 << 2)) != 0 ? 1 : 0;
             TertiarySkillSubCon = (b27 >> 3) & 0x03;
-            if (!TertiarySkillUseDelay && !TertiarySkillUseCondition)
-                TertiarySkillUseDelay = true;
             AutoRepairEnabled = (b27 & (1 << 5)) != 0;
             PickupAll = (b27 & (1 << 6)) != 0;
             bool pickSelected = (b27 & (1 << 7)) != 0;
@@ -391,6 +389,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             AutoAcceptFriend = (b29 & (1 << 1)) != 0;
             AutoAcceptGuild = (b29 & (1 << 2)) != 0;
             FallbackBasicAttack = (b29 & (1 << 3)) != 0;
+            PvpCounterAttack = (b29 & (1 << 4)) != 0;
+            DeathScreenshot = (b29 & (1 << 5)) != 0;
 
             byte mpTenths = data[30];
             if (mpTenths > 0 && mpTenths <= 10)

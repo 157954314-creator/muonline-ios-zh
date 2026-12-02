@@ -102,7 +102,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         // Tab 2: Other
         private const int HitAutoFriend = FirstHitId + 85;
         private const int HitAutoGuild = FirstHitId + 86;
-        private const int HitAutoPickupMaster = FirstHitId + 87;
+        private const int HitPvpCounterAttack = FirstHitId + 87;
+        private const int HitDeathScreenshot = FirstHitId + 88;
 
         // Footer
         private const int HitFooterExit = FirstHitId + 89;
@@ -345,43 +346,45 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         // Tab 1 controls
         private Rectangle PickupTopCard => At(PadX, BodyY, ContentW, 68);
-        private Rectangle PickupFilterCard => At(PadX, BodyY + 76, ContentW, 118);
-        private Rectangle PickupExtraCard => At(PadX, BodyY + 202, ContentW, 212);
+        private Rectangle PickupFilterCard => At(PadX, BodyY + 74, ContentW, 116);
+        private Rectangle PickupExtraCard => At(PadX, BodyY + 196, ContentW, 178);
+        private Rectangle ExpansionCard => At(PadX, BodyY + 380, ContentW, 54);
 
-        private Rectangle PickupRangeDecRect => At(PadX + 150, BodyY + 36, 22, 22);
-        private Rectangle PickupRangeIncRect => At(PadX + 176, BodyY + 36, 22, 22);
-        private Rectangle RepairCheckRect => At(PadX + 220, BodyY + 14, 146, 22);
+        private Rectangle PickupRangeDecRect => At(PadX + 146, BodyY + 38, 22, 22);
+        private Rectangle PickupRangeIncRect => At(PadX + 146, BodyY + 12, 22, 22);
+        private Rectangle RepairCheckRect => At(PadX + 206, BodyY + 14, 150, 22);
 
-        private Rectangle PickAllCheckRect => At(PadX + 12, BodyY + 86, 220, 22);
-        private Rectangle PickSelCheckRect => At(PadX + 12, BodyY + 110, 220, 22);
-        private Rectangle PickJewelCheckRect => At(PadX + 28, BodyY + 134, 148, 20);
-        private Rectangle PickAncientCheckRect => At(PadX + 196, BodyY + 134, 148, 20);
-        private Rectangle PickZenCheckRect => At(PadX + 28, BodyY + 154, 148, 20);
-        private Rectangle PickExcCheckRect => At(PadX + 196, BodyY + 154, 148, 20);
-        private Rectangle PickExtraCheckRect => At(PadX + 28, BodyY + 174, 180, 20);
+        private Rectangle PickAllCheckRect => At(PadX + 12, BodyY + 82, 220, 22);
+        private Rectangle PickSelCheckRect => At(PadX + 12, BodyY + 106, 220, 22);
+        private Rectangle PickJewelCheckRect => At(PadX + 28, BodyY + 130, 148, 20);
+        private Rectangle PickAncientCheckRect => At(PadX + 196, BodyY + 130, 148, 20);
+        private Rectangle PickZenCheckRect => At(PadX + 28, BodyY + 150, 148, 20);
+        private Rectangle PickExcCheckRect => At(PadX + 196, BodyY + 150, 148, 20);
+        private Rectangle PickExtraCheckRect => At(PadX + 28, BodyY + 170, 180, 20);
 
-        private Rectangle ExtraInputFrameRect => At(PadX + 12, BodyY + 206, 232, 24);
-        private Rectangle AddExtraBtnRect => At(PadX + 250, BodyY + 206, 56, 24);
-        private Rectangle DelExtraBtnRect => At(PadX + 312, BodyY + 206, 56, 24);
+        private Rectangle ExtraInputFrameRect => At(PadX + 12, BodyY + 202, 232, 24);
+        private Rectangle AddExtraBtnRect => At(PadX + 250, BodyY + 202, 56, 24);
+        private Rectangle DelExtraBtnRect => At(PadX + 312, BodyY + 202, 56, 24);
 
         private Rectangle QuickPresetRect(int idx)
         {
             const int w = 55;
             const int gap = 5;
-            return At(PadX + 12 + idx * (w + gap), BodyY + 236, w, 22);
+            return At(PadX + 12 + idx * (w + gap), BodyY + 232, w, 22);
         }
 
-        private Rectangle ExtraListBoxRect => At(PadX + 12, BodyY + 264, ContentW - 24, 140);
-        private Rectangle ExtraRowRect(int idx) => At(PadX + 14, BodyY + 268 + idx * 22, ContentW - 28, 20);
-        private Rectangle ExtraRowDelRect(int idx) => At(PadX + ContentW - 36, BodyY + 269 + idx * 22, 18, 18);
+        private Rectangle ExtraListBoxRect => At(PadX + 12, BodyY + 260, ContentW - 24, 104);
+        private Rectangle ExtraRowRect(int idx) => At(PadX + 14, BodyY + 264 + idx * 24, ContentW - 28, 22);
+        private Rectangle ExtraRowDelRect(int idx) => At(PadX + ContentW - 36, BodyY + 266 + idx * 24, 18, 18);
 
         // Tab 2 controls
-        private Rectangle OtherTopCard => At(PadX, BodyY, ContentW, 134);
-        private Rectangle OtherInfoCard => At(PadX, BodyY + 142, ContentW, 150);
+        private Rectangle OtherTopCard => At(PadX, BodyY, ContentW, 74);
+        private Rectangle OtherPvpCard => At(PadX, BodyY + 82, ContentW, 290);
 
-        private Rectangle AutoFriendCheckRect => At(PadX + 12, BodyY + 40, 280, 24);
-        private Rectangle AutoGuildCheckRect => At(PadX + 12, BodyY + 70, 280, 24);
-        private Rectangle AutoPickupMasterRect => At(PadX + 12, BodyY + 100, 280, 24);
+        private Rectangle AutoFriendCheckRect => At(PadX + 12, BodyY + 14, 280, 22);
+        private Rectangle AutoGuildCheckRect => At(PadX + 12, BodyY + 42, 280, 22);
+        private Rectangle PvpCounterCheckRect => At(PadX + 12, BodyY + 98, 280, 22);
+        private Rectangle DeathScreenshotCheckRect => At(PadX + 12, BodyY + 128, 280, 22);
 
         // Footer (Image 2 authentic S6 bottom row: [X] [初始化] [设置储存] + [开始/停止挂机])
         private Rectangle FooterExitButtonRect => At(PadX, WindowHeight - 54, 48, 38);
@@ -671,7 +674,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 if (QuickPresetRect(i).Contains(p)) return HitPresetBase + i;
             }
 
-            int show = Math.Min(6, _controller.Config.ExtraPickupKeywords.Count);
+            int show = Math.Min(4, _controller.Config.ExtraPickupKeywords.Count);
             for (int i = 0; i < show; i++)
             {
                 if (ExtraRowDelRect(i).Contains(p)) return HitExtraDelBase + i;
@@ -685,7 +688,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         {
             if (AutoFriendCheckRect.Contains(p)) return HitAutoFriend;
             if (AutoGuildCheckRect.Contains(p)) return HitAutoGuild;
-            if (AutoPickupMasterRect.Contains(p)) return HitAutoPickupMaster;
+            if (PvpCounterCheckRect.Contains(p)) return HitPvpCounterAttack;
+            if (DeathScreenshotCheckRect.Contains(p)) return HitDeathScreenshot;
             return HitNone;
         }
 
@@ -800,7 +804,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     _editingConditionSkill = 1;
                     _subPanel = SubPanel.SkillCondition;
                     return;
-                case HitSecIntervalDec: cfg.SecondarySkillIntervalSec = Math.Max(1, cfg.SecondarySkillIntervalSec - 1); break;
+                case HitSecIntervalDec: cfg.SecondarySkillIntervalSec = Math.Max(0, cfg.SecondarySkillIntervalSec - 1); break;
                 case HitSecIntervalInc: cfg.SecondarySkillIntervalSec = Math.Min(60, cfg.SecondarySkillIntervalSec + 1); break;
 
                 case HitTerDelayCheck:
@@ -817,7 +821,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     _editingConditionSkill = 2;
                     _subPanel = SubPanel.SkillCondition;
                     return;
-                case HitTerIntervalDec: cfg.TertiarySkillIntervalSec = Math.Max(1, cfg.TertiarySkillIntervalSec - 1); break;
+                case HitTerIntervalDec: cfg.TertiarySkillIntervalSec = Math.Max(0, cfg.TertiarySkillIntervalSec - 1); break;
                 case HitTerIntervalInc: cfg.TertiarySkillIntervalSec = Math.Min(60, cfg.TertiarySkillIntervalSec + 1); break;
                 case HitUseCombo: cfg.UseCombo = !cfg.UseCombo; break;
                 case HitPartyCheck: cfg.PartySupportEnabled = !cfg.PartySupportEnabled; break;
@@ -863,7 +867,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
                 case HitAutoFriend: cfg.AutoAcceptFriend = !cfg.AutoAcceptFriend; break;
                 case HitAutoGuild: cfg.AutoAcceptGuild = !cfg.AutoAcceptGuild; break;
-                case HitAutoPickupMaster: cfg.AutoPickupEnabled = !cfg.AutoPickupEnabled; break;
+                case HitPvpCounterAttack: cfg.PvpCounterAttack = !cfg.PvpCounterAttack; break;
+                case HitDeathScreenshot: cfg.DeathScreenshot = !cfg.DeathScreenshot; break;
 
                 // Sub-panel Potion / Party
                 case HitSubHpCheck: cfg.AutoHealEnabled = !cfg.AutoHealEnabled; break;
@@ -954,14 +959,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             cfg.UseActiveSkill = fresh.UseActiveSkill;
             cfg.BasicSkillId = 0;
             cfg.SecondarySkillId = 0;
-            cfg.SecondarySkillUseDelay = true;
-            cfg.SecondarySkillUseCondition = false;
+            cfg.SecondarySkillUseDelay = fresh.SecondarySkillUseDelay;
+            cfg.SecondarySkillUseCondition = fresh.SecondarySkillUseCondition;
             cfg.SecondarySkillPreCon = 0;
             cfg.SecondarySkillSubCon = 0;
             cfg.SecondarySkillIntervalSec = fresh.SecondarySkillIntervalSec;
             cfg.TertiarySkillId = 0;
-            cfg.TertiarySkillUseDelay = true;
-            cfg.TertiarySkillUseCondition = false;
+            cfg.TertiarySkillUseDelay = fresh.TertiarySkillUseDelay;
+            cfg.TertiarySkillUseCondition = fresh.TertiarySkillUseCondition;
             cfg.TertiarySkillPreCon = 0;
             cfg.TertiarySkillSubCon = 0;
             cfg.TertiarySkillIntervalSec = fresh.TertiarySkillIntervalSec;
@@ -996,11 +1001,13 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             cfg.PickupJewels = fresh.PickupJewels;
             cfg.PickupExcellent = fresh.PickupExcellent;
             cfg.PickupAncient = fresh.PickupAncient;
-            cfg.PickupAll = false;
-            cfg.PickupExtraEnabled = false;
+            cfg.PickupAll = fresh.PickupAll;
+            cfg.PickupExtraEnabled = fresh.PickupExtraEnabled;
             cfg.ExtraPickupKeywords.Clear();
-            cfg.AutoAcceptFriend = false;
-            cfg.AutoAcceptGuild = false;
+            cfg.AutoAcceptFriend = fresh.AutoAcceptFriend;
+            cfg.AutoAcceptGuild = fresh.AutoAcceptGuild;
+            cfg.PvpCounterAttack = fresh.PvpCounterAttack;
+            cfg.DeathScreenshot = fresh.DeathScreenshot;
         }
 
         // --- Drawing --------------------------------------------------------------------------------
@@ -1093,7 +1100,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             DrawSkillSlot(sb, SkillSlotRect(1), cfg.SecondarySkillId, Clicks.IsHover(HitSkillSlotBase + 1), "空", alpha);
 
             DrawCheckBox(sb, SecDelayCheckRect, "延迟", cfg.SecondarySkillUseDelay, Clicks.IsHover(HitSecDelayCheck), alpha);
-            DrawMiniBtn(sb, SecIntDecRect, "-", Clicks.IsHover(HitSecIntervalDec), cfg.SecondarySkillIntervalSec > 1, alpha);
+            DrawMiniBtn(sb, SecIntDecRect, "-", Clicks.IsHover(HitSecIntervalDec), cfg.SecondarySkillIntervalSec > 0, alpha);
             DrawValueWell(sb, At(PadX + 268, BodyY + 188, 52, 22), $"{cfg.SecondarySkillIntervalSec} s", alpha);
             DrawMiniBtn(sb, SecIntIncRect, "+", Clicks.IsHover(HitSecIntervalInc), cfg.SecondarySkillIntervalSec < 60, alpha);
 
@@ -1126,7 +1133,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 DrawSkillSlot(sb, SkillSlotRect(2), cfg.TertiarySkillId, Clicks.IsHover(HitSkillSlotBase + 2), "空", alpha);
 
                 DrawCheckBox(sb, TerDelayCheckRect, "延迟", cfg.TertiarySkillUseDelay, Clicks.IsHover(HitTerDelayCheck), alpha);
-                DrawMiniBtn(sb, TerIntDecRect, "-", Clicks.IsHover(HitTerIntervalDec), cfg.TertiarySkillIntervalSec > 1, alpha);
+                DrawMiniBtn(sb, TerIntDecRect, "-", Clicks.IsHover(HitTerIntervalDec), cfg.TertiarySkillIntervalSec > 0, alpha);
                 DrawValueWell(sb, At(PadX + 268, BodyY + 264, 52, 22), $"{cfg.TertiarySkillIntervalSec} s", alpha);
                 DrawMiniBtn(sb, TerIntIncRect, "+", Clicks.IsHover(HitTerIntervalInc), cfg.TertiarySkillIntervalSec < 60, alpha);
 
@@ -1183,26 +1190,27 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             // Card 1: Pickup Range & Repair
             DrawCardFrame(sb, PickupTopCard, alpha);
-            OrnateDraw.TextLeft(sb, $"拾取范围：{cfg.PickupRange}", At(PadX + 12, BodyY + 10, 140, 20), 12f, OrnateStyle.Gold, alpha, bold: true);
-            DrawRangeSegments(sb, At(PadX + 12, BodyY + 39, 132, 16), cfg.PickupRange, 8, alpha);
+            OrnateDraw.TextLeft(sb, "拾取范围", At(PadX + 12, BodyY + 10, 86, 20), 12f, Color.White, alpha, bold: true);
+            OrnateDraw.TextCentered(sb, cfg.PickupRange.ToString(), At(PadX + 94, BodyY + 8, 28, 28), 18f, OrnateStyle.Gold, alpha, bold: true);
+            DrawRangeSegments(sb, At(PadX + 12, BodyY + 42, 108, 16), cfg.PickupRange, 8, alpha);
             DrawMiniBtn(sb, PickupRangeDecRect, "-", Clicks.IsHover(HitPickupRangeDec), cfg.PickupRange > 1, alpha);
             DrawMiniBtn(sb, PickupRangeIncRect, "+", Clicks.IsHover(HitPickupRangeInc), cfg.PickupRange < 8, alpha);
 
             if (pixel != null)
-                sb.Draw(pixel, At(PadX + 208, BodyY + 10, 1, 48), CardBorder * (0.4f * alpha));
+                sb.Draw(pixel, At(PadX + 186, BodyY + 8, 1, 52), new Color(138, 134, 126) * (0.55f * alpha));
 
-            DrawCheckBox(sb, RepairCheckRect, "修理物品", cfg.AutoRepairEnabled, Clicks.IsHover(HitAutoRepair), alpha);
-            OrnateDraw.TextLeft(sb, "耐久低于 35% 自动自修", At(PadX + 220, BodyY + 40, 150, 18), 10.5f, OrnateStyle.TextMuted, alpha);
+            DrawCheckBox(sb, RepairCheckRect, "自动修理", cfg.AutoRepairEnabled, Clicks.IsHover(HitAutoRepair), alpha);
+            OrnateDraw.TextLeft(sb, "耐久低于 35% 自动自修", At(PadX + 206, BodyY + 40, 164, 18), 10.5f, OrnateStyle.TextMuted, alpha);
 
             // Card 2: Pickup Filter Checkboxes (Exact S6 hierarchy)
             DrawCardFrame(sb, PickupFilterCard, alpha);
-            DrawCheckBox(sb, PickAllCheckRect, "拾取附近所有物品", cfg.PickupAll, Clicks.IsHover(HitPickupAll), alpha);
-            DrawCheckBox(sb, PickSelCheckRect, "拾取选定物品", !cfg.PickupAll && cfg.AutoPickupEnabled, Clicks.IsHover(HitPickupSelected), alpha);
-            DrawCheckBox(sb, PickJewelCheckRect, "宝石 / 玛雅", cfg.PickupJewels, Clicks.IsHover(HitPickupJewels), alpha);
-            DrawCheckBox(sb, PickAncientCheckRect, "套装物品", cfg.PickupAncient, Clicks.IsHover(HitPickupAncient), alpha);
-            DrawCheckBox(sb, PickZenCheckRect, "金币", cfg.PickupZen, Clicks.IsHover(HitPickupZen), alpha);
-            DrawCheckBox(sb, PickExcCheckRect, "卓越物品", cfg.PickupExcellent, Clicks.IsHover(HitPickupExcellent), alpha);
-            DrawCheckBox(sb, PickExtraCheckRect, "添加其他物品", cfg.PickupExtraEnabled, Clicks.IsHover(HitPickupExtra), alpha);
+            DrawCheckBox(sb, PickAllCheckRect, "拾取所有道具", cfg.PickupAll, Clicks.IsHover(HitPickupAll), alpha);
+            DrawCheckBox(sb, PickSelCheckRect, "拾取指定道具", !cfg.PickupAll && cfg.AutoPickupEnabled, Clicks.IsHover(HitPickupSelected), alpha);
+            DrawCheckBox(sb, PickJewelCheckRect, "宝石/原石", cfg.PickupJewels, Clicks.IsHover(HitPickupJewels), alpha);
+            DrawCheckBox(sb, PickAncientCheckRect, "套装道具", cfg.PickupAncient, Clicks.IsHover(HitPickupAncient), alpha);
+            DrawCheckBox(sb, PickZenCheckRect, "金", cfg.PickupZen, Clicks.IsHover(HitPickupZen), alpha);
+            DrawCheckBox(sb, PickExcCheckRect, "卓越道具", cfg.PickupExcellent, Clicks.IsHover(HitPickupExcellent), alpha);
+            DrawCheckBox(sb, PickExtraCheckRect, "添加指定道具", cfg.PickupExtraEnabled, Clicks.IsHover(HitPickupExtra), alpha);
 
             // Card 3: Extra Item Input + Quick Presets + List Box
             DrawCardFrame(sb, PickupExtraCard, alpha);
@@ -1226,7 +1234,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             OrnateDraw.Inset(sb, listBox, alpha, 0.65f);
             UiDrawHelper.DrawBorder(sb, listBox, CardBorder * (0.6f * alpha));
 
-            int show = Math.Min(6, cfg.ExtraPickupKeywords.Count);
+            int show = Math.Min(4, cfg.ExtraPickupKeywords.Count);
             if (show == 0)
             {
                 OrnateDraw.TextCentered(sb, "暂无自定义拾取关键词（最多 12 项）", listBox, 11.5f, OrnateStyle.TextMuted, alpha);
@@ -1250,22 +1258,28 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     OrnateDraw.TextCentered(sb, "×", delR, 12f, delHov ? OrnateStyle.DangerHover : OrnateStyle.TextMuted, alpha, bold: delHov);
                 }
             }
+
+            // Card 4: Expansion status (matches official S6/S20 bottom box)
+            DrawCardFrame(sb, ExpansionCard, alpha);
+            OrnateDraw.TextLeft(sb, "使用的扩张功能", At(PadX + 12, BodyY + 386, ContentW - 24, 18), 11.5f, Color.White, alpha);
+            OrnateDraw.TextLeft(sb, "当前没有使用中的扩张功能。", At(PadX + 12, BodyY + 408, ContentW - 24, 18), 11.5f, OrnateStyle.GoldDim, alpha);
         }
 
         private void DrawOtherTab(SpriteBatch sb, float alpha)
         {
             var cfg = _controller.Config;
 
-            DrawCardWithHeader(sb, OtherTopCard, "组队与通用设置", alpha);
-            DrawCheckBox(sb, AutoFriendCheckRect, "自动接受好友组队邀请", cfg.AutoAcceptFriend, Clicks.IsHover(HitAutoFriend), alpha);
-            DrawCheckBox(sb, AutoGuildCheckRect, "自动接受战盟成员组队邀请", cfg.AutoAcceptGuild, Clicks.IsHover(HitAutoGuild), alpha);
-            DrawCheckBox(sb, AutoPickupMasterRect, "启用自动拾取总开关", cfg.AutoPickupEnabled, Clicks.IsHover(HitAutoPickupMaster), alpha);
+            DrawCardFrame(sb, OtherTopCard, alpha);
+            DrawCheckBox(sb, AutoFriendCheckRect, "自动接受好友组队", cfg.AutoAcceptFriend, Clicks.IsHover(HitAutoFriend), alpha);
+            DrawCheckBox(sb, AutoGuildCheckRect, "自动接受公会成员组队", cfg.AutoAcceptGuild, Clicks.IsHover(HitAutoGuild), alpha);
 
-            DrawCardWithHeader(sb, OtherInfoCard, "S6 游戏助手说明", alpha);
-            OrnateDraw.TextLeft(sb, "• 按 Home 键或点击左上角图标随时启停挂机", At(PadX + 14, BodyY + 178, ContentW - 28, 22), 11.5f, OrnateStyle.TextMuted, alpha);
-            OrnateDraw.TextLeft(sb, "• 按 Z 键快速打开 / 关闭本设置窗口", At(PadX + 14, BodyY + 202, ContentW - 28, 22), 11.5f, OrnateStyle.TextMuted, alpha);
-            OrnateDraw.TextLeft(sb, "• 点击「保存设置」按 S6 257 字节协议云同步服务端", At(PadX + 14, BodyY + 226, ContentW - 28, 22), 11.5f, OrnateStyle.TextMuted, alpha);
-            OrnateDraw.TextLeft(sb, "• 技能图标槽支持左键选择技能、右键快速清空", At(PadX + 14, BodyY + 250, ContentW - 28, 22), 11.5f, OrnateStyle.TextMuted, alpha);
+            DrawCardFrame(sb, OtherPvpCard, alpha);
+            DrawCheckBox(sb, PvpCounterCheckRect, "PVP反击", cfg.PvpCounterAttack, Clicks.IsHover(HitPvpCounterAttack), alpha);
+            DrawCheckBox(sb, DeathScreenshotCheckRect, "死亡截图", cfg.DeathScreenshot, Clicks.IsHover(HitDeathScreenshot), alpha);
+
+            DrawCardFrame(sb, ExpansionCard, alpha);
+            OrnateDraw.TextLeft(sb, "使用的扩张功能", At(PadX + 12, BodyY + 386, ContentW - 24, 18), 11.5f, Color.White, alpha);
+            OrnateDraw.TextLeft(sb, "当前没有使用中的扩张功能。", At(PadX + 12, BodyY + 408, ContentW - 24, 18), 11.5f, OrnateStyle.GoldDim, alpha);
         }
 
         private void DrawFooter(SpriteBatch sb, float alpha)
