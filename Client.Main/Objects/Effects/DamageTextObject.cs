@@ -28,14 +28,16 @@ namespace Client.Main.Objects.Effects
         public Color TextColor { get; private set; }
         public ushort TargetId { get; private set; }
 
-        private const float NormalLifetime = 0.82f;
-        private const float CriticalLifetime = 1.02f;
+        private const float NormalLifetime = 0.88f;
+        private const float CriticalLifetime = 1.08f;
 
-        private const float NormalFontSize = 15.5f;
-        private const float CriticalFontSize = 20.0f;
+        private const float MissFontSize = 15.5f;
+        private const float SelfDamageFontSize = 18.5f;
+        private const float NormalFontSize = 21.0f;
+        private const float CriticalFontSize = 27.0f;
 
-        private const float NormalFadeStart = 0.79f;
-        private const float CriticalFadeStart = 0.82f;
+        private const float NormalFadeStart = 0.78f;
+        private const float CriticalFadeStart = 0.80f;
 
         private const float PlayerHeadBoneTextOffsetZ = 18f;
         private const float PlayerFallbackHeight = 142f;
@@ -85,6 +87,8 @@ namespace Client.Main.Objects.Effects
         private int _laneIndex;
 
         private bool _isCritical;
+        private bool _isMiss;
+        private bool _isSelfDamage;
         private bool _anchorCaptured;
         private bool _recycled;
 
@@ -168,7 +172,10 @@ namespace Client.Main.Objects.Effects
             TargetId = targetId;
             _sourceColor = color;
 
-            _isCritical = DetectCriticalHit(Text, color);
+            _isMiss = string.Equals(Text, "Miss", StringComparison.OrdinalIgnoreCase);
+            ushort localId = MuGame.Network?.GetCharacterState()?.Id ?? 0;
+            _isSelfDamage = !_isMiss && localId != 0 && TargetId == localId;
+            _isCritical = !_isMiss && !_isSelfDamage && DetectCriticalHit(Text, color);
             _lifetime = _isCritical ? CriticalLifetime : NormalLifetime;
 
             int sequence = Interlocked.Increment(ref _sequence) & int.MaxValue;
@@ -177,12 +184,12 @@ namespace Client.Main.Objects.Effects
             _spawnOffset = SpawnOffsets[_laneIndex];
 
             _burstDistance = RandomRange(
-                _isCritical ? 52f : 38f,
-                _isCritical ? 66f : 49f);
+                _isCritical ? 64f : (_isMiss || _isSelfDamage ? 36f : 46f),
+                _isCritical ? 82f : (_isMiss || _isSelfDamage ? 46f : 60f));
 
             _arcHeight = RandomRange(
-                _isCritical ? 13f : 8f,
-                _isCritical ? 18f : 13f);
+                _isCritical ? 18f : (_isMiss || _isSelfDamage ? 8f : 12f),
+                _isCritical ? 26f : (_isMiss || _isSelfDamage ? 13f : 18f));
 
             _seed = RandomRange(0f, MathHelper.TwoPi);
 
@@ -307,11 +314,21 @@ namespace Client.Main.Objects.Effects
             }
         }
 
-        private void DrawCombatNumber(SpriteBatch spriteBatch, SpriteFont font)
+        private void DrawCombatNumber(SpriteBatch spriteBatch, SpriteFont fallbackFont)
         {
-            float fontSize = _isCritical ? CriticalFontSize : NormalFontSize;
-            float baseScale = fontSize / Constants.BASE_FONT_SIZE;
+            float fontSize = _isMiss
+                ? MissFontSize
+                : _isSelfDamage
+                    ? SelfDamageFontSize
+                    : _isCritical
+                        ? CriticalFontSize
+                        : NormalFontSize;
+
             float animationScale = CalculateScale(_progress);
+            SpriteFont font = GraphicsManager.GetUiFont(fontSize * Math.Max(1f, animationScale), out float crispBaseScale) ?? fallbackFont;
+            float baseScale = font == fallbackFont
+                ? fontSize / Constants.BASE_FONT_SIZE
+                : crispBaseScale / Math.Max(1f, animationScale);
             float scale = Math.Max(0.05f, baseScale * animationScale);
             float rotation = CalculateRotation(_progress);
 
@@ -321,16 +338,16 @@ namespace Client.Main.Objects.Effects
             // A short directional after-image communicates impact velocity.
             // It is behind the number, never larger than it, and uses correctly
             // premultiplied opacity, so it cannot form a bright halo.
-            float trailStrength = 1f - SmoothStep(0.02f, _isCritical ? 0.20f : 0.16f, _progress);
-            if (trailStrength > 0.01f)
+            float trailStrength = 1f - SmoothStep(0.02f, _isCritical ? 0.24f : 0.18f, _progress);
+            if (trailStrength > 0.01f && !_isMiss)
             {
                 int trailCount = _isCritical ? 2 : 1;
 
                 for (int i = trailCount; i >= 1; i--)
                 {
-                    float distance = i * (_isCritical ? 4.0f : 3.0f);
+                    float distance = i * (_isCritical ? 5.2f : 3.6f);
                     float trailOpacity = _opacity * trailStrength *
-                        (_isCritical ? 0.11f : 0.08f) / i;
+                        (_isCritical ? 0.16f : 0.10f) / i;
 
                     DrawText(
                         spriteBatch,
@@ -344,11 +361,11 @@ namespace Client.Main.Objects.Effects
                 }
             }
 
-            // One compact dark shadow provides contrast without behaving like an outline.
-            float shadowOpacity = _opacity * (_isCritical ? 0.48f : 0.38f);
+            // Crisp dark drop shadow so bright combat numbers pop cleanly over snow, water, and spell fire.
+            float shadowOpacity = _opacity * (_isCritical ? 0.72f : 0.58f);
             Vector2 shadowOffset = new Vector2(
-                1.15f - _burstDirection.X * 0.35f,
-                1.55f);
+                (_isCritical ? 1.8f : 1.4f) - _burstDirection.X * 0.35f,
+                _isCritical ? 2.2f : 1.8f);
 
             DrawText(
                 spriteBatch,
@@ -359,6 +376,19 @@ namespace Client.Main.Objects.Effects
                 origin,
                 scale,
                 rotation);
+
+            if (_isCritical)
+            {
+                DrawText(
+                    spriteBatch,
+                    font,
+                    Text,
+                    _screenPosition + new Vector2(-1.0f, -0.8f),
+                    ApplyOpacity(Color.Black, _opacity * 0.42f),
+                    origin,
+                    scale,
+                    rotation);
+            }
 
             DrawText(
                 spriteBatch,
@@ -407,12 +437,12 @@ namespace Client.Main.Objects.Effects
 
         private float CalculateScale(float progress)
         {
-            float startScale = _isCritical ? 0.58f : 0.68f;
-            float peakScale = _isCritical ? 1.42f : 1.24f;
-            float settledScale = _isCritical ? 1.08f : 1.00f;
+            float startScale = _isCritical ? 0.50f : (_isMiss || _isSelfDamage ? 0.72f : 0.62f);
+            float peakScale = _isCritical ? 1.60f : (_isMiss || _isSelfDamage ? 1.18f : 1.38f);
+            float settledScale = _isCritical ? 1.14f : (_isMiss || _isSelfDamage ? 1.00f : 1.06f);
 
-            float peakEnd = _isCritical ? 0.10f : 0.09f;
-            float settleEnd = _isCritical ? 0.30f : 0.27f;
+            float peakEnd = _isCritical ? 0.11f : 0.09f;
+            float settleEnd = _isCritical ? 0.32f : 0.28f;
 
             if (progress < peakEnd)
             {
@@ -554,11 +584,11 @@ namespace Client.Main.Objects.Effects
                 }
             }
 
-            int maximum = Math.Max(color.R, Math.Max(color.G, color.B));
-            int minimum = Math.Min(color.R, Math.Min(color.G, color.B));
-            bool saturated = maximum - minimum >= 100;
-            bool warm = color.R >= 210 && color.G >= 115 && color.B <= 125;
-            return saturated && warm;
+            // Authentic MU Online high-impact damage colors (ScopeHandler.cs):
+            // Critical = DeepSkyBlue, Excellent = LightGreen, Ignore Defense = Cyan.
+            return color == Color.DeepSkyBlue ||
+                   color == Color.LightGreen ||
+                   color == Color.Cyan;
         }
 
         private static void DrawText(
