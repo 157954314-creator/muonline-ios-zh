@@ -281,6 +281,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private bool _userDragged;
         private Point _dragOffset;
         private DateTime _lastClickTime = DateTime.MinValue;
+        private DateTime _lastBagItemClickTime = DateTime.MinValue;
+        private Point _lastBagItemClickGrid = new(-1, -1);
 
         private long _zenAmount;
         private GameTime _currentGameTime;
@@ -2108,9 +2110,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             InventoryItem itemToPlace = _pickedItemRenderer.Item;
                             if (_pickedItemOriginalGrid.X >= 0 && gridSlot == _pickedItemOriginalGrid)
                             {
+                                bool quickDeposit = VaultControl.Instance?.Visible == true &&
+                                                    _pickedItemOriginalGrid == _lastBagItemClickGrid &&
+                                                    (DateTime.Now - _lastBagItemClickTime).TotalMilliseconds <= 450;
                                 itemToPlace.GridPosition = gridSlot;
                                 AddItem(itemToPlace);
                                 ReleasePickedItem();
+                                if (quickDeposit)
+                                {
+                                    _lastBagItemClickTime = DateTime.MinValue;
+                                    TryQuickMoveItemToVault(itemToPlace);
+                                }
                                 return;
                             }
 
@@ -2194,6 +2204,19 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         if (IsMobileTouch)
                         {
                             NpcShopControl.Instance?.ClearMobileSelection();
+                            var nowTap = DateTime.Now;
+                            if (VaultControl.Instance?.Visible == true &&
+                                _mobilePreviewItem == _hoveredItem &&
+                                _hoveredItem.GridPosition == _lastBagItemClickGrid &&
+                                (nowTap - _lastBagItemClickTime).TotalMilliseconds <= 450)
+                            {
+                                _lastBagItemClickTime = DateTime.MinValue;
+                                TryQuickMoveItemToVault(_hoveredItem);
+                                return;
+                            }
+
+                            _lastBagItemClickTime = nowTap;
+                            _lastBagItemClickGrid = _hoveredItem.GridPosition;
                             _mobilePreviewItem = _hoveredItem;
                             _mobilePreviewEquipSlot = -1;
                             _mobilePressItem = _hoveredItem;
@@ -2205,6 +2228,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         }
 
                         // Normal mode - pick up item
+                        _lastBagItemClickTime = DateTime.Now;
+                        _lastBagItemClickGrid = _hoveredItem.GridPosition;
                         _pickedItemRenderer.PickUpItem(_hoveredItem);
                         _pickedItemOriginalGrid = _hoveredItem.GridPosition;
                         _pickedAtMousePos = mousePos;
@@ -2236,6 +2261,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
                     // Right-click moves item directly into Chaos Machine when Chaos Goblin is open (+10~+15).
                     if (ChaosMixControl.Instance?.Visible == true && TryQuickMoveItemToChaosMachine(_hoveredItem))
+                    {
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+
+                    // Right-click deposits item directly into Vault when Vault is open.
+                    if (VaultControl.Instance?.Visible == true && TryQuickMoveItemToVault(_hoveredItem))
                     {
                         Scene?.SetMouseInputConsumed();
                         return;
@@ -3310,6 +3342,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     showUse = true;
                     useLabel = "放入合成";
                 }
+                else if (VaultControl.Instance?.Visible == true)
+                {
+                    showUse = true;
+                    useLabel = "存入";
+                }
                 else if (_mobilePreviewItem.Definition?.IsJewel() == true)
                 {
                     showUse = true;
@@ -3420,6 +3457,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 else if (useLabel == "放入合成")
                 {
                     if (TryQuickMoveItemToChaosMachine(target))
+                        ClearMobilePreview();
+                }
+                else if (useLabel == "存入")
+                {
+                    if (TryQuickMoveItemToVault(target))
                         ClearMobilePreview();
                 }
                 else if (useLabel == "移动" && target != null && _items.Contains(target))
@@ -3633,7 +3675,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 var drop = vault.GetSlotAtScreenPosition(MuGame.Instance.UiMouseState.Position);
                 if (drop.X >= 0 && vault.CanPlaceAt(drop, item))
                 {
-                    byte toSlot = (byte)(drop.Y * 8 + drop.X);
+                    byte toSlot = vault.GetServerSlotForVisualSlotPublic(drop);
                     var svc = _networkManager.GetCharacterService();
                     var raw = item.RawData ?? Array.Empty<byte>();
                     var state = _networkManager.GetCharacterState();
@@ -4371,6 +4413,53 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 }
             }
 
+            return true;
+        }
+
+        public bool TryFindFirstFreeSlotPublic(InventoryItem item, out Point slot)
+        {
+            return TryFindFirstFreeSlot(item, out slot);
+        }
+
+        private bool TryQuickMoveItemToVault(InventoryItem item)
+        {
+            var vault = VaultControl.Instance;
+            if (item == null || vault == null || !vault.Visible || _networkManager == null || !_items.Contains(item))
+                return false;
+
+            if (!vault.TryFindFreeServerSlot(item, out byte toSlot))
+            {
+                ShowInventoryNotice("仓库空间不足，无法存入。");
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return false;
+            }
+
+            byte fromSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+            var svc = _networkManager.GetCharacterService();
+            var raw = item.RawData ?? Array.Empty<byte>();
+            var state = _networkManager.GetCharacterState();
+
+            RemoveItemFromGrid(item);
+            _items.Remove(item);
+            ClearMobilePreview();
+            state.StashPendingInventoryMove(fromSlot, fromSlot);
+            state.StashPendingVaultMove(toSlot, toSlot);
+
+            _ = Task.Run(async () =>
+            {
+                await svc.SendStorageItemMoveAsync(ItemStorageKind.Inventory, fromSlot, ItemStorageKind.Vault, toSlot, _networkManager.TargetVersion, raw);
+                await Task.Delay(1200);
+                if (_networkManager != null && (state.IsInventoryMovePending(fromSlot, fromSlot) || state.IsVaultMovePending(toSlot, toSlot)))
+                {
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        state.RaiseInventoryChanged();
+                        state.RaiseVaultItemsChanged();
+                    });
+                }
+            });
+
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
             return true;
         }
 

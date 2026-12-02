@@ -155,6 +155,8 @@ namespace Client.Main.Controls.UI.Game
 
         private InventoryItem _draggedItem;
         private Point _draggedOriginalSlot = new(-1, -1);
+        private DateTime _lastVaultItemClickTime = DateTime.MinValue;
+        private Point _lastVaultItemClickSlot = new(-1, -1);
 
         private GameTime _currentGameTime;
         private bool _wasVisible;
@@ -220,6 +222,22 @@ namespace Client.Main.Controls.UI.Game
                 return;
 
             const int padding = 20;
+            const int dockGap = 6;
+
+            var inv = InventoryControl.Instance;
+            if (inv != null && inv.Parent != null && inv.DisplaySize.X > 0)
+            {
+                int invX = inv.Visible
+                    ? inv.X
+                    : Math.Max(4, Parent.DisplaySize.X - inv.DisplaySize.X - padding);
+                X = Math.Clamp(invX - DisplaySize.X - dockGap, 4, Math.Max(4, Parent.DisplaySize.X - DisplaySize.X - 4));
+
+                int targetY = inv.Visible && inv.DisplaySize.Y > 0
+                    ? inv.Y + (inv.DisplaySize.Y - DisplaySize.Y) / 2
+                    : (Parent.DisplaySize.Y / 2) - (DisplaySize.Y / 2);
+                Y = Math.Clamp(targetY, 4, Math.Max(4, Parent.DisplaySize.Y - DisplaySize.Y - 4));
+                return;
+            }
 
             if (Align.HasFlag(ControlAlign.Top))
                 Y = padding;
@@ -609,6 +627,92 @@ namespace Client.Main.Controls.UI.Game
         public Point GetSlotAtScreenPosition(Point screenPos)
         {
             return ItemGridRenderHelper.GetSlotAtScreenPosition(LayoutRectangle, _gridRect, Columns, VisibleRows, VAULT_SQUARE_WIDTH, VAULT_SQUARE_HEIGHT, ToLayout(screenPos));
+        }
+
+        public byte GetServerSlotForVisualSlotPublic(Point visualSlot)
+        {
+            return (byte)GetServerSlotForVisualSlot(visualSlot);
+        }
+
+        public bool TryFindFreeServerSlot(InventoryItem item, out byte serverSlot)
+        {
+            serverSlot = 0;
+            if (item?.Definition == null)
+                return false;
+
+            int w = Math.Max(1, item.Definition.Width);
+            int h = Math.Max(1, item.Definition.Height);
+            if (w > Columns || h > VisibleRows)
+                return false;
+
+            bool[,] occupied = new bool[Columns, Rows];
+            foreach (var existing in _items)
+            {
+                if (existing?.Definition == null || !_serverSlots.TryGetValue(existing, out byte slot))
+                    continue;
+
+                int sx = slot % Columns;
+                int sy = slot / Columns;
+                for (int dy = 0; dy < existing.Definition.Height; dy++)
+                {
+                    for (int dx = 0; dx < existing.Definition.Width; dx++)
+                    {
+                        int gx = sx + dx;
+                        int gy = sy + dy;
+                        if (gx >= 0 && gx < Columns && gy >= 0 && gy < Rows)
+                            occupied[gx, gy] = true;
+                    }
+                }
+            }
+
+            bool CanFitAtServerRow(int startX, int startY)
+            {
+                for (int dy = 0; dy < h; dy++)
+                {
+                    for (int dx = 0; dx < w; dx++)
+                    {
+                        if (occupied[startX + dx, startY + dy])
+                            return false;
+                    }
+                }
+                return true;
+            }
+
+            if (IsSeason6)
+            {
+                for (int pOffset = 0; pOffset < Season6PageCount; pOffset++)
+                {
+                    int page = (_season6Page + pOffset) % Season6PageCount;
+                    int pageStart = page * VisibleRows;
+                    int pageEnd = Math.Min(Rows, pageStart + VisibleRows);
+                    for (int y = pageStart; y <= pageEnd - h; y++)
+                    {
+                        for (int x = 0; x <= Columns - w; x++)
+                        {
+                            if (CanFitAtServerRow(x, y))
+                            {
+                                serverSlot = (byte)(y * Columns + x);
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return false;
+            }
+
+            for (int y = 0; y <= Rows - h; y++)
+            {
+                for (int x = 0; x <= Columns - w; x++)
+                {
+                    if (CanFitAtServerRow(x, y))
+                    {
+                        serverSlot = (byte)(y * Columns + x);
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         public bool CanPlaceAt(Point gridSlot, InventoryItem item)
@@ -1412,10 +1516,21 @@ namespace Client.Main.Controls.UI.Game
 
             bool leftJustPressed = mouse.LeftButton == ButtonState.Pressed &&
                                    prev.LeftButton == ButtonState.Released;
-
-            if (!leftJustPressed) return;
+            bool rightJustPressed = mouse.RightButton == ButtonState.Pressed &&
+                                    prev.RightButton == ButtonState.Released;
 
             Point mousePos = mouse.Position;
+
+            if (rightJustPressed && _draggedItem == null && _hoveredItem != null)
+            {
+                if (TryQuickWithdrawToInventory(_hoveredItem))
+                {
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+            }
+
+            if (!leftJustPressed) return;
 
             if (IsSeason6 && _draggedItem == null)
             {
@@ -1520,6 +1635,8 @@ namespace Client.Main.Controls.UI.Game
         {
             _draggedItem = item;
             _draggedOriginalSlot = item.GridPosition;
+            _lastVaultItemClickTime = DateTime.Now;
+            _lastVaultItemClickSlot = item.GridPosition;
             RemoveItemFromGrid(item);
             _hoveredItem = null;
             _pendingDropSlot = new Point(-1, -1);
@@ -1537,6 +1654,20 @@ namespace Client.Main.Controls.UI.Game
             var dropSlot = GetSlotAtScreenPosition(mousePos);
             var inventory = InventoryControl.Instance;
             bool dropped = false;
+
+            if (dropSlot == _draggedOriginalSlot &&
+                dropSlot == _lastVaultItemClickSlot &&
+                (DateTime.Now - _lastVaultItemClickTime).TotalMilliseconds <= 450)
+            {
+                var clickedItem = _draggedItem;
+                ReturnDraggedItem();
+                _draggedItem = null;
+                _draggedOriginalSlot = new Point(-1, -1);
+                _pendingDropSlot = new Point(-1, -1);
+                _lastVaultItemClickTime = DateTime.MinValue;
+                TryQuickWithdrawToInventory(clickedItem);
+                return;
+            }
 
             if (dropSlot.X >= 0 && CanPlaceAt(dropSlot, _draggedItem))
             {
@@ -1584,11 +1715,38 @@ namespace Client.Main.Controls.UI.Game
             PlaceItemOnGrid(_draggedItem, newSlot);
         }
 
+        public bool TryQuickWithdrawToInventory(InventoryItem item)
+        {
+            if (item == null || !_items.Contains(item))
+                return false;
+
+            var inventory = InventoryControl.Instance;
+            if (inventory == null)
+                return false;
+
+            if (!inventory.TryFindFirstFreeSlotPublic(item, out Point targetSlot))
+            {
+                MessageWindow.Show("背包空间不足，无法取出。");
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return false;
+            }
+
+            Point originalSlot = item.GridPosition;
+            RemoveItemFromGrid(item);
+            SendVaultWithdrawToInventory(item, originalSlot, targetSlot, inventory);
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            return true;
+        }
+
         private void MoveItemToInventory(Point targetSlot, InventoryControl inventory)
         {
             if (_draggedItem == null) return;
+            SendVaultWithdrawToInventory(_draggedItem, _draggedOriginalSlot, targetSlot, inventory);
+        }
 
-            byte fromSlot = (byte)GetServerSlot(_draggedItem, _draggedOriginalSlot);
+        private void SendVaultWithdrawToInventory(InventoryItem item, Point originalSlot, Point targetSlot, InventoryControl inventory)
+        {
+            byte fromSlot = (byte)GetServerSlot(item, originalSlot);
             byte toSlot = (byte)(InventoryControl.InventorySlotOffsetConstant +
                                  (targetSlot.Y * InventoryControl.Columns) + targetSlot.X);
 
@@ -1600,7 +1758,7 @@ namespace Client.Main.Controls.UI.Game
             {
                 state.StashPendingVaultMove(fromSlot, 0xFF);
 
-                var raw = _draggedItem.RawData ?? Array.Empty<byte>();
+                var raw = item.RawData ?? Array.Empty<byte>();
 
                 _ = Task.Run(async () =>
                 {
@@ -1627,8 +1785,9 @@ namespace Client.Main.Controls.UI.Game
                 });
             }
 
-            _items.Remove(_draggedItem);
-            _serverSlots.Remove(_draggedItem);
+            _items.Remove(item);
+            _serverSlots.Remove(item);
+            _hoveredItem = null;
             inventory?.BringToFront();
         }
 
@@ -1813,7 +1972,9 @@ namespace Client.Main.Controls.UI.Game
 
             if (_items.Count > 0 || _vaultZen > 0)
             {
-                // Align left with padding before showing, then freeze position to avoid auto realignment
+                // Dock tightly to the left of InventoryControl before showing, then freeze position
+                if (!wasVisible)
+                    Align = ControlAlign.VerticalCenter | ControlAlign.Left;
                 ForceAlignNow();
                 Align = ControlAlign.None;
                 // Use deferred show - warmup happens in Update(), window shows one frame later
