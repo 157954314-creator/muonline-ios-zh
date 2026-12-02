@@ -705,7 +705,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             // because the bar overlays the bottom footer strip inside InventoryControl.DisplayRectangle.
             if (IsMobileTouch && !_isDragging)
             {
-                ComputeMobileActionBarRects(out _, out _, out _);
+                ComputeMobileActionBarRects(out _, out _, out _, out _);
                 if (!_mobileActionBarRect.IsEmpty && _mobileActionBarRect.Contains(screenMousePos))
                 {
                     _sortFooterHovered = _leftFooterHovered = _rightFooterHovered = false;
@@ -3069,12 +3069,48 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 }
             }
 
+            return SendDropItemAtPlayerTile(item, "当前位置无法扔出或未满足开启条件。");
+        }
+
+        private bool TryMobileDropBagItem(InventoryItem item)
+        {
+            if (item == null || !_items.Contains(item) || _networkManager == null || !_networkManager.IsConnected)
+                return false;
+
+            bool highValue = item.Details.IsExcellent || item.Details.IsAncient || item.Details.Level >= 7 || item.Definition?.IsJewel() == true;
+            if (highValue)
+            {
+                string name = item.Definition?.Name ?? "该物品";
+                if (item.Details.Level > 0)
+                    name = $"{name} +{item.Details.Level}";
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                RequestDialog.Show(
+                    $"确定将【{name}】丢弃到地面？",
+                    onAccept: () =>
+                    {
+                        if (_items.Contains(item))
+                            SendDropItemAtPlayerTile(item, "当前位置无法丢弃该物品。");
+                    },
+                    acceptText: "丢弃",
+                    rejectText: "取消");
+                return true;
+            }
+
+            return SendDropItemAtPlayerTile(item, "当前位置无法丢弃该物品。");
+        }
+
+        private bool SendDropItemAtPlayerTile(InventoryItem item, string failNotice)
+        {
+            if (item == null || !_items.Contains(item) || _networkManager == null || !_networkManager.IsConnected)
+                return false;
+
             if (Scene?.World is not Controls.WalkableWorldControl world || world.Walker == null)
             {
                 ShowInventoryNotice("当前场景无法扔出物品。");
                 return true;
             }
 
+            var state = _networkManager.GetCharacterState();
             byte tileX = (byte)Math.Clamp((int)world.Walker.Location.X, 0, Constants.TERRAIN_SIZE - 1);
             byte tileY = (byte)Math.Clamp((int)world.Walker.Location.Y, 0, Constants.TERRAIN_SIZE - 1);
             byte slotIndex = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
@@ -3094,7 +3130,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     MuGame.ScheduleOnMainThread(() =>
                     {
                         state.RaiseInventoryChanged();
-                        ShowInventoryNotice("当前位置无法扔出或未满足开启条件。");
+                        ShowInventoryNotice(failNotice);
                     });
                 }
             });
@@ -3206,11 +3242,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
             ShowSellConfirmation(item, slotIndex, origGrid, -1);
         }
 
-        private void ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSell)
+        private void ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSecondary, out string secondaryLabel)
         {
             showUse = false;
             useLabel = "使用";
-            showSell = false;
+            showSecondary = false;
+            secondaryLabel = "出售";
             _mobileActionBarRect = Rectangle.Empty;
             _mobileUseBtnRect = Rectangle.Empty;
             _mobileSellBtnRect = Rectangle.Empty;
@@ -3242,7 +3279,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     return;
                 showUse = true;
                 useLabel = "卸下";
-                showSell = false;
+                showSecondary = false;
             }
             else
             {
@@ -3276,10 +3313,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     bool hasConflict = CollectConflictingEquipSlots(_mobilePreviewItem.Definition, eqTarget).Count > 0;
                     useLabel = hasConflict ? "替换" : "穿戴";
                 }
-                showSell = NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairMode != true;
+
+                if (NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairMode != true)
+                {
+                    showSecondary = true;
+                    secondaryLabel = "出售";
+                }
+                else if (ChaosMixControl.Instance?.Visible != true && !IsDropRewardBox(_mobilePreviewItem))
+                {
+                    showSecondary = true;
+                    secondaryLabel = "丢弃";
+                }
             }
 
-            if (!showUse && !showSell)
+            if (!showUse && !showSecondary)
                 return;
 
             // Dock the mobile action bar INSIDE the bottom footer strip of InventoryControl.DisplayRectangle
@@ -3294,7 +3341,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             _mobileActionBarRect = new Rectangle(barX, barY, barW, barH);
 
-            int btnCount = (showUse ? 1 : 0) + (showSell ? 1 : 0) + 1; // + Close
+            int btnCount = (showUse ? 1 : 0) + (showSecondary ? 1 : 0) + 1; // + Close
             int innerW = barW - pad * 2 - gap * (btnCount - 1);
             int closeW = 58;
             int mainCount = btnCount - 1;
@@ -3308,7 +3355,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 _mobileUseBtnRect = new Rectangle(curX, btnY, mainW, btnH);
                 curX += mainW + gap;
             }
-            if (showSell)
+            if (showSecondary)
             {
                 _mobileSellBtnRect = new Rectangle(curX, btnY, mainW, btnH);
                 curX += mainW + gap;
@@ -3318,7 +3365,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool HandleMobileActionBarClick(Point screenPos)
         {
-            ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSell);
+            ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSecondary, out string secondaryLabel);
             if (_mobileActionBarRect.IsEmpty || !_mobileActionBarRect.Contains(screenPos))
                 return false;
 
@@ -3339,7 +3386,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             Rectangle useHit = showUse
                 ? new Rectangle(_mobileActionBarRect.X, _mobileActionBarRect.Y, (_mobileUseBtnRect.Right + 3) - _mobileActionBarRect.X, _mobileActionBarRect.Height)
                 : Rectangle.Empty;
-            Rectangle sellHit = showSell
+            Rectangle secondaryHit = showSecondary
                 ? new Rectangle(_mobileSellBtnRect.X - 3, _mobileActionBarRect.Y, _mobileSellBtnRect.Width + 6, _mobileActionBarRect.Height)
                 : Rectangle.Empty;
 
@@ -3370,9 +3417,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 }
                 return true;
             }
-            if (showSell && sellHit.Contains(screenPos))
+            if (showSecondary && secondaryHit.Contains(screenPos))
             {
-                StartMobileSell(target);
+                if (secondaryLabel == "出售")
+                    StartMobileSell(target);
+                else
+                    TryMobileDropBagItem(target);
                 return true;
             }
             if (closeHit.Contains(screenPos))
@@ -3389,7 +3439,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (!IsMobileTouch)
                 return;
 
-            ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSell);
+            ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSecondary, out string secondaryLabel);
             if (_mobileActionBarRect.IsEmpty)
                 return;
 
@@ -3454,11 +3504,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         new Color(120, 235, 165), Color.White);
                 }
             }
-            if (showSell)
+            if (showSecondary)
             {
-                DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, "出售",
-                    new Color(138, 86, 26, 245), new Color(86, 48, 12, 250),
-                    OrnateStyle.Gold, new Color(255, 240, 195));
+                if (secondaryLabel == "出售")
+                {
+                    DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, secondaryLabel,
+                        new Color(138, 86, 26, 245), new Color(86, 48, 12, 250),
+                        OrnateStyle.Gold, new Color(255, 240, 195));
+                }
+                else
+                {
+                    DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, secondaryLabel,
+                        new Color(128, 44, 44, 245), new Color(78, 26, 26, 250),
+                        new Color(235, 130, 130), Color.White);
+                }
             }
             DrawBtn(spriteBatch, pixel, font, _mobileCloseBtnRect, "关闭",
                 new Color(44, 48, 60, 235), new Color(26, 28, 36, 245),
