@@ -2560,6 +2560,47 @@ namespace Client.Main
             }
         }
 
+        public static void ClearQuickLoginCredentials()
+        {
+            if (AppSettings?.QuickLogin != null)
+            {
+                AppSettings.QuickLogin.Enabled = false;
+                AppSettings.QuickLogin.Username = string.Empty;
+                AppSettings.QuickLogin.Password = string.Empty;
+                AppSettings.QuickLogin.AutoSelectServer = false;
+                AppSettings.QuickLogin.AutoSubmit = false;
+            }
+
+            var logger = AppLoggerFactory?.CreateLogger<MuGame>();
+            try
+            {
+                Directory.CreateDirectory(ConfigDirectory ?? AppContext.BaseDirectory);
+                JsonObject root = LoadLocalSettings(logger);
+                if (root["MuOnlineSettings"] is not JsonObject muSettings)
+                {
+                    muSettings = new JsonObject();
+                    root["MuOnlineSettings"] = muSettings;
+                }
+
+                muSettings["QuickLogin"] = new JsonObject
+                {
+                    ["Enabled"] = false,
+                    ["Username"] = string.Empty,
+                    ["Password"] = string.Empty,
+                    ["ServerIndex"] = AppSettings?.QuickLogin?.ServerIndex ?? 0,
+                    ["AutoSelectServer"] = false,
+                    ["AutoSubmit"] = false
+                };
+
+                var options = new JsonSerializerOptions { WriteIndented = true };
+                File.WriteAllText(LocalSettingsPath, root.ToJsonString(options));
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Failed to clear QuickLogin credentials.");
+            }
+        }
+
         public static void PersistQuickLoginCredentials(string username, string password)
         {
             if (string.IsNullOrWhiteSpace(username))

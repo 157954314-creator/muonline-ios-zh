@@ -26,6 +26,13 @@ namespace Client.Main.Networking
             Settings is { Enabled: true } s &&
             !string.IsNullOrWhiteSpace(s.Username);
 
+        public static void SuppressAutoLogin()
+        {
+            _completed = true;
+            _serverRequested = true;
+            _loginSent = true;
+        }
+
         public static void Attach(MuGame game)
         {
             var network = MuGame.Network;

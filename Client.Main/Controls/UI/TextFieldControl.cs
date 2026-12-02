@@ -197,6 +197,8 @@ namespace Client.Main.Controls.UI
             IsFocused = false;
             _showCursor = false;
             _cursorBlinkTimer = 0;
+            if (Scene != null && Scene.FocusControl == this)
+                Scene.FocusControl = null;
 
 #if !ANDROID && !IOS
             UnsubscribeWindowInput();

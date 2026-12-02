@@ -1217,6 +1217,7 @@ namespace Client.Main.Scenes
             _logger.LogInformation("Exit button clicked - returning to login.");
             _isIntentionalLogout = true;
             _isSelectionInProgress = true;
+            Networking.QuickLoginHelper.SuppressAutoLogin();
 
             if (_selectWorld != null)
                 _selectWorld.Interactive = false;

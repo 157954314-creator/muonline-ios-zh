@@ -23,6 +23,7 @@ namespace Client.Main.Controls.UI.Login
         private readonly OkButton _okButton;
         private readonly ButtonControl _classicOkButton;
         private readonly ButtonControl _classicCancelButton;
+        private readonly ButtonControl _switchAccountButton;
 
         // Properties
         public string ServerName
@@ -158,6 +159,10 @@ namespace Client.Main.Controls.UI.Login
             _classicCancelButton.Click += CancelButton_Click;
             Controls.Add(_classicCancelButton);
 
+            _switchAccountButton = CreateClassicButton(Localization.Loc.IsChinese ? "切换账号" : "Switch Account", ModernHudTheme.BgLight);
+            _switchAccountButton.Click += SwitchAccountButton_Click;
+            Controls.Add(_switchAccountButton);
+
             ApplyThemeLayout();
         }
 
@@ -187,7 +192,7 @@ namespace Client.Main.Controls.UI.Login
             bool classic = !LoginUiTheme.UseModernLayout;
             ControlSize = classic
                 ? new Point(LoginLayout.PanelWidth, LoginLayout.PanelHeight)
-                : new Point(300, 200);
+                : new Point(300, 240);
 
             _serverNameLabel.TextColor = classic ? ModernHudTheme.TextGold : new Color(241, 188, 37);
             _titleLabel.TextColor = classic ? ModernHudTheme.TextWhite : Color.WhiteSmoke;
@@ -228,6 +233,9 @@ namespace Client.Main.Controls.UI.Login
                 _classicCancelButton.X = LoginLayout.CancelX;
                 _classicCancelButton.Y = LoginLayout.CancelY;
                 _classicCancelButton.ViewSize = new Point(LoginLayout.CancelWidth, LoginLayout.CancelHeight);
+                _switchAccountButton.X = LoginLayout.OkX;
+                _switchAccountButton.Y = LoginLayout.OkY + LoginLayout.OkHeight + 10;
+                _switchAccountButton.ViewSize = new Point((LoginLayout.CancelX + LoginLayout.CancelWidth) - LoginLayout.OkX, 34);
             }
             else
             {
@@ -247,6 +255,9 @@ namespace Client.Main.Controls.UI.Login
                 _passwordInput.ViewSize = new Point(176, 14);
                 _userInput.Skin = TextFieldSkin.NineSlice;
                 _passwordInput.Skin = TextFieldSkin.NineSlice;
+                _switchAccountButton.X = 75;
+                _switchAccountButton.Y = 196;
+                _switchAccountButton.ViewSize = new Point(150, 28);
             }
 
             _okButton.Visible = !classic;
@@ -255,6 +266,8 @@ namespace Client.Main.Controls.UI.Login
             _classicOkButton.Interactive = classic;
             _classicCancelButton.Visible = classic;
             _classicCancelButton.Interactive = classic;
+            _switchAccountButton.Visible = true;
+            _switchAccountButton.Interactive = true;
             _line1.Visible = !classic;
             _line2.Visible = !classic;
             _line1.ViewSize = new Point(Math.Max(1, ControlSize.X - 20), 8);
@@ -292,6 +305,7 @@ namespace Client.Main.Controls.UI.Login
             _passwordInput.Draw(gameTime);
             _classicOkButton.Draw(gameTime);
             _classicCancelButton.Draw(gameTime);
+            _switchAccountButton.Draw(gameTime);
         }
 
         // Public Methods
@@ -387,6 +401,15 @@ namespace Client.Main.Controls.UI.Login
             _userInput.OnBlur();
             _passwordInput.OnBlur();
             CancelAttempt?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void SwitchAccountButton_Click(object sender, EventArgs e)
+        {
+            _userInput.Value = string.Empty;
+            _passwordInput.Value = string.Empty;
+            MuGame.ClearQuickLoginCredentials();
+            Networking.QuickLoginHelper.SuppressAutoLogin();
+            SwitchFocusToUsername();
         }
 
         // Method called after pressing Enter in the password field
