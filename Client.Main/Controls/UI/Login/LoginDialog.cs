@@ -409,6 +409,7 @@ namespace Client.Main.Controls.UI.Login
             _passwordInput.Value = string.Empty;
             MuGame.ClearQuickLoginCredentials();
             Networking.QuickLoginHelper.SuppressAutoLogin();
+            MuGame.Network?.ClearAutoReconnectSession();
             SwitchFocusToUsername();
         }
 

@@ -74,7 +74,8 @@ namespace Client.Main.Networking
                 _ = network.RequestGameServerConnectionAsync(servers[idx].ServerId);
             }
             else if (settings.AutoSubmit && !_loginSent &&
-                     state == ClientConnectionState.ConnectedToGameServer)
+                     state == ClientConnectionState.ConnectedToGameServer &&
+                     Environment.GetEnvironmentVariable("MU_QUICKLOGIN_AUTOSUBMIT") == "1")
             {
                 _loginSent = true;
                 _ = network.SendLoginRequestAsync(settings.Username, settings.Password ?? string.Empty);

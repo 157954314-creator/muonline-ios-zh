@@ -2613,7 +2613,7 @@ namespace Client.Main
                 AppSettings.QuickLogin.Username = username;
                 AppSettings.QuickLogin.Password = password ?? string.Empty;
                 AppSettings.QuickLogin.AutoSelectServer = true;
-                AppSettings.QuickLogin.AutoSubmit = true;
+                AppSettings.QuickLogin.AutoSubmit = false;
             }
 
             var logger = AppLoggerFactory?.CreateLogger<MuGame>();
@@ -2634,7 +2634,7 @@ namespace Client.Main
                     ["Password"] = password ?? string.Empty,
                     ["ServerIndex"] = AppSettings?.QuickLogin?.ServerIndex ?? 0,
                     ["AutoSelectServer"] = true,
-                    ["AutoSubmit"] = true
+                    ["AutoSubmit"] = false
                 };
 
                 var options = new JsonSerializerOptions { WriteIndented = true };
