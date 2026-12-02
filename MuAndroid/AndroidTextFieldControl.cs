@@ -109,7 +109,11 @@ namespace MuAndroid
                             CommitAndClose(triggerEnter: true);
                         }
                     };
-                    dialog.DismissEvent += (_, _) => Interlocked.Exchange(ref _dialogOpen, 0);
+                    dialog.DismissEvent += (_, _) =>
+                    {
+                        Interlocked.Exchange(ref _dialogOpen, 0);
+                        MuGame.ScheduleOnMainThread(OnBlur);
+                    };
                     dialog.Window?.ClearFlags(WindowManagerFlags.NotFocusable | WindowManagerFlags.AltFocusableIm);
                     dialog.Window?.SetSoftInputMode(SoftInput.StateAlwaysVisible);
                     dialog.Show();
