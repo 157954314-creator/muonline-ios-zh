@@ -940,9 +940,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
                        GraphicsManager.GetQualityLinearSamplerState(),
                        transform: UiScaler.SpriteTransform))
             {
-                DrawTooltip(spriteBatch);
+                if (Scene is not Scenes.GameScene)
+                    DrawTooltip(spriteBatch);
                 DrawMobileActionBar(spriteBatch);
             }
+        }
+
+        internal void DrawTopmostTooltip(SpriteBatch spriteBatch)
+        {
+            if (Status != GameControlStatus.Ready || !Visible || spriteBatch == null)
+                return;
+
+            DrawTooltip(spriteBatch);
         }
 
         public override void Dispose()

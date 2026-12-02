@@ -1438,6 +1438,7 @@ namespace Client.Main.Scenes
             {
                 var sprite = GraphicsManager.Instance.Sprite;
                 DrawPvpLockOverlay(sprite);
+                _inventoryControl?.DrawTopmostTooltip(sprite);
                 _inventoryControl?._pickedItemRenderer?.Draw(sprite, gameTime);
                 VaultControl.Instance?.DrawPickedPreview(sprite, gameTime);
                 ChaosMixControl.Instance?.DrawPickedPreview(sprite, gameTime);
