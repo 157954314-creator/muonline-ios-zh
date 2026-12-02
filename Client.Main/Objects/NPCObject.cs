@@ -93,18 +93,8 @@ namespace Client.Main.Objects
 
             _lastClickTime = now;
 
-            // Track the NPC type for repair mode detection
-            var characterState = MuGame.Network?.GetCharacterState();
-            if (characterState != null)
-            {
-                characterState.LastNpcNetworkId = NetworkId;
-                // Get TypeNumber from NpcInfoAttribute
-                var attr = GetType().GetCustomAttribute<NpcInfoAttribute>();
-                if (attr != null)
-                {
-                    characterState.LastNpcTypeNumber = attr.TypeId;
-                }
-            }
+            // Track the NPC type for repair mode detection & immediate reply bubble
+            RecordLastInteractedNpc();
 
             if (TryQueueInteraction())
                 return;
@@ -114,7 +104,24 @@ namespace Client.Main.Objects
 
         internal void ExecuteInteraction()
         {
+            RecordLastInteractedNpc();
             HandleClick();
+        }
+
+        private void RecordLastInteractedNpc()
+        {
+            var characterState = MuGame.Network?.GetCharacterState();
+            if (characterState != null)
+            {
+                characterState.LastNpcNetworkId = NetworkId;
+                characterState.LastNpcMapId = characterState.MapId;
+                characterState.LastNpcTalkedAtUtc = DateTime.UtcNow;
+                var attr = GetType().GetCustomAttribute<NpcInfoAttribute>();
+                if (attr != null)
+                {
+                    characterState.LastNpcTypeNumber = attr.TypeId;
+                }
+            }
         }
 
         private bool TryQueueInteraction()

@@ -205,9 +205,19 @@ namespace Client.Main.Core.Client
         private readonly ConcurrentDictionary<byte, byte[]> _vaultItems = new();
         private readonly ConcurrentDictionary<byte, byte[]> _chaosMachineItems = new();
 
-        // Last interacted NPC (for repair mode detection)
+        // Last interacted NPC (for repair mode detection & short-lived NPC reply speech bubbles)
         public ushort LastNpcNetworkId { get; set; } = 0;
         public ushort LastNpcTypeNumber { get; set; } = 0;
+        public ushort LastNpcMapId { get; set; } = 0;
+        public DateTime LastNpcTalkedAtUtc { get; set; } = DateTime.MinValue;
+
+        public void ClearLastInteractedNpc()
+        {
+            LastNpcNetworkId = 0;
+            LastNpcTypeNumber = 0;
+            LastNpcMapId = 0;
+            LastNpcTalkedAtUtc = DateTime.MinValue;
+        }
         public event Action VaultItemsChanged;
         public event Action ChaosMachineItemsChanged;
 
@@ -642,6 +652,7 @@ namespace Client.Main.Core.Client
             ServerKeyConfiguration = null;
             _hasServerAuthoritativeSpeeds = false;
             _isDeadAwaitingRespawn = false;
+            ClearLastInteractedNpc();
             ClearActiveBuffs();
             _logger.LogDebug("Transient session state reset after disconnect.");
         }
@@ -1628,6 +1639,10 @@ namespace Client.Main.Core.Client
         /// </summary>
         public void UpdateMap(ushort mapId)
         {
+            if (MapId != mapId)
+            {
+                ClearLastInteractedNpc();
+            }
             MapId = mapId;
             _logger.LogInformation("Character map changed to ID: {MapId}", mapId);
         }

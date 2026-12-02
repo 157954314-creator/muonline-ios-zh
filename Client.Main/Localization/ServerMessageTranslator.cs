@@ -69,6 +69,8 @@ namespace Client.Main.Localization
             (new Regex(@"^(.+?)\s+left the game\.?$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "$1 离开了游戏。"),
             (new Regex(@"^Gained (\d+) experience\.?$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "获得 $1 点经验值。"),
             (new Regex(@"^You gained (\d+) experience\.?$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "获得 $1 点经验值。"),
+            (new Regex(@"^Congratulations,\s*you are Level (\d+) now\.?$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "恭喜，你现在达到 $1 级了！"),
+            (new Regex(@"^Congratulations,\s*you are Master Level (\d+) now\.?$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "恭喜，你现在达到大师 $1 级了！"),
             (new Regex(@"^You have reached Level (\d+)! You have (\d+) stat points remaining\.?$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "恭喜升至 $1 级！当前剩余 $2 点属性点。"),
             (new Regex(@"^You have reached Master Level (\d+)! You have (\d+) master points remaining\.?$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "恭喜大师等级升至 $1 级！当前剩余 $2 点大师点。"),
             (new Regex(@"^You have reached Master Level (\d+)! You received (\d+) master point\(s\), (\d+) available\.?$", RegexOptions.IgnoreCase | RegexOptions.Compiled), "恭喜大师等级升至 $1 级！获得 $2 点大师点，当前可用 $3 点。"),

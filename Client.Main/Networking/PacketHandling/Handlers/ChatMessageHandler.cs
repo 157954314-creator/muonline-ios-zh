@@ -92,20 +92,25 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         _lastBlueSystemMessage = (DateTime.UtcNow, cleaned);
                     }
 
-                    // Check if this message is from a recently talked-to NPC
+                    // Only show as an NPC overhead speech bubble if we JUST interacted with an actual NPC on this map
+                    // within the last 3 seconds (prevents system messages like level-up from attaching to recycled monster IDs).
                     var characterState = MuGame.Network?.GetCharacterState();
-                    if (characterState != null && characterState.LastNpcNetworkId != 0)
+                    if (characterState != null &&
+                        characterState.LastNpcNetworkId != 0 &&
+                        characterState.LastNpcMapId == characterState.MapId &&
+                        (DateTime.UtcNow - characterState.LastNpcTalkedAtUtc).TotalSeconds <= 3.0)
                     {
                         ushort npcId = characterState.LastNpcNetworkId;
                         ushort npcType = characterState.LastNpcTypeNumber;
+                        characterState.LastNpcTalkedAtUtc = DateTime.MinValue;
 
-                        // Try to show chat bubble above the NPC
+                        // Try to show chat bubble above the NPC (strictly verify target is an NPCObject, never a monster/player)
                         MuGame.ScheduleOnMainThread(() =>
                         {
                             if (scene?.World == null) return;
 
                             var world = scene.World;
-                            if (world.TryGetWalkerById(npcId, out var npc) && npc != null)
+                            if (world.TryGetWalkerById(npcId, out var walker) && walker is Client.Main.Objects.NPCObject)
                             {
                                 string npcName = NpcDatabase.GetNpcName(npcType);
                                 var bubble = new ChatBubbleObject(cleaned, npcId, npcName);
