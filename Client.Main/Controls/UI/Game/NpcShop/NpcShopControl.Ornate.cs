@@ -15,26 +15,73 @@ namespace Client.Main.Controls.UI.Game
     public partial class NpcShopControl
     {
         private const int OrnateSidePad = 22;
-        private const int OrnateGridTop = 50;
-        private const int OrnateButtonRow = 36;
-        private const int OrnateQuickBuyRow = 62;
-        private const int OrnateFooterHeight = 30;
+        private const int OrnateMinCellSize = 36;
+        private const int OrnateMaxCellSize = 52;
 
+        private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
+
+        private int OrnateGridTop => _ornateCompactVert ? 40 : 48;
+        private int OrnateAfterGridGap => _ornateCompactVert ? 6 : 8;
+        private int OrnateButtonRow => _ornateCompactVert ? 30 : 34;
+        private int OrnateQuickBuyRow => _ornateCompactVert ? 52 : 60;
+        private int OrnateFooterHeight => _ornateCompactVert ? 26 : 30;
+        private int OrnateBottomPad => _ornateCompactVert ? 6 : 8;
+
+        private int GetOrnateChromeHeight(bool compactVert)
+        {
+            int gridTop = compactVert ? 40 : 48;
+            int afterGridGap = compactVert ? 6 : 8;
+            int buttonRow = _isRepairShop ? (compactVert ? 30 : 34) : 0;
+            int quickBuyRow = compactVert ? 52 : 60;
+            int footerHeight = compactVert ? 26 : 30;
+            int bottomPad = compactVert ? 6 : 8;
+            return gridTop + afterGridGap + buttonRow + quickBuyRow + footerHeight + bottomPad;
+        }
+
+        private int GetOrnateWindowHeight()
+            => GRID_HEIGHT + GetOrnateChromeHeight(_ornateCompactVert);
+
+        private int ComputeOrnateSquareSize(out bool compactVert)
+        {
+            int virtualW = UiScaler.VirtualSize.X > 0 ? UiScaler.VirtualSize.X : Constants.BASE_UI_WIDTH;
+            int virtualH = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
+
+            compactVert = virtualH <= 760;
+            int chromeHeight = GetOrnateChromeHeight(compactVert);
+
+            // Standard 16:9 / 20:9 (~720 virtual height): maximize grid cells within viewport.
+            // Taller 16:10 / 4:3 / foldable screens (>760): grow cells up to 52px while staying clear of top/bottom HUD.
+            int usableHeight = compactVert
+                ? virtualH - 8
+                : Math.Max(712, virtualH - Math.Clamp((int)((virtualH - 720) * 0.42f) + 8, 8, 172));
+
+            int maxByHeight = (usableHeight - chromeHeight) / SHOP_ROWS;
+
+            // Keep generous middle space between Shop (left) and Inventory (right, ~312px) for item tooltips.
+            int maxShopWidth = Math.Max(340, virtualW - 312 - 360 - 28);
+            int maxByWidth = (maxShopWidth - OrnateSidePad * 2) / SHOP_COLUMNS;
+
+            return Math.Clamp(Math.Min(maxByHeight, maxByWidth), OrnateMinCellSize, OrnateMaxCellSize);
+        }
 
         private void BuildOrnateLayout()
         {
-            _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, OrnateGridTop - 8);
+            _shopSquareSize = ComputeOrnateSquareSize(out _ornateCompactVert);
+
+            _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, OrnateGridTop - 6);
             _gridRect = new Rectangle(OrnateSidePad, OrnateGridTop, GRID_WIDTH, GRID_HEIGHT);
             _gridFrameRect = _gridRect;
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 42, 10, 28, 28);
+            int closeSize = _ornateCompactVert ? 26 : 28;
+            _closeButtonRect = new Rectangle(WINDOW_WIDTH - closeSize - 14, _ornateCompactVert ? 6 : 10, closeSize, closeSize);
 
-            int y = _gridRect.Bottom + 8;
+            int y = _gridRect.Bottom + OrnateAfterGridGap;
             if (_isRepairShop)
             {
                 int width = (GRID_WIDTH - 8) / 2;
-                _repairButtonRect = new Rectangle(OrnateSidePad, y + 2, width, 30);
-                _repairAllButtonRect = new Rectangle(OrnateSidePad + width + 8, y + 2, width, 30);
+                int btnH = _ornateCompactVert ? 26 : 30;
+                _repairButtonRect = new Rectangle(OrnateSidePad, y + 2, width, btnH);
+                _repairAllButtonRect = new Rectangle(OrnateSidePad + width + 8, y + 2, width, btnH);
                 _buttonAreaRect = new Rectangle(OrnateSidePad, y, GRID_WIDTH, OrnateButtonRow);
                 y += OrnateButtonRow;
             }
@@ -45,11 +92,11 @@ namespace Client.Main.Controls.UI.Game
                 _repairAllButtonRect = Rectangle.Empty;
             }
 
-            BuildQuickBuyRects(14, y, WINDOW_WIDTH - 28);
+            BuildQuickBuyRects(14, y, WINDOW_WIDTH - 28, OrnateQuickBuyRow);
             y += OrnateQuickBuyRow;
 
             _footerRect = new Rectangle(OrnateSidePad, y, GRID_WIDTH, OrnateFooterHeight);
-            _ornateZenRect = new Rectangle(OrnateSidePad, y + 2, GRID_WIDTH, 26);
+            _ornateZenRect = new Rectangle(OrnateSidePad, y + 1, GRID_WIDTH, _ornateCompactVert ? 24 : 26);
         }
 
         private void DrawOrnateShop(SpriteBatch sb)
@@ -84,7 +131,7 @@ namespace Client.Main.Controls.UI.Game
             OrnateItemUi.ZenField(sb, Translate(_ornateZenRect), _characterState?.InventoryZen ?? 0, alpha, zh ? "当前金币" : "Your Zen");
 
             OrnateWidgets.CloseButton(sb, Translate(_closeButtonRect), _closeHovered, alpha);
-            OrnateDraw.TitlePlaque(sb, Localization.Loc.IsChinese ? (repairing ? "修理" : "商店") : (repairing ? "Repair" : "Shop"), frame.Center.X, frame.Y + 2, 32, alpha);
+            OrnateDraw.TitlePlaque(sb, Localization.Loc.IsChinese ? (repairing ? "修理" : "商店") : (repairing ? "Repair" : "Shop"), frame.Center.X, frame.Y + 2, _ornateCompactVert ? 29 : 32, alpha);
         }
 
         private void DrawOrnateItems(SpriteBatch sb, Rectangle grid, float alpha)

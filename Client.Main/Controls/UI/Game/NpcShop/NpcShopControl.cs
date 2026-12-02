@@ -39,19 +39,20 @@ namespace Client.Main.Controls.UI.Game
         private const int SHOP_COLUMNS = 8;
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static int SHOP_ROWS => IsSeason6 ? NpcShopLayout.GridRows : 15;
-        private const int SHOP_SQUARE_WIDTH = 32;
-        private const int SHOP_SQUARE_HEIGHT = 32;
+        private int _shopSquareSize = 38;
+        private int SHOP_SQUARE_WIDTH => IsSeason6 ? 32 : _shopSquareSize;
+        private int SHOP_SQUARE_HEIGHT => IsSeason6 ? 32 : _shopSquareSize;
 
         private static int HEADER_HEIGHT => IsSeason6 ? NpcShopLayout.DragBarH : 46;
 
-        private static int GRID_WIDTH => SHOP_COLUMNS * SHOP_SQUARE_WIDTH;
-        private static int GRID_HEIGHT => SHOP_ROWS * SHOP_SQUARE_HEIGHT;
-        private static int WINDOW_WIDTH => IsSeason6
+        private int GRID_WIDTH => SHOP_COLUMNS * SHOP_SQUARE_WIDTH;
+        private int GRID_HEIGHT => SHOP_ROWS * SHOP_SQUARE_HEIGHT;
+        private int WINDOW_WIDTH => IsSeason6
             ? NpcShopLayout.PanelW
             : GRID_WIDTH + OrnateSidePad * 2;
         private int WindowHeight => IsSeason6
             ? NpcShopLayout.PanelH
-            : OrnateGridTop + GRID_HEIGHT + 8 + (_isRepairShop ? OrnateButtonRow : 0) + OrnateQuickBuyRow + OrnateFooterHeight + 8;
+            : GetOrnateWindowHeight();
 
         // ═══════════════════════════════════════════════════════════════
         // MODERN DARK THEME
@@ -200,7 +201,18 @@ namespace Client.Main.Controls.UI.Game
             else if (Align.HasFlag(ControlAlign.Bottom))
                 Y = Parent.DisplaySize.Y - DisplaySize.Y - padding;
             else if (Align.HasFlag(ControlAlign.VerticalCenter))
-                Y = (Parent.DisplaySize.Y / 2) - (DisplaySize.Y / 2);
+            {
+                if (Parent.DisplaySize.Y >= 860)
+                {
+                    const int safeTop = 54;
+                    int safeBottom = Parent.DisplaySize.Y - 112;
+                    Y = safeTop + ((safeBottom - safeTop) - DisplaySize.Y) / 2;
+                }
+                else
+                {
+                    Y = (Parent.DisplaySize.Y / 2) - (DisplaySize.Y / 2);
+                }
+            }
 
             if (Align.HasFlag(ControlAlign.Left))
                 X = padding;
@@ -212,14 +224,18 @@ namespace Client.Main.Controls.UI.Game
             Y = Math.Clamp(Y, 4, Math.Max(4, Parent.DisplaySize.Y - DisplaySize.Y - 4));
         }
 
-        private void BuildQuickBuyRects(int x, int y, int width)
+        private void BuildQuickBuyRects(int x, int y, int width, int totalHeight = 60)
         {
-            _quickBuyAreaRect = new Rectangle(x, y, width, 60);
-            _quickBuyStatusRect = new Rectangle(x, y, width, 18);
+            bool compact = totalHeight < 56;
+            int statusH = compact ? 16 : 18;
+            int btnYOffset = compact ? 18 : 20;
+            int btnH = Math.Max(30, totalHeight - btnYOffset - 2);
+
+            _quickBuyAreaRect = new Rectangle(x, y, width, totalHeight);
+            _quickBuyStatusRect = new Rectangle(x, y, width, statusH);
 
             const int gap = 6;
-            const int btnH = 38;
-            int btnY = y + 20;
+            int btnY = y + btnYOffset;
             int totalGap = gap * 3;
             int baseW = (width - totalGap) / 4;
             int lastW = width - totalGap - baseW * 3;
@@ -230,6 +246,32 @@ namespace Client.Main.Controls.UI.Game
                 int w = i == 3 ? lastW : baseW;
                 _quickBuyBtnRects[i] = new Rectangle(curX, btnY, w, btnH);
                 curX += w + gap;
+            }
+        }
+
+        private void UpdateLayoutForCurrentViewport(bool realignIfVisible = false)
+        {
+            int previousSquare = _shopSquareSize;
+            BuildLayoutMetrics();
+            var newSize = new Point(WINDOW_WIDTH, WindowHeight);
+            if (ControlSize != newSize || ViewSize != newSize)
+            {
+                ControlSize = newSize;
+                ViewSize = newSize;
+                InvalidateStaticSurface();
+            }
+
+            if (previousSquare != _shopSquareSize)
+            {
+                _bmdPreviewCache.Clear();
+                InvalidateStaticSurface();
+            }
+
+            if (realignIfVisible && Visible)
+            {
+                Align = ControlAlign.VerticalCenter | ControlAlign.Left;
+                ForceAlignNow();
+                Align = ControlAlign.None;
             }
         }
 
@@ -557,7 +599,7 @@ namespace Client.Main.Controls.UI.Game
         protected override void OnScreenSizeChanged()
         {
             base.OnScreenSizeChanged();
-            InvalidateStaticSurface();
+            UpdateLayoutForCurrentViewport(realignIfVisible: true);
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -1576,7 +1618,9 @@ namespace Client.Main.Controls.UI.Game
 
             if (_items.Count > 0)
             {
-                // Align left with padding before showing, then freeze position to avoid auto realignment
+                // Recompute adaptive cell size for current viewport (e.g. foldable vs 16:9) before aligning
+                UpdateLayoutForCurrentViewport();
+                Align = ControlAlign.VerticalCenter | ControlAlign.Left;
                 ForceAlignNow();
                 Align = ControlAlign.None;
                 // Use deferred show - warmup happens in Update(), window shows one frame later
@@ -1677,11 +1721,7 @@ namespace Client.Main.Controls.UI.Game
                 // If NPC can't repair, reset to buy/sell mode
                 _shopMode = ShopMode.BuyAndSell;
             }
-            BuildLayoutMetrics();
-            var newSize = new Point(WINDOW_WIDTH, WindowHeight);
-            ControlSize = newSize;
-            ViewSize = newSize;              // <-- KLUCZ: utrzymuj ViewSize = ControlSize gdy AutoViewSize=false
-            InvalidateStaticSurface();
+            UpdateLayoutForCurrentViewport(realignIfVisible: true);
         }
 
         public void ToggleRepairMode()
