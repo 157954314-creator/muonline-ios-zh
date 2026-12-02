@@ -22,9 +22,10 @@ namespace Client.Main.Objects.Worlds.Kalima
         private const float LegacyFramesPerSecond = 25f;
         private const float FlyDistance = 3000f;
 
-        private float _gravityDegrees;
+        private float _gravityDegrees = 0.55f;
         private float _lifeFrames = 200f;
         private float _timer;
+        private const float TargetAlpha = 0.42f;
 
         public bool IsFadedOut { get; private set; }
 
@@ -33,6 +34,10 @@ namespace Client.Main.Objects.Worlds.Kalima
         public KalimaBahamutBoid()
         {
             RenderShadow = false;
+            IsTransparent = true;
+            LightEnabled = false;
+            Light = new Vector3(0.48f, 0.76f, 0.96f);
+            Alpha = 0f;
         }
 
         public override async Task Load()
@@ -61,11 +66,12 @@ namespace Client.Main.Objects.Worlds.Kalima
 
             float legacyFrames = dt * LegacyFramesPerSecond;
 
-            // rand_fps_check(5) flip of the bank direction
-            if ((float)MuGame.Random.NextDouble() < dt * LegacyFramesPerSecond / 5f)
+            // Gently reverse turn direction periodically for organic underwater gliding
+            if ((float)MuGame.Random.NextDouble() < dt * LegacyFramesPerSecond / 30f)
                 _gravityDegrees = -_gravityDegrees;
 
-            Angle = new Vector3(Angle.X, Angle.Y, Angle.Z + MathHelper.ToRadians(_gravityDegrees) * legacyFrames);
+            float bankRoll = MathHelper.ToRadians(_gravityDegrees * 12f);
+            Angle = new Vector3(Angle.X, MathHelper.Lerp(Angle.Y, bankRoll, Math.Clamp(dt * 3f, 0f, 1f)), Angle.Z + MathHelper.ToRadians(_gravityDegrees) * legacyFrames);
 
             // Forward motion: MoveBoidGroup Velocity*25 units per legacy frame
             // Forward motion: repo convention (sinθ, -cosθ) — verified in-game against
@@ -75,18 +81,28 @@ namespace Client.Main.Objects.Worlds.Kalima
 
             _timer += Scale * 0.05f * legacyFrames;
             float terrainHeight = World.Terrain.RequestTerrainHeight(Position.X, Position.Y);
-            float bobbing = -MathF.Abs(MathF.Sin(_timer)) * 100f + 100f;
-            Position = new Vector3(Position.X, Position.Y, terrainHeight + 200f + bobbing);
+            float bobbing = MathF.Sin(_timer) * 45f;
+            Position = new Vector3(Position.X, Position.Y, terrainHeight + 460f + bobbing);
 
             _lifeFrames -= legacyFrames;
-            if (_lifeFrames < 20f && !IsFadedOut)
+            float ageFrames = 200f - _lifeFrames;
+            if (ageFrames < 30f)
+            {
+                // Smooth fade-in on spawn so it never pops in abruptly
+                Alpha = TargetAlpha * Math.Clamp(ageFrames / 30f, 0f, 1f);
+            }
+            else if (_lifeFrames < 30f && !IsFadedOut)
             {
                 // Death fade: Alpha *= pow(1/1.2), climb and accelerate
-                Alpha *= MathF.Pow(1f / 1.2f, legacyFrames);
-                Velocity += 0.5f * legacyFrames;
-                Angle = new Vector3(Angle.X + MathHelper.ToRadians(2f) * legacyFrames, Angle.Y, Angle.Z);
-                if (Alpha <= 0.05f)
+                Alpha *= MathF.Pow(1f / 1.15f, legacyFrames);
+                Velocity += 0.35f * legacyFrames;
+                Angle = new Vector3(Angle.X + MathHelper.ToRadians(1.2f) * legacyFrames, Angle.Y, Angle.Z);
+                if (Alpha <= 0.03f)
                     IsFadedOut = true;
+            }
+            else if (!IsFadedOut)
+            {
+                Alpha = TargetAlpha;
             }
         }
     }
@@ -143,19 +159,19 @@ namespace Client.Main.Objects.Worlds.Kalima
 
             var boid2 = new KalimaBahamutBoid
             {
-                // Source spawn: X-1000-rand%200, Y-500+rand%200 relative to the hero
+                // Source spawn: X-1000-rand%200, Y-500+rand%200 relative to the hero, gliding high overhead
                 Position = new Vector3(
                     heroPosition.X - 1000f - MuGame.Random.Next(200),
                     heroPosition.Y - 500f + MuGame.Random.Next(200),
-                    heroPosition.Z + 250f),
-                Scale = 2.5f + (MuGame.Random.Next(3) + 6) * 0.05f,
-                Velocity = (MuGame.Random.Next(10) + 10) * 0.04f,
-                Alpha = 1f
+                    heroPosition.Z + 460f),
+                Scale = 1.75f + (MuGame.Random.Next(3) + 4) * 0.05f,
+                Velocity = (MuGame.Random.Next(8) + 10) * 0.035f,
+                Alpha = 0f
             };
 
             float toHeroDx = heroPosition.X - boid2.Position.X;
             float toHeroDy = heroPosition.Y - boid2.Position.Y;
-            float headingDeg = AngleUtils.CreateAngleDegrees(0f, 0f, toHeroDx, toHeroDy);
+            float headingDeg = AngleUtils.CreateAngleDegrees(0f, 0f, toHeroDx, toHeroDy) + (MuGame.Random.Next(41) - 20);
             boid2.Angle = new Vector3(0f, 0f, MathHelper.ToRadians(headingDeg));
 
             _boids.Add(boid2);
