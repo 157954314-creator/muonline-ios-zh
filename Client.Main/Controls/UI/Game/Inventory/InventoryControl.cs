@@ -2471,6 +2471,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             {
                                 StartMobileSell(tappedItem);
                             }
+                            else if (IsDropRewardBox(tappedItem))
+                            {
+                                TryMobileDropRewardBox(tappedItem);
+                            }
                             else if (!TryMobileUseOrLearnItem(tappedItem))
                             {
                                 TryMobileEquipOrSwapItem(tappedItem);
@@ -2545,11 +2549,44 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return false;
         }
 
+        private static bool IsItemEquippable(InventoryItem item)
+        {
+            var def = item?.Definition;
+            if (def == null || !def.IsEquippable())
+                return false;
+            // (13, 20) Level 0 is Wizard's Ring (equippable); Level 1/2 are Ring of Warrior (drop-to-open).
+            if (def.Group == 13 && def.Id == 20 && item.Details.Level > 0)
+                return false;
+            return true;
+        }
+
+        private static bool IsDropRewardBox(InventoryItem item)
+        {
+            var def = item?.Definition;
+            if (def == null)
+                return false;
+            if (def.Group == 13 && def.Id == 20)
+                return item.Details.Level > 0;
+            if (def.Group == 14)
+            {
+                return def.Id == 11
+                    || (def.Id >= 32 && def.Id <= 34)
+                    || def.Id == 45
+                    || def.Id == 51
+                    || def.Id == 52
+                    || def.Id == 63
+                    || def.Id == 84
+                    || def.Id == 99
+                    || (def.Id >= 123 && def.Id <= 125);
+            }
+            return false;
+        }
+
         private bool TryResolveTargetEquipSlot(InventoryItem item, out byte targetSlot)
         {
             targetSlot = 0;
             var def = item?.Definition;
-            if (def == null || !def.IsEquippable())
+            if (!IsItemEquippable(item))
                 return false;
 
             if (def.EquipSlot == 10)
@@ -3015,6 +3052,55 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return (g == 13 && (id == 18 || id == 51)) || (g == 14 && id == 19);
         }
 
+        private bool TryMobileDropRewardBox(InventoryItem item)
+        {
+            if (item == null || !_items.Contains(item) || !IsDropRewardBox(item) || _networkManager == null || !_networkManager.IsConnected)
+                return false;
+
+            var state = _networkManager.GetCharacterState();
+            if (item.Definition?.Group == 13 && item.Definition?.Id == 20)
+            {
+                int reqLevel = item.Details.Level == 1 ? 40 : (item.Details.Level == 2 ? 80 : 0);
+                if (reqLevel > 0 && state != null && state.Level < reqLevel)
+                {
+                    ShowInventoryNotice($"需要角色达到 {reqLevel} 级才能扔出开启勇者指环。");
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    return true;
+                }
+            }
+
+            if (Scene?.World is not Controls.WalkableWorldControl world || world.Walker == null)
+            {
+                ShowInventoryNotice("当前场景无法扔出物品。");
+                return true;
+            }
+
+            byte tileX = (byte)Math.Clamp((int)world.Walker.Location.X, 0, Constants.TERRAIN_SIZE - 1);
+            byte tileY = (byte)Math.Clamp((int)world.Walker.Location.Y, 0, Constants.TERRAIN_SIZE - 1);
+            byte slotIndex = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+
+            ClearMobilePreview();
+            RemoveItemFromGrid(item);
+            _items.Remove(item);
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+
+            var svc = _networkManager.GetCharacterService();
+            _ = Task.Run(async () =>
+            {
+                await svc.SendDropItemRequestAsync(tileX, tileY, slotIndex).ConfigureAwait(false);
+                await Task.Delay(800).ConfigureAwait(false);
+                if (state != null && state.HasInventoryItem(slotIndex))
+                {
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        state.RaiseInventoryChanged();
+                        ShowInventoryNotice("当前位置无法扔出或未满足开启条件。");
+                    });
+                }
+            });
+            return true;
+        }
+
         private bool TryMobileUseOrLearnItem(InventoryItem item)
         {
             if (item == null || !_items.Contains(item))
@@ -3179,6 +3265,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     if (_mobilePreviewItem.Definition?.IsSkillLearningConsumable() == true)
                         useLabel = IsSkillBookAlreadyLearned(_mobilePreviewItem, out _) ? "已学习" : "学习技能";
                 }
+                else if (IsDropRewardBox(_mobilePreviewItem))
+                {
+                    showUse = true;
+                    useLabel = "扔出";
+                }
                 else if (TryResolveTargetEquipSlot(_mobilePreviewItem, out byte eqTarget))
                 {
                     showUse = true;
@@ -3268,6 +3359,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 else if (useLabel == "移动" && target != null && _items.Contains(target))
                 {
                     BeginMobileJewelMoveMode(target);
+                }
+                else if (useLabel == "扔出")
+                {
+                    TryMobileDropRewardBox(target);
                 }
                 else if (!TryMobileUseOrLearnItem(target))
                 {
@@ -3976,9 +4071,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return true;
             }
 
-            // Never attempt to equip a jewel into an empty equipment slot.
-            if (itemToPlace.Definition?.IsJewel() == true)
+            // Never attempt to equip a jewel or non-equippable drop box (e.g., Ring of Warrior) into an equipment slot.
+            if (itemToPlace.Definition?.IsJewel() == true || !IsItemEquippable(itemToPlace))
             {
+                if (IsDropRewardBox(itemToPlace))
+                    ShowInventoryNotice("该物品需扔到地面开启，不能穿戴。");
                 RestorePickedItemToOriginalLocation();
                 return true;
             }
@@ -5025,8 +5122,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 bool isJewelUpgrade = _hoveredEquipSlot < 0 && _hoveredItem.Definition?.IsUpgradeJewel() == true;
                 bool isCraftingJewel = _hoveredEquipSlot < 0 && _hoveredItem.Definition?.IsCraftingJewel() == true;
                 bool canUse = _hoveredEquipSlot < 0 && CanMobileConsumeItem(_hoveredItem);
+                bool isDropBox = _hoveredEquipSlot < 0 && IsDropRewardBox(_hoveredItem);
                 byte eqTarget = 0;
-                bool canEquip = _hoveredEquipSlot < 0 && !canUse && !isJewelUpgrade && !isCraftingJewel && TryResolveTargetEquipSlot(_hoveredItem, out eqTarget);
+                bool canEquip = _hoveredEquipSlot < 0 && !canUse && !isDropBox && !isJewelUpgrade && !isCraftingJewel && TryResolveTargetEquipSlot(_hoveredItem, out eqTarget);
                 bool willSwap = canEquip && CollectConflictingEquipSlots(_hoveredItem.Definition, eqTarget).Count > 0;
                 string mobileHint = _hoveredEquipSlot >= 0
                     ? "点下方「卸下」或双击卸下"
@@ -5044,7 +5142,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                                             ? "点下方「出售」或长按拖动"
                                             : canUse
                                                 ? "点下方「使用」或双击使用"
-                                                : canEquip
+                                                : isDropBox
+                                                    ? "点下方「扔出」或双击扔到地面开启"
+                                                    : canEquip
                                                     ? (willSwap ? "点下方「替换」或双击替换" : "点下方「穿戴」或双击穿戴")
                                                     : "长按拿起拖动";
                 lines.Add((mobileHint, Theme.TextGold));
