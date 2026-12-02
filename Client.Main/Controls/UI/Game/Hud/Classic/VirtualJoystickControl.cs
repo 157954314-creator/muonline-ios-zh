@@ -361,6 +361,55 @@ namespace Client.Main.Controls.UI.Game.Hud
             return steps;
         }
 
+        private static bool TryFindNearestWalkableEscape(
+            WalkableWorldControl world,
+            int startX,
+            int startY,
+            int preferDx,
+            int preferDy,
+            int maxRadius,
+            out int bestX,
+            out int bestY)
+        {
+            bestX = startX;
+            bestY = startY;
+            bool found = false;
+            int bestScore = int.MinValue;
+
+            for (int r = 1; r <= maxRadius; r++)
+            {
+                for (int oy = -r; oy <= r; oy++)
+                {
+                    for (int ox = -r; ox <= r; ox++)
+                    {
+                        if (Math.Max(Math.Abs(ox), Math.Abs(oy)) != r)
+                            continue;
+
+                        int cx = startX + ox;
+                        int cy = startY + oy;
+                        if (cx < 0 || cy < 0 || cx >= Constants.TERRAIN_SIZE || cy >= Constants.TERRAIN_SIZE)
+                            continue;
+                        if (!world.IsWalkable(new Vector2(cx, cy)))
+                            continue;
+
+                        int score = ox * preferDx + oy * preferDy;
+                        if (!found || score > bestScore)
+                        {
+                            found = true;
+                            bestScore = score;
+                            bestX = cx;
+                            bestY = cy;
+                        }
+                    }
+                }
+
+                if (found)
+                    return true;
+            }
+
+            return false;
+        }
+
         private void DriveMovement(HeroObject hero, Vector2 screenDir)
         {
             float sx = screenDir.X;
@@ -427,6 +476,20 @@ namespace Client.Main.Controls.UI.Game.Hud
                         steps = TraceSteps(world, startX, startY, dx, 0, out lastX, out lastY);
                         if (steps > 0) { usedDx = dx; usedDy = 0; }
                     }
+                }
+            }
+
+            if (steps == 0 && world != null && !world.IsWalkable(new Vector2(startX, startY)))
+            {
+                // Unstuck fallback: if standing on a client-unwalkable border tile, step 1 tile toward
+                // the nearest walkable tile within radius 4 (preferring the joystick direction).
+                if (TryFindNearestWalkableEscape(world, startX, startY, dx, dy, 4, out int escX, out int escY))
+                {
+                    usedDx = Math.Sign(escX - startX);
+                    usedDy = Math.Sign(escY - startY);
+                    lastX = startX + usedDx;
+                    lastY = startY + usedDy;
+                    steps = 1;
                 }
             }
 

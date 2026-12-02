@@ -127,17 +127,33 @@ namespace Client.Main.Core.Utilities
             if (cancellationToken.IsCancellationRequested)
                 return null;
 
+            // Escape bridge: if the walker currently stands on a client-unwalkable tile (e.g. minor S6/S20
+            // terrain border mismatch at a warp/respawn point), step cleanly to the nearest walkable tile
+            // within radius 4 first so the player is never permanently frozen in place.
+            List<Vector2> escapePrefix = null;
+            Vector2 searchStart = start;
+            if (!world.IsWalkable(start) && world.IsWalkable(goal))
+            {
+                if (TryFindNearestWalkableEscape(start, goal, world, 4, out Vector2 escapeTile))
+                {
+                    escapePrefix = BuildDirectStepBridge(start, escapeTile);
+                    if (escapeTile == goal)
+                        return escapePrefix;
+                    searchStart = escapeTile;
+                }
+            }
+
             var ctx = _ctx.Value;
             ctx.Clear();
             int expandedNodes = 0;
 
             try
             {
-                PathNode startNode = ctx.GetOrCreateNode(start);
+                PathNode startNode = ctx.GetOrCreateNode(searchStart);
                 PathNode goalNode = ctx.GetOrCreateNode(goal);
 
                 startNode.GCost = 0;
-                startNode.HCost = Heuristic(start, goal);
+                startNode.HCost = Heuristic(searchStart, goal);
                 ctx.OpenSet.Enqueue(startNode, startNode.FCost);
 
                 while (ctx.OpenSet.Count > 0)
@@ -151,7 +167,19 @@ namespace Client.Main.Core.Utilities
                     PathNode currentNode = ctx.OpenSet.Dequeue();
 
                     if (currentNode.Position == goalNode.Position)
-                        return RetracePath(startNode, currentNode);
+                    {
+                        var path = RetracePath(startNode, currentNode);
+                        if (escapePrefix != null && escapePrefix.Count > 0)
+                        {
+                            // escapePrefix ends at searchStart; path starts at searchStart, so skip duplicate junction.
+                            var combined = new List<Vector2>(escapePrefix.Count + path.Count);
+                            combined.AddRange(escapePrefix);
+                            for (int i = (path.Count > 0 && path[0] == searchStart) ? 1 : 0; i < path.Count; i++)
+                                combined.Add(path[i]);
+                            return combined;
+                        }
+                        return path;
+                    }
 
                     if (!ctx.ClosedSet.Add(currentNode.Position))
                         continue;
@@ -201,6 +229,65 @@ namespace Client.Main.Core.Utilities
         {
             return position.X >= 0 && position.X < Constants.TERRAIN_SIZE &&
                    position.Y >= 0 && position.Y < Constants.TERRAIN_SIZE;
+        }
+
+        private static bool TryFindNearestWalkableEscape(
+            Vector2 start,
+            Vector2 goal,
+            WorldControl world,
+            int maxRadius,
+            out Vector2 bestTile)
+        {
+            bestTile = default;
+            bool found = false;
+            float bestGoalDistSq = float.MaxValue;
+            int sx = (int)start.X;
+            int sy = (int)start.Y;
+
+            for (int r = 1; r <= maxRadius; r++)
+            {
+                for (int dy = -r; dy <= r; dy++)
+                {
+                    for (int dx = -r; dx <= r; dx++)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
+                            continue;
+
+                        var candidate = new Vector2(sx + dx, sy + dy);
+                        if (!IsWithinMapBounds(candidate, world) || !world.IsWalkable(candidate))
+                            continue;
+
+                        float distSq = Vector2.DistanceSquared(candidate, goal);
+                        if (!found || distSq < bestGoalDistSq)
+                        {
+                            found = true;
+                            bestGoalDistSq = distSq;
+                            bestTile = candidate;
+                        }
+                    }
+                }
+
+                if (found)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static List<Vector2> BuildDirectStepBridge(Vector2 from, Vector2 to)
+        {
+            var steps = new List<Vector2>(4);
+            int cx = (int)from.X;
+            int cy = (int)from.Y;
+            int tx = (int)to.X;
+            int ty = (int)to.Y;
+            while (cx != tx || cy != ty)
+            {
+                cx += Math.Sign(tx - cx);
+                cy += Math.Sign(ty - cy);
+                steps.Add(new Vector2(cx, cy));
+            }
+            return steps;
         }
 
         private static List<Vector2> RetracePath(PathNode startNode, PathNode endNode)

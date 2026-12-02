@@ -85,6 +85,7 @@ namespace Client.Main.Core.Utilities.ItemTooltip
         public int Value;
         public int iZen;
         public int AttType;
+        public int EquipSlot = -1;
         public byte[] RequireClass = new byte[MAX_CLASS];
         public byte[] Resistance = new byte[MAX_RESISTANCE + 1];
 
@@ -117,6 +118,7 @@ namespace Client.Main.Core.Utilities.ItemTooltip
             p.Value = def.ItemValue;
             p.iZen = def.Money;
             p.AttType = def.SetAttribute;
+            p.EquipSlot = def.EquipSlot;
             if (def.RequireClass != null)
                 Array.Copy(def.RequireClass, p.RequireClass, Math.Min(def.RequireClass.Length, p.RequireClass.Length));
             if (def.Resistance != null)
@@ -391,25 +393,43 @@ namespace Client.Main.Core.Utilities.ItemTooltip
             else
                 ip.RequireLevel = 0;
 
-            ip.RequireStrength = p.RequireStrength != 0 ? W(20 + p.RequireStrength * (ItemLevel + ip.Level * 3) * 3 / 100) : 0;
-            ip.RequireDexterity = p.RequireDexterity != 0 ? W(20 + p.RequireDexterity * (ItemLevel + ip.Level * 3) * 3 / 100) : 0;
-            ip.RequireVitality = p.RequireVitality != 0 ? W(20 + p.RequireVitality * (ItemLevel + ip.Level * 3) * 3 / 100) : 0;
+            // Embedded S20 item.bmd already stores pre-computed final stat requirements for
+            // non-wearable skill-learning items (Group 15 scrolls/parchments and Group 12 orbs/scrolls/crystals).
+            // Re-applying the legacy S6 SourceMain formula inflates them (e.g., 1058 -> 9330, 1052 -> 4228).
+            bool isDirectStatSkillItem =
+                (ip.Type >= ITEM_ETC && ip.Type < ITEM_ETC + MAX_ITEM_INDEX)
+                || (ip.Type >= ITEM_WING && ip.Type < ITEM_HELPER && !IsWingItem(ip) && p.EquipSlot < 0);
 
-            if (p.RequireEnergy != 0)
+            if (isDirectStatSkillItem)
             {
-                if (ip.Type >= ITEM_BOOK_OF_SAHAMUTT && ip.Type <= ITEM_STAFF + 29)
-                    ip.RequireEnergy = W(20 + p.RequireEnergy * (ItemLevel + ip.Level * 1) * 3 / 100);
-                else if ((p.RequireLevel > 0) && (ip.Type >= ITEM_ETC && ip.Type < ITEM_ETC + MAX_ITEM_INDEX))
-                    ip.RequireEnergy = W(20 + p.RequireEnergy * p.RequireLevel * 4 / 100);
-                else
-                    ip.RequireEnergy = W(20 + p.RequireEnergy * (ItemLevel + ip.Level * 3) * 4 / 100);
+                ip.RequireStrength = p.RequireStrength;
+                ip.RequireDexterity = p.RequireDexterity;
+                ip.RequireVitality = p.RequireVitality;
+                ip.RequireEnergy = p.RequireEnergy;
+                ip.RequireCharisma = p.RequireCharisma;
             }
             else
             {
-                ip.RequireEnergy = 0;
-            }
+                ip.RequireStrength = p.RequireStrength != 0 ? W(20 + p.RequireStrength * (ItemLevel + ip.Level * 3) * 3 / 100) : 0;
+                ip.RequireDexterity = p.RequireDexterity != 0 ? W(20 + p.RequireDexterity * (ItemLevel + ip.Level * 3) * 3 / 100) : 0;
+                ip.RequireVitality = p.RequireVitality != 0 ? W(20 + p.RequireVitality * (ItemLevel + ip.Level * 3) * 3 / 100) : 0;
 
-            ip.RequireCharisma = p.RequireCharisma != 0 ? W(20 + p.RequireCharisma * (ItemLevel + ip.Level * 3) * 3 / 100) : 0;
+                if (p.RequireEnergy != 0)
+                {
+                    if (ip.Type >= ITEM_BOOK_OF_SAHAMUTT && ip.Type <= ITEM_STAFF + 29)
+                        ip.RequireEnergy = W(20 + p.RequireEnergy * (ItemLevel + ip.Level * 1) * 3 / 100);
+                    else if ((p.RequireLevel > 0) && (ip.Type >= ITEM_ETC && ip.Type < ITEM_ETC + MAX_ITEM_INDEX))
+                        ip.RequireEnergy = W(20 + p.RequireEnergy * p.RequireLevel * 4 / 100);
+                    else
+                        ip.RequireEnergy = W(20 + p.RequireEnergy * (ItemLevel + ip.Level * 3) * 4 / 100);
+                }
+                else
+                {
+                    ip.RequireEnergy = 0;
+                }
+
+                ip.RequireCharisma = p.RequireCharisma != 0 ? W(20 + p.RequireCharisma * (ItemLevel + ip.Level * 3) * 3 / 100) : 0;
+            }
 
             if (ip.Type == ITEM_ORB_OF_SUMMONING)
             {
