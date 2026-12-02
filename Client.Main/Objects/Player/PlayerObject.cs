@@ -3487,6 +3487,7 @@ namespace Client.Main.Objects.Player
             base.Reset();
 
             // Reset player-specific states
+            ClearPendingNpcInteraction();
             ResetRestSitStates();
         }
 

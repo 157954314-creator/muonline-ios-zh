@@ -307,13 +307,19 @@ namespace Client.Main.Objects
 
         public void Reset()
         {
+            CancelPendingPathRequest();
+            _currentPath?.Clear();
             _currentPath = null;
             MoveTargetPosition = Vector3.Zero;
             _walkDirection = Vector2.Zero;
             _movementIntent = false;
+            _hasActiveServerWalk = false;
             _serverGlideRemaining = 0f;
             _targetPositionDirty = true;
             _nextDebuffTintCheckMs = 0d;
+            _lastStopSyncTickMs = 0;
+            unchecked { _moveRequestVersion++; }
+            Interlocked.Exchange(ref _pendingServerWalkEchoes, 0);
 
             // Reset animation state to clear any stuck death animations
             _animationController?.Reset();
