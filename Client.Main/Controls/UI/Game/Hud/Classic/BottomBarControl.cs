@@ -79,6 +79,7 @@ namespace Client.Main.Controls.UI.Game.Hud
         // Dono do ESTADO dos slots de poção (no mobile o ModernBottomHud é headless — não
         // desenha, mas guarda/persiste as atribuições feitas na tela Potion Imprint).
         private readonly ModernBottomHud _hud;
+        private Rectangle[] _slotRects = Array.Empty<Rectangle>();
 
         public BottomBarControl(CharacterState state, ModernBottomHud hud = null)
         {
@@ -107,6 +108,15 @@ namespace Client.Main.Controls.UI.Game.Hud
         public override bool OnClick()
         {
             base.OnClick();
+            var mouse = MuGame.Instance.UiMouseState;
+            for (int i = 0; i < _slotRects.Length; i++)
+            {
+                if (_slotRects[i].Contains(mouse.X, mouse.Y))
+                {
+                    _hud?.TryConsumePotionInSlot(i);
+                    return true;
+                }
+            }
             return true;
         }
 
@@ -293,9 +303,12 @@ namespace Client.Main.Controls.UI.Game.Hud
             // e dá borda idêntica em qualquer device.
             sb.End();
             sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, null, null, null, UiScaler.SpriteTransform);
+            if (_slotRects.Length != SlotCount)
+                _slotRects = new Rectangle[SlotCount];
             for (int i = 0; i < SlotCount; i++)
             {
                 var slotRect = new Rectangle(sx + i * (SlotSize + SlotGap), sy, SlotSize, SlotSize);
+                _slotRects[i] = slotRect;
                 if (_texSlot != null && !_texSlot.IsDisposed)
                     sb.Draw(_texSlot, slotRect, Color.White);
                 else

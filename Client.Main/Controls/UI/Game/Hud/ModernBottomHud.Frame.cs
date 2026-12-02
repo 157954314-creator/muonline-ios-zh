@@ -3,6 +3,7 @@ using System;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Ornate;
+using Client.Main.Core.Utilities;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -346,7 +347,16 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (i >= PotionSlotCount && _slotSkills[i] != null)
                     DrawSkillIcon(sb, inner, _slotSkills[i]!);
                 if (i < PotionSlotCount)
+                {
                     DrawPotionSlotContent(sb, pixel, inner, i);
+                    if (_totalTime < _potionFlashUntil[i])
+                    {
+                        float t = (float)((_potionFlashUntil[i] - _totalTime) / 0.22);
+                        Color flashColor = i == 0 ? new Color(255, 110, 100) : i == 1 ? new Color(110, 175, 255) : new Color(255, 224, 130);
+                        sb.Draw(pixel, inner, flashColor * (0.42f * t * alpha));
+                        UiDrawHelper.DrawBorder(sb, inner, flashColor * (0.95f * t * alpha));
+                    }
+                }
 
                 Texture2D? texture = active ? activeFrame ?? frame : frame;
                 if (texture != null)
@@ -413,6 +423,20 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (_hoveredButton >= 0)
             {
                 OrnateItemUi.Hint(sb, _btnRects[_hoveredButton], MenuHints[_hoveredButton], alpha);
+                return;
+            }
+
+            if (!_potionPickerOpen && _hoveredSlot >= 0 && _hoveredSlot < PotionSlotCount && _hoveredSlot < _slotRects.Length)
+            {
+                string keyLabel = SlotKeyLabels[_hoveredSlot];
+                var assign = _potionAssignments[_hoveredSlot];
+                string itemTitle = assign.HasValue
+                    ? (ItemDatabase.GetItemDefinition(assign.Value.Group, (short)assign.Value.Id)?.Name ?? keyLabel)
+                    : (Localization.Loc.IsChinese ? "空药水格" : "Empty Potion Slot");
+                string hint = Localization.Loc.IsChinese
+                    ? $"{itemTitle} ({keyLabel})  点击/按{keyLabel}使用 · 右键/长按更换"
+                    : $"{itemTitle} ({keyLabel})  Click/{keyLabel}: Use · Right-click/Hold: Change";
+                OrnateItemUi.Hint(sb, _slotRects[_hoveredSlot], hint, alpha);
                 return;
             }
 

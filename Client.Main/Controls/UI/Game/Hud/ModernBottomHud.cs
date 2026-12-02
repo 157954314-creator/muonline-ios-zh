@@ -17,6 +17,7 @@ using Client.Main.Models;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
+using Microsoft.Xna.Framework.Input.Touch;
 
 namespace Client.Main.Controls.UI.Game.Hud
 {
@@ -90,6 +91,20 @@ namespace Client.Main.Controls.UI.Game.Hud
         private int _hoveredPotionCandidate = -1;
         private Rectangle _potionPickerRect;
         private Rectangle[] _potionPickerItemRects = Array.Empty<Rectangle>();
+
+        // Potion slot direct-use / long-press-to-pick / multi-touch state
+        private const double PotionLongPressSeconds = 0.45;
+        private const double PotionConsumeCooldownSeconds = 0.20;
+        private readonly double[] _potionFlashUntil = new double[ItemHotbarSlotCount];
+        private double _lastPotionConsumeSec = -10.0;
+        private int _potionTouchId = -1;
+        private int _potionTouchSlot = -1;
+        private double _potionTouchStartSec;
+        private bool _potionTouchLongPressed;
+        private int _potionMouseHoldSlot = -1;
+        private double _potionMouseHoldStartSec;
+        private bool _potionMouseLongPressed;
+        private double _suppressPotionOnClickUntil;
 
         // Interface buttons
         private static readonly string[] ButtonLabels = Localization.Loc.IsChinese
@@ -186,12 +201,13 @@ namespace Client.Main.Controls.UI.Game.Hud
             UpdateOrbTrails(dt);
 
             RefreshCompanionLifeInfos();
+            AutoFillEmptyPotionSlots();
+            HandleKeyboard();
             if (IsModernRenderer)
             {
-                AutoFillEmptyPotionSlots();
-                HandleKeyboard();
                 HandleMouseHover();
                 HandlePotionPickerClick();
+                HandlePotionSlotPointerInput();
                 EnsurePotionIconsCached();
             }
         }
@@ -254,8 +270,14 @@ namespace Client.Main.Controls.UI.Game.Hud
                 {
                     if (i < PotionSlotCount)
                     {
-                        // Potion slot → open picker
-                        OpenPotionPicker(i);
+                        // Short-click / tap drinks the assigned potion; if long-pressed or handled by
+                        // direct multi-touch, skip duplicate trigger. Empty/out-of-stock opens picker.
+                        if (_totalTime < _suppressPotionOnClickUntil || _potionMouseLongPressed)
+                        {
+                            _potionMouseLongPressed = false;
+                            return true;
+                        }
+                        UseOrPickPotionSlot(i);
                     }
                     else
                     {
@@ -310,7 +332,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (Scene?.IsTextInputActive == true)
                 return;
 
-            // Q/W/E → consume assigned potion
+            // Q/W/E (and R for Classic 4th potion slot) → consume assigned potion
             for (int i = 0; i < PotionSlotCount; i++)
             {
                 if (kb.IsKeyDown(SlotKeys[i]) && !prev.IsKeyDown(SlotKeys[i]))
@@ -318,14 +340,21 @@ namespace Client.Main.Controls.UI.Game.Hud
                     ConsumePotionInSlot(i);
                 }
             }
-
-            // 1-0 → select skill slot
-            for (int i = PotionSlotCount; i < SlotCount; i++)
+            if (!IsModernRenderer && kb.IsKeyDown(Keys.R) && !prev.IsKeyDown(Keys.R))
             {
-                if (kb.IsKeyDown(SlotKeys[i]) && !prev.IsKeyDown(SlotKeys[i]))
+                ConsumePotionInSlot(3);
+            }
+
+            // 1-0 → select skill slot (Modern HUD)
+            if (IsModernRenderer)
+            {
+                for (int i = PotionSlotCount; i < SlotCount; i++)
                 {
-                    _activeSkillSlot = i;
-                    PersistQuickSlots();
+                    if (kb.IsKeyDown(SlotKeys[i]) && !prev.IsKeyDown(SlotKeys[i]))
+                    {
+                        _activeSkillSlot = i;
+                        PersistQuickSlots();
+                    }
                 }
             }
 
@@ -411,6 +440,177 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (!_potionPickerRect.Contains(mouse.X, mouse.Y))
             {
                 _potionPickerOpen = false;
+            }
+        }
+
+        private int HitTestPotionSlot(Point p, int inflate = 0)
+        {
+            for (int i = 0; i < PotionSlotCount && i < _slotRects.Length; i++)
+            {
+                Rectangle r = _slotRects[i];
+                if (inflate > 0)
+                    r.Inflate(inflate, inflate);
+                if (r.Contains(p))
+                    return i;
+            }
+            return -1;
+        }
+
+        private void UseOrPickPotionSlot(int slotIndex)
+        {
+            if (slotIndex < 0 || slotIndex >= PotionSlotCount)
+                return;
+
+            if (!TryConsumePotionInSlot(slotIndex))
+            {
+                OpenPotionPicker(slotIndex);
+            }
+        }
+
+        /// <summary>
+        /// Handles multi-touch tap/long-press on Q/W/E (so mobile players can drink while steering with
+        /// the left joystick) as well as desktop right-click / long-press to open the potion picker.
+        /// </summary>
+        private void HandlePotionSlotPointerInput()
+        {
+            if (_potionPickerOpen || _slotRects.Length < PotionSlotCount)
+            {
+                _potionTouchId = -1;
+                _potionTouchSlot = -1;
+                _potionTouchLongPressed = false;
+                _potionMouseHoldSlot = -1;
+                return;
+            }
+
+            var touches = MuGame.Instance.Touch;
+            if (touches.Count > 0 || _potionTouchId != -1)
+            {
+                int joystickTouchId = VirtualJoystickControl.ActiveTouchId;
+
+                if (_potionTouchId == -1)
+                {
+                    for (int i = 0; i < touches.Count; i++)
+                    {
+                        var t = touches[i];
+                        if (t.Id == joystickTouchId || t.State != TouchLocationState.Pressed)
+                            continue;
+
+                        Point tp = MuGame.Instance.ConvertTouchToVirtual(t.Position);
+                        int slot = HitTestPotionSlot(tp, inflate: 6);
+                        if (slot >= 0)
+                        {
+                            _potionTouchId = t.Id;
+                            _potionTouchSlot = slot;
+                            _potionTouchStartSec = _totalTime;
+                            _potionTouchLongPressed = false;
+                            _suppressPotionOnClickUntil = _totalTime + 0.30;
+                            Scene?.SetMouseInputConsumed();
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    bool found = false;
+                    for (int i = 0; i < touches.Count; i++)
+                    {
+                        var t = touches[i];
+                        if (t.Id != _potionTouchId)
+                            continue;
+
+                        found = true;
+                        Point tp = MuGame.Instance.ConvertTouchToVirtual(t.Position);
+                        _suppressPotionOnClickUntil = _totalTime + 0.25;
+                        Scene?.SetMouseInputConsumed();
+
+                        if (t.State == TouchLocationState.Pressed || t.State == TouchLocationState.Moved)
+                        {
+                            if (!_potionTouchLongPressed && (_totalTime - _potionTouchStartSec) >= PotionLongPressSeconds)
+                            {
+                                _potionTouchLongPressed = true;
+                                OpenPotionPicker(_potionTouchSlot);
+                            }
+                        }
+                        else
+                        {
+                            int releasedSlot = _potionTouchSlot;
+                            bool wasLongPressed = _potionTouchLongPressed;
+                            _potionTouchId = -1;
+                            _potionTouchSlot = -1;
+                            _potionTouchLongPressed = false;
+
+                            if (!wasLongPressed && releasedSlot >= 0)
+                            {
+                                Rectangle r = _slotRects[releasedSlot];
+                                r.Inflate(14, 14);
+                                if (r.Contains(tp))
+                                    UseOrPickPotionSlot(releasedSlot);
+                            }
+                        }
+                        break;
+                    }
+
+                    if (!found)
+                    {
+                        int releasedSlot = _potionTouchSlot;
+                        bool wasLongPressed = _potionTouchLongPressed;
+                        _potionTouchId = -1;
+                        _potionTouchSlot = -1;
+                        _potionTouchLongPressed = false;
+                        if (!wasLongPressed && releasedSlot >= 0)
+                            UseOrPickPotionSlot(releasedSlot);
+                    }
+                }
+
+                return;
+            }
+
+            // Desktop mouse: right-click opens picker immediately; holding left-click opens picker on long press.
+            var mouse = MuGame.Instance.UiMouseState;
+            var prev = MuGame.Instance.PrevUiMouseState;
+            Point mp = PointerForHitTest(mouse.Position);
+
+            bool rightJustPressed = mouse.RightButton == ButtonState.Pressed && prev.RightButton == ButtonState.Released;
+            if (rightJustPressed)
+            {
+                int slot = HitTestPotionSlot(mp);
+                if (slot >= 0)
+                {
+                    OpenPotionPicker(slot);
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+            }
+
+            bool leftDown = mouse.LeftButton == ButtonState.Pressed;
+            bool prevLeftDown = prev.LeftButton == ButtonState.Pressed;
+
+            if (leftDown && !prevLeftDown)
+            {
+                int slot = HitTestPotionSlot(mp);
+                if (slot >= 0)
+                {
+                    _potionMouseHoldSlot = slot;
+                    _potionMouseHoldStartSec = _totalTime;
+                    _potionMouseLongPressed = false;
+                }
+            }
+            else if (leftDown && _potionMouseHoldSlot >= 0)
+            {
+                if (!_potionMouseLongPressed && (_totalTime - _potionMouseHoldStartSec) >= PotionLongPressSeconds)
+                {
+                    int currentSlot = HitTestPotionSlot(mp);
+                    if (currentSlot == _potionMouseHoldSlot)
+                    {
+                        _potionMouseLongPressed = true;
+                        _suppressPotionOnClickUntil = _totalTime + 0.35;
+                        OpenPotionPicker(_potionMouseHoldSlot);
+                    }
+                }
+            }
+            else if (!leftDown && _potionMouseHoldSlot >= 0)
+            {
+                _potionMouseHoldSlot = -1;
             }
         }
 
@@ -1385,13 +1585,45 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
         }
 
-        private void ConsumePotionInSlot(int slotIndex)
+        private void ConsumePotionInSlot(int slotIndex) => TryConsumePotionInSlot(slotIndex);
+
+        public bool TryConsumePotionInSlot(int slotIndex)
         {
-            if (slotIndex < 0 || slotIndex >= PotionSlotCount)
-                return;
+            if (slotIndex < 0 || slotIndex >= ItemHotbarSlotCount)
+                return false;
+
+            if (_state.IsDeadAwaitingRespawn || _state.CurrentHealth == 0)
+                return false;
 
             var assignment = _potionAssignments[slotIndex];
-            if (assignment == null) return;
+            if (assignment == null || CountPotionInInventory(assignment.Value.Group, assignment.Value.Id) <= 0)
+            {
+                // Auto-fallback to another potion of the same category if the assigned type ran out.
+                int[]? fallbackPriority = slotIndex switch
+                {
+                    0 => HpPotionPriority,
+                    1 => MpPotionPriority,
+                    2 => AuxPotionPriority,
+                    _ => null
+                };
+                if (fallbackPriority != null)
+                {
+                    _consumableCandidatesDirty = true;
+                    EnsureConsumableCandidates();
+                    var best = PickBestPotion(fallbackPriority);
+                    if (best.HasValue)
+                    {
+                        _potionAssignments[slotIndex] = best;
+                        assignment = best;
+                        PersistQuickSlots();
+                    }
+                }
+            }
+
+            if (assignment == null) return false;
+
+            if ((_totalTime - _lastPotionConsumeSec) < PotionConsumeCooldownSeconds)
+                return true; // throttled, but slot is valid (don't pop picker)
 
             var (group, id) = assignment.Value;
 
@@ -1411,7 +1643,10 @@ namespace Client.Main.Controls.UI.Game.Hud
                 }
             }
 
-            if (foundSlot == null) return;
+            if (foundSlot == null) return false;
+
+            _lastPotionConsumeSec = _totalTime;
+            _potionFlashUntil[slotIndex] = _totalTime + 0.22;
 
             // Play consumption sound
             var itemDef = ItemDatabase.GetItemDefinition(group, (short)id);
@@ -1432,6 +1667,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                     MuGame.ScheduleOnMainThread(() => _state.RaiseInventoryChanged());
                 });
             }
+
+            return true;
         }
 
         private int CountPotionInInventory(byte group, int id)
