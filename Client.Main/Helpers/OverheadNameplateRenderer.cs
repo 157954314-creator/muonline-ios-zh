@@ -240,9 +240,17 @@ namespace Client.Main.Helpers
             {
                 if (s_droppedItems.Count > 0)
                 {
-                    // Sort lower screen Y first so ground labels closer to the bottom anchor first,
-                    // and overlapping labels behind them stagger cleanly without forming tall towers.
-                    s_droppedItems.Sort(static (a, b) => b.Screen.Y.CompareTo(a.Screen.Y));
+                    // Sort lower screen Y first (quantized to 4px with RawId tie-breaker so labels
+                    // never jitter or swap order as the camera moves).
+                    s_droppedItems.Sort(static (a, b) =>
+                    {
+                        int yCmp = ((int)(b.Screen.Y * 0.25f)).CompareTo((int)(a.Screen.Y * 0.25f));
+                        if (yCmp != 0)
+                            return yCmp;
+                        uint idA = a.Owner?.RawId ?? 0;
+                        uint idB = b.Owner?.RawId ?? 0;
+                        return idA.CompareTo(idB);
+                    });
                     s_placedItemRects.Clear();
                     s_currentFrameDroppedItemHits.Clear();
                     for (int i = 0; i < s_droppedItems.Count; i++)
@@ -388,48 +396,25 @@ namespace Client.Main.Helpers
             if (!HasOverlap(direct))
                 return direct;
 
-            int rowStep = anchor.Height + gap;
-            int colStep = Math.Max(anchor.Width / 2 + gap * 3, 64);
-
-            // Try compact staggered rows (up to 4 rows) with horizontal left/right spread before stacking higher.
-            for (int row = 0; row < 4; row++)
-            {
-                int y = baseY - row * rowStep;
-                if (y < 4)
-                    break;
-
-                for (int col = 0; col <= 4; col++)
-                {
-                    if (row == 0 && col == 0)
-                        continue;
-
-                    int sign = (col & 1) == 1 ? -1 : 1;
-                    int mag = (col + 1) / 2;
-                    int x = col == 0 ? baseX : Math.Clamp(baseX + sign * mag * colStep, 4, maxX);
-                    var candidate = new Rectangle(x, y, anchor.Width, anchor.Height);
-                    if (!HasOverlap(candidate))
-                        return candidate;
-                }
-            }
-
-            // Fallback: nudge upward from base position if all staggered slots are occupied.
-            var fallback = direct;
-            for (int pass = 0; pass < 8; pass++)
+            // Stack strictly upward above the item's own X position (never shift left/right,
+            // which would misalign labels with other nearby ground items).
+            var candidate = direct;
+            for (int pass = 0; pass < 16; pass++)
             {
                 bool moved = false;
                 for (int j = 0; j < s_placedItemRects.Count; j++)
                 {
                     var placed = s_placedItemRects[j];
-                    if (fallback.Intersects(placed))
+                    if (candidate.Intersects(placed))
                     {
-                        fallback.Y = placed.Top - fallback.Height - gap;
+                        candidate.Y = placed.Top - candidate.Height - gap;
                         moved = true;
                     }
                 }
                 if (!moved)
                     break;
             }
-            return fallback;
+            return candidate;
         }
 
         public static void DrawNameplate(SpriteBatch spriteBatch, SpriteFont font, Vector3 screen, string name, float? healthFraction, float renderScale)
