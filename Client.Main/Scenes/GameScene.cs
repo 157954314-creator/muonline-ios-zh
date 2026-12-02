@@ -2204,6 +2204,7 @@ namespace Client.Main.Scenes
             if (_returnToLoginOnDisconnectTriggered)
                 return;
             _returnToLoginOnDisconnectTriggered = true;
+            Networking.QuickLoginHelper.SuppressAutoLogin();
             MuGame.Network?.CancelAutoReconnect();
             _disconnectDialog = null;
             if (_disconnectBackdrop != null)

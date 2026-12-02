@@ -65,6 +65,9 @@ namespace MuAndroid
                     editText.SetBackgroundColor(Android.Graphics.Color.Rgb(30, 35, 46));
                     editText.SetPadding(innerPad, innerPad, innerPad, innerPad);
                     editText.SetSingleLine(true);
+                    editText.Focusable = true;
+                    editText.FocusableInTouchMode = true;
+                    editText.Enabled = true;
                     editText.ImeOptions = ImeAction.Done;
                     editText.SetSelection(editText.Text?.Length ?? 0);
                     container.AddView(editText, new FrameLayout.LayoutParams(
@@ -91,6 +94,7 @@ namespace MuAndroid
                         .SetView(container)
                         .SetCancelable(true)
                         .SetPositiveButton("确定", (_, _) => CommitAndClose(triggerEnter: false))
+                        .SetNeutralButton("清空", (_, _) => { })
                         .SetNegativeButton("取消", (_, _) =>
                         {
                             MuGame.ScheduleOnMainThread(OnBlur);
@@ -106,15 +110,34 @@ namespace MuAndroid
                         }
                     };
                     dialog.DismissEvent += (_, _) => Interlocked.Exchange(ref _dialogOpen, 0);
+                    dialog.Window?.ClearFlags(WindowManagerFlags.NotFocusable | WindowManagerFlags.AltFocusableIm);
                     dialog.Window?.SetSoftInputMode(SoftInput.StateAlwaysVisible);
                     dialog.Show();
 
-                    editText.RequestFocus();
-                    editText.PostDelayed(() =>
+                    void ShowImeNow()
                     {
+                        editText.RequestFocus();
+                        if (Android.OS.Build.VERSION.SdkInt >= Android.OS.BuildVersionCodes.R)
+                        {
+                            dialog.Window?.InsetsController?.Show(WindowInsets.Type.Ime());
+                        }
                         var imm = activity.GetSystemService(Android.Content.Context.InputMethodService) as InputMethodManager;
-                        imm?.ShowSoftInput(editText, ShowFlags.Implicit);
-                    }, 80);
+                        imm?.ShowSoftInput(editText, ShowFlags.Forced);
+                    }
+
+                    var clearBtn = dialog.GetButton((int)Android.Content.DialogButtonType.Neutral);
+                    if (clearBtn != null)
+                    {
+                        clearBtn.Click += (_, _) =>
+                        {
+                            editText.Text = string.Empty;
+                            ShowImeNow();
+                        };
+                    }
+                    editText.Click += (_, _) => ShowImeNow();
+
+                    editText.RequestFocus();
+                    editText.PostDelayed(ShowImeNow, 80);
                 }
                 catch
                 {
