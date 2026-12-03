@@ -99,7 +99,8 @@ namespace Client.Main.Core.Client
             Strength,
             Dexterity,
             Energy,
-            Leadership
+            Leadership,
+            CastleSiegeMap
         }
 
         /// <summary>
@@ -112,6 +113,12 @@ namespace Client.Main.Core.Client
             required = 0;
             if (state == null)
                 return SkillDemand.None;
+
+            if (Controls.UI.Game.MuHelper.MuHelperController.IsCastleSiegeOnlySkill(skillId) && state.MapId != 30)
+            {
+                required = 30;
+                return SkillDemand.CastleSiegeMap;
+            }
 
             // OpenMU Season 6 enforces scroll/orb stat requirements at learn time and only checks
             // Mana/AG when casting an already-learned skill. Skipping stale Skill.bmd book/scroll
