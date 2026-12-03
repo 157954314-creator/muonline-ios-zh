@@ -1056,7 +1056,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         /// Slash (44), Starfall (46), and Charge (269) on all hunting maps.
         /// </summary>
         internal static bool IsCastleSiegeOnlySkill(ushort skillId) =>
-            skillId is 67 or 68 or 69 or 70 or 71 or 72;
+            skillId is 44 or 45 or 46 or 57 or 67 or 68 or 69 or 70 or 71 or 72 or 73 or 74;
 
         internal static bool IsNonAttackUtilitySkill(ushort skillId) =>
             skillId is 6 or 15 or 30 or 31 or 32 or 33 or 34 or 35 or 36 or 58 or 120 or 121 or 122 or 123 ||
