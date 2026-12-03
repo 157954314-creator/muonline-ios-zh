@@ -1,5 +1,8 @@
 using Client.Main;
 
+if (MuWinGL.WindowsAutoUpdater.TryRunAutoUpdate(args))
+    return;
+
 // Enable native Windows/OS IME candidate UI in SDL2 BEFORE SDL_Init so Chinese Pinyin/Wubi
 // input works seamlessly in MU Helper, Chat, Guild, Letter, and all in-game text fields.
 System.Environment.SetEnvironmentVariable("SDL_IME_SHOW_UI", "1");

@@ -66,6 +66,7 @@ namespace Client.Main.Scenes
 
         public bool IsChangingWorld => _isChangingWorld;
         public LoadingScreenControl LoadingScreen => _loadingScreen;
+        public string LastError { get; private set; }
 
         public void EnsureLoadingScreen(string message = "Loading Game...")
         {
@@ -132,6 +133,7 @@ namespace Client.Main.Scenes
             }
 
             _isChangingWorld = true;
+            LastError = null;
             MuGame.BeginFastLoading();
             WorldControl previousWorld = _scene.World;
             WorldControl nextWorld = null;
@@ -199,7 +201,9 @@ namespace Client.Main.Scenes
                 // simultaneously during map changes (especially entering Devias with snow meshes)
                 // can trigger the OS Low Memory Killer. Since the loading screen now covers the
                 // viewport, release the previous world before initializing the destination world.
-                if (previousWorld != null)
+                // On PC (Windows/Desktop), keep previousWorld alive until nextWorld is ready so
+                // any load failure cleanly rolls back instead of bricking the loading screen.
+                if (previousWorld != null && (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()))
                 {
                     previousWorld.Objects.Remove(_scene.Hero);
                     _scene.Hero.World = null;
@@ -214,8 +218,7 @@ namespace Client.Main.Scenes
                         _logger?.LogWarning(disposeEx, "GameScene.ChangeMap: Error disposing previous world early.");
                     }
                     previousWorld = null;
-                    if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
-                        GC.Collect(1, GCCollectionMode.Optimized, blocking: false);
+                    GC.Collect(1, GCCollectionMode.Optimized, blocking: false);
                 }
 
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: Initializing hidden world...", worldType.Name);
@@ -381,8 +384,19 @@ namespace Client.Main.Scenes
                 MuGame.ResetFramePerformanceWindow($"world {nextWorld.WorldIndex} ready");
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: ChangeMap completed.", worldType.Name);
             }
-            catch
+            catch (Exception ex)
             {
+                LastError = $"{worldType.Name}: {ex.GetType().Name}: {ex.Message}";
+                _logger?.LogError(ex, "GameScene.ChangeMap<{World}> failed.", worldType.Name);
+                try
+                {
+                    string logPath = System.IO.Path.Combine(AppContext.BaseDirectory, "map_change_error.log");
+                    System.IO.File.AppendAllText(
+                        logPath,
+                        $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] ChangeMap<{worldType.Name}> failed: {ex}{Environment.NewLine}{Environment.NewLine}");
+                }
+                catch { }
+
                 if (!MuGame.IsMainThread)
                 {
                     await MuGame.YieldToNextFrameAsync(
@@ -414,12 +428,18 @@ namespace Client.Main.Scenes
                     previousWorld.Visible = true;
                     previousWorld.AudioSuppressed = false;
                     previousWorld.ApplyWorldAudio();
+                    _chatLog?.AddMessage("System", $"切换地图失败 ({worldType.Name}): {ex.Message}", MessageType.Error);
                 }
                 else if (nextWorld != null)
                 {
                     // The old world was already disposed. Keep the initialized replacement
                     // attached instead of leaving the scene without a valid WorldControl.
                     _scene.SetWorldInternal(nextWorld);
+                    if (nextWorld.Status != GameControlStatus.Ready &&
+                        nextWorld.Terrain?.Status != GameControlStatus.Error)
+                    {
+                        nextWorld.ForceReadyAfterTimeout();
+                    }
                     nextWorld.Visible = true;
                 }
 

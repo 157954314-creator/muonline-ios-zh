@@ -131,6 +131,7 @@ namespace Client.Main.Scenes
         private string _pendingWorldActivationName;
         private bool _initialWorldActivationCooldown;
         private bool _initialWorldLoadInProgress = true;
+        private double _stuckWorldNotReadyElapsed;
         private bool _isDisconnectedFromServer;
         private bool _wasMuHelperRunningBeforeDisconnect;
         private bool _returnToLoginOnDisconnectTriggered;
@@ -1095,8 +1096,38 @@ namespace Client.Main.Scenes
             {
                 _mapController?.UpdateLoading(gameTime);
                 SchedulePendingWorldActivation();
+
+                // Self-healing guard: if no map transition or initial load is active anymore,
+                // prevent a stale Visible=false or Initializing status from trapping the loading screen.
+                if (!_initialWorldLoadInProgress &&
+                    _mapController?.IsChangingWorld != true &&
+                    _pendingWorldActivation == null &&
+                    !_initialWorldActivationCooldown &&
+                    World != null)
+                {
+                    if (World.Status == GameControlStatus.Ready && !World.Visible)
+                    {
+                        World.Visible = true;
+                    }
+                    else if (World.Status == GameControlStatus.Initializing &&
+                             World.Terrain?.Status != GameControlStatus.Error)
+                    {
+                        _stuckWorldNotReadyElapsed += gameTime.ElapsedGameTime.TotalSeconds;
+                        if (_stuckWorldNotReadyElapsed >= 3.0)
+                        {
+                            _stuckWorldNotReadyElapsed = 0;
+                            World.ForceReadyAfterTimeout();
+                            World.Visible = true;
+                        }
+                    }
+                }
+                else
+                {
+                    _stuckWorldNotReadyElapsed = 0;
+                }
                 return;
             }
+            _stuckWorldNotReadyElapsed = 0;
 
             var currentKeyboardState = MuGame.Instance.Keyboard;
             var previousKeyboardState = MuGame.Instance.PrevKeyboard;
@@ -1418,7 +1449,19 @@ namespace Client.Main.Scenes
                 GraphicsDevice.Clear(new Color(12, 12, 20));
                 var loading = _mapController?.LoadingScreen;
                 _loadingView.Progress = loading?.Progress ?? 0f;
-                _loadingView.StatusText = loading?.Message ?? "Loading...";
+                if (loading != null)
+                {
+                    _loadingView.StatusText = loading.Message ?? "Loading...";
+                }
+                else if (!string.IsNullOrEmpty(_mapController?.LastError))
+                {
+                    _loadingView.StatusText = $"Map error: {_mapController.LastError}";
+                }
+                else
+                {
+                    _loadingView.StatusText =
+                        $"Loading... (W={World?.GetType().Name ?? "null"} S={World?.Status} V={World?.Visible} I={_initialWorldLoadInProgress} C={_mapController?.IsChangingWorld} A={_pendingWorldActivation != null})";
+                }
                 _loadingView.Visible = true;
                 DrawLoadingView(_loadingView, gameTime);
                 SchedulePendingWorldActivation();
