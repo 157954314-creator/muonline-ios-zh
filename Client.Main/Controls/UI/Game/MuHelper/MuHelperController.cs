@@ -46,6 +46,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private double _lastSecondarySkillTime;
         private double _lastTertiarySkillTime;
         private double _lastBuffCycleTime;
+        private int _buffCycleIndex;
         private double _lastHealSkillTime;
         private double _lastDrainLifeTime;
         private double _lastPickupTime;
@@ -144,6 +145,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _chaseBestDist = float.MaxValue;
             _awayFromOriginSince = 0;
             _lastBuffCycleTime = -999; // trigger initial buff cast shortly after start
+            _buffCycleIndex = 0;
             _lastSecondarySkillTime = -999;
             _lastTertiarySkillTime = -999;
             _lastAmmoWarnTime = 0;
@@ -484,27 +486,44 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (_scene.SkillController == null)
                 return false;
 
-            if (now - _lastBuffCycleTime < Config.BuffIntervalSec)
+            if (_buffCycleIndex == 0 && now - _lastBuffCycleTime < Config.BuffIntervalSec)
                 return false;
 
             var hero = _scene.Hero;
             if (hero == null || hero.IsAttackOrSkillAnimationPlaying())
                 return false;
 
-            ushort[] buffSlots = { Config.BuffSkill0Id, Config.BuffSkill1Id, Config.BuffSkill2Id };
-            bool anyConfigured = false;
-            bool castedAny = false;
+            // Always prioritize Elf Greater Defense (27) first, then other configured buffs in slot order.
+            var orderedBuffs = new List<ushort>(3);
+            ushort[] rawSlots = { Config.BuffSkill0Id, Config.BuffSkill1Id, Config.BuffSkill2Id };
+            foreach (ushort id in rawSlots)
+            {
+                if (id == 27 && !orderedBuffs.Contains(id))
+                    orderedBuffs.Add(id);
+            }
+            foreach (ushort id in rawSlots)
+            {
+                if (id != 0 && id != 27 && !orderedBuffs.Contains(id))
+                    orderedBuffs.Add(id);
+            }
+
+            if (orderedBuffs.Count == 0)
+            {
+                _buffCycleIndex = 0;
+                _lastBuffCycleTime = now;
+                return false;
+            }
 
             bool canPartyBuff = (ClassFamily == MuHelperClassFamily.FairyElf || ClassFamily == MuHelperClassFamily.DarkWizard)
                                 && Config.PartySupportEnabled && Config.PartyBuffEnabled;
             var partyMembers = canPartyBuff ? MuGame.Network?.GetPartyManager()?.GetPartyMembers() : null;
             var svc = canPartyBuff ? MuGame.Network?.GetCharacterService() : null;
 
-            for (int i = 0; i < buffSlots.Length; i++)
+            bool castedThisStep = false;
+            while (_buffCycleIndex < orderedBuffs.Count)
             {
-                ushort skillId = buffSlots[i];
-                if (skillId == 0) continue;
-                anyConfigured = true;
+                ushort skillId = orderedBuffs[_buffCycleIndex];
+                _buffCycleIndex++;
 
                 var skill = FindLearnedSkill(skillId);
                 if (skill == null || !SkillManager.MeetsDemandConditions(skill.SkillId))
@@ -516,7 +535,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
                 if (_scene.SkillController.CastSkillFromHotbar(skill, target: null))
                 {
-                    castedAny = true;
+                    castedThisStep = true;
                     StatusSummary = $"施放增益：{SkillDatabase.GetSkillName(skill.SkillId)}";
                 }
 
@@ -530,15 +549,21 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         if (Vector2.Distance(hero.Location, new Vector2(m.PositionX, m.PositionY)) > 7.5f)
                             continue;
                         _ = svc.SendSkillRequestAsync(skill.SkillId, m.Id);
-                        castedAny = true;
+                        castedThisStep = true;
                     }
                 }
+
+                if (castedThisStep)
+                    break;
             }
 
-            if (castedAny || !anyConfigured)
+            if (_buffCycleIndex >= orderedBuffs.Count)
+            {
+                _buffCycleIndex = 0;
                 _lastBuffCycleTime = now;
+            }
 
-            return castedAny;
+            return castedThisStep;
         }
 
         private bool TryAutoPickup(double now, Objects.Player.PlayerObject hero)
