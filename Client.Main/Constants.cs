@@ -138,6 +138,8 @@ namespace Client.Main
         public static bool ENABLE_ITEM_MATERIAL_ANIMATION;
         /// <summary>Login and character selection extras: glow and grading, animated water, spray and mist, fireflies, sparkles, stars.</summary>
         public static bool ENABLE_MENU_SCENE_EFFECTS = true;
+        /// <summary>Final world brightness multiplier (0.50..1.80, default 1.0 = 100%).</summary>
+        public static float GAME_BRIGHTNESS = 1.0f;
         /// <summary>Gameplay worlds: soft glow around bright light (fire, spells, lamps) plus a light colour grade and vignette.</summary>
         public static bool ENABLE_WORLD_BLOOM = true;
         /// <summary>Gameplay world glow strength (0..1.5, default 0.55).</summary>
@@ -323,6 +325,7 @@ namespace Client.Main
 
         public static void ResetToDefaults()
         {
+            GAME_BRIGHTNESS = 1.0f;
             ApplyBaseDefaults();
             ENABLE_MENU_SCENE_EFFECTS = true;
             ENABLE_WORLD_BLOOM = true;

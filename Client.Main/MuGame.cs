@@ -2094,8 +2094,10 @@ namespace Client.Main
             if (ActiveScene is GameScene)
                 return true;
 
-            // Required when resolution scaling is active or gamma-correction pass is needed.
-            if (MathF.Abs(Constants.RENDER_SCALE - 1.0f) > 0.0001f || Constants.MSAA_ENABLED)
+            // Required when resolution scaling is active or brightness/gamma-correction pass is needed.
+            if (MathF.Abs(Constants.RENDER_SCALE - 1.0f) > 0.0001f ||
+                MathF.Abs(Constants.GAME_BRIGHTNESS - 1.0f) > 0.005f ||
+                Constants.MSAA_ENABLED)
                 return true;
 
             var graphics = GraphicsManager.Instance;
@@ -2170,7 +2172,7 @@ namespace Client.Main
                 sourceTarget = destination;
             }
 
-            DrawFinalImageToScreen(sourceTarget, destinationTarget);
+            DrawFinalImageToScreen(sourceTarget, destinationTarget, applyBrightness: true);
         }
 
         private void ApplyEffect(Effect effect, RenderTarget2D source, RenderTarget2D destination)
@@ -2196,7 +2198,7 @@ namespace Client.Main
             GraphicsManager.Instance.Sprite.End();
         }
 
-        private void DrawFinalImageToScreen(RenderTarget2D sourceTarget, RenderTarget2D destination = null)
+        private void DrawFinalImageToScreen(RenderTarget2D sourceTarget, RenderTarget2D destination = null, bool applyBrightness = false)
         {
             GraphicsDevice.SetRenderTarget(destination);
             // Opaque presentation covers every pixel, including when render scale differs.
@@ -2204,6 +2206,8 @@ namespace Client.Main
             // The scene is plain (non-sRGB) colour end to end; the old sRGB->linear pass for MSAA made the
             // composited image much darker.
             Effect gammaEffect = null;
+            float brightness = applyBrightness ? MathHelper.Clamp(Constants.GAME_BRIGHTNESS, 0.50f, 1.80f) : 1.0f;
+            Color baseTint = brightness < 0.995f ? Color.White * brightness : Color.White;
 
             GraphicsManager.Instance.Sprite.Begin(
                 SpriteSortMode.Deferred,
@@ -2213,8 +2217,22 @@ namespace Client.Main
                 RasterizerState.CullNone,
                 gammaEffect);
 
-            GraphicsManager.Instance.Sprite.Draw(sourceTarget, GraphicsDevice.Viewport.Bounds, Color.White);
+            GraphicsManager.Instance.Sprite.Draw(sourceTarget, GraphicsDevice.Viewport.Bounds, baseTint);
             GraphicsManager.Instance.Sprite.End();
+
+            if (brightness > 1.005f)
+            {
+                GraphicsManager.Instance.Sprite.Begin(
+                    SpriteSortMode.Deferred,
+                    BlendState.Additive,
+                    GraphicsManager.GetQualityLinearSamplerState(),
+                    DepthStencilState.None,
+                    RasterizerState.CullNone,
+                    gammaEffect);
+
+                GraphicsManager.Instance.Sprite.Draw(sourceTarget, GraphicsDevice.Viewport.Bounds, Color.White * (brightness - 1.0f));
+                GraphicsManager.Instance.Sprite.End();
+            }
         }
 
         public void NotifyScreenSizeChanged()

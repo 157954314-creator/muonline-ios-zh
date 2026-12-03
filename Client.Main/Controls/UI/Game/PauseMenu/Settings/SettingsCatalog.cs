@@ -89,6 +89,17 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 SetIndex = i => SettingsActions.SetRenderScale(scales[i])
             });
 
+            list.Add(new SettingSlider
+            {
+                Label = "游戏亮度",
+                Description = "整体画面亮度调节（50%~180%，默认 100%），觉得地图太暗时可适当调高。",
+                Min = 50f,
+                Max = 180f,
+                Step = 5f,
+                Get = () => Constants.GAME_BRIGHTNESS * 100f,
+                Set = v => Constants.GAME_BRIGHTNESS = MathHelper.Clamp(v, 50f, 180f) / 100f
+            });
+
             if (!IsMobile)
             {
                 list.Add(new SettingHeader { Label = "帧率" });
