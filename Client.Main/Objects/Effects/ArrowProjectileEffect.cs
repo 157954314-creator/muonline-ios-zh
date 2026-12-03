@@ -2300,7 +2300,7 @@ namespace Client.Main.Objects.Effects
             return true;
         }
 
-        public static bool IsArrowSkill(ushort skillId) => skillId is 24 or 25 or 46 or 51 or 52 or 235;
+        public static bool IsArrowSkill(ushort skillId) => skillId is 24 or 25 or 46 or 51 or 52 or 235 or 414 or 416 or 418 or 424;
 
         public static ArrowVolleyKind GetVolleyKind(ushort skillId) => skillId switch
         {

@@ -2030,6 +2030,9 @@ namespace Client.Main.Objects.Player
                 return PlayerAction.PlayerAttackTeleport;
             }
 
+            if (ArrowProjectileSpawner.IsArrowSkill(skillId))
+                return GetArrowSkillAnimation(skillId);
+
             int animationId = SkillDatabase.GetSkillAnimation(skillId);
             if (animationId > 0 && (Model?.Actions == null || animationId < Model.Actions.Length))
                 return (PlayerAction)animationId;
@@ -2141,11 +2144,19 @@ namespace Client.Main.Objects.Player
 
         private static bool IsAmmo(ItemDefinition item)
         {
-            if (item?.Name == null)
+            if (item == null)
+                return false;
+
+            if (item.Group == 4 && item.Id is 7 or 15)
+                return true;
+
+            if (item.Name == null)
                 return false;
 
             return string.Equals(item.Name, "Arrow", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(item.Name, "Bolt", StringComparison.OrdinalIgnoreCase);
+                   string.Equals(item.Name, "Bolt", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(item.Name, "弓箭", StringComparison.Ordinal) ||
+                   string.Equals(item.Name, "弩箭", StringComparison.Ordinal);
         }
 
         private static bool IsSpecialTwoHandSwordTwo(ItemDefinition item)
@@ -2161,10 +2172,17 @@ namespace Client.Main.Objects.Player
 
         private static bool IsCrossbow(ItemDefinition item)
         {
-            if (item?.Name == null)
+            if (item == null)
                 return false;
 
-            return item.Name.Contains("Crossbow", StringComparison.OrdinalIgnoreCase);
+            if (item.Group == 4 && item.Id is 8 or 9 or 10 or 11 or 12 or 13 or 14 or 16 or 18 or 19)
+                return true;
+
+            if (item.Name == null)
+                return false;
+
+            return item.Name.Contains("Crossbow", StringComparison.OrdinalIgnoreCase) ||
+                   item.Name.Contains("弩", StringComparison.Ordinal);
         }
 
         private static bool IsBook(ItemDefinition item)
