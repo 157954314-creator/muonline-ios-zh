@@ -625,8 +625,9 @@ namespace Client.Main.Controls.UI.Game.Hud
                 // Stationary press-and-hold engages continuous MU skill casting (Evil Spirit, Twisting Slash, etc.)
                 if (!_isDraggingAim && (nowSec - _pressStartSec) >= 0.12)
                 {
-                    gs.SkillController?.CastSkillFromTouch(skill, gs.JoystickWorldDirection, !_holdCastStarted, null);
-                    _holdCastStarted = true;
+                    bool castOk = gs.SkillController?.CastSkillFromTouch(skill, gs.JoystickWorldDirection, !_holdCastStarted, null) == true;
+                    if (castOk)
+                        _holdCastStarted = true;
                 }
                 return;
             }

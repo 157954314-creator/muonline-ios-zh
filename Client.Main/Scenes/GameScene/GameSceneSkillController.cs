@@ -1093,11 +1093,16 @@ namespace Client.Main.Scenes
             if (!IsElfSummonSkill(skillId))
                 return;
 
+            NotifySummonRequirement("安全区内无法召唤怪物，请走出安全区后再使用。");
+        }
+
+        private void NotifySummonRequirement(string message)
+        {
             double nowMs = GetNowMs();
             if (nowMs - _lastSummonSafeZoneNoticeMs >= 2000d)
             {
                 _lastSummonSafeZoneNoticeMs = nowMs;
-                _scene.ChatLog?.AddMessage("System", "安全区内无法召唤怪物，请走出安全区后再使用。", Models.MessageType.System);
+                _scene.ChatLog?.AddMessage("System", message, Models.MessageType.System);
             }
         }
 
@@ -1542,6 +1547,8 @@ namespace Client.Main.Scenes
                 {
                     _logger?.LogDebug("Not enough mana to use skill {SkillId}. Required: {Required}, Current: {Current}",
                         skill.SkillId, manaCost, characterState.CurrentMana);
+                    if (IsElfSummonSkill(skill.SkillId))
+                        NotifySummonRequirement($"魔法值不足（需要 {manaCost} MP），无法召唤宠物。");
                     return false;
                 }
 
@@ -1549,6 +1556,8 @@ namespace Client.Main.Scenes
                 {
                     _logger?.LogDebug("Not enough AG to use skill {SkillId}. Required: {Required}, Current: {Current}",
                         skill.SkillId, agCost, characterState.CurrentAbility);
+                    if (IsElfSummonSkill(skill.SkillId))
+                        NotifySummonRequirement($"AG 值不足（需要 {agCost} AG），无法召唤宠物。");
                     return false;
                 }
 
@@ -1557,6 +1566,8 @@ namespace Client.Main.Scenes
                 if (demand != Core.Client.SkillManager.SkillDemand.None)
                 {
                     _logger?.LogDebug("Skill {SkillId} demand not met: {Demand} {Required}", skill.SkillId, demand, required);
+                    if (IsElfSummonSkill(skill.SkillId))
+                        NotifySummonRequirement($"属性/等级条件未满足（需要 {demand} {required}），无法召唤宠物。");
                     return false;
                 }
             }
