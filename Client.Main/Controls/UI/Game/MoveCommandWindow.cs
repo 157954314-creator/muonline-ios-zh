@@ -849,6 +849,7 @@ namespace Client.Main.Controls.UI.Game
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
                 _ornateSelectedIndex = -1;
                 MapWarpRequested?.Invoke(selectedMap.Index, selectedMap.DisplayName);
+                Visible = false;
                 Scene?.SetMouseInputConsumed();
                 return;
             }
