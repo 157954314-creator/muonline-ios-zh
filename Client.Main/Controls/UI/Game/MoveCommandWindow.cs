@@ -426,6 +426,7 @@ namespace Client.Main.Controls.UI.Game
                     // Pass both index and display name so listeners know the exact map
                     MapWarpRequested?.Invoke(mapInfo.Index, mapInfo.DisplayName);
                     Visible = false;
+                    if (Scene?.FocusControl == this) Scene.FocusControl = null;
                 }
                 else
                 {
@@ -850,6 +851,7 @@ namespace Client.Main.Controls.UI.Game
                 _ornateSelectedIndex = -1;
                 MapWarpRequested?.Invoke(selectedMap.Index, selectedMap.DisplayName);
                 Visible = false;
+                if (Scene?.FocusControl == this) Scene.FocusControl = null;
                 Scene?.SetMouseInputConsumed();
                 return;
             }

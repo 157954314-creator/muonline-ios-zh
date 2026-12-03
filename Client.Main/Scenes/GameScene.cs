@@ -1309,7 +1309,16 @@ namespace Client.Main.Scenes
         {
             ArgumentNullException.ThrowIfNull(activation);
             if (_pendingWorldActivation != null)
-                throw new InvalidOperationException("A world activation is already pending.");
+            {
+                _logger?.LogWarning("Replacing stale pending world activation '{OldName}' with '{NewName}'.",
+                    _pendingWorldActivationName, actionName);
+                _pendingWorldActivationCompletion?.TrySetResult(false);
+                _pendingWorldActivation = null;
+                _pendingWorldActivationCompletion = null;
+                _pendingWorldActivationScheduled = false;
+                _pendingWorldActivationCleansLoadingUi = false;
+                _pendingWorldActivationName = null;
+            }
 
             _pendingWorldActivation = activation;
             _pendingWorldActivationScheduled = false;

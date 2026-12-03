@@ -690,8 +690,15 @@ namespace Client.Main.Controls
                 }
             }
 
-            // tasks.Add(Container.Load());
-            await Task.WhenAll(tasks);
+            if (tasks.Count > 0)
+            {
+                var allLoads = Task.WhenAll(tasks);
+                if (await Task.WhenAny(allLoads, Task.Delay(10000)) != allLoads)
+                {
+                    _logger?.LogWarning("WorldControl.Load<{World}>: Timed out after 10s waiting for {Count} map object loads; continuing.",
+                        WorldIndex, tasks.Count);
+                }
+            }
 
             if (!MuGame.IsMainThread)
             {

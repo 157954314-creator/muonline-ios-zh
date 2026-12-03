@@ -34,6 +34,8 @@ namespace Client.Main.Scenes
 
         private LoadingScreenControl _loadingScreen;
         private bool _isChangingWorld;
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
+        private Type _queuedWorldType;
         private MapNameControl _currentMapNameControl;
 
         public GameSceneMapController(
@@ -124,7 +126,8 @@ namespace Client.Main.Scenes
             ArgumentNullException.ThrowIfNull(worldType);
             if (_isChangingWorld)
             {
-                _logger?.LogWarning("Ignoring overlapping map change to {WorldType}.", worldType.Name);
+                _logger?.LogWarning("Queueing overlapping map change to {WorldType}.", worldType.Name);
+                _queuedWorldType = worldType;
                 return;
             }
 
@@ -216,7 +219,16 @@ namespace Client.Main.Scenes
                 }
 
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: Initializing hidden world...", worldType.Name);
-                await nextWorld.Initialize();
+                UpdateLoadProgress("Loading map terrain...", 0.25f);
+                var initTask = nextWorld.Initialize();
+                if (await Task.WhenAny(initTask, Task.Delay(12000)) != initTask)
+                {
+                    _logger?.LogWarning("GameScene.ChangeMap<{World}>: nextWorld.Initialize timed out after 12s; continuing.", worldType.Name);
+                }
+                else
+                {
+                    await initTask;
+                }
 
                 if (!MuGame.IsMainThread)
                 {
@@ -237,7 +249,16 @@ namespace Client.Main.Scenes
                 // The local PlayerObject survives map changes, therefore the server does not have
                 // to resend slot 8. Explicitly restore the helper from the current equipment state
                 // and reset its world-local spawn/interpolation state for the destination map.
-                await _scene.Hero.RestoreEquippedHelperAfterWorldChangeAsync();
+                UpdateLoadProgress("Restoring companion...", 0.45f);
+                var helperTask = _scene.Hero.RestoreEquippedHelperAfterWorldChangeAsync();
+                if (await Task.WhenAny(helperTask, Task.Delay(4000)) != helperTask)
+                {
+                    _logger?.LogWarning("GameScene.ChangeMap<{World}>: RestoreEquippedHelperAfterWorldChangeAsync timed out after 4s; continuing.", worldType.Name);
+                }
+                else
+                {
+                    await helperTask;
+                }
 
                 if (!MuGame.IsMainThread)
                 {
@@ -273,9 +294,18 @@ namespace Client.Main.Scenes
                         MainThreadDispatcher.WorkPriority.Critical);
                 }
 
+                UpdateLoadProgress("Preparing render resources...", 0.72f);
                 nextWorld.PrepareInitialVisibilitySnapshot();
-                await nextWorld.PrepareInitialRenderResourcesAsync(
+                var prewarmTask = nextWorld.PrepareInitialRenderResourcesAsync(
                     $"MapChange.{worldType.Name}.PrewarmModel");
+                if (await Task.WhenAny(prewarmTask, Task.Delay(5000)) != prewarmTask)
+                {
+                    _logger?.LogWarning("GameScene.ChangeMap<{World}>: PrepareInitialRenderResourcesAsync timed out after 5s; continuing.", worldType.Name);
+                }
+                else
+                {
+                    await prewarmTask;
+                }
 
                 if (!MuGame.IsMainThread)
                 {
@@ -286,9 +316,13 @@ namespace Client.Main.Scenes
 
                 _scene.Hero.PrepareRenderResourcesForFirstFrame();
 
-                _loadingScreen.Progress = 0.85f;
-                await _scene.QueueWorldActivationAfterLoadingFrame(() =>
+                UpdateLoadProgress("Activating map...", 0.85f);
+                bool activated = false;
+                void ActivateWorld()
                 {
+                    if (activated)
+                        return;
+                    activated = true;
                     // Re-sample the destination terrain at the exact activation point. This
                     // also updates the camera target before the first visible gameplay frame.
                     _scene.Hero.SnapToTerrainHeight();
@@ -298,7 +332,27 @@ namespace Client.Main.Scenes
                     nextWorld.ApplyWorldAudio();
                     _scene.Hero.Hidden = false;
                     CharacterSpawnEffect.Start(_scene.Hero);
-                }, $"MapChange.{worldType.Name}.Activate", cleanupLoadingUi: false);
+                }
+
+                var activateTask = _scene.QueueWorldActivationAfterLoadingFrame(
+                    ActivateWorld,
+                    $"MapChange.{worldType.Name}.Activate",
+                    cleanupLoadingUi: false);
+                if (await Task.WhenAny(activateTask, Task.Delay(3000)) != activateTask)
+                {
+                    _logger?.LogWarning("GameScene.ChangeMap<{World}>: World activation timed out after 3s; activating directly.", worldType.Name);
+                    if (!MuGame.IsMainThread)
+                    {
+                        await MuGame.YieldToNextFrameAsync(
+                            $"MapChange.{worldType.Name}.ForceActivate",
+                            MainThreadDispatcher.WorkPriority.Critical);
+                    }
+                    ActivateWorld();
+                }
+                else
+                {
+                    await activateTask;
+                }
 
                 if (!MuGame.IsMainThread)
                 {
@@ -390,6 +444,17 @@ namespace Client.Main.Scenes
                     // Notify the server only after the loading overlay is gone and the first
                     // live world frame has been presented, so monsters never attack while loading.
                     _ = NotifyServerReadyAfterFirstFrameAsync(worldType.Name);
+                }
+
+                if (_queuedWorldType != null && _queuedWorldType != worldType)
+                {
+                    var queued = _queuedWorldType;
+                    _queuedWorldType = null;
+                    _ = ChangeMap(queued);
+                }
+                else
+                {
+                    _queuedWorldType = null;
                 }
             }
         }
