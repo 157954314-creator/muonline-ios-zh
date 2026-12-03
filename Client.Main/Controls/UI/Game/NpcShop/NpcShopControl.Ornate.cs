@@ -21,7 +21,8 @@ namespace Client.Main.Controls.UI.Game
         private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
 
-        private int OrnateGridTop => _ornateCompactVert ? 40 : 48;
+        private int OrnateMobilePageBarH => IsMobilePagedShop ? 34 : 0;
+        private int OrnateGridTop => (_ornateCompactVert ? 40 : 48) + OrnateMobilePageBarH;
         private int OrnateAfterGridGap => _ornateCompactVert ? 6 : 8;
         private int OrnateButtonRow => _ornateCompactVert ? 30 : 34;
         private int OrnateQuickBuyRow => _ornateCompactVert ? 52 : 60;
@@ -30,7 +31,7 @@ namespace Client.Main.Controls.UI.Game
 
         private int GetOrnateChromeHeight(bool compactVert)
         {
-            int gridTop = compactVert ? 40 : 48;
+            int gridTop = (compactVert ? 40 : 48) + OrnateMobilePageBarH;
             int afterGridGap = compactVert ? 6 : 8;
             int buttonRow = _isRepairShop ? (compactVert ? 30 : 34) : 0;
             int quickBuyRow = compactVert ? 52 : 60;
@@ -56,10 +57,12 @@ namespace Client.Main.Controls.UI.Game
                 ? virtualH - 8
                 : Math.Max(712, virtualH - Math.Clamp((int)((virtualH - 720) * 0.42f) + 8, 8, 172));
 
-            int maxByHeight = (usableHeight - chromeHeight) / SHOP_ROWS;
+            int maxByHeight = (usableHeight - chromeHeight) / VisibleShopRows;
 
-            // Keep generous middle space between Shop (left) and Inventory (right, ~312px) for item tooltips.
-            int maxShopWidth = Math.Max(340, virtualW - 312 - 360 - 28);
+            // Keep generous middle space between Shop (left) and Inventory (right, ~312px on desktop or ~420px on mobile).
+            int rightPanelReserved = IsMobilePagedShop ? 420 : 312;
+            int tooltipClearance = IsMobilePagedShop ? 280 : 360;
+            int maxShopWidth = Math.Max(340, virtualW - rightPanelReserved - tooltipClearance - 28);
             int maxByWidth = (maxShopWidth - OrnateSidePad * 2) / SHOP_COLUMNS;
 
             return Math.Clamp(Math.Min(maxByHeight, maxByWidth), OrnateMinCellSize, OrnateMaxCellSize);
@@ -69,9 +72,22 @@ namespace Client.Main.Controls.UI.Game
         {
             _shopSquareSize = ComputeOrnateSquareSize(out _ornateCompactVert);
 
-            _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, OrnateGridTop - 6);
+            _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, (_ornateCompactVert ? 40 : 48) - 6);
             _gridRect = new Rectangle(OrnateSidePad, OrnateGridTop, GRID_WIDTH, GRID_HEIGHT);
             _gridFrameRect = _gridRect;
+            if (IsMobilePagedShop)
+            {
+                const int pageBtnW = 92;
+                int pageY = _headerRect.Bottom + 2;
+                int pageH = OrnateMobilePageBarH - 6;
+                _mobilePrevPageRect = new Rectangle(OrnateSidePad, pageY, pageBtnW, pageH);
+                _mobileNextPageRect = new Rectangle(WINDOW_WIDTH - OrnateSidePad - pageBtnW, pageY, pageBtnW, pageH);
+            }
+            else
+            {
+                _mobilePrevPageRect = Rectangle.Empty;
+                _mobileNextPageRect = Rectangle.Empty;
+            }
             int closeSize = _ornateCompactVert ? 26 : 28;
             _closeButtonRect = new Rectangle(WINDOW_WIDTH - closeSize - 14, _ornateCompactVert ? 6 : 10, closeSize, closeSize);
 
@@ -106,7 +122,20 @@ namespace Client.Main.Controls.UI.Game
             OrnateDraw.Window(sb, frame, alpha);
 
             Rectangle grid = Translate(_gridRect);
-            OrnateItemUi.Grid(sb, grid, SHOP_COLUMNS, SHOP_ROWS, SHOP_SQUARE_WIDTH, alpha);
+            OrnateItemUi.Grid(sb, grid, SHOP_COLUMNS, VisibleShopRows, SHOP_SQUARE_WIDTH, alpha);
+            if (IsMobilePagedShop)
+            {
+                Rectangle prevR = Translate(_mobilePrevPageRect);
+                Rectangle nextR = Translate(_mobileNextPageRect);
+                OrnateWidgets.Button(sb, prevR, "上一页",
+                    new WidgetState(Hover: _mobilePrevPageHovered, Disabled: _mobilePage <= 0),
+                    alpha);
+                OrnateWidgets.Button(sb, nextR, "下一页",
+                    new WidgetState(Hover: _mobileNextPageHovered, Disabled: _mobilePage >= MobilePageCount - 1),
+                    alpha);
+                Rectangle pageLabelRect = new(prevR.Right, prevR.Y, Math.Max(1, nextR.X - prevR.Right), prevR.Height);
+                OrnateDraw.TextCentered(sb, $"第 {_mobilePage + 1} / {MobilePageCount} 页", pageLabelRect, 12f, OrnateStyle.Gold, alpha, bold: true);
+            }
             bool repairing = _shopMode == ShopMode.Repair;
             if (repairing)
             {
@@ -140,14 +169,17 @@ namespace Client.Main.Controls.UI.Game
             var pixel = GraphicsManager.Instance.Pixel;
             _jewelEntries.Clear();
 
+            int rowStart = MobileRowStart;
+            int rowEnd = MobileRowEnd;
             foreach (var item in _items)
             {
-                if (item.GridPosition.Y < 0 || item.GridPosition.Y >= SHOP_ROWS)
+                if (item.GridPosition.Y < rowStart || item.GridPosition.Y >= rowEnd)
                     continue;
 
+                int visualY = item.GridPosition.Y - rowStart;
                 var rect = new Rectangle(
                     grid.X + item.GridPosition.X * SHOP_SQUARE_WIDTH,
-                    grid.Y + item.GridPosition.Y * SHOP_SQUARE_HEIGHT,
+                    grid.Y + visualY * SHOP_SQUARE_HEIGHT,
                     item.Definition.Width * SHOP_SQUARE_WIDTH,
                     item.Definition.Height * SHOP_SQUARE_HEIGHT);
 

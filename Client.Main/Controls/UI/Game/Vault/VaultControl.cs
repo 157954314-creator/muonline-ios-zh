@@ -33,20 +33,23 @@ namespace Client.Main.Controls.UI.Game
         public const int Columns = 8;
         public const int Rows = 15;
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
-        private static int VisibleRows => IsSeason6 ? VaultLayout.GridRows : Rows;
-        private static int Season6PageCount => (Rows + VaultLayout.GridRows - 1) / VaultLayout.GridRows;
+        private static bool IsMobilePaged => IsMobileTouch && !IsSeason6;
+        private static bool IsPaged => IsSeason6 || IsMobilePaged;
+        private static int VisibleRows => IsSeason6 ? VaultLayout.GridRows : (IsMobilePaged ? 8 : Rows);
+        private static int Season6PageCount => (Rows + VisibleRows - 1) / VisibleRows;
         private const int VAULT_SQUARE_WIDTH = 32;
         private const int VAULT_SQUARE_HEIGHT = 32;
 
         private static int HEADER_HEIGHT => IsSeason6 ? VaultLayout.DragBarH : 58;
         private const int SECTION_HEADER_HEIGHT = 22;
         private const int GRID_PADDING = 10;
+        private const int MobilePageBarHeight = 32;
         private const int FOOTER_HEIGHT = 50;
         private const int WINDOW_MARGIN = 12;
 
         // Modern: drawn at this fraction of its layout (like the inventory); layout and hit tests stay in layout
-        // units around the window's top-left (LayoutRectangle, ToLayout), UiScaler.PushLocalScale shrinks the drawing.
-        private const float ModernWindowScale = 0.85f;
+        // units around the window's top-left (LayoutRectangle, ToLayout), UiScaler.PushLocalScale scales the drawing.
+        private static float ModernWindowScale => IsMobilePaged ? 1.30f : 0.85f;
 
         // Modern (ornate) footer: Zen field, vault usage fee row, and 4 square action buttons.
         private const int ORNATE_ZEN_HEIGHT = 28;
@@ -61,7 +64,7 @@ namespace Client.Main.Controls.UI.Game
             : GRID_WIDTH + GRID_PADDING * 2 + WINDOW_MARGIN * 2;
         private static int WINDOW_HEIGHT => IsSeason6
             ? VaultLayout.PanelH
-            : HEADER_HEIGHT + GRID_PADDING + GRID_HEIGHT + ORNATE_FOOTER_GAP + ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT + 18;
+            : HEADER_HEIGHT + (IsMobilePaged ? MobilePageBarHeight + 6 : 0) + GRID_PADDING + GRID_HEIGHT + ORNATE_FOOTER_GAP + ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT + 18;
 
         // ═══════════════════════════════════════════════════════════════
         // MODERN DARK THEME
@@ -289,9 +292,11 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            // Modern: title plaque, the slot grid in an ornate well, Zen field, deposit/withdraw buttons.
+            // Modern: title plaque, optional mobile page bar, the slot grid in an ornate well, Zen field, deposit/withdraw buttons.
             _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
-            _gridRect = new Rectangle((WINDOW_WIDTH - GRID_WIDTH) / 2, HEADER_HEIGHT + GRID_PADDING, GRID_WIDTH, GRID_HEIGHT);
+            int gridX = (WINDOW_WIDTH - GRID_WIDTH) / 2;
+            int gridY = HEADER_HEIGHT + GRID_PADDING + (IsMobilePaged ? MobilePageBarHeight + 6 : 0);
+            _gridRect = new Rectangle(gridX, gridY, GRID_WIDTH, GRID_HEIGHT);
             _gridFrameRect = new Rectangle(_gridRect.X - 8, _gridRect.Y - 8, _gridRect.Width + 16, _gridRect.Height + 16);
 
             int footerY = _gridRect.Bottom + ORNATE_FOOTER_GAP;
@@ -304,8 +309,18 @@ namespace Client.Main.Controls.UI.Game
             _lockButtonRect = new Rectangle(_gridRect.X + 100, buttonY, 44, ORNATE_BUTTON_HEIGHT);
             _expandButtonRect = new Rectangle(_gridRect.Right - 44, buttonY, 44, ORNATE_BUTTON_HEIGHT);
             _closeButtonRect = new Rectangle(WINDOW_WIDTH - 46, 12, 32, 32);
-            _pagePreviousRect = Rectangle.Empty;
-            _pageNextRect = Rectangle.Empty;
+            if (IsMobilePaged)
+            {
+                const int pageBtnW = 84;
+                int pageY = HEADER_HEIGHT + 4;
+                _pagePreviousRect = new Rectangle(_gridRect.X, pageY, pageBtnW, MobilePageBarHeight);
+                _pageNextRect = new Rectangle(_gridRect.Right - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
+            }
+            else
+            {
+                _pagePreviousRect = Rectangle.Empty;
+                _pageNextRect = Rectangle.Empty;
+            }
         }
 
         public override async Task Load()
@@ -738,7 +753,7 @@ namespace Client.Main.Controls.UI.Game
                     int gy = gridSlot.Y + y;
 
                     if (gx < 0 || gx >= Columns || gy < 0 || gy >= Rows ||
-                        (IsSeason6 && gy >= VisibleRows))
+                        (IsPaged && gy >= VisibleRows))
                         return false;
 
                     var occupant = _itemGrid[gx, gy];
@@ -949,20 +964,23 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawSeason6PageButtons(SpriteBatch spriteBatch)
         {
-            if (!IsSeason6 || _font == null || Season6PageCount <= 1)
+            if (!IsPaged || _font == null || Season6PageCount <= 1)
                 return;
 
-            DrawPageButton(spriteBatch, _pagePreviousRect, "<", _season6Page > 0, _pagePreviousHovered);
-            DrawPageButton(spriteBatch, _pageNextRect, ">", _season6Page < Season6PageCount - 1, _pageNextHovered);
+            string prevText = IsMobilePaged ? "上一页" : "<";
+            string nextText = IsMobilePaged ? "下一页" : ">";
+            DrawPageButton(spriteBatch, _pagePreviousRect, prevText, _season6Page > 0, _pagePreviousHovered);
+            DrawPageButton(spriteBatch, _pageNextRect, nextText, _season6Page < Season6PageCount - 1, _pageNextHovered);
 
-            Rectangle labelRect = new(VaultLayout.PagePreviousX + VaultLayout.PageButtonW,
-                VaultLayout.PageY, VaultLayout.PageNextX - VaultLayout.PagePreviousX - VaultLayout.PageButtonW,
-                VaultLayout.PageButtonH);
+            Rectangle prevTranslated = Translate(_pagePreviousRect);
+            Rectangle nextTranslated = Translate(_pageNextRect);
+            Rectangle labelRect = new(prevTranslated.Right, prevTranslated.Y,
+                Math.Max(1, nextTranslated.X - prevTranslated.Right), prevTranslated.Height);
             string label = $"{_season6Page + 1}/{Season6PageCount}";
-            float scale = 0.23f;
+            float scale = IsMobilePaged ? 0.34f : 0.23f;
             Vector2 size = _font.MeasureString(label) * scale;
-            Vector2 position = new(DisplayRectangle.X + labelRect.X + (labelRect.Width - size.X) / 2f,
-                DisplayRectangle.Y + labelRect.Y + (labelRect.Height - size.Y) / 2f);
+            Vector2 position = new(labelRect.X + (labelRect.Width - size.X) / 2f,
+                labelRect.Y + (labelRect.Height - size.Y) / 2f);
             spriteBatch.DrawString(_font, label, position + Vector2.One, Color.Black * 0.6f,
                 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
             spriteBatch.DrawString(_font, label, position, Theme.TextWhite,
@@ -1560,7 +1578,7 @@ namespace Client.Main.Controls.UI.Game
 
             if (!leftJustPressed) return;
 
-            if (IsSeason6 && _draggedItem == null)
+            if (IsPaged && _draggedItem == null)
             {
                 if (Translate(_pagePreviousRect).Contains(ToLayout(mousePos)))
                 {
@@ -1594,8 +1612,8 @@ namespace Client.Main.Controls.UI.Game
         private void UpdateHoverState()
         {
             var mouse = MuGame.Instance.UiMouseState.Position;
-            _pagePreviousHovered = IsSeason6 && Translate(_pagePreviousRect).Contains(ToLayout(mouse));
-            _pageNextHovered = IsSeason6 && Translate(_pageNextRect).Contains(ToLayout(mouse));
+            _pagePreviousHovered = IsPaged && Translate(_pagePreviousRect).Contains(ToLayout(mouse));
+            _pageNextHovered = IsPaged && Translate(_pageNextRect).Contains(ToLayout(mouse));
             var externalDragged = InventoryControl.Instance?.GetDraggedItem();
 
             if (_draggedItem != null)
@@ -2253,12 +2271,12 @@ namespace Client.Main.Controls.UI.Game
         private int GetVisualRow(byte serverSlot)
         {
             int serverRow = serverSlot / Columns;
-            return IsSeason6 ? serverRow % VisibleRows : serverRow;
+            return IsPaged ? serverRow % VisibleRows : serverRow;
         }
 
         private int GetServerSlotForVisualSlot(Point visualSlot)
         {
-            int serverRow = IsSeason6 ? _season6Page * VisibleRows + visualSlot.Y : visualSlot.Y;
+            int serverRow = IsPaged ? _season6Page * VisibleRows + visualSlot.Y : visualSlot.Y;
             return serverRow * Columns + visualSlot.X;
         }
 
@@ -2271,7 +2289,7 @@ namespace Client.Main.Controls.UI.Game
 
         private bool IsItemOnCurrentPage(InventoryItem item)
         {
-            if (!IsSeason6 || item == null || !_serverSlots.TryGetValue(item, out byte serverSlot))
+            if (!IsPaged || item == null || !_serverSlots.TryGetValue(item, out byte serverSlot))
                 return true;
 
             return serverSlot / Columns / VisibleRows == _season6Page;
@@ -2293,7 +2311,7 @@ namespace Client.Main.Controls.UI.Game
 
         private void SetSeason6Page(int page)
         {
-            if (!IsSeason6)
+            if (!IsPaged)
                 return;
 
             int nextPage = Math.Clamp(page, 0, Season6PageCount - 1);

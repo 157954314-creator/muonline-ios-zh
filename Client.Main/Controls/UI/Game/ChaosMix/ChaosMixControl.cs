@@ -160,6 +160,7 @@ namespace Client.Main.Controls.UI.Game
             AutoViewSize = false;
             ControlSize = new Point(WINDOW_WIDTH, _mixButtonRect.Bottom + WINDOW_MARGIN);
             ViewSize = ControlSize;
+            Scale = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 1.28f : 1f;
             Interactive = true;
             Visible = false;
             Align = ControlAlign.VerticalCenter | ControlAlign.Left;
@@ -247,10 +248,11 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            Point mousePos = MuGame.Instance.UiMouseState.Position;
+            Point screenMousePos = MuGame.Instance.UiMouseState.Position;
+            Point mousePos = ToLayout(screenMousePos);
             UpdateHoverStates(mousePos);
 
-            HandleWindowDrag(mousePos);
+            HandleWindowDrag(screenMousePos);
 
             bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
                                    MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
@@ -275,11 +277,13 @@ namespace Client.Main.Controls.UI.Game
             EnsureStaticSurface();
 
             var sb = GraphicsManager.Instance.Sprite;
-            using var scope = new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, GraphicsManager.GetQualityLinearSamplerState(), transform: UiScaler.SpriteTransform);
+            using (UiScaler.PushLocalScale(DisplayRectangle.Location.ToVector2(), Scale))
+            using (var scope = new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, GraphicsManager.GetQualityLinearSamplerState(), transform: UiScaler.SpriteTransform))
+            {
+                sb.Draw(_staticSurface, LayoutRectangle, Color.White * Alpha);
 
-            sb.Draw(_staticSurface, DisplayRectangle, Color.White * Alpha);
-
-            DrawDynamicContent(sb);
+                DrawDynamicContent(sb);
+            }
         }
 
         public void DrawPickedPreview(SpriteBatch spriteBatch, GameTime gameTime)
@@ -767,10 +771,21 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
+        private Rectangle LayoutRectangle => new(DisplayRectangle.Location, ViewSize);
+
+        private Point ToLayout(Point screen)
+        {
+            Point origin = DisplayRectangle.Location;
+            float scale = MathF.Max(Scale, 0.01f);
+            return new Point(
+                origin.X + (int)MathF.Floor((screen.X - origin.X) / scale),
+                origin.Y + (int)MathF.Floor((screen.Y - origin.Y) / scale));
+        }
+
         private bool IsMouseOverDragArea(Point mousePos)
         {
             var header = Translate(new Rectangle(0, 0, ControlSize.X, HEADER_HEIGHT));
-            return header.Contains(mousePos);
+            return header.Contains(ToLayout(mousePos));
         }
 
         private void HandleMouseInput(Point mousePos, bool leftJustPressed, bool rightJustPressed)

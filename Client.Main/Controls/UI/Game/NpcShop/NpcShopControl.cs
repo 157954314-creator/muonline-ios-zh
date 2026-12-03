@@ -38,7 +38,10 @@ namespace Client.Main.Controls.UI.Game
         // ═══════════════════════════════════════════════════════════════
         private const int SHOP_COLUMNS = 8;
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
+        private static bool IsMobilePagedShop => IsMobileTouch && !IsSeason6;
         private static int SHOP_ROWS => IsSeason6 ? NpcShopLayout.GridRows : 15;
+        private static int VisibleShopRows => IsMobilePagedShop ? 8 : SHOP_ROWS;
+        private const int MobilePageCount = 2;
         private int _shopSquareSize = 38;
         private int SHOP_SQUARE_WIDTH => IsSeason6 ? 32 : _shopSquareSize;
         private int SHOP_SQUARE_HEIGHT => IsSeason6 ? 32 : _shopSquareSize;
@@ -46,7 +49,7 @@ namespace Client.Main.Controls.UI.Game
         private static int HEADER_HEIGHT => IsSeason6 ? NpcShopLayout.DragBarH : 46;
 
         private int GRID_WIDTH => SHOP_COLUMNS * SHOP_SQUARE_WIDTH;
-        private int GRID_HEIGHT => SHOP_ROWS * SHOP_SQUARE_HEIGHT;
+        private int GRID_HEIGHT => VisibleShopRows * SHOP_SQUARE_HEIGHT;
         private int WINDOW_WIDTH => IsSeason6
             ? NpcShopLayout.PanelW
             : GRID_WIDTH + OrnateSidePad * 2;
@@ -110,6 +113,26 @@ namespace Client.Main.Controls.UI.Game
         private Rectangle _repairAllButtonRect;
         private bool _repairButtonHovered;
         private bool _repairAllButtonHovered;
+        private int _mobilePage;
+        private Rectangle _mobilePrevPageRect;
+        private Rectangle _mobileNextPageRect;
+        private bool _mobilePrevPageHovered;
+        private bool _mobileNextPageHovered;
+
+        private int MobileRowStart => IsMobilePagedShop ? _mobilePage * VisibleShopRows : 0;
+        private int MobileRowEnd => MobileRowStart + VisibleShopRows;
+
+        private void SetMobilePage(int page)
+        {
+            if (!IsMobilePagedShop)
+                return;
+            int next = Math.Clamp(page, 0, MobilePageCount - 1);
+            if (next == _mobilePage)
+                return;
+            _mobilePage = next;
+            _hoveredItem = null;
+            _hoveredSlot = new Point(-1, -1);
+        }
 
         // Bottom Quick-Buy Bar (买1 / ×5 / ×10 / 买满)
         private Rectangle _quickBuyAreaRect;
@@ -408,6 +431,24 @@ namespace Client.Main.Controls.UI.Game
                     return;
                 }
 
+                if (IsMobilePagedShop && leftJustPressed)
+                {
+                    if (_mobilePrevPageHovered)
+                    {
+                        SetMobilePage(_mobilePage - 1);
+                        SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+                    if (_mobileNextPageHovered)
+                    {
+                        SetMobilePage(_mobilePage + 1);
+                        SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+                }
+
                 // Handle repair buttons (only if repair shop)
                 if (_isRepairShop && leftJustPressed)
                 {
@@ -491,6 +532,8 @@ namespace Client.Main.Controls.UI.Game
             mousePos = PointerForHitTest(mousePos);
             var closeRect = Translate(_closeButtonRect);
             _closeHovered = closeRect.Contains(mousePos);
+            _mobilePrevPageHovered = IsMobilePagedShop && Translate(_mobilePrevPageRect).Contains(mousePos);
+            _mobileNextPageHovered = IsMobilePagedShop && Translate(_mobileNextPageRect).Contains(mousePos);
             _quickBuyHoveredIndex = GetQuickBuyButtonAtScreenPos(mousePos);
 
             // Handle repair button hover (only show if repair shop)
@@ -846,14 +889,17 @@ namespace Client.Main.Controls.UI.Game
             var pixel = GraphicsManager.Instance.Pixel;
             _jewelEntries.Clear();
 
+            int rowStart = MobileRowStart;
+            int rowEnd = MobileRowEnd;
             foreach (var item in _items)
             {
-                if (item.GridPosition.Y < 0 || item.GridPosition.Y >= SHOP_ROWS)
+                if (item.GridPosition.Y < rowStart || item.GridPosition.Y >= rowEnd)
                     continue;
 
+                int visualY = item.GridPosition.Y - rowStart;
                 var rect = new Rectangle(
                     gridOrigin.X + item.GridPosition.X * SHOP_SQUARE_WIDTH,
-                    gridOrigin.Y + item.GridPosition.Y * SHOP_SQUARE_HEIGHT,
+                    gridOrigin.Y + visualY * SHOP_SQUARE_HEIGHT,
                     item.Definition.Width * SHOP_SQUARE_WIDTH,
                     item.Definition.Height * SHOP_SQUARE_HEIGHT);
 
@@ -1474,7 +1520,7 @@ namespace Client.Main.Controls.UI.Game
         private void UpdateHoverState()
         {
             var mousePos = MuGame.Instance.UiMouseState.Position;
-            _hoveredSlot = ItemGridRenderHelper.GetSlotAtScreenPosition(DisplayRectangle, _gridRect, SHOP_COLUMNS, SHOP_ROWS, SHOP_SQUARE_WIDTH, SHOP_SQUARE_HEIGHT, mousePos);
+            _hoveredSlot = ItemGridRenderHelper.GetSlotAtScreenPosition(DisplayRectangle, _gridRect, SHOP_COLUMNS, VisibleShopRows, SHOP_SQUARE_WIDTH, SHOP_SQUARE_HEIGHT, mousePos);
             _hoveredItem = GetItemAt(mousePos);
 
             if (IsMobileTouch && _hoveredItem == null && _selectedShopItem != null && _items.Contains(_selectedShopItem))
@@ -1498,14 +1544,17 @@ namespace Client.Main.Controls.UI.Game
 
             Point gridOrigin = new(DisplayRectangle.X + _gridRect.X, DisplayRectangle.Y + _gridRect.Y);
 
+            int rowStart = MobileRowStart;
+            int rowEnd = MobileRowEnd;
             foreach (var item in _items)
             {
-                if (item.GridPosition.Y < 0 || item.GridPosition.Y >= SHOP_ROWS)
+                if (item.GridPosition.Y < rowStart || item.GridPosition.Y >= rowEnd)
                     continue;
 
+                int visualY = item.GridPosition.Y - rowStart;
                 var rect = new Rectangle(
                     gridOrigin.X + item.GridPosition.X * SHOP_SQUARE_WIDTH,
-                    gridOrigin.Y + item.GridPosition.Y * SHOP_SQUARE_HEIGHT,
+                    gridOrigin.Y + visualY * SHOP_SQUARE_HEIGHT,
                     item.Definition.Width * SHOP_SQUARE_WIDTH,
                     item.Definition.Height * SHOP_SQUARE_HEIGHT);
 
@@ -1597,6 +1646,7 @@ namespace Client.Main.Controls.UI.Game
             if (_characterState == null) return;
 
             CancelBatchBuy();
+            _mobilePage = 0;
             _items.Clear();
             _selectedShopItem = null;
             _quickBuyStatusText = string.Empty;

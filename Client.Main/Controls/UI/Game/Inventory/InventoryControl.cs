@@ -51,17 +51,21 @@ namespace Client.Main.Controls.UI.Game.Inventory
         // ═══════════════════════════════════════════════════════════════
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static int WINDOW_WIDTH => IsSeason6 ? Hud.InventoryLayout.PanelW : S6ClassicFrame.PanelWidth;
-        private static int WINDOW_HEIGHT => IsSeason6 ? Hud.InventoryLayout.PanelH : S6ClassicFrame.PanelHeight;
+        private static int WINDOW_HEIGHT => IsSeason6
+            ? Hud.InventoryLayout.PanelH
+            : (IsMobilePagedLayout ? MobilePagedWindowHeight : S6ClassicFrame.PanelHeight);
 
         private static int HEADER_HEIGHT => IsSeason6 ? Hud.InventoryLayout.DragBarH : 52;
         private const int SECTION_SPACING = 16;
         private const int PANEL_PADDING = 14;
         private const int EQUIP_SECTION_HEIGHT = 228;
+        private const int MobilePagedWindowHeight = 468;
 
         // The window is drawn at this fraction of its layout. Layout, item rects and hit tests stay in layout units
-        // around the window's top-left (LayoutRectangle, ToLayout); UiScaler.PushLocalScale shrinks the drawing.
-        // Matches CharacterInfoWindowControl (0.96f) so both authentic S6 vertical panels dock edge-to-edge cleanly.
-        private static float WindowScale => 0.96f;
+        // around the window's top-left (LayoutRectangle, ToLayout); UiScaler.PushLocalScale scales the drawing.
+        // On mobile touch screens, paging Equipment and Bag allows a crisp 1.38x zoom (~44px cells) within 720px height.
+        private static bool IsMobilePagedLayout => IsMobileTouch && !IsSeason6;
+        private static float WindowScale => IsMobilePagedLayout ? 1.38f : 0.96f;
 
         public const int INVENTORY_SQUARE_WIDTH = 34;
         public const int INVENTORY_SQUARE_HEIGHT = 34;
@@ -236,6 +240,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _footerSortButtonRect;
         private Rectangle _footerLeftButtonRect;
         private Rectangle _footerRightButtonRect;
+        private int _mobilePage; // 0 = 背包格 (Bag), 1 = 装备栏 (Equipment)
+        private Rectangle _mobileTabBagRect;
+        private Rectangle _mobileTabEquipRect;
+        private bool _mobileTabBagHovered;
+        private bool _mobileTabEquipHovered;
 
         private InventoryItem _hoveredItem;
         private Point _hoveredSlot = new(-1, -1);
@@ -1127,6 +1136,40 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
             }
 
+            if (IsMobilePagedLayout)
+            {
+                _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
+                const int tabY = 54;
+                const int tabH = 36;
+                const int tabGap = 6;
+                int tabW = (WINDOW_WIDTH - 36 - tabGap) / 2;
+                _mobileTabBagRect = new Rectangle(18, tabY, tabW, tabH);
+                _mobileTabEquipRect = new Rectangle(18 + tabW + tabGap, tabY, tabW, tabH);
+
+                _paperdollPanelRect = new Rectangle(16, 98, WINDOW_WIDTH - 32, EQUIP_SECTION_HEIGHT);
+
+                int mobileGridW = Columns * GridCellWidth;   // 256
+                int mobileGridH = Rows * GridCellHeight;    // 256
+                int mobileGridX = (WINDOW_WIDTH - mobileGridW) / 2; // 24
+                int mobileGridY = 98;
+
+                _gridRect = new Rectangle(mobileGridX, mobileGridY, mobileGridW, mobileGridH);
+                _gridFrameRect = new Rectangle(mobileGridX - 4, mobileGridY - 4, mobileGridW + 8, mobileGridH + 8);
+
+                _zenFieldRect = new Rectangle(16, 364, WINDOW_WIDTH - 32, 36);
+                _zenIconRect = Rectangle.Empty;
+
+                _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
+
+                _footerRect = new Rectangle(18, 406, WINDOW_WIDTH - 36, 44);
+                _footerExitButtonRect = new Rectangle(18, 406, 56, 44);
+                _footerRightButtonRect = new Rectangle(78, 406, 56, 44);
+                _footerLeftButtonRect = new Rectangle(138, 406, 56, 44);
+                _footerSortButtonRect = new Rectangle(198, 406, 88, 44);
+                _beamRect = Rectangle.Empty;
+                return;
+            }
+
             // Authentic MU Season 6 vertical panel (304x644, 190x429 native S6 ratio):
             // Header (0..54) -> Equipment paperdoll (58..282) -> 8x8 Bag grid (288..544) -> Zen bar (550..586) -> Action bar (590..634).
             _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
@@ -1185,24 +1228,25 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (!IsSeason6)
             {
+                int yOff = IsMobilePagedLayout ? 42 : 0;
                 // Authentic MU Season 6 vertical equipment paperdoll (Image 1 exact proportions, symmetric 18px side margins).
                 // Row 0 (Y=58, H=64): PET | HELM | WINGS
-                AddEquipSlot(8, new Rectangle(18, 58, 66, 64), "PET");
-                AddEquipSlot(2, new Rectangle(119, 58, 66, 64), "HELM");
-                AddEquipSlot(7, new Rectangle(189, 58, 97, 64), "WINGS");
+                AddEquipSlot(8, new Rectangle(18, 58 + yOff, 66, 64), "PET");
+                AddEquipSlot(2, new Rectangle(119, 58 + yOff, 66, 64), "HELM");
+                AddEquipSlot(7, new Rectangle(189, 58 + yOff, 97, 64), "WINGS");
 
                 // Row 1 (Y=124, H=92): L.HAND | PEND | ARMOR | R.HAND
-                AddEquipSlot(0, new Rectangle(18, 124, 66, 92), "L.HAND");
-                AddEquipSlot(9, new Rectangle(85, 126, 33, 33), "PEND");
-                AddEquipSlot(3, new Rectangle(119, 124, 66, 92), "ARMOR");
-                AddEquipSlot(1, new Rectangle(220, 124, 66, 92), "R.HAND");
+                AddEquipSlot(0, new Rectangle(18, 124 + yOff, 66, 92), "L.HAND");
+                AddEquipSlot(9, new Rectangle(85, 126 + yOff, 33, 33), "PEND");
+                AddEquipSlot(3, new Rectangle(119, 124 + yOff, 66, 92), "ARMOR");
+                AddEquipSlot(1, new Rectangle(220, 124 + yOff, 66, 92), "R.HAND");
 
                 // Row 2 (Y=218, H=64): GLOVES | RING_L | PANTS | RING_R | BOOTS
-                AddEquipSlot(5, new Rectangle(18, 218, 66, 64), "GLOVES");
-                AddEquipSlot(10, new Rectangle(85, 226, 33, 33), "RING");
-                AddEquipSlot(4, new Rectangle(119, 218, 66, 64), "PANTS");
-                AddEquipSlot(11, new Rectangle(186, 226, 33, 33), "RING");
-                AddEquipSlot(6, new Rectangle(220, 218, 66, 64), "BOOTS");
+                AddEquipSlot(5, new Rectangle(18, 218 + yOff, 66, 64), "GLOVES");
+                AddEquipSlot(10, new Rectangle(85, 226 + yOff, 33, 33), "RING");
+                AddEquipSlot(4, new Rectangle(119, 218 + yOff, 66, 64), "PANTS");
+                AddEquipSlot(11, new Rectangle(186, 226 + yOff, 33, 33), "RING");
+                AddEquipSlot(6, new Rectangle(220, 218 + yOff, 66, 64), "BOOTS");
                 return;
             }
 
@@ -1540,40 +1584,46 @@ namespace Client.Main.Controls.UI.Game.Inventory
             S6ClassicFrame.DrawWindowFrame(spriteBatch, frame, zh ? "装备" : "Inventory", alpha);
 
             // Authentic S6 POT-cropped equipment paperdoll slots
-            foreach (var layout in _equipSlots.Values)
+            if (!IsMobilePagedLayout || _mobilePage == 1)
             {
-                Rectangle slotRect = Translate(layout.Rect);
-                bool occupied = _equippedItems.ContainsKey(layout.Slot);
-                S6ClassicFrame.DrawEquipSlotBackground(
-                    spriteBatch,
-                    layout.Slot,
-                    slotRect,
-                    occupied,
-                    _hoveredEquipSlot == layout.Slot,
-                    alpha);
+                foreach (var layout in _equipSlots.Values)
+                {
+                    Rectangle slotRect = Translate(layout.Rect);
+                    bool occupied = _equippedItems.ContainsKey(layout.Slot);
+                    S6ClassicFrame.DrawEquipSlotBackground(
+                        spriteBatch,
+                        layout.Slot,
+                        slotRect,
+                        occupied,
+                        _hoveredEquipSlot == layout.Slot,
+                        alpha);
+                }
             }
 
             // Authentic S6 8x8 inventory grid tiled with POT-cropped newui_item_box.tga (21x21)
-            Rectangle grid = Translate(_gridRect);
-            Rectangle gridFrame = Translate(_gridFrameRect);
-            if (pixel != null)
+            if (!IsMobilePagedLayout || _mobilePage == 0)
             {
-                spriteBatch.Draw(pixel, gridFrame, new Color(8, 10, 14) * (0.78f * alpha));
-                UiDrawHelper.DrawBorder(spriteBatch, gridFrame,
-                    (_isRepairMode ? OrnateStyle.Danger : new Color(138, 134, 126)) * (0.85f * alpha),
-                    _isRepairMode ? 2 : 1);
-            }
-
-            for (int r = 0; r < Rows; r++)
-            {
-                for (int c = 0; c < Columns; c++)
+                Rectangle grid = Translate(_gridRect);
+                Rectangle gridFrame = Translate(_gridFrameRect);
+                if (pixel != null)
                 {
-                    var cell = new Rectangle(
-                        grid.X + c * GridCellWidth,
-                        grid.Y + r * GridCellHeight,
-                        GridCellWidth,
-                        GridCellHeight);
-                    S6ClassicFrame.DrawItemBoxCell(spriteBatch, cell, alpha);
+                    spriteBatch.Draw(pixel, gridFrame, new Color(8, 10, 14) * (0.78f * alpha));
+                    UiDrawHelper.DrawBorder(spriteBatch, gridFrame,
+                        (_isRepairMode ? OrnateStyle.Danger : new Color(138, 134, 126)) * (0.85f * alpha),
+                        _isRepairMode ? 2 : 1);
+                }
+
+                for (int r = 0; r < Rows; r++)
+                {
+                    for (int c = 0; c < Columns; c++)
+                    {
+                        var cell = new Rectangle(
+                            grid.X + c * GridCellWidth,
+                            grid.Y + r * GridCellHeight,
+                            GridCellWidth,
+                            GridCellHeight);
+                        S6ClassicFrame.DrawItemBoxCell(spriteBatch, cell, alpha);
+                    }
                 }
             }
 
@@ -1599,6 +1649,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             // Built-in golden ornate (X) icon baked into newui_item_back04.tga (no duplicate boxy X)
             S6ClassicFrame.DrawBuiltInCloseHover(spriteBatch, LayoutRectangle, _closeHovered, alpha);
+
+            if (IsMobilePagedLayout)
+            {
+                Rectangle bagTab = Translate(_mobileTabBagRect);
+                Rectangle equipTab = Translate(_mobileTabEquipRect);
+                S6ClassicFrame.DrawThreeFramePillButton(spriteBatch, bagTab,
+                    zh ? "背包格" : "Bag",
+                    hovered: _mobileTabBagHovered, pressed: false, selected: _mobilePage == 0,
+                    disabled: false, fontSize: 13.5f, alpha: alpha, useSmall: true);
+                S6ClassicFrame.DrawThreeFramePillButton(spriteBatch, equipTab,
+                    zh ? "装备栏" : "Equip",
+                    hovered: _mobileTabEquipHovered, pressed: false, selected: _mobilePage == 1,
+                    disabled: false, fontSize: 13.5f, alpha: alpha, useSmall: true);
+            }
 
             Rectangle exitRect = Translate(_footerExitButtonRect);
             Rectangle repairRect = Translate(_footerRightButtonRect);
@@ -1762,6 +1826,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var rightRect = Translate(_footerRightButtonRect);
 
             _closeHovered = closeRect.Contains(mousePos);
+            _mobileTabBagHovered = IsMobilePagedLayout && Translate(_mobileTabBagRect).Contains(mousePos);
+            _mobileTabEquipHovered = IsMobilePagedLayout && Translate(_mobileTabEquipRect).Contains(mousePos);
             bool footerCoveredByMobileBar = IsMobileTouch && !_mobileActionBarRect.IsEmpty;
             _exitFooterHovered = !footerCoveredByMobileBar && !IsSeason6 && exitRect.Contains(mousePos);
             _sortFooterHovered = !footerCoveredByMobileBar && sortRect.Contains(mousePos);
@@ -1771,6 +1837,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool HandleChromeClick()
         {
+            if (IsMobilePagedLayout && (_mobileTabBagHovered || _mobileTabEquipHovered))
+            {
+                int targetPage = _mobileTabEquipHovered ? 1 : 0;
+                if (_mobilePage != targetPage)
+                {
+                    _mobilePage = targetPage;
+                    _hoveredItem = null;
+                    _hoveredSlot = new Point(-1, -1);
+                    _hoveredEquipSlot = -1;
+                    ClearMobilePreview();
+                }
+                Scene?.SetMouseInputConsumed();
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return true;
+            }
+
             if (_closeHovered || _exitFooterHovered)
             {
                 Scene?.SetMouseInputConsumed();
@@ -4681,6 +4763,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private void DrawInventoryItems(SpriteBatch spriteBatch)
         {
+            if (IsMobilePagedLayout && _mobilePage != 0)
+                return;
+
             if (GraphicsManager.Instance.Pixel == null || GraphicsManager.Instance.Font == null)
                 return;
 
@@ -4768,6 +4853,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private void DrawEquippedItems(SpriteBatch spriteBatch)
         {
+            if (IsMobilePagedLayout && _mobilePage != 1)
+                return;
+
             foreach (var kv in _equippedItems)
             {
                 if (!_equipSlots.TryGetValue(kv.Key, out var slot))
@@ -4866,6 +4954,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private void DrawGridOverlays(SpriteBatch spriteBatch)
         {
+            if (IsMobilePagedLayout && _mobilePage != 0)
+                return;
+
             var pixel = GraphicsManager.Instance?.Pixel;
             if (pixel == null)
             {
@@ -5568,11 +5659,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private Point GetSlotAtScreenPosition(Point screenPos)
         {
+            if (IsMobilePagedLayout && _mobilePage != 0)
+                return new Point(-1, -1);
+
             return ItemGridRenderHelper.GetSlotAtScreenPosition(LayoutRectangle, _gridRect, Columns, Rows, GridCellWidth, GridCellHeight, screenPos);
         }
 
         private int GetEquipSlotAtScreenPosition(Point screenPos)
         {
+            if (IsMobilePagedLayout && _mobilePage != 1)
+                return -1;
+
             foreach (var layout in _equipSlots.Values)
             {
                 var slotRect = Translate(layout.Rect);
