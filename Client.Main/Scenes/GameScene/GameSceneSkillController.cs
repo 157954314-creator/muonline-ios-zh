@@ -1131,6 +1131,11 @@ namespace Client.Main.Scenes
 
             Core.Client.CombatImpactSync.NoteLocalDispatch(GetNowMs());
             _ = MuGame.Network.GetCharacterService().SendSkillRequestAsync(skill.SkillId, targetId);
+            if (IsElfSummonSkill(skill.SkillId))
+            {
+                string sName = SkillDatabase.GetSkillName(skill.SkillId) ?? $"Skill#{skill.SkillId}";
+                NotifySummonRequirement($"已发送召唤请求：{sName} (ID:{skill.SkillId}, 目标:{targetId})");
+            }
             StartLocalCastAnimation(skill.SkillId, hero);
             SpawnLocalSkillVisual(skill.SkillId, hero, targetId, hero.WorldPosition.Translation);
             return true;
@@ -1532,10 +1537,18 @@ namespace Client.Main.Scenes
                 : (ushort)0;
 
             if (hero.IsAttackOrSkillBlockingNextAction(effectiveSpeed))
+            {
+                if (IsElfSummonSkill(skill.SkillId))
+                    NotifySummonRequirement("动作中无法召唤，请停下后再点一次。");
                 return false;
+            }
 
             if (!TryConsumeSkillDelay(skill.SkillId))
+            {
+                if (IsElfSummonSkill(skill.SkillId))
+                    NotifySummonRequirement("召唤技能冷却中，请稍候再试。");
                 return false;
+            }
 
             // Check player resources and stat requirements (mirrors SourceMain CSkillManager checks)
             if (characterState != null)
