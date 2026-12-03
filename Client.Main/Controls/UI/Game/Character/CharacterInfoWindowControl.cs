@@ -220,11 +220,13 @@ namespace Client.Main.Controls.UI.Game.Character
             {
                 _subscribedCharacterState.AttackSpeedsChanged -= OnAttackSpeedsChanged;
                 _subscribedCharacterState.InventoryChanged -= OnInventoryChanged;
+                _subscribedCharacterState.ActiveBuffsChanged -= OnActiveBuffsChanged;
             }
 
             _subscribedCharacterState = state;
             _subscribedCharacterState.AttackSpeedsChanged += OnAttackSpeedsChanged;
             _subscribedCharacterState.InventoryChanged += OnInventoryChanged;
+            _subscribedCharacterState.ActiveBuffsChanged += OnActiveBuffsChanged;
             _equipmentBonusesDirty = true;
         }
 
@@ -1103,6 +1105,11 @@ namespace Client.Main.Controls.UI.Game.Character
             _hasCachedSnapshot = false;
         }
 
+        private void OnActiveBuffsChanged()
+        {
+            _hasCachedSnapshot = false;
+        }
+
         private void UpdateDisplayData()
         {
             var currentNetwork = MuGame.Network;
@@ -1207,7 +1214,9 @@ namespace Client.Main.Controls.UI.Game.Character
             if (snapshot.HasPhysicalDamage)
             {
                 _strDetail1Text.Visible = true;
-                _strDetail1Text.Text = $"Attack Damage: {snapshot.PhysicalMin}~{snapshot.PhysicalMax}";
+                _strDetail1Text.Text = snapshot.BuffDamageBonus > 0
+                    ? $"Attack Damage: {snapshot.PhysicalMin}~{snapshot.PhysicalMax} (+{snapshot.BuffDamageBonus})"
+                    : $"Attack Damage: {snapshot.PhysicalMin}~{snapshot.PhysicalMax}";
                 _strDetail2Text.Visible = true;
                 _strDetail2Text.Text = $"Attack Speed: +{snapshot.AttackSpeed}";
             }
@@ -1221,7 +1230,9 @@ namespace Client.Main.Controls.UI.Game.Character
             }
 
             _agiDetail1Text.Visible = true;
-            _agiDetail1Text.Text = $"Defense: {snapshot.Defense}";
+            _agiDetail1Text.Text = snapshot.BuffDefenseBonus > 0
+                ? $"Defense: {snapshot.Defense} (+{snapshot.BuffDefenseBonus})"
+                : $"Defense: {snapshot.Defense}";
             _agiDetail2Text.Visible = true;
             _agiDetail2Text.Text = $"Attack Rate: {snapshot.PvPAttackRate}%";
             _agiDetail3Text.Visible = true;
@@ -1471,6 +1482,7 @@ namespace Client.Main.Controls.UI.Game.Character
             {
                 _subscribedCharacterState.AttackSpeedsChanged -= OnAttackSpeedsChanged;
                 _subscribedCharacterState.InventoryChanged -= OnInventoryChanged;
+                _subscribedCharacterState.ActiveBuffsChanged -= OnActiveBuffsChanged;
                 _subscribedCharacterState = null;
             }
 
@@ -1814,9 +1826,13 @@ namespace Client.Main.Controls.UI.Game.Character
                 UsedNegativeFruitPoints = state.UsedNegativeFruitPoints;
                 MaxNegativeFruitPoints = state.MaxNegativeFruitPoints;
 
+                var (buffDmg, buffDef) = GetActiveBuffBonuses(state);
+                BuffDamageBonus = buffDmg;
+                BuffDefenseBonus = buffDef;
+
                 var phys = GetPhysicalDamage(state, equip);
-                PhysicalMin = phys.min;
-                PhysicalMax = phys.max;
+                PhysicalMin = phys.min + buffDmg;
+                PhysicalMax = phys.max + buffDmg;
 
                 var magic = GetMagicalDamage(state, equip);
                 MagicalMin = magic.min;
@@ -1827,7 +1843,7 @@ namespace Client.Main.Controls.UI.Game.Character
                 AttackSpeed = state.AttackSpeed;
 
                 // Include both base stat formulas and all equipped armor/weapon/shield/wing/option bonuses.
-                Defense = GetDefense(state, equip);
+                Defense = GetDefense(state, equip) + buffDef;
                 PvPAttackRate = GetPvPAttackRate(state);
                 PvPDefenseRate = GetPvPDefenseRate(state);
                 PvMAttackRate = GetPvMAttackRate(state);
@@ -1871,10 +1887,12 @@ namespace Client.Main.Controls.UI.Game.Character
             public readonly ushort MaxNegativeFruitPoints;
             public readonly int PhysicalMin;
             public readonly int PhysicalMax;
+            public readonly int BuffDamageBonus;
             public readonly int MagicalMin;
             public readonly int MagicalMax;
             public readonly int AttackSpeed;
             public readonly int Defense;
+            public readonly int BuffDefenseBonus;
             public readonly int PvPAttackRate;
             public readonly int PvPDefenseRate;
             public readonly int PvMAttackRate;
@@ -1939,10 +1957,12 @@ namespace Client.Main.Controls.UI.Game.Character
                        MaxNegativeFruitPoints == other.MaxNegativeFruitPoints &&
                        PhysicalMin == other.PhysicalMin &&
                        PhysicalMax == other.PhysicalMax &&
+                       BuffDamageBonus == other.BuffDamageBonus &&
                        MagicalMin == other.MagicalMin &&
                        MagicalMax == other.MagicalMax &&
                        AttackSpeed == other.AttackSpeed &&
                        Defense == other.Defense &&
+                       BuffDefenseBonus == other.BuffDefenseBonus &&
                        PvPAttackRate == other.PvPAttackRate &&
                        PvPDefenseRate == other.PvPDefenseRate &&
                        PvMAttackRate == other.PvMAttackRate &&
@@ -2046,6 +2066,33 @@ namespace Client.Main.Controls.UI.Game.Character
                 max += max * totalMagicPct / 100;
             }
             return (min, max);
+        }
+
+        private static (int damageBonus, int defenseBonus) GetActiveBuffBonuses(CharacterState state)
+        {
+            if (state == null || state.Id == 0)
+                return (0, 0);
+
+            int damageBonus = 0;
+            int defenseBonus = 0;
+
+            if (state.HasActiveBuff((byte)BuffEffectId.GreaterDamage, state.Id))
+            {
+                damageBonus += 3 + (state.TotalEnergy / 7);
+            }
+
+            if (state.HasActiveBuff((byte)BuffEffectId.GreaterDefense, state.Id))
+            {
+                defenseBonus += 2 + (state.TotalEnergy / 8);
+            }
+
+            if (state.HasActiveBuff((byte)BuffEffectId.ElfSoldier, state.Id))
+            {
+                damageBonus += 45 + (state.Level / 3);
+                defenseBonus += 50 + (state.Level / 5);
+            }
+
+            return (damageBonus, defenseBonus);
         }
 
         private static int GetDefense(CharacterState state, in EquipmentCombatBonuses equip)
