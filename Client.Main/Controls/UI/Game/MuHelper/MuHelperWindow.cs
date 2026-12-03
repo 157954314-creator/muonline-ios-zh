@@ -27,8 +27,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
     /// </summary>
     public sealed class MuHelperWindow : OrnateWindowControl
     {
-        private const int WindowWidth = 424;
-        private const int WindowHeight = 588;
+        private const int WindowWidth = 688;
+        private const int WindowHeight = 396;
+        private const int MaxVisibleExtraRows = 5;
 
         private enum SubPanel
         {
@@ -184,9 +185,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _extraItemField.Label = "拾取指定物品";
             _extraItemField.Placeholder = "输入中文或英文关键词（如：祝福、灵魂、玛雅）";
             _extraItemField.AutoViewSize = false;
-            _extraItemField.X = 36;
-            _extraItemField.Y = 292;
-            _extraItemField.ViewSize = new Point(226, 24);
+            _extraItemField.X = RightColX + 12;
+            _extraItemField.Y = BodyY + 10;
+            _extraItemField.ViewSize = new Point(182, 24);
             _extraItemField.ControlSize = _extraItemField.ViewSize;
             _extraItemField.Visible = false;
             _extraItemField.EnterKeyPressed += (_, _) => AddExtraItemFromField();
@@ -274,131 +275,137 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         // --- Layout Metrics -------------------------------------------------------------------------
 
-        private const int PadX = 22;
-        private const int ContentW = WindowWidth - PadX * 2; // 380
-        private const int NavY = 48;
+        private const int PadX = 20;
+        private const int ColGap = 12;
+        private const int ContentW = WindowWidth - PadX * 2; // 648
+        private const int ColW = (ContentW - ColGap) / 2;     // 318
+        private const int RightColX = PadX + ColW + ColGap;   // 350
+        private const int NavY = 46;
         private const int NavH = 30;
-        private const int BodyY = 86;
+        private const int BodyY = 84;
 
         private Rectangle NavBarRect => At(PadX, NavY, ContentW, NavH);
 
         private Rectangle TabRect(int idx)
         {
-            const int tabW = 94;
-            const int gap = 3;
+            const int tabW = 104;
+            const int gap = 4;
             return At(PadX + idx * (tabW + gap), NavY + 1, tabW, NavH - 1);
         }
 
-        private Rectangle StatusPillRect => At(WindowWidth - PadX - 84, NavY + 4, 84, NavH - 6);
+        private Rectangle StatusPillRect => At(WindowWidth - PadX - 92, NavY + 4, 92, NavH - 6);
 
-        // Tab 0 cards
-        private Rectangle HuntTopCard => At(PadX, BodyY, ContentW, 84);
-        private Rectangle HuntMoveCard => At(PadX, BodyY + 92, ContentW, 64);
-        private Rectangle HuntSkillCard => At(PadX, BodyY + 164, ContentW, 174);
-        private Rectangle HuntBuffCard => At(PadX, BodyY + 346, ContentW, 88);
+        // Tab 0 cards (Left column: Range/Potion + Movement + Buffs; Right column: Attack Skills)
+        private Rectangle HuntTopCard => At(PadX, BodyY, ColW, 82);
+        private Rectangle HuntMoveCard => At(PadX, BodyY + 90, ColW, 64);
+        private Rectangle HuntBuffCard => At(PadX, BodyY + 162, ColW, 88);
+        private Rectangle HuntSkillCard => At(RightColX, BodyY, ColW, 250);
 
-        // Tab 0 controls
-        private Rectangle HuntRangeDecRect => At(PadX + 128, BodyY + 48, 22, 22);
-        private Rectangle HuntRangeIncRect => At(PadX + 154, BodyY + 48, 22, 22);
-        private Rectangle PotionCheckRect => At(PadX + 196, BodyY + 14, 90, 22);
-        private Rectangle PotionConfigBtnRect => At(PadX + 306, BodyY + 13, 62, 24);
-        private Rectangle ClassSelfSkillCheckRect => At(PadX + 196, BodyY + 46, 168, 22);
+        // Tab 0 controls (Left column)
+        private Rectangle HuntRangeDecRect => At(PadX + 104, BodyY + 48, 22, 22);
+        private Rectangle HuntRangeIncRect => At(PadX + 130, BodyY + 48, 22, 22);
+        private Rectangle PotionCheckRect => At(PadX + 164, BodyY + 13, 84, 22);
+        private Rectangle PotionConfigBtnRect => At(PadX + 252, BodyY + 12, 56, 24);
+        private Rectangle ClassSelfSkillCheckRect => At(PadX + 164, BodyY + 46, 146, 22);
 
-        private Rectangle LongRangeCheckRect => At(PadX + 12, BodyY + 100, 170, 22);
-        private Rectangle ReturnOriginCheckRect => At(PadX + 12, BodyY + 126, 130, 22);
-        private Rectangle MaxAwayDecRect => At(PadX + 242, BodyY + 126, 22, 22);
-        private Rectangle MaxAwayIncRect => At(PadX + 320, BodyY + 126, 22, 22);
+        private Rectangle LongRangeCheckRect => At(PadX + 12, BodyY + 98, 170, 22);
+        private Rectangle ReturnOriginCheckRect => At(PadX + 12, BodyY + 124, 126, 22);
+        private Rectangle MaxAwayDecRect => At(PadX + 186, BodyY + 124, 22, 22);
+        private Rectangle MaxAwayIncRect => At(PadX + 266, BodyY + 124, 22, 22);
+
+        private Rectangle AutoBuffCheckRect => At(PadX + 12, BodyY + 170, 130, 22);
+        private Rectangle BuffIntDecRect => At(PadX + 186, BodyY + 170, 22, 22);
+        private Rectangle BuffIntIncRect => At(PadX + 266, BodyY + 170, 22, 22);
 
         private Rectangle SkillSlotRect(int slot) => slot switch
         {
-            0 => At(PadX + 14, BodyY + 190, 38, 44),  // Basic
-            1 => At(PadX + 90, BodyY + 190, 38, 44),  // Activation 1
-            2 => At(PadX + 90, BodyY + 266, 38, 44),  // Activation 2
-            3 => At(PadX + 16, BodyY + 382, 38, 44),  // Buff 1
-            4 => At(PadX + 64, BodyY + 382, 38, 44),  // Buff 2
-            _ => At(PadX + 112, BodyY + 382, 38, 44), // Buff 3
+            0 => At(RightColX + 14, BodyY + 26, 40, 44),   // Basic
+            1 => At(RightColX + 14, BodyY + 94, 40, 44),   // Activation 1
+            2 => At(RightColX + 14, BodyY + 164, 40, 44),  // Activation 2
+            3 => At(PadX + 14, BodyY + 198, 40, 44),       // Buff 1
+            4 => At(PadX + 62, BodyY + 198, 40, 44),       // Buff 2
+            _ => At(PadX + 110, BodyY + 198, 40, 44),      // Buff 3
         };
 
-        private Rectangle SecDelayCheckRect => At(PadX + 140, BodyY + 188, 62, 22);
-        private Rectangle SecIntDecRect => At(PadX + 244, BodyY + 188, 22, 22);
-        private Rectangle SecIntIncRect => At(PadX + 322, BodyY + 188, 22, 22);
-        private Rectangle SecConCheckRect => At(PadX + 140, BodyY + 214, 62, 22);
-        private Rectangle SecConBtnRect => At(PadX + 206, BodyY + 213, 56, 22);
+        // Tab 0 controls (Right column: Skill slots + Delay/Condition + Class options)
+        private Rectangle FallbackCheckRect => At(RightColX + 70, BodyY + 34, 210, 22);
 
-        private Rectangle TerDelayCheckRect => At(PadX + 140, BodyY + 264, 62, 22);
-        private Rectangle TerIntDecRect => At(PadX + 244, BodyY + 264, 22, 22);
-        private Rectangle TerIntIncRect => At(PadX + 322, BodyY + 264, 22, 22);
-        private Rectangle TerConCheckRect => At(PadX + 140, BodyY + 290, 62, 22);
-        private Rectangle TerConBtnRect => At(PadX + 206, BodyY + 289, 56, 22);
+        private Rectangle SecDelayCheckRect => At(RightColX + 66, BodyY + 92, 62, 22);
+        private Rectangle SecIntDecRect => At(RightColX + 168, BodyY + 92, 22, 22);
+        private Rectangle SecIntIncRect => At(RightColX + 246, BodyY + 92, 22, 22);
+        private Rectangle SecConCheckRect => At(RightColX + 66, BodyY + 118, 62, 22);
+        private Rectangle SecConBtnRect => At(RightColX + 132, BodyY + 117, 56, 22);
 
-        private Rectangle ComboCheckRect => At(PadX + 12, BodyY + 266, 72, 22);
-        private Rectangle PartyCheckRect => At(PadX + 12, BodyY + 260, 72, 22);
-        private Rectangle PartyConfigBtnRect => At(PadX + 14, BodyY + 286, 62, 22);
-        private Rectangle DarkRavenCheckRect => At(PadX + 12, BodyY + 262, 110, 22);
-        private Rectangle DrAutoRect => At(PadX + 12, BodyY + 288, 108, 22);
-        private Rectangle DrCeaseRect => At(PadX + 126, BodyY + 288, 108, 22);
-        private Rectangle DrTogetherRect => At(PadX + 240, BodyY + 288, 126, 22);
-        private Rectangle FallbackCheckRect => At(PadX + 12, BodyY + 316, 194, 18);
+        private Rectangle TerDelayCheckRect => At(RightColX + 66, BodyY + 162, 62, 22);
+        private Rectangle TerIntDecRect => At(RightColX + 168, BodyY + 162, 22, 22);
+        private Rectangle TerIntIncRect => At(RightColX + 246, BodyY + 162, 22, 22);
+        private Rectangle TerConCheckRect => At(RightColX + 66, BodyY + 188, 62, 22);
+        private Rectangle TerConBtnRect => At(RightColX + 132, BodyY + 187, 56, 22);
 
-        private Rectangle AutoBuffCheckRect => At(PadX + 12, BodyY + 354, 150, 22);
-        private Rectangle BuffIntDecRect => At(PadX + 242, BodyY + 354, 22, 22);
-        private Rectangle BuffIntIncRect => At(PadX + 320, BodyY + 354, 22, 22);
+        private Rectangle ComboCheckRect => At(RightColX + 14, BodyY + 220, 82, 22);
+        private Rectangle PartyCheckRect => At(RightColX + 14, BodyY + 220, 68, 22);
+        private Rectangle PartyConfigBtnRect => At(RightColX + 86, BodyY + 219, 56, 22);
+        private Rectangle DarkRavenCheckRect => At(RightColX + 14, BodyY + 164, 110, 22);
+        private Rectangle DrAutoRect => At(RightColX + 14, BodyY + 190, 96, 22);
+        private Rectangle DrCeaseRect => At(RightColX + 114, BodyY + 190, 96, 22);
+        private Rectangle DrTogetherRect => At(RightColX + 214, BodyY + 190, 100, 22);
 
-        // Tab 1 controls
-        private Rectangle PickupTopCard => At(PadX, BodyY, ContentW, 68);
-        private Rectangle PickupFilterCard => At(PadX, BodyY + 74, ContentW, 116);
-        private Rectangle PickupExtraCard => At(PadX, BodyY + 196, ContentW, 178);
-        private Rectangle ExpansionCard => At(PadX, BodyY + 380, ContentW, 54);
+        // Tab 1 controls (Left column: Range/Repair + Filters + Expansion; Right column: Extra Items)
+        private Rectangle PickupTopCard => At(PadX, BodyY, ColW, 72);
+        private Rectangle PickupFilterCard => At(PadX, BodyY + 80, ColW, 122);
+        private Rectangle ExpansionCard => At(PadX, BodyY + 210, ColW, 40);
+        private Rectangle PickupExtraCard => At(RightColX, BodyY, ColW, 250);
 
-        private Rectangle PickupRangeDecRect => At(PadX + 146, BodyY + 38, 22, 22);
-        private Rectangle PickupRangeIncRect => At(PadX + 146, BodyY + 12, 22, 22);
-        private Rectangle RepairCheckRect => At(PadX + 206, BodyY + 14, 150, 22);
+        private Rectangle PickupRangeDecRect => At(PadX + 112, BodyY + 40, 22, 22);
+        private Rectangle PickupRangeIncRect => At(PadX + 112, BodyY + 12, 22, 22);
+        private Rectangle RepairCheckRect => At(PadX + 166, BodyY + 14, 140, 22);
 
-        private Rectangle PickAllCheckRect => At(PadX + 12, BodyY + 82, 220, 22);
-        private Rectangle PickSelCheckRect => At(PadX + 12, BodyY + 106, 220, 22);
-        private Rectangle PickJewelCheckRect => At(PadX + 28, BodyY + 130, 148, 20);
-        private Rectangle PickAncientCheckRect => At(PadX + 196, BodyY + 130, 148, 20);
-        private Rectangle PickZenCheckRect => At(PadX + 28, BodyY + 150, 148, 20);
-        private Rectangle PickExcCheckRect => At(PadX + 196, BodyY + 150, 148, 20);
-        private Rectangle PickExtraCheckRect => At(PadX + 28, BodyY + 170, 180, 20);
+        private Rectangle PickAllCheckRect => At(PadX + 12, BodyY + 88, 220, 22);
+        private Rectangle PickSelCheckRect => At(PadX + 12, BodyY + 112, 220, 22);
+        private Rectangle PickJewelCheckRect => At(PadX + 26, BodyY + 136, 134, 20);
+        private Rectangle PickAncientCheckRect => At(PadX + 170, BodyY + 136, 134, 20);
+        private Rectangle PickZenCheckRect => At(PadX + 26, BodyY + 158, 134, 20);
+        private Rectangle PickExcCheckRect => At(PadX + 170, BodyY + 158, 134, 20);
+        private Rectangle PickExtraCheckRect => At(PadX + 26, BodyY + 178, 180, 20);
 
-        private Rectangle ExtraInputFrameRect => At(PadX + 12, BodyY + 202, 232, 24);
-        private Rectangle AddExtraBtnRect => At(PadX + 250, BodyY + 202, 56, 24);
-        private Rectangle DelExtraBtnRect => At(PadX + 312, BodyY + 202, 56, 24);
+        private Rectangle ExtraInputFrameRect => At(RightColX + 12, BodyY + 10, 182, 24);
+        private Rectangle AddExtraBtnRect => At(RightColX + 200, BodyY + 10, 50, 24);
+        private Rectangle DelExtraBtnRect => At(RightColX + 256, BodyY + 10, 50, 24);
 
         private Rectangle QuickPresetRect(int idx)
         {
-            const int w = 55;
-            const int gap = 5;
-            return At(PadX + 12 + idx * (w + gap), BodyY + 232, w, 22);
+            const int w = 46;
+            const int gap = 4;
+            return At(RightColX + 12 + idx * (w + gap), BodyY + 42, w, 24);
         }
 
-        private Rectangle ExtraListBoxRect => At(PadX + 12, BodyY + 260, ContentW - 24, 104);
-        private Rectangle ExtraRowRect(int idx) => At(PadX + 14, BodyY + 264 + idx * 24, ContentW - 28, 22);
-        private Rectangle ExtraRowDelRect(int idx) => At(PadX + ContentW - 36, BodyY + 266 + idx * 24, 18, 18);
+        private Rectangle ExtraListBoxRect => At(RightColX + 12, BodyY + 74, ColW - 24, 164);
+        private Rectangle ExtraRowRect(int idx) => At(RightColX + 14, BodyY + 78 + idx * 30, ColW - 28, 26);
+        private Rectangle ExtraRowDelRect(int idx) => At(RightColX + ColW - 36, BodyY + 81 + idx * 30, 20, 20);
 
-        // Tab 2 controls
-        private Rectangle OtherTopCard => At(PadX, BodyY, ContentW, 74);
-        private Rectangle OtherPvpCard => At(PadX, BodyY + 82, ContentW, 290);
+        // Tab 2 controls (Two side-by-side cards + bottom Expansion card)
+        private Rectangle OtherTopCard => At(PadX, BodyY, ColW, 198);
+        private Rectangle OtherPvpCard => At(RightColX, BodyY, ColW, 198);
+        private Rectangle OtherExpansionCard => At(PadX, BodyY + 206, ContentW, 44);
 
-        private Rectangle AutoFriendCheckRect => At(PadX + 12, BodyY + 14, 280, 22);
-        private Rectangle AutoGuildCheckRect => At(PadX + 12, BodyY + 42, 280, 22);
-        private Rectangle PvpCounterCheckRect => At(PadX + 12, BodyY + 98, 280, 22);
-        private Rectangle DeathScreenshotCheckRect => At(PadX + 12, BodyY + 128, 280, 22);
+        private Rectangle AutoFriendCheckRect => At(PadX + 14, BodyY + 20, 280, 24);
+        private Rectangle AutoGuildCheckRect => At(PadX + 14, BodyY + 54, 280, 24);
+        private Rectangle PvpCounterCheckRect => At(RightColX + 14, BodyY + 20, 280, 24);
+        private Rectangle DeathScreenshotCheckRect => At(RightColX + 14, BodyY + 54, 280, 24);
 
-        // Footer (Image 2 authentic S6 bottom row: [X] [初始化] [设置储存] + [开始/停止挂机])
-        private Rectangle FooterExitButtonRect => At(PadX, WindowHeight - 54, 48, 38);
-        private Rectangle ResetButtonRect => At(PadX + 56, WindowHeight - 54, 94, 38);
-        private Rectangle SaveButtonRect => At(PadX + 158, WindowHeight - 54, 108, 38);
-        private Rectangle StartStopButtonRect => At(PadX + 274, WindowHeight - 54, 106, 38);
+        // Footer
+        private Rectangle FooterExitButtonRect => At(PadX, WindowHeight - 52, 48, 38);
+        private Rectangle ResetButtonRect => At(PadX + 58, WindowHeight - 52, 102, 38);
+        private Rectangle SaveButtonRect => At(PadX + 170, WindowHeight - 52, 114, 38);
+        private Rectangle StartStopButtonRect => At(WindowWidth - PadX - 134, WindowHeight - 52, 134, 38);
 
-        // Sub-panel overlay bounds
+        // Sub-panel overlay bounds (centered within 688x396)
         private Rectangle SubBoxRect => _subPanel switch
         {
-            SubPanel.SkillPicker => At(32, 118, WindowWidth - 64, 308),
-            SubPanel.PotionConfig => At(36, 138, WindowWidth - 72, 266),
-            SubPanel.PartyConfig => At(36, 152, WindowWidth - 72, 220),
-            SubPanel.SkillCondition => At(36, 136, WindowWidth - 72, 276),
+            SubPanel.SkillPicker => At((WindowWidth - 368) / 2, (WindowHeight - 308) / 2, 368, 308),
+            SubPanel.PotionConfig => At((WindowWidth - 360) / 2, (WindowHeight - 266) / 2, 360, 266),
+            SubPanel.PartyConfig => At((WindowWidth - 360) / 2, (WindowHeight - 220) / 2, 360, 220),
+            SubPanel.SkillCondition => At((WindowWidth - 360) / 2, (WindowHeight - 276) / 2, 360, 276),
             _ => Rectangle.Empty
         };
 
@@ -674,7 +681,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 if (QuickPresetRect(i).Contains(p)) return HitPresetBase + i;
             }
 
-            int show = Math.Min(4, _controller.Config.ExtraPickupKeywords.Count);
+            int show = Math.Min(MaxVisibleExtraRows, _controller.Config.ExtraPickupKeywords.Count);
             for (int i = 0; i < show; i++)
             {
                 if (ExtraRowDelRect(i).Contains(p)) return HitExtraDelBase + i;
@@ -1060,16 +1067,16 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             var family = _controller.ClassFamily;
             var pixel = GraphicsManager.Instance.Pixel;
 
-            // Card 1: Range & Potion (Image 2 authentic split tables)
+            // Left Card 1: Range & Potion
             DrawCardFrame(sb, HuntTopCard, alpha);
-            OrnateDraw.TextLeft(sb, "杀怪范围", At(PadX + 12, BodyY + 11, 86, 20), 12f, Color.White, alpha, bold: true);
-            OrnateDraw.TextCentered(sb, cfg.HuntingRange.ToString(), At(PadX + 94, BodyY + 8, 28, 28), 18f, OrnateStyle.Gold, alpha, bold: true);
-            DrawRangeSegments(sb, At(PadX + 12, BodyY + 51, 108, 16), cfg.HuntingRange, 8, alpha);
+            OrnateDraw.TextLeft(sb, "杀怪范围", At(PadX + 12, BodyY + 11, 70, 20), 12f, Color.White, alpha, bold: true);
+            OrnateDraw.TextCentered(sb, cfg.HuntingRange.ToString(), At(PadX + 82, BodyY + 8, 28, 26), 18f, OrnateStyle.Gold, alpha, bold: true);
+            DrawRangeSegments(sb, At(PadX + 12, BodyY + 51, 86, 16), cfg.HuntingRange, 8, alpha);
             DrawMiniBtn(sb, HuntRangeDecRect, "-", Clicks.IsHover(HitHuntRangeDec), cfg.HuntingRange > 1, alpha);
             DrawMiniBtn(sb, HuntRangeIncRect, "+", Clicks.IsHover(HitHuntRangeInc), cfg.HuntingRange < 8, alpha);
 
             if (pixel != null)
-                sb.Draw(pixel, At(PadX + 186, BodyY + 8, 1, 68), new Color(138, 134, 126) * (0.55f * alpha));
+                sb.Draw(pixel, At(PadX + 157, BodyY + 8, 1, 66), new Color(138, 134, 126) * (0.55f * alpha));
 
             DrawCheckBox(sb, PotionCheckRect, "自动喝药", cfg.AutoHealEnabled, Clicks.IsHover(HitPotionCheck), alpha);
             DrawCompactBtn(sb, PotionConfigBtnRect, "设置", Clicks.IsHover(HitPotionConfigBtn), alpha);
@@ -1079,36 +1086,58 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             else if (family == MuHelperClassFamily.Summoner)
                 DrawCheckBox(sb, ClassSelfSkillCheckRect, $"吸血术 ({cfg.AutoDrainLifePercent}%)", cfg.AutoDrainLifeEnabled, Clicks.IsHover(HitAutoDrainLife), alpha);
             else
-                OrnateDraw.TextLeft(sb, $"红 {cfg.AutoHealPercent}%  ·  蓝 {cfg.AutoManaPercent}%",
-                    At(PadX + 196, BodyY + 48, 174, 20), 11.5f, OrnateStyle.TextMuted, alpha);
+                OrnateDraw.TextLeft(sb, $"红 {cfg.AutoHealPercent}% · 蓝 {cfg.AutoManaPercent}%",
+                    At(PadX + 164, BodyY + 48, 146, 20), 11f, OrnateStyle.TextMuted, alpha);
 
-            // Card 2: Movement
+            // Left Card 2: Movement
             DrawCardFrame(sb, HuntMoveCard, alpha);
             DrawCheckBox(sb, LongRangeCheckRect, "远距离反击", cfg.LongRangeCounterAttack, Clicks.IsHover(HitLongRange), alpha);
             DrawCheckBox(sb, ReturnOriginCheckRect, "返回原位", cfg.ReturnToOrigin, Clicks.IsHover(HitReturnOrigin), alpha);
-            OrnateDraw.TextRight(sb, "间隔", At(PadX + 196, BodyY + 126, 40, 22), 11.5f, OrnateStyle.TextLight, alpha);
+            OrnateDraw.TextRight(sb, "间隔", At(PadX + 144, BodyY + 124, 38, 22), 11.5f, OrnateStyle.TextLight, alpha);
             DrawMiniBtn(sb, MaxAwayDecRect, "-", Clicks.IsHover(HitMaxAwayDec), cfg.MaxSecondsAway > 0, alpha);
-            DrawValueWell(sb, At(PadX + 266, BodyY + 126, 52, 22), cfg.MaxSecondsAway == 0 ? "0 s" : $"{cfg.MaxSecondsAway} s", alpha);
+            DrawValueWell(sb, At(PadX + 210, BodyY + 124, 52, 22), cfg.MaxSecondsAway == 0 ? "0 s" : $"{cfg.MaxSecondsAway} s", alpha);
             DrawMiniBtn(sb, MaxAwayIncRect, "+", Clicks.IsHover(HitMaxAwayInc), cfg.MaxSecondsAway < 60, alpha);
 
-            // Card 3: Skill Slots (Exact S6 visual icon slots + Delay / Condition!)
-            DrawCardFrame(sb, HuntSkillCard, alpha);
-            OrnateDraw.TextLeft(sb, "基本技能", At(PadX + 10, BodyY + 170, 68, 18), 11.5f, Color.White, alpha);
-            DrawSkillSlot(sb, SkillSlotRect(0), cfg.BasicSkillId, Clicks.IsHover(HitSkillSlotBase + 0), "自动", alpha);
+            // Left Card 3: Buffs (3 visual Buff Skill Icon Slots)
+            DrawCardFrame(sb, HuntBuffCard, alpha);
+            DrawCheckBox(sb, AutoBuffCheckRect, "维持Buff", cfg.AutoBuffEnabled, Clicks.IsHover(HitAutoBuff), alpha);
+            OrnateDraw.TextRight(sb, "间隔", At(PadX + 144, BodyY + 170, 38, 22), 11.5f, OrnateStyle.TextLight, alpha);
+            DrawMiniBtn(sb, BuffIntDecRect, "-", Clicks.IsHover(HitBuffIntervalDec), cfg.BuffIntervalSec > 5, alpha);
+            DrawValueWell(sb, At(PadX + 210, BodyY + 170, 52, 22), $"{cfg.BuffIntervalSec} s", alpha);
+            DrawMiniBtn(sb, BuffIntIncRect, "+", Clicks.IsHover(HitBuffIntervalInc), cfg.BuffIntervalSec < 300, alpha);
 
-            OrnateDraw.TextLeft(sb, "发动技能1", At(PadX + 82, BodyY + 170, 74, 18), 11.5f, Color.White, alpha);
+            DrawSkillSlot(sb, SkillSlotRect(3), cfg.BuffSkill0Id, Clicks.IsHover(HitSkillSlotBase + 3), "增益1", alpha);
+            DrawSkillSlot(sb, SkillSlotRect(4), cfg.BuffSkill1Id, Clicks.IsHover(HitSkillSlotBase + 4), "增益2", alpha);
+            DrawSkillSlot(sb, SkillSlotRect(5), cfg.BuffSkill2Id, Clicks.IsHover(HitSkillSlotBase + 5), "增益3", alpha);
+
+            string hoverSkillTip = GetHoveredSlotName();
+            OrnateDraw.TextLeft(sb, hoverSkillTip, At(PadX + 158, BodyY + 208, 152, 24), 11f, OrnateStyle.GoldDim, alpha);
+
+            // Right Card: Skill Slots (Basic + Activation 1 + Activation 2 + Class options)
+            DrawCardFrame(sb, HuntSkillCard, alpha);
+            OrnateDraw.TextLeft(sb, "基本技能", At(RightColX + 14, BodyY + 8, 72, 16), 11f, Color.White, alpha);
+            DrawSkillSlot(sb, SkillSlotRect(0), cfg.BasicSkillId, Clicks.IsHover(HitSkillSlotBase + 0), "自动", alpha);
+            DrawCheckBox(sb, FallbackCheckRect, "技能不可用时普通攻击", cfg.FallbackBasicAttack, Clicks.IsHover(HitFallbackAttack), alpha);
+
+            if (pixel != null)
+                sb.Draw(pixel, At(RightColX + 12, BodyY + 74, ColW - 24, 1), CardBorder * (0.35f * alpha));
+
+            OrnateDraw.TextLeft(sb, "发动技能1", At(RightColX + 14, BodyY + 76, 72, 16), 11f, Color.White, alpha);
             DrawSkillSlot(sb, SkillSlotRect(1), cfg.SecondarySkillId, Clicks.IsHover(HitSkillSlotBase + 1), "空", alpha);
 
             DrawCheckBox(sb, SecDelayCheckRect, "延迟", cfg.SecondarySkillUseDelay, Clicks.IsHover(HitSecDelayCheck), alpha);
             DrawMiniBtn(sb, SecIntDecRect, "-", Clicks.IsHover(HitSecIntervalDec), cfg.SecondarySkillIntervalSec > 0, alpha);
-            DrawValueWell(sb, At(PadX + 268, BodyY + 188, 52, 22), $"{cfg.SecondarySkillIntervalSec} s", alpha);
+            DrawValueWell(sb, At(RightColX + 192, BodyY + 92, 52, 22), $"{cfg.SecondarySkillIntervalSec} s", alpha);
             DrawMiniBtn(sb, SecIntIncRect, "+", Clicks.IsHover(HitSecIntervalInc), cfg.SecondarySkillIntervalSec < 60, alpha);
 
             DrawCheckBox(sb, SecConCheckRect, "条件", cfg.SecondarySkillUseCondition, Clicks.IsHover(HitSecConCheck), alpha);
             DrawCompactBtn(sb, SecConBtnRect, "设置", Clicks.IsHover(HitSecConConfigBtn), alpha);
             if (cfg.SecondarySkillUseCondition)
                 OrnateDraw.TextLeft(sb, FormatConditionSummary(cfg.SecondarySkillPreCon, cfg.SecondarySkillSubCon),
-                    At(PadX + 268, BodyY + 214, 102, 20), 10.5f, OrnateStyle.GoldDim, alpha);
+                    At(RightColX + 192, BodyY + 118, 118, 20), 10.5f, OrnateStyle.GoldDim, alpha);
+
+            if (pixel != null)
+                sb.Draw(pixel, At(RightColX + 12, BodyY + 143, ColW - 24, 1), CardBorder * (0.35f * alpha));
 
             if (family == MuHelperClassFamily.DarkLord)
             {
@@ -1119,6 +1148,20 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
             else
             {
+                OrnateDraw.TextLeft(sb, "发动技能2", At(RightColX + 14, BodyY + 146, 72, 16), 11f, Color.White, alpha);
+                DrawSkillSlot(sb, SkillSlotRect(2), cfg.TertiarySkillId, Clicks.IsHover(HitSkillSlotBase + 2), "空", alpha);
+
+                DrawCheckBox(sb, TerDelayCheckRect, "延迟", cfg.TertiarySkillUseDelay, Clicks.IsHover(HitTerDelayCheck), alpha);
+                DrawMiniBtn(sb, TerIntDecRect, "-", Clicks.IsHover(HitTerIntervalDec), cfg.TertiarySkillIntervalSec > 0, alpha);
+                DrawValueWell(sb, At(RightColX + 192, BodyY + 162, 52, 22), $"{cfg.TertiarySkillIntervalSec} s", alpha);
+                DrawMiniBtn(sb, TerIntIncRect, "+", Clicks.IsHover(HitTerIntervalInc), cfg.TertiarySkillIntervalSec < 60, alpha);
+
+                DrawCheckBox(sb, TerConCheckRect, "条件", cfg.TertiarySkillUseCondition, Clicks.IsHover(HitTerConCheck), alpha);
+                DrawCompactBtn(sb, TerConBtnRect, "设置", Clicks.IsHover(HitTerConConfigBtn), alpha);
+                if (cfg.TertiarySkillUseCondition)
+                    OrnateDraw.TextLeft(sb, FormatConditionSummary(cfg.TertiarySkillPreCon, cfg.TertiarySkillSubCon),
+                        At(RightColX + 192, BodyY + 188, 118, 20), 10.5f, OrnateStyle.GoldDim, alpha);
+
                 if (family == MuHelperClassFamily.DarkKnight)
                 {
                     DrawCheckBox(sb, ComboCheckRect, "连击", cfg.UseCombo, Clicks.IsHover(HitUseCombo), alpha);
@@ -1128,40 +1171,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     DrawCheckBox(sb, PartyCheckRect, "组队", cfg.PartySupportEnabled, Clicks.IsHover(HitPartyCheck), alpha);
                     DrawCompactBtn(sb, PartyConfigBtnRect, "设置", Clicks.IsHover(HitPartyConfigBtn), alpha);
                 }
-
-                OrnateDraw.TextLeft(sb, "发动技能2", At(PadX + 82, BodyY + 246, 74, 18), 11.5f, Color.White, alpha);
-                DrawSkillSlot(sb, SkillSlotRect(2), cfg.TertiarySkillId, Clicks.IsHover(HitSkillSlotBase + 2), "空", alpha);
-
-                DrawCheckBox(sb, TerDelayCheckRect, "延迟", cfg.TertiarySkillUseDelay, Clicks.IsHover(HitTerDelayCheck), alpha);
-                DrawMiniBtn(sb, TerIntDecRect, "-", Clicks.IsHover(HitTerIntervalDec), cfg.TertiarySkillIntervalSec > 0, alpha);
-                DrawValueWell(sb, At(PadX + 268, BodyY + 264, 52, 22), $"{cfg.TertiarySkillIntervalSec} s", alpha);
-                DrawMiniBtn(sb, TerIntIncRect, "+", Clicks.IsHover(HitTerIntervalInc), cfg.TertiarySkillIntervalSec < 60, alpha);
-
-                DrawCheckBox(sb, TerConCheckRect, "条件", cfg.TertiarySkillUseCondition, Clicks.IsHover(HitTerConCheck), alpha);
-                DrawCompactBtn(sb, TerConBtnRect, "设置", Clicks.IsHover(HitTerConConfigBtn), alpha);
-                if (cfg.TertiarySkillUseCondition)
-                    OrnateDraw.TextLeft(sb, FormatConditionSummary(cfg.TertiarySkillPreCon, cfg.TertiarySkillSubCon),
-                        At(PadX + 268, BodyY + 290, 102, 20), 10.5f, OrnateStyle.GoldDim, alpha);
             }
 
-            DrawCheckBox(sb, FallbackCheckRect, "技能不可用时普通攻击", cfg.FallbackBasicAttack, Clicks.IsHover(HitFallbackAttack), alpha);
-            OrnateDraw.TextRight(sb, "左键选技能 · 右键清空", At(PadX + 206, BodyY + 317, 162, 18), 10.5f, OrnateStyle.TextMuted, alpha);
-
-            // Card 4: Buffs (3 visual Buff Skill Icon Slots!)
-            DrawCardFrame(sb, HuntBuffCard, alpha);
-            DrawCheckBox(sb, AutoBuffCheckRect, "维持Buff", cfg.AutoBuffEnabled, Clicks.IsHover(HitAutoBuff), alpha);
-            OrnateDraw.TextRight(sb, "间隔", At(PadX + 196, BodyY + 354, 40, 22), 11.5f, OrnateStyle.TextLight, alpha);
-            DrawMiniBtn(sb, BuffIntDecRect, "-", Clicks.IsHover(HitBuffIntervalDec), cfg.BuffIntervalSec > 5, alpha);
-            DrawValueWell(sb, At(PadX + 266, BodyY + 354, 52, 22), $"{cfg.BuffIntervalSec} s", alpha);
-            DrawMiniBtn(sb, BuffIntIncRect, "+", Clicks.IsHover(HitBuffIntervalInc), cfg.BuffIntervalSec < 300, alpha);
-
-            DrawSkillSlot(sb, SkillSlotRect(3), cfg.BuffSkill0Id, Clicks.IsHover(HitSkillSlotBase + 3), "增益1", alpha);
-            DrawSkillSlot(sb, SkillSlotRect(4), cfg.BuffSkill1Id, Clicks.IsHover(HitSkillSlotBase + 4), "增益2", alpha);
-            DrawSkillSlot(sb, SkillSlotRect(5), cfg.BuffSkill2Id, Clicks.IsHover(HitSkillSlotBase + 5), "增益3", alpha);
-
-            // Show hovered skill name beside the 3 buff slots
-            string hoverSkillTip = GetHoveredSlotName();
-            OrnateDraw.TextLeft(sb, hoverSkillTip, At(PadX + 162, BodyY + 392, 206, 22), 11.5f, OrnateStyle.GoldDim, alpha);
+            OrnateDraw.TextRight(sb, "左键选技能 · 右键清空", At(RightColX + 146, BodyY + 222, 160, 18), 10.5f, OrnateStyle.TextMuted, alpha);
         }
 
         private static string FormatConditionSummary(int preCon, int subCon)
@@ -1188,21 +1200,21 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             var cfg = _controller.Config;
             var pixel = GraphicsManager.Instance.Pixel;
 
-            // Card 1: Pickup Range & Repair
+            // Left Card 1: Pickup Range & Repair
             DrawCardFrame(sb, PickupTopCard, alpha);
-            OrnateDraw.TextLeft(sb, "拾取范围", At(PadX + 12, BodyY + 10, 86, 20), 12f, Color.White, alpha, bold: true);
-            OrnateDraw.TextCentered(sb, cfg.PickupRange.ToString(), At(PadX + 94, BodyY + 8, 28, 28), 18f, OrnateStyle.Gold, alpha, bold: true);
-            DrawRangeSegments(sb, At(PadX + 12, BodyY + 42, 108, 16), cfg.PickupRange, 8, alpha);
+            OrnateDraw.TextLeft(sb, "拾取范围", At(PadX + 12, BodyY + 10, 70, 20), 12f, Color.White, alpha, bold: true);
+            OrnateDraw.TextCentered(sb, cfg.PickupRange.ToString(), At(PadX + 80, BodyY + 8, 28, 26), 18f, OrnateStyle.Gold, alpha, bold: true);
+            DrawRangeSegments(sb, At(PadX + 12, BodyY + 42, 92, 16), cfg.PickupRange, 8, alpha);
             DrawMiniBtn(sb, PickupRangeDecRect, "-", Clicks.IsHover(HitPickupRangeDec), cfg.PickupRange > 1, alpha);
             DrawMiniBtn(sb, PickupRangeIncRect, "+", Clicks.IsHover(HitPickupRangeInc), cfg.PickupRange < 8, alpha);
 
             if (pixel != null)
-                sb.Draw(pixel, At(PadX + 186, BodyY + 8, 1, 52), new Color(138, 134, 126) * (0.55f * alpha));
+                sb.Draw(pixel, At(PadX + 154, BodyY + 8, 1, 56), new Color(138, 134, 126) * (0.55f * alpha));
 
             DrawCheckBox(sb, RepairCheckRect, "自动修理", cfg.AutoRepairEnabled, Clicks.IsHover(HitAutoRepair), alpha);
-            OrnateDraw.TextLeft(sb, "耐久低于 35% 自动自修", At(PadX + 206, BodyY + 40, 164, 18), 10.5f, OrnateStyle.TextMuted, alpha);
+            OrnateDraw.TextLeft(sb, "耐久低于 35% 自动自修", At(PadX + 166, BodyY + 42, 144, 18), 10.5f, OrnateStyle.TextMuted, alpha);
 
-            // Card 2: Pickup Filter Checkboxes (Exact S6 hierarchy)
+            // Left Card 2: Pickup Filter Checkboxes
             DrawCardFrame(sb, PickupFilterCard, alpha);
             DrawCheckBox(sb, PickAllCheckRect, "拾取所有道具", cfg.PickupAll, Clicks.IsHover(HitPickupAll), alpha);
             DrawCheckBox(sb, PickSelCheckRect, "拾取指定道具", !cfg.PickupAll && cfg.AutoPickupEnabled, Clicks.IsHover(HitPickupSelected), alpha);
@@ -1212,11 +1224,15 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             DrawCheckBox(sb, PickExcCheckRect, "卓越道具", cfg.PickupExcellent, Clicks.IsHover(HitPickupExcellent), alpha);
             DrawCheckBox(sb, PickExtraCheckRect, "添加指定道具", cfg.PickupExtraEnabled, Clicks.IsHover(HitPickupExtra), alpha);
 
-            // Card 3: Extra Item Input + Quick Presets + List Box
+            // Left Card 3: Expansion status
+            DrawCardFrame(sb, ExpansionCard, alpha);
+            OrnateDraw.TextLeft(sb, "扩张功能：当前没有使用中的扩张功能。", At(PadX + 12, BodyY + 219, ColW - 24, 20), 11f, OrnateStyle.GoldDim, alpha);
+
+            // Right Card: Extra Item Input + Quick Presets + List Box
             DrawCardFrame(sb, PickupExtraCard, alpha);
             OrnateWidgets.InputFrame(sb, ExtraInputFrameRect, _extraItemField.IsFocused, false, alpha);
             if (string.IsNullOrEmpty(_extraItemField.Value))
-                OrnateDraw.TextLeft(sb, "输入物品关键词后点添加...",
+                OrnateDraw.TextLeft(sb, "输入关键词后点添加...",
                     new Rectangle(ExtraInputFrameRect.X + 8, ExtraInputFrameRect.Y, ExtraInputFrameRect.Width - 12, ExtraInputFrameRect.Height),
                     11f, OrnateStyle.TextDisabled, alpha);
 
@@ -1234,7 +1250,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             OrnateDraw.Inset(sb, listBox, alpha, 0.65f);
             UiDrawHelper.DrawBorder(sb, listBox, CardBorder * (0.6f * alpha));
 
-            int show = Math.Min(4, cfg.ExtraPickupKeywords.Count);
+            int show = Math.Min(MaxVisibleExtraRows, cfg.ExtraPickupKeywords.Count);
             if (show == 0)
             {
                 OrnateDraw.TextCentered(sb, "暂无自定义拾取关键词（最多 12 项）", listBox, 11.5f, OrnateStyle.TextMuted, alpha);
@@ -1258,11 +1274,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     OrnateDraw.TextCentered(sb, "×", delR, 12f, delHov ? OrnateStyle.DangerHover : OrnateStyle.TextMuted, alpha, bold: delHov);
                 }
             }
-
-            // Card 4: Expansion status (matches official S6/S20 bottom box)
-            DrawCardFrame(sb, ExpansionCard, alpha);
-            OrnateDraw.TextLeft(sb, "使用的扩张功能", At(PadX + 12, BodyY + 386, ContentW - 24, 18), 11.5f, Color.White, alpha);
-            OrnateDraw.TextLeft(sb, "当前没有使用中的扩张功能。", At(PadX + 12, BodyY + 408, ContentW - 24, 18), 11.5f, OrnateStyle.GoldDim, alpha);
         }
 
         private void DrawOtherTab(SpriteBatch sb, float alpha)
@@ -1277,9 +1288,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             DrawCheckBox(sb, PvpCounterCheckRect, "PVP反击", cfg.PvpCounterAttack, Clicks.IsHover(HitPvpCounterAttack), alpha);
             DrawCheckBox(sb, DeathScreenshotCheckRect, "死亡截图", cfg.DeathScreenshot, Clicks.IsHover(HitDeathScreenshot), alpha);
 
-            DrawCardFrame(sb, ExpansionCard, alpha);
-            OrnateDraw.TextLeft(sb, "使用的扩张功能", At(PadX + 12, BodyY + 386, ContentW - 24, 18), 11.5f, Color.White, alpha);
-            OrnateDraw.TextLeft(sb, "当前没有使用中的扩张功能。", At(PadX + 12, BodyY + 408, ContentW - 24, 18), 11.5f, OrnateStyle.GoldDim, alpha);
+            DrawCardFrame(sb, OtherExpansionCard, alpha);
+            OrnateDraw.TextLeft(sb, "扩张功能：当前没有使用中的扩张功能。", At(PadX + 12, BodyY + 218, ContentW - 24, 20), 11.5f, OrnateStyle.GoldDim, alpha);
         }
 
         private void DrawFooter(SpriteBatch sb, float alpha)
