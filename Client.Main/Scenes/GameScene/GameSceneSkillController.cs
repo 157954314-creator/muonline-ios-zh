@@ -50,6 +50,7 @@ namespace Client.Main.Scenes
         private byte _nextAreaSkillAnimationCounter;
         private bool _novaCharging;
         private double _lastSiegeSkillNoticeMs;
+        private double _lastSummonSafeZoneNoticeMs;
 
         public GameSceneSkillController(
             GameScene scene,
@@ -144,6 +145,7 @@ namespace Client.Main.Scenes
             var terrainFlags = walkableForSkills.Terrain.RequestTerrainFlag((int)hero.Location.X, (int)hero.Location.Y);
             if (terrainFlags.HasFlag(TWFlags.SafeZone))
             {
+                NotifySummonBlockedInSafeZone(skill.SkillId);
                 _logger?.LogDebug("Cannot use skill in SafeZone");
                 _scene.SetMouseInputConsumed();
                 return;
@@ -809,7 +811,10 @@ namespace Client.Main.Scenes
 
             var terrainFlags = walkableWorld.Terrain.RequestTerrainFlag((int)hero.Location.X, (int)hero.Location.Y);
             if (terrainFlags.HasFlag(TWFlags.SafeZone))
+            {
+                NotifySummonBlockedInSafeZone(skill.SkillId);
                 return false;
+            }
 
             uint allowedRange = GetEffectiveSkillRange(skill.SkillId);
 
@@ -1080,16 +1085,32 @@ namespace Client.Main.Scenes
             return target != null && UseSkillOnTarget(skill, target);
         }
 
+        private static bool IsElfSummonSkill(ushort skillId) =>
+            skillId is 30 or 31 or 32 or 33 or 34 or 35 or 36 or 432;
+
+        private void NotifySummonBlockedInSafeZone(ushort skillId)
+        {
+            if (!IsElfSummonSkill(skillId))
+                return;
+
+            double nowMs = GetNowMs();
+            if (nowMs - _lastSummonSafeZoneNoticeMs >= 2000d)
+            {
+                _lastSummonSafeZoneNoticeMs = nowMs;
+                _scene.ChatLog?.AddMessage("System", "安全区内无法召唤怪物，请走出安全区后再使用。", Models.MessageType.System);
+            }
+        }
+
         private bool UseSelfSkill(Core.Client.SkillEntryState skill, PlayerObject hero)
         {
             if (skill == null || hero == null || hero.IsDead)
                 return false;
 
-            if (skill.SkillId is 30 or 31 or 32 or 33 or 34 or 35 or 36 or 442 &&
+            if (IsElfSummonSkill(skill.SkillId) &&
                 _scene.World is WalkableWorldControl walkable &&
                 walkable.Terrain.RequestTerrainFlag((int)hero.Location.X, (int)hero.Location.Y).HasFlag(TWFlags.SafeZone))
             {
-                _scene.ChatLog?.AddMessage("System", "安全区内无法召唤怪物，请走出安全区后再使用。", Models.MessageType.System);
+                NotifySummonBlockedInSafeZone(skill.SkillId);
                 return false;
             }
 

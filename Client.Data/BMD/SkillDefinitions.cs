@@ -57,7 +57,7 @@ namespace Client.Data.BMD
             { 34, SkillType.Self },    // Summon Dark Knight
             { 35, SkillType.Self },    // Summon Bali
             { 36, SkillType.Self },    // Summon Soldier
-            { 442, SkillType.Self },   // Summon Satyros (Master)
+            { 432, SkillType.Self },   // Summon Satyros (Master)
             { 38, SkillType.Area },    // Decay
             { 39, SkillType.Area },    // Ice Storm
             { 40, SkillType.Target },  // Nova
