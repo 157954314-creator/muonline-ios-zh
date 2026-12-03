@@ -560,6 +560,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                 var baseRect = CenteredRect(_center, BaseRadius);
                 var knobRect = CenteredRect(knobPos, KnobRadius);
                 sb.Draw(_texBase, baseRect, Color.White * alpha);
+                // Crisp outer border ring around the movement wheel
+                DrawRing(sb, pixel, _center, BaseRadius + 2f, 2f, new Color(14, 16, 22) * (alpha * 0.85f));
+                Color ringColor = _active
+                    ? new Color(235, 200, 120) * alpha
+                    : new Color(195, 175, 130) * (alpha * 0.9f);
+                DrawRing(sb, pixel, _center, BaseRadius + 0.5f, 2.5f, ringColor);
                 sb.Draw(_texKnob, knobRect, Color.White * alpha);
             }
             else
