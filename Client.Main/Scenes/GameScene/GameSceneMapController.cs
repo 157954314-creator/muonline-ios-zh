@@ -221,9 +221,9 @@ namespace Client.Main.Scenes
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: Initializing hidden world...", worldType.Name);
                 UpdateLoadProgress("Loading map terrain...", 0.25f);
                 var initTask = nextWorld.Initialize();
-                if (await Task.WhenAny(initTask, Task.Delay(12000)) != initTask)
+                if (await Task.WhenAny(initTask, Task.Delay(15000)) != initTask)
                 {
-                    _logger?.LogWarning("GameScene.ChangeMap<{World}>: nextWorld.Initialize timed out after 12s; continuing.", worldType.Name);
+                    _logger?.LogWarning("GameScene.ChangeMap<{World}>: nextWorld.Initialize timed out after 15s; continuing.", worldType.Name);
                 }
                 else
                 {
@@ -267,24 +267,26 @@ namespace Client.Main.Scenes
                         MainThreadDispatcher.WorkPriority.Critical);
                 }
 
-                if (nextWorld.Status == GameControlStatus.Ready &&
-                    nextWorld.Terrain?.Status != GameControlStatus.Error)
+                if (nextWorld.Terrain?.Status == GameControlStatus.Error)
+                {
+                    throw new InvalidOperationException(
+                        $"Destination terrain failed to load for {worldType.Name} (WorldIndex={nextWorld.WorldIndex}).");
+                }
+
+                if (nextWorld.Status != GameControlStatus.Ready)
+                {
+                    _logger?.LogWarning(
+                        "GameScene.ChangeMap: World not ready after Initialize (Status: {Status}); forcing ready state.",
+                        nextWorld.Status);
+                    nextWorld.ForceReadyAfterTimeout();
+                }
+
+                if (nextWorld.Status == GameControlStatus.Ready)
                 {
                     _loadingScreen.Progress = 0.55f;
                     await (_scopeImportController?.ImportPendingRemotePlayersAsync() ?? Task.CompletedTask);
                     await (_scopeImportController?.ImportPendingNpcsMonstersAsync() ?? Task.CompletedTask);
                     await (_scopeImportController?.ImportPendingDroppedItemsAsync() ?? Task.CompletedTask);
-                }
-                else if (nextWorld.Terrain?.Status == GameControlStatus.Error)
-                {
-                    throw new InvalidOperationException(
-                        $"Destination terrain failed to load for {worldType.Name} (WorldIndex={nextWorld.WorldIndex}).");
-                }
-                else
-                {
-                    _logger?.LogWarning(
-                        "GameScene.ChangeMap: World not ready after Initialize (Status: {Status}).",
-                        nextWorld.Status);
                 }
 
                 if (!MuGame.IsMainThread)
@@ -347,6 +349,7 @@ namespace Client.Main.Scenes
                             $"MapChange.{worldType.Name}.ForceActivate",
                             MainThreadDispatcher.WorkPriority.Critical);
                     }
+                    _scene.ClearPendingWorldActivation();
                     ActivateWorld();
                 }
                 else
@@ -435,6 +438,7 @@ namespace Client.Main.Scenes
                 DisposeLoadingScreen();
                 if (_loadingView != null)
                     _loadingView.Visible = false;
+                _scene.ClearPendingWorldActivation();
                 _hud.Visible = true;
                 _isChangingWorld = false;
                 MuGame.EndFastLoading();

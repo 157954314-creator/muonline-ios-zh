@@ -341,6 +341,22 @@ namespace Client.Main.Controls
         /// <summary>The exception that left this control in the Error status, if any.</summary>
         public Exception InitializationError { get; private set; }
 
+        /// <summary>
+        /// Completes initialization state when an outer orchestrator (such as map-change timeout
+        /// recovery) must proceed without leaving the control permanently stuck in Initializing.
+        /// </summary>
+        internal void ForceReadyAfterTimeout()
+        {
+            if (Status == GameControlStatus.Disposed)
+                return;
+
+            if (Status != GameControlStatus.Ready)
+            {
+                try { AfterLoad(); } catch { }
+                Status = GameControlStatus.Ready;
+            }
+        }
+
         public virtual Task Load()
         {
             return Task.CompletedTask;

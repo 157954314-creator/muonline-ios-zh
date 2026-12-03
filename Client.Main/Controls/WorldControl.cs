@@ -693,9 +693,9 @@ namespace Client.Main.Controls
             if (tasks.Count > 0)
             {
                 var allLoads = Task.WhenAll(tasks);
-                if (await Task.WhenAny(allLoads, Task.Delay(10000)) != allLoads)
+                if (await Task.WhenAny(allLoads, Task.Delay(5000)) != allLoads)
                 {
-                    _logger?.LogWarning("WorldControl.Load<{World}>: Timed out after 10s waiting for {Count} map object loads; continuing.",
+                    _logger?.LogWarning("WorldControl.Load<{World}>: Timed out after 5s waiting for {Count} map object loads; continuing.",
                         WorldIndex, tasks.Count);
                 }
             }

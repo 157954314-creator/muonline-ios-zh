@@ -1331,6 +1331,16 @@ namespace Client.Main.Scenes
             return _pendingWorldActivationCompletion.Task;
         }
 
+        internal void ClearPendingWorldActivation()
+        {
+            _pendingWorldActivationCompletion?.TrySetResult(false);
+            _pendingWorldActivation = null;
+            _pendingWorldActivationCompletion = null;
+            _pendingWorldActivationScheduled = false;
+            _pendingWorldActivationCleansLoadingUi = false;
+            _pendingWorldActivationName = null;
+        }
+
         private void SchedulePendingWorldActivation()
         {
             if (_pendingWorldActivation == null || _pendingWorldActivationScheduled)
