@@ -146,7 +146,8 @@ namespace Client.Main.Controls.UI.Login
             _okButton = new OkButton
             {
                 Align = ControlAlign.HorizontalCenter,
-                Y = 160
+                Y = 222,
+                ViewSize = new Point(96, 44)
             };
             _okButton.Click += OkButton_Click; // Use dedicated method
             Controls.Add(_okButton);
@@ -192,7 +193,13 @@ namespace Client.Main.Controls.UI.Login
             bool classic = !LoginUiTheme.UseModernLayout;
             ControlSize = classic
                 ? new Point(LoginLayout.PanelWidth, LoginLayout.PanelHeight)
-                : new Point(300, 240);
+                : new Point(420, 336);
+            ViewSize = ControlSize;
+
+            _titleLabel.Y = 18;
+            _titleLabel.FontSize = classic ? 14f : 16f;
+            _serverNameLabel.Y = classic ? LoginLayout.ServerY : 66;
+            _serverNameLabel.FontSize = classic ? 14f : 15.5f;
 
             _serverNameLabel.TextColor = classic ? ModernHudTheme.TextGold : new Color(241, 188, 37);
             _titleLabel.TextColor = classic ? ModernHudTheme.TextWhite : Color.WhiteSmoke;
@@ -239,25 +246,34 @@ namespace Client.Main.Controls.UI.Login
             }
             else
             {
-                _line1.X = 10;
-                _line1.Y = 40;
-                _line2.X = 10;
-                _line2.Y = 150;
-                _userLabel.X = 20;
-                _userLabel.Y = 90;
-                _passwordLabel.X = 20;
-                _passwordLabel.Y = 120;
-                _userInput.X = 100;
-                _userInput.Y = 87;
-                _passwordInput.X = 100;
-                _passwordInput.Y = 117;
-                _userInput.ViewSize = new Point(176, 14);
-                _passwordInput.ViewSize = new Point(176, 14);
+                _line1.X = 14;
+                _line1.Y = 48;
+                _line2.X = 14;
+                _line2.Y = 206;
+                _userLabel.X = 24;
+                _userLabel.Y = 114;
+                _userLabel.ViewSize = new Point(78, 28);
+                _userLabel.FontSize = 15f;
+                _passwordLabel.X = 24;
+                _passwordLabel.Y = 160;
+                _passwordLabel.ViewSize = new Point(78, 28);
+                _passwordLabel.FontSize = 15f;
+                _userInput.X = 112;
+                _userInput.Y = 110;
+                _passwordInput.X = 112;
+                _passwordInput.Y = 156;
+                _userInput.ViewSize = new Point(276, 30);
+                _passwordInput.ViewSize = new Point(276, 30);
+                _userInput.FontSize = 14.5f;
+                _passwordInput.FontSize = 14.5f;
                 _userInput.Skin = TextFieldSkin.NineSlice;
                 _passwordInput.Skin = TextFieldSkin.NineSlice;
-                _switchAccountButton.X = 75;
-                _switchAccountButton.Y = 196;
-                _switchAccountButton.ViewSize = new Point(150, 28);
+                _okButton.Y = 222;
+                _okButton.ViewSize = new Point(96, 44);
+                _switchAccountButton.X = 100;
+                _switchAccountButton.Y = 278;
+                _switchAccountButton.ViewSize = new Point(220, 40);
+                _switchAccountButton.FontSize = 14.5f;
             }
 
             _okButton.Visible = !classic;
@@ -270,8 +286,8 @@ namespace Client.Main.Controls.UI.Login
             _switchAccountButton.Interactive = true;
             _line1.Visible = !classic;
             _line2.Visible = !classic;
-            _line1.ViewSize = new Point(Math.Max(1, ControlSize.X - 20), 8);
-            _line2.ViewSize = new Point(Math.Max(1, ControlSize.X - 20), 5);
+            _line1.ViewSize = new Point(Math.Max(1, ControlSize.X - 28), 8);
+            _line2.ViewSize = new Point(Math.Max(1, ControlSize.X - 28), 5);
         }
 
         public override void Draw(GameTime gameTime)
