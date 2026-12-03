@@ -37,6 +37,10 @@ namespace Client.Main.Scenes
         private ILogger<LoginScene> _logger;
         private bool _uiInitialized = false; // Flag for one-time UI initialization
         private bool _loginSubmitted = false;
+        private int _manualRetryCount = 0;
+        private string _lastAttemptUser = string.Empty;
+        private string _lastAttemptPass = string.Empty;
+        private CancellationTokenSource _manualRetryCts;
         private bool _isReconnecting = false;
         private RequestDialog _reconnectDialog;
         private double _disconnectedIdleSeconds;
@@ -187,7 +191,10 @@ namespace Client.Main.Scenes
             _logger?.LogDebug("Disposing LoginScene, unsubscribing from network events.");
             if (_loginDialog != null)
             {
-                _loginDialog.LoginAttempt -= LoginDialog_LoginAttempt;
+                _manualRetryCts?.Cancel();
+            _manualRetryCts?.Dispose();
+            _manualRetryCts = null;
+            _loginDialog.LoginAttempt -= LoginDialog_LoginAttempt;
                 _loginDialog.CancelAttempt -= LoginDialog_CancelAttempt;
             }
             UiThemeManager.ThemeChanged -= LoginScene_ThemeChanged;
@@ -578,6 +585,12 @@ namespace Client.Main.Scenes
                     MessageWindow.Show(Localization.Loc.IsChinese ? "请输入账号和密码。" : "Please enter Username and Password.");
                     return;
                 }
+                _manualRetryCts?.Cancel();
+                _manualRetryCts?.Dispose();
+                _manualRetryCts = new CancellationTokenSource();
+                _manualRetryCount = 0;
+                _lastAttemptUser = username;
+                _lastAttemptPass = password;
                 _loginSubmitted = true;
                 _logger.LogInformation("Login attempt from dialog for user: {Username}", username);
                 _ = _networkManager.SendLoginRequestAsync(username, password);
@@ -591,6 +604,9 @@ namespace Client.Main.Scenes
 
         private void LoginDialog_CancelAttempt(object sender, EventArgs e)
         {
+            _manualRetryCts?.Cancel();
+            _loginSubmitted = false;
+            _manualRetryCount = 0;
             if (_loginDialog != null)
                 _loginDialog.Visible = false;
 
@@ -709,17 +725,59 @@ namespace Client.Main.Scenes
         {
             MuGame.ScheduleOnMainThread(() =>
             {
-                _loginSubmitted = false;
                 if (MuGame.Instance.ActiveScene != this || _networkManager.CurrentState >= ClientConnectionState.SelectingCharacter)
                 {
+                    _loginSubmitted = false;
                     _logger.LogDebug("Ignoring late LoginFailed ({Reason}) after leaving LoginScene.", reason);
                     return;
                 }
+
+                if (reason == LoginResponse.LoginResult.AccountAlreadyConnected &&
+                    _manualRetryCount < 15 &&
+                    !string.IsNullOrEmpty(_lastAttemptUser) &&
+                    _networkManager.CurrentState == ClientConnectionState.ConnectedToGameServer)
+                {
+                    _manualRetryCount++;
+                    int attempt = _manualRetryCount;
+                    if (_statusLabel != null)
+                    {
+                        _statusLabel.Text = Localization.Loc.IsChinese
+                            ? $"状态：旧连接释放中，正在自动重试登录... ({attempt}/15)"
+                            : $"Status: Waiting for previous session release... ({attempt}/15)";
+                    }
+
+                    var token = _manualRetryCts?.Token ?? CancellationToken.None;
+                    string user = _lastAttemptUser;
+                    string pass = _lastAttemptPass;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(3000, token).ConfigureAwait(false);
+                            if (token.IsCancellationRequested) return;
+                            if (MuGame.Instance.ActiveScene == this &&
+                                _networkManager.IsConnected &&
+                                _networkManager.CurrentState == ClientConnectionState.ConnectedToGameServer)
+                            {
+                                await _networkManager.SendLoginRequestAsync(user, pass).ConfigureAwait(false);
+                            }
+                        }
+                        catch (OperationCanceledException) { }
+                        catch (Exception ex)
+                        {
+                            _logger.LogDebug("Delayed login retry skipped: {Message}", ex.Message);
+                        }
+                    }, token);
+                    return;
+                }
+
+                _loginSubmitted = false;
+                _manualRetryCount = 0;
                 _logger.LogWarning("UI received LoginFailed. Reason: {Reason} (Value: {ReasonByte})", reason, (byte)reason);
                 if (_statusLabel != null) _statusLabel.Text = Localization.Loc.IsChinese ? "状态：登录失败！" : "Status: Login Failed!";
 
                 string messageToShow = reason == LoginResponse.LoginResult.AccountAlreadyConnected
-                    ? (Localization.Loc.IsChinese ? "该账号已在线，刚更新或闪退请等待约 30~60 秒后再试。" : "Account is already connected. Please wait 30-60s after updating or crashing.")
+                    ? (Localization.Loc.IsChinese ? "该账号已在线，请确认没有在其它设备/离线挂机中，或稍后再试。" : "Account is already connected. Please check other devices or try again later.")
                     : (Localization.Loc.IsChinese ? "登录失败，请检查账号密码或服务器状态。" : "Login Failed. Check credentials or server status.");
                 MessageWindow.Show(messageToShow);
                 // Visibility of login dialog, etc., is handled by HandleConnectionStateChange after state update
