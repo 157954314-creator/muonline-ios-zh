@@ -241,11 +241,11 @@ namespace Client.Main.Objects.Effects
                 }
 
                 // Capture the vertical impact offset once so the number never bobs with
-                // idle/hit bone animations, while still tracking the target's world XY/Z.
+                // idle/hit bone animations, while still tracking the target's live visual center.
                 Vector3 impactPoint = CalculateImpactPoint(target);
                 Vector3 basePos = GetTargetBasePosition(target);
                 _impactHeightOffset = impactPoint.Z - basePos.Z;
-                _worldImpactPoint = impactPoint;
+                _worldImpactPoint = new Vector3(basePos.X, basePos.Y, basePos.Z + _impactHeightOffset);
                 _anchorCaptured = true;
             }
             else if (target != null && !target.Hidden && target.Status != GameControlStatus.Disposed)
@@ -265,18 +265,23 @@ namespace Client.Main.Objects.Effects
 
         private static Vector3 GetTargetBasePosition(WalkerObject target)
         {
+            BoundingBox bounds = target.BoundingBoxWorld;
+            if (bounds != default && bounds.Max != bounds.Min)
+            {
+                return new Vector3(
+                    (bounds.Min.X + bounds.Max.X) * 0.5f,
+                    (bounds.Min.Y + bounds.Max.Y) * 0.5f,
+                    bounds.Min.Z);
+            }
+
             Vector3 worldPos = target.WorldPosition.Translation;
             return worldPos != Vector3.Zero ? worldPos : target.Position;
         }
 
         private bool TryUpdateScreenPosition()
         {
-            var actualSize = UiScaler.ActualSize;
-            var projectionViewport = actualSize.X > 0 && actualSize.Y > 0
-                ? new Viewport(0, 0, actualSize.X, actualSize.Y)
-                : GraphicsDevice.Viewport;
-
-            Vector3 projected = projectionViewport.Project(
+            Viewport viewport = GraphicsDevice.Viewport;
+            Vector3 projected = viewport.Project(
                 _worldImpactPoint,
                 Camera.Instance.Projection,
                 Camera.Instance.View,
@@ -290,10 +295,20 @@ namespace Client.Main.Objects.Effects
 
             Hidden = false;
 
-            Point virtualPoint = UiScaler.ToVirtual(
-                new Point((int)MathF.Round(projected.X), (int)MathF.Round(projected.Y)));
+            Vector2 anchor = new Vector2(projected.X, projected.Y);
+            Matrix spriteTransform = UiScaler.SpriteTransform;
+            if (MathF.Abs(spriteTransform.Determinant()) > 1e-6f)
+            {
+                Matrix inverseTransform = Matrix.Invert(spriteTransform);
+                anchor = Vector2.Transform(anchor, inverseTransform);
+            }
+            else
+            {
+                Point virtualPoint = UiScaler.ToVirtual(
+                    new Point((int)MathF.Round(projected.X), (int)MathF.Round(projected.Y)));
+                anchor = new Vector2(virtualPoint.X, virtualPoint.Y);
+            }
 
-            Vector2 anchor = new Vector2(virtualPoint.X, virtualPoint.Y);
             _screenPosition = anchor + CalculateMotion(_progress);
             return true;
         }
