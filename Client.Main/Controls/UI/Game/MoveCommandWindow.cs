@@ -44,18 +44,18 @@ namespace Client.Main.Controls.UI.Game
         private const int COL_ZEN_X = 145;
 
         // Modern theme: ornate window drawn immediate-mode (no child controls), layout relative to the window.
-        private const int ORNATE_WIDTH = 360;
-        private const int ORNATE_HEIGHT = 520;
+        private const int ORNATE_WIDTH = 440;
+        private const int ORNATE_HEIGHT = 560;
         private const int ORNATE_PAD = 20;
         private const int ORNATE_HEADER_Y = 58;
         private const int ORNATE_LIST_Y = 82;
-        private const int ORNATE_ROW_HEIGHT = 28;
-        private const int ORNATE_PAGER_HEIGHT = 30;
-        private const int ORNATE_FOOTER_HEIGHT = 30;
-        private const int ORNATE_SCROLL_WIDTH = 12;
-        private const int ORNATE_SCROLL_HIT_WIDTH = 28;
-        private const int ORNATE_LEVEL_COLUMN = 64;
-        private const int ORNATE_ZEN_COLUMN = 84;
+        private const int ORNATE_ROW_HEIGHT = 40;
+        private const int ORNATE_PAGER_HEIGHT = 34;
+        private const int ORNATE_FOOTER_HEIGHT = 36;
+        private const int ORNATE_SCROLL_WIDTH = 0;
+        private const int ORNATE_SCROLL_HIT_WIDTH = 0;
+        private const int ORNATE_LEVEL_COLUMN = 68;
+        private const int ORNATE_ZEN_COLUMN = 88;
         private const int DRAG_THRESHOLD_PX = 10;
 
         private static bool IsModern => UiThemeManager.CurrentId == UiThemeId.Modern;
@@ -63,7 +63,9 @@ namespace Client.Main.Controls.UI.Game
         private bool _ornateCloseHovered;
         private bool _ornatePrevHovered;
         private bool _ornateNextHovered;
+        private bool _ornateWarpHovered;
         private int _ornateHoveredRow = -1;
+        private int _ornateSelectedIndex = -1;
 
         // Touch / mouse drag-to-scroll state (shared cleanly across Modern & Classic themes)
         private bool _isDraggingList;
@@ -744,7 +746,7 @@ namespace Client.Main.Controls.UI.Game
             get
             {
                 Rectangle pager = OrnatePagerRect;
-                return new Rectangle(pager.X, pager.Y, 96, pager.Height);
+                return new Rectangle(pager.X, pager.Y, 112, pager.Height);
             }
         }
 
@@ -753,9 +755,12 @@ namespace Client.Main.Controls.UI.Game
             get
             {
                 Rectangle pager = OrnatePagerRect;
-                return new Rectangle(pager.Right - 96, pager.Y, 96, pager.Height);
+                return new Rectangle(pager.Right - 112, pager.Y, 112, pager.Height);
             }
         }
+
+        private Rectangle OrnateWarpButtonRect
+            => OrnateAt(ORNATE_WIDTH - ORNATE_PAD - 196, ORNATE_HEIGHT - ORNATE_PAD - ORNATE_FOOTER_HEIGHT, 196, ORNATE_FOOTER_HEIGHT);
 
         private Rectangle OrnateRow(int visualIndex)
         {
@@ -799,69 +804,17 @@ namespace Client.Main.Controls.UI.Game
             bool hasScroll = _currentlyDisplayableMaps.Count > _maxVisibleItems;
             int maxScroll = Math.Max(0, _currentlyDisplayableMaps.Count - _maxVisibleItems);
 
-            // 1. Handle active scrollbar drag or list swipe-drag
-            if (ornatePointer.Pressed)
-            {
-                if (hasScroll && OrnateScrollHitRect.Contains(pointer))
-                {
-                    _isDraggingScrollbar = true;
-                    _isDraggingList = false;
-                    _dragMoved = true;
-                    ScrollOrnateToTrackY(pointer.Y);
-                    Scene?.SetMouseInputConsumed();
-                    return;
-                }
-                else if (OrnateRowsRect.Contains(pointer))
-                {
-                    _isDraggingList = true;
-                    _isDraggingScrollbar = false;
-                    _dragMoved = false;
-                    _dragStartY = pointer.Y;
-                    _dragStartOffset = _currentScrollOffset;
-                    Scene?.SetMouseInputConsumed();
-                }
-            }
-            else if (ornatePointer.Down)
-            {
-                if (_isDraggingScrollbar)
-                {
-                    ScrollOrnateToTrackY(pointer.Y);
-                    Scene?.SetMouseInputConsumed();
-                    return;
-                }
-                else if (_isDraggingList)
-                {
-                    int dy = _dragStartY - pointer.Y;
-                    if (Math.Abs(dy) >= DRAG_THRESHOLD_PX)
-                        _dragMoved = true;
-
-                    if (_dragMoved && maxScroll > 0)
-                    {
-                        int deltaRows = (int)MathF.Round(dy / (float)ORNATE_ROW_HEIGHT);
-                        _currentScrollOffset = Math.Clamp(_dragStartOffset + deltaRows, 0, maxScroll);
-                    }
-                    Scene?.SetMouseInputConsumed();
-                }
-            }
+            _isDraggingList = false;
+            _isDraggingScrollbar = false;
+            _dragMoved = false;
 
             bool clicked = ornatePointer.Released;
-            if (clicked)
-            {
-                bool wasDragged = _dragMoved || _isDraggingScrollbar;
-                _isDraggingList = false;
-                _isDraggingScrollbar = false;
-                _dragMoved = false;
-                if (wasDragged)
-                {
-                    Scene?.SetMouseInputConsumed();
-                    return;
-                }
-            }
 
             _ornateCloseHovered = OrnateCloseRect.Contains(pointer);
             if (_ornateCloseHovered && clicked)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                _ornateSelectedIndex = -1;
                 ToggleVisibility();
                 Scene?.SetMouseInputConsumed();
                 return;
@@ -872,14 +825,30 @@ namespace Client.Main.Controls.UI.Game
             if (clicked && _ornatePrevHovered && _currentScrollOffset > 0)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                ScrollOrnate(-Math.Max(1, _maxVisibleItems - 2));
+                ScrollOrnate(-Math.Max(1, _maxVisibleItems));
+                _ornateSelectedIndex = -1;
                 Scene?.SetMouseInputConsumed();
                 return;
             }
             if (clicked && _ornateNextHovered && _currentScrollOffset < maxScroll)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                ScrollOrnate(Math.Max(1, _maxVisibleItems - 2));
+                ScrollOrnate(Math.Max(1, _maxVisibleItems));
+                _ornateSelectedIndex = -1;
+                Scene?.SetMouseInputConsumed();
+                return;
+            }
+
+            bool hasValidSelection = _ornateSelectedIndex >= 0 &&
+                                     _ornateSelectedIndex < _currentlyDisplayableMaps.Count &&
+                                     _currentlyDisplayableMaps[_ornateSelectedIndex].CanMove;
+            _ornateWarpHovered = hasValidSelection && OrnateWarpButtonRect.Contains(pointer);
+            if (clicked && _ornateWarpHovered && hasValidSelection)
+            {
+                var selectedMap = _currentlyDisplayableMaps[_ornateSelectedIndex];
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                _ornateSelectedIndex = -1;
+                MapWarpRequested?.Invoke(selectedMap.Index, selectedMap.DisplayName);
                 Scene?.SetMouseInputConsumed();
                 return;
             }
@@ -894,7 +863,27 @@ namespace Client.Main.Controls.UI.Game
                 _ornateHoveredRow = i;
                 if (clicked)
                 {
-                    OnMapClicked(i);
+                    int actualIdx = _currentScrollOffset + i;
+                    var clickedMap = _currentlyDisplayableMaps[actualIdx];
+                    if (clickedMap.CanMove)
+                    {
+                        if (_ornateSelectedIndex == actualIdx)
+                        {
+                            // Second tap on selected row warps immediately
+                            _ornateSelectedIndex = -1;
+                            OnMapClicked(i);
+                        }
+                        else
+                        {
+                            // First tap selects clearly to prevent mis-warping
+                            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                            _ornateSelectedIndex = actualIdx;
+                        }
+                    }
+                    else
+                    {
+                        OnMapClicked(i);
+                    }
                     Scene?.SetMouseInputConsumed();
                 }
                 break;
@@ -929,9 +918,9 @@ namespace Client.Main.Controls.UI.Game
             var header = new Rectangle(rows.X + 10, frame.Y + ORNATE_HEADER_Y, rows.Width - 20, 20);
             int zenRight = header.Right;
             int levelRight = zenRight - ORNATE_ZEN_COLUMN;
-            OrnateDraw.TextLeft(sb, "地图", header, 11f, OrnateStyle.GoldDim, alpha, bold: true);
-            OrnateDraw.TextRight(sb, "等级", new Rectangle(header.X, header.Y, levelRight - header.X, header.Height), 11f, OrnateStyle.GoldDim, alpha, bold: true);
-            OrnateDraw.TextRight(sb, "金币", header, 11f, OrnateStyle.GoldDim, alpha, bold: true);
+            OrnateDraw.TextLeft(sb, "地图", header, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
+            OrnateDraw.TextRight(sb, "等级", new Rectangle(header.X, header.Y, levelRight - header.X, header.Height), 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
+            OrnateDraw.TextRight(sb, "金币", header, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
 
             Rectangle list = OrnateListRect;
             Rectangle well = list;
@@ -942,31 +931,32 @@ namespace Client.Main.Controls.UI.Game
             int visible = Math.Min(_maxVisibleItems, _currentlyDisplayableMaps.Count - _currentScrollOffset);
             for (int i = 0; i < visible; i++)
             {
-                var map = _currentlyDisplayableMaps[_currentScrollOffset + i];
+                int actualIdx = _currentScrollOffset + i;
+                var map = _currentlyDisplayableMaps[actualIdx];
                 Rectangle row = OrnateRow(i);
                 bool hover = i == _ornateHoveredRow;
-                OrnateWidgets.RowBackground(sb, row, _currentScrollOffset + i, hover && map.CanMove, alpha);
+                bool selected = actualIdx == _ornateSelectedIndex;
+                OrnateWidgets.RowBackground(sb, row, actualIdx, (hover || selected) && map.CanMove, alpha);
+                if (selected)
+                    UiDrawHelper.DrawBorder(sb, row, OrnateStyle.Gold * alpha, 1);
 
                 int level = EffectiveRequiredLevel(map, state);
                 bool levelOk = state != null && state.Level >= level;
                 bool zenOk = state != null && state.InventoryZen >= map.RequiredZen;
                 Color name = !map.CanMove ? (map.IsStrifeMap ? new Color(150, 80, 70) : OrnateStyle.TextDisabled)
-                    : hover ? Color.White : OrnateStyle.TextLight;
+                    : (hover || selected) ? Color.White : OrnateStyle.TextLight;
 
                 var text = new Rectangle(row.X + 10, row.Y, row.Width - 20, row.Height);
                 var levelArea = new Rectangle(text.X, text.Y, levelRight - text.X, text.Height);
                 OrnateDraw.TextLeft(sb, map.DisplayName, new Rectangle(text.X, text.Y, levelRight - text.X - ORNATE_LEVEL_COLUMN, text.Height),
-                    12f, name, alpha, bold: hover && map.CanMove);
-                OrnateDraw.TextRight(sb, level.ToString(), levelArea, 12f, levelOk ? OrnateStyle.TextMuted : OrnateStyle.Danger, alpha);
+                    14.5f, name, alpha, bold: (hover || selected) && map.CanMove);
+                OrnateDraw.TextRight(sb, level.ToString(), levelArea, 14f, levelOk ? OrnateStyle.TextMuted : OrnateStyle.Danger, alpha);
                 string zen = map.RequiredZen == 0 ? "-" : OrnateItemUi.FormatZenShort(map.RequiredZen);
-                OrnateDraw.TextRight(sb, zen, text, 12f, zenOk ? OrnateStyle.Gold : OrnateStyle.Danger, alpha);
+                OrnateDraw.TextRight(sb, zen, text, 14f, zenOk ? OrnateStyle.Gold : OrnateStyle.Danger, alpha);
             }
 
             if (_currentlyDisplayableMaps.Count > _maxVisibleItems)
             {
-                Rectangle track = OrnateScrollTrackRect;
-                OrnateWidgets.Scrollbar(sb, track, _currentScrollOffset, _maxVisibleItems, _currentlyDisplayableMaps.Count, alpha);
-
                 // Touch-friendly page buttons + range indicator below the map list
                 int maxScroll = Math.Max(0, _currentlyDisplayableMaps.Count - _maxVisibleItems);
                 bool canPrev = _currentScrollOffset > 0;
@@ -981,13 +971,21 @@ namespace Client.Main.Controls.UI.Game
                 int from = _currentScrollOffset + 1;
                 int to = Math.Min(_currentlyDisplayableMaps.Count, _currentScrollOffset + _maxVisibleItems);
                 string rangeText = $"{from}-{to} / {_currentlyDisplayableMaps.Count}";
-                OrnateDraw.TextCentered(sb, rangeText, pager, 11.5f, OrnateStyle.GoldDim, alpha, bold: true);
+                OrnateDraw.TextCentered(sb, rangeText, pager, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
             }
 
-            // Footer: the character's Zen.
-            var zenField = OrnateAt(ORNATE_PAD, ORNATE_HEIGHT - ORNATE_PAD - ORNATE_FOOTER_HEIGHT, ORNATE_WIDTH - ORNATE_PAD * 2, ORNATE_FOOTER_HEIGHT);
+            // Footer: Zen on left, Confirm Warp button on right.
+            var zenField = OrnateAt(ORNATE_PAD, ORNATE_HEIGHT - ORNATE_PAD - ORNATE_FOOTER_HEIGHT, 192, ORNATE_FOOTER_HEIGHT);
             OrnateDraw.Divider(sb, new Rectangle(frame.X + 40, zenField.Y - 14, frame.Width - 80, 12), alpha);
             OrnateItemUi.ZenField(sb, zenField, state?.InventoryZen ?? 0, alpha, "金币");
+
+            bool hasSelection = _ornateSelectedIndex >= 0 &&
+                                _ornateSelectedIndex < _currentlyDisplayableMaps.Count &&
+                                _currentlyDisplayableMaps[_ornateSelectedIndex].CanMove;
+            string warpLabel = hasSelection
+                ? (Localization.Loc.IsChinese ? $"传送: {_currentlyDisplayableMaps[_ornateSelectedIndex].DisplayName}" : $"Warp: {_currentlyDisplayableMaps[_ornateSelectedIndex].DisplayName}")
+                : (Localization.Loc.IsChinese ? "点击地图选择" : "Select a map");
+            DrawOrnatePagerButton(sb, OrnateWarpButtonRect, warpLabel, _ornateWarpHovered && hasSelection, !hasSelection, alpha);
 
             OrnateWidgets.CloseButton(sb, OrnateCloseRect, _ornateCloseHovered, alpha);
             OrnateDraw.TitlePlaque(sb, Localization.Loc.IsChinese ? "地图传送" : "Warp", frame.Center.X, frame.Y + 2, 40, alpha);
