@@ -3229,12 +3229,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return SendDropItemAtPlayerTile(item, "当前位置无法扔出或未满足开启条件。");
         }
 
+        private static bool IsDropForbiddenItem(InventoryItem item) =>
+            item != null && (item.Details.IsExcellent || item.Details.IsAncient);
+
         private bool TryMobileDropBagItem(InventoryItem item)
         {
             if (item == null || !_items.Contains(item) || _networkManager == null || !_networkManager.IsConnected)
                 return false;
 
-            bool highValue = item.Details.IsExcellent || item.Details.IsAncient || item.Details.Level >= 7 || item.Definition?.IsJewel() == true;
+            if (IsDropForbiddenItem(item))
+            {
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                ShowInventoryNotice("卓越/套装物品禁止丢弃。");
+                return false;
+            }
+
+            bool highValue = item.Details.Level >= 7 || item.Definition?.IsJewel() == true;
             if (highValue)
             {
                 string name = item.Definition?.Name ?? "该物品";
@@ -3484,7 +3494,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 else if (ChaosMixControl.Instance?.Visible != true && !IsDropRewardBox(_mobilePreviewItem))
                 {
                     showSecondary = true;
-                    secondaryLabel = "丢弃";
+                    secondaryLabel = IsDropForbiddenItem(_mobilePreviewItem) ? "禁止丢弃" : "丢弃";
                 }
             }
 
@@ -3678,6 +3688,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, secondaryLabel,
                         new Color(138, 86, 26, 245), new Color(86, 48, 12, 250),
                         OrnateStyle.Gold, new Color(255, 240, 195));
+                }
+                else if (secondaryLabel == "禁止丢弃")
+                {
+                    DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, secondaryLabel,
+                        new Color(52, 56, 66, 230), new Color(34, 36, 44, 240),
+                        new Color(110, 115, 128), new Color(175, 180, 192));
                 }
                 else
                 {
