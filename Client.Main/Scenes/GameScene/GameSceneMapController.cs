@@ -223,10 +223,11 @@ namespace Client.Main.Scenes
 
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: Initializing hidden world...", worldType.Name);
                 UpdateLoadProgress("Loading map terrain...", 0.25f);
+                int initTimeoutMs = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 35000 : 20000;
                 var initTask = nextWorld.Initialize();
-                if (await Task.WhenAny(initTask, Task.Delay(15000)) != initTask)
+                if (await Task.WhenAny(initTask, Task.Delay(initTimeoutMs)) != initTask)
                 {
-                    _logger?.LogWarning("GameScene.ChangeMap<{World}>: nextWorld.Initialize timed out after 15s; continuing.", worldType.Name);
+                    _logger?.LogWarning("GameScene.ChangeMap<{World}>: nextWorld.Initialize timed out after {TimeoutMs}ms; continuing.", worldType.Name, initTimeoutMs);
                 }
                 else
                 {

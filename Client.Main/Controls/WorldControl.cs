@@ -692,11 +692,12 @@ namespace Client.Main.Controls
 
             if (tasks.Count > 0)
             {
+                int loadTimeoutMs = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 30000 : 15000;
                 var allLoads = Task.WhenAll(tasks);
-                if (await Task.WhenAny(allLoads, Task.Delay(5000)) != allLoads)
+                if (await Task.WhenAny(allLoads, Task.Delay(loadTimeoutMs)) != allLoads)
                 {
-                    _logger?.LogWarning("WorldControl.Load<{World}>: Timed out after 5s waiting for {Count} map object loads; continuing.",
-                        WorldIndex, tasks.Count);
+                    _logger?.LogWarning("WorldControl.Load<{World}>: Timed out after {TimeoutMs}ms waiting for {Count} map object loads; continuing.",
+                        WorldIndex, loadTimeoutMs, tasks.Count);
                 }
             }
 
