@@ -18,11 +18,11 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
         private const int WindowHeight = 600;
         private const int TabX = 30, TabY = 76, TabWidth = 212, TabHeight = 44, TabStep = 52;
         private const int ContentX = 272, ContentRight = WindowWidth - 26;
-        private const int RowsTop = 146, RowHeight = 34, VisibleRows = 10;
+        private const int RowsTop = 146, RowHeight = 34, VisibleRows = 9;
         private const int ControlWidth = 250;
 
         // Hit ids: buttons, tabs (HitTab + index), rows (HitRow + index * 4 + part).
-        private const int HitBack = FirstHitId, HitResume = FirstHitId + 1, HitReset = FirstHitId + 2, HitTab = 100, HitRow = 1000;
+        private const int HitBack = FirstHitId, HitResume = FirstHitId + 1, HitReset = FirstHitId + 2, HitPrevPage = FirstHitId + 3, HitNextPage = FirstHitId + 4, HitTab = 100, HitRow = 1000;
         private const int PartRow = 0, PartLeft = 1, PartRight = 2, PartCenter = 3;
 
         private readonly List<SettingsCategory> _categories;
@@ -90,7 +90,10 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
         private Rectangle ResetBounds => At(ContentX, WindowHeight - 58, 170, 40);
         private Rectangle TabBounds(int i) => At(TabX, TabY + i * TabStep, TabWidth, TabHeight);
         private Rectangle InfoBounds => At(ContentX, WindowHeight - 110, ContentRight - ContentX, 40);
-        private int RowsWidth => ContentRight - ContentX - (MaxScroll > 0 ? 14 : 0);
+        private Rectangle PrevPageBounds => At(ContentX, RowsTop + VisibleRows * RowHeight + 2, 118, 32);
+        private Rectangle NextPageBounds => At(ContentRight - 118, RowsTop + VisibleRows * RowHeight + 2, 118, 32);
+        private Rectangle PageInfoBounds => At(ContentX + 124, RowsTop + VisibleRows * RowHeight + 2, ContentRight - ContentX - 248, 32);
+        private int RowsWidth => ContentRight - ContentX;
         private Rectangle RowBounds(int visibleIndex) => At(ContentX, RowsTop + visibleIndex * RowHeight, RowsWidth, RowHeight - 2);
         private static Rectangle ControlBounds(Rectangle row) => new(row.Right - ControlWidth - 10, row.Y, ControlWidth, row.Height);
 
@@ -101,6 +104,11 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             if (ResumeBounds.Contains(p)) return HitResume;
             if (BackBounds.Contains(p)) return HitBack;
             if (ResetBounds.Contains(p)) return HitReset;
+            if (MaxScroll > 0)
+            {
+                if (_scroll > 0 && PrevPageBounds.Contains(p)) return HitPrevPage;
+                if (_scroll < MaxScroll && NextPageBounds.Contains(p)) return HitNextPage;
+            }
 
             for (int i = 0; i < _categories.Count; i++)
                 if (TabBounds(i).Contains(p))
@@ -247,6 +255,26 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 return;
             }
 
+            if (hit == HitPrevPage)
+            {
+                if (_scroll > 0)
+                {
+                    PlayClickSound();
+                    _scroll = Math.Max(0, _scroll - VisibleRows);
+                }
+                return;
+            }
+
+            if (hit == HitNextPage)
+            {
+                if (_scroll < MaxScroll)
+                {
+                    PlayClickSound();
+                    _scroll = Math.Min(MaxScroll, _scroll + VisibleRows);
+                }
+                return;
+            }
+
             if (hit == HitResume || hit == HitBack)
             {
                 PlayClickSound();
@@ -375,7 +403,24 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             for (int v = 0; v < VisibleRows && _scroll + v < _options.Count; v++)
                 DrawRow(sb, _scroll + v, RowBounds(v), a);
 
-            OrnateWidgets.Scrollbar(sb, At(ContentRight - 6, RowsTop, 5, VisibleRows * RowHeight - 2), _scroll, VisibleRows, _options.Count, a);
+            if (MaxScroll > 0)
+            {
+                int totalPages = Math.Max(1, (_options.Count + VisibleRows - 1) / VisibleRows);
+                int currentPage = Math.Clamp(_scroll / VisibleRows + 1, 1, totalPages);
+                if (_scroll >= MaxScroll && _options.Count > VisibleRows)
+                    currentPage = totalPages;
+
+                bool canPrev = _scroll > 0;
+                bool canNext = _scroll < MaxScroll;
+                OrnateWidgets.Button(sb, PrevPageBounds, zh ? "< 上一页" : "< Prev",
+                    new WidgetState(canPrev && Clicks.IsHover(HitPrevPage), canPrev && Clicks.IsPressed(HitPrevPage)),
+                    canPrev ? a : a * 0.4f, overhang: 0.2f);
+                OrnateDraw.TextCentered(sb, zh ? $"第 {currentPage} / {totalPages} 页" : $"Page {currentPage} / {totalPages}",
+                    PageInfoBounds, 13f, OrnateStyle.GoldDim, a, bold: true);
+                OrnateWidgets.Button(sb, NextPageBounds, zh ? "下一页 >" : "Next >",
+                    new WidgetState(canNext && Clicks.IsHover(HitNextPage), canNext && Clicks.IsPressed(HitNextPage)),
+                    canNext ? a : a * 0.4f, overhang: 0.2f);
+            }
 
             // Description of the hovered option
             Rectangle info = InfoBounds;

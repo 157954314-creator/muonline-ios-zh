@@ -99,7 +99,10 @@ public class OptionPickerControl : UIControl
         } 
     }
 
+    private const int PAGER_HEIGHT = 30;
     private ScrollBarControl _scrollBar;
+    private ButtonControl _prevPageButton;
+    private ButtonControl _nextPageButton;
 
     public event EventHandler<KeyValuePair<string, int>?> ValueChanged;
     public OptionPickerControl()
@@ -121,6 +124,50 @@ public class OptionPickerControl : UIControl
         };
         _scrollBar.ValueChanged += (s, e) => OnScrollChanged();
         Controls.Add(_scrollBar);
+
+        _prevPageButton = new ButtonControl
+        {
+            Text = Localization.Loc.IsChinese ? "< 上页" : "< Prev",
+            FontSize = 11f,
+            ViewSize = new Point(72, 26),
+            ControlSize = new Point(72, 26),
+            AutoViewSize = false,
+            Visible = false,
+            BackgroundColor = new Color(36, 42, 56, 220),
+            HoverBackgroundColor = new Color(54, 64, 86, 235),
+            PressedBackgroundColor = new Color(28, 34, 46, 240),
+            BorderColor = new Color(110, 128, 165, 210),
+            BorderThickness = 1,
+            TextColor = new Color(235, 225, 195),
+        };
+        _prevPageButton.Click += (s, e) =>
+        {
+            if (_scrollBar != null)
+                _scrollBar.Value = Math.Max(_scrollBar.Min, _scrollBar.Value - Math.Max(1, ItemsVisible - 1));
+        };
+        Controls.Add(_prevPageButton);
+
+        _nextPageButton = new ButtonControl
+        {
+            Text = Localization.Loc.IsChinese ? "下页 >" : "Next >",
+            FontSize = 11f,
+            ViewSize = new Point(72, 26),
+            ControlSize = new Point(72, 26),
+            AutoViewSize = false,
+            Visible = false,
+            BackgroundColor = new Color(36, 42, 56, 220),
+            HoverBackgroundColor = new Color(54, 64, 86, 235),
+            PressedBackgroundColor = new Color(28, 34, 46, 240),
+            BorderColor = new Color(110, 128, 165, 210),
+            BorderThickness = 1,
+            TextColor = new Color(235, 225, 195),
+        };
+        _nextPageButton.Click += (s, e) =>
+        {
+            if (_scrollBar != null)
+                _scrollBar.Value = Math.Min(_scrollBar.Max, _scrollBar.Value + Math.Max(1, ItemsVisible - 1));
+        };
+        Controls.Add(_nextPageButton);
         // BackgroundColor = Color.Black;
     }
 
@@ -138,6 +185,7 @@ public class OptionPickerControl : UIControl
         {
             _currentScrollOffset = _scrollBar.Value;
             RefreshOptionsVisibility();
+            UpdatePagerButtons();
         }
     }
     private void OnOptionClick(object sender, KeyValuePair<string, int> e)
@@ -166,9 +214,9 @@ public class OptionPickerControl : UIControl
         // we could argue it's still "consuming" it for this window context even if no direct action.
         // But return false if no action taken by the window itself.
         // For simplicity and to prevent pass-through if the window is clearly the focus:
-        if (_scrollBar != null && _scrollBar.Visible)  // a scrollbar exists, assume scroll should be for it
+        if (Options != null && Options.Count > ItemsVisible)
         {
-            _scrollBar.Value -= scrollDirection; // scrollDelta: positive for up, negative for down
+            _scrollBar.Value = Math.Clamp(_scrollBar.Value - scrollDirection, _scrollBar.Min, _scrollBar.Max);
             return true;
         }
 
@@ -178,12 +226,11 @@ public class OptionPickerControl : UIControl
 
     private void UpdateScrollbarState()
     {
-        bool needsScrollbar = Options.Count > ItemsVisible;
+        bool needsScrollbar = Options != null && Options.Count > ItemsVisible;
 
-        if (_scrollBar.Visible != needsScrollbar)
+        if (_scrollBar.Visible)
         {
-            _scrollBar.Visible = needsScrollbar;
-            RefreshList();
+            _scrollBar.Visible = false;
         }
 
         if (needsScrollbar)
@@ -192,6 +239,27 @@ public class OptionPickerControl : UIControl
             _scrollBar.Max = Math.Max(0, Options.Count - ItemsVisible);
             _scrollBar.Value = _currentScrollOffset;
             _scrollBar.SetListMetrics(ItemsVisible, Options.Count);
+        }
+
+        RefreshScrollableUI();
+        UpdatePagerButtons();
+    }
+
+    private void UpdatePagerButtons()
+    {
+        bool needsPages = Options != null && Options.Count > ItemsVisible;
+        if (_prevPageButton != null)
+        {
+            _prevPageButton.Visible = needsPages;
+            _prevPageButton.Enabled = needsPages && _currentScrollOffset > 0;
+            _prevPageButton.Alpha = _prevPageButton.Enabled ? 1f : 0.45f;
+        }
+        if (_nextPageButton != null)
+        {
+            int maxOffset = Options != null ? Math.Max(0, Options.Count - ItemsVisible) : 0;
+            _nextPageButton.Visible = needsPages;
+            _nextPageButton.Enabled = needsPages && _currentScrollOffset < maxOffset;
+            _nextPageButton.Alpha = _nextPageButton.Enabled ? 1f : 0.45f;
         }
     }
 
@@ -241,12 +309,29 @@ public class OptionPickerControl : UIControl
 
     void RefreshScrollableUI()
     {
-        ViewSize = new Point(
-            LIST_PADDING_LEFT + ListItemWidth + LIST_PADDING_RIGHT + SCROLLBAR_WIDTH,
-            LIST_PADDING_TOP + LIST_PADDING_BOTTOM + LIST_ITEM_HEIGHT * ItemsVisible + LIST_GAP * ItemsVisible - LIST_GAP
-        );
+        bool needsPages = Options != null && Options.Count > ItemsVisible;
+        int listHeight = LIST_ITEM_HEIGHT * ItemsVisible + LIST_GAP * ItemsVisible - LIST_GAP;
+        int totalWidth = LIST_PADDING_LEFT + ListItemWidth + LIST_PADDING_RIGHT + (needsPages ? 0 : SCROLLBAR_WIDTH);
+        int totalHeight = LIST_PADDING_TOP + LIST_PADDING_BOTTOM + listHeight + (needsPages ? PAGER_HEIGHT : 0);
+        ViewSize = new Point(totalWidth, totalHeight);
+        ControlSize = ViewSize;
         _scrollBar.X = LIST_PADDING_LEFT + ListItemWidth;
-        _scrollBar.Height = LIST_ITEM_HEIGHT * ItemsVisible + LIST_GAP * ItemsVisible - LIST_GAP;
+        _scrollBar.Height = listHeight;
+
+        if (_prevPageButton != null && _nextPageButton != null)
+        {
+            int btnY = LIST_PADDING_TOP + listHeight + 4;
+            int btnW = Math.Clamp((ListItemWidth - 8) / 2, 56, 86);
+            _prevPageButton.X = LIST_PADDING_LEFT;
+            _prevPageButton.Y = btnY;
+            _prevPageButton.ViewSize = new Point(btnW, 26);
+            _prevPageButton.ControlSize = new Point(btnW, 26);
+
+            _nextPageButton.X = LIST_PADDING_LEFT + ListItemWidth - btnW;
+            _nextPageButton.Y = btnY;
+            _nextPageButton.ViewSize = new Point(btnW, 26);
+            _nextPageButton.ControlSize = new Point(btnW, 26);
+        }
     }
 
     void RefreshOptionsVisibility()

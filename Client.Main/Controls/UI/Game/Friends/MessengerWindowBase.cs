@@ -279,6 +279,33 @@ namespace Client.Main.Controls.UI.Game.Friends
             return lines;
         }
 
+        protected const int PagerHeight = 28;
+
+        protected static Rectangle PagerPrevLocal(Rectangle container)
+            => new(container.X + 8, container.Bottom - PagerHeight - 4, 86, PagerHeight);
+
+        protected static Rectangle PagerNextLocal(Rectangle container)
+            => new(container.Right - 94, container.Bottom - PagerHeight - 4, 86, PagerHeight);
+
+        /// <summary>Draws previous/next page buttons and page indicator at the bottom of a scrollable container.</summary>
+        protected void DrawPager(SpriteBatch sb, Rectangle containerScreen, int scroll, int visible, int total, bool prevHovered, bool nextHovered)
+        {
+            if (total <= visible || visible <= 0) return;
+            bool zh = Localization.Loc.IsChinese;
+            int maxScroll = total - visible;
+            int totalPages = Math.Max(1, (total + visible - 1) / visible);
+            int currentPage = Math.Clamp(scroll / visible + 1, 1, totalPages);
+            if (scroll >= maxScroll) currentPage = totalPages;
+
+            var prevRect = new Rectangle(containerScreen.X + 8, containerScreen.Bottom - PagerHeight - 4, 86, PagerHeight);
+            var nextRect = new Rectangle(containerScreen.Right - 94, containerScreen.Bottom - PagerHeight - 4, 86, PagerHeight);
+            var labelRect = new Rectangle(prevRect.Right + 4, prevRect.Y, Math.Max(1, nextRect.X - prevRect.Right - 8), PagerHeight);
+
+            PlayerShopUi.DrawButton(sb, prevRect, zh ? "< 上页" : "< Prev", prevHovered, scroll > 0, ModernHudTheme.Accent, Alpha, 11f);
+            PlayerShopUi.DrawTextCentered(sb, $"{currentPage}/{totalPages}", labelRect, ModernHudTheme.TextGold, 11f, Alpha);
+            PlayerShopUi.DrawButton(sb, nextRect, zh ? "下页 >" : "Next >", nextHovered, scroll < maxScroll, ModernHudTheme.Accent, Alpha, 11f);
+        }
+
         /// <summary>Draws a scrollable list of rows and returns nothing; rows are laid out by the caller.</summary>
         protected void DrawScrollBar(SpriteBatch sb, Rectangle track, int scroll, int visible, int total)
         {

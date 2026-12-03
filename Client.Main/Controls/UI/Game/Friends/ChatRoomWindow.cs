@@ -38,7 +38,7 @@ namespace Client.Main.Controls.UI.Game.Friends
         private readonly List<(string Sender, string Text, Color Color)> _messages = new();
         private List<(string Text, Color Color)> _lines = new();
         private int _scrollFromBottom;
-        private bool _sendHovered, _inviteHovered;
+        private bool _sendHovered, _inviteHovered, _prevHovered, _nextHovered;
         private bool _pickerOpen;
         private int _hoveredPick = -1;
         private readonly List<string> _pickable = new();
@@ -180,13 +180,20 @@ namespace Client.Main.Controls.UI.Game.Friends
             }
         }
 
+        private int VisibleLines => _lines.Count > (LogHeight / LineHeight - 1)
+            ? Math.Max(1, (LogHeight - PagerHeight - 10) / LineHeight)
+            : (LogHeight / LineHeight - 1);
+
         protected override void UpdateContent(GameTime gameTime, bool mouseInside, int wheel)
         {
-            int visible = LogHeight / LineHeight - 1;
+            int visible = VisibleLines;
             if (wheel != 0) _scrollFromBottom += Math.Sign(wheel) * 2;
             _scrollFromBottom = Math.Clamp(_scrollFromBottom, 0, Math.Max(0, _lines.Count - visible));
             _sendHovered = Translate(SendLocal).Contains(MousePosition);
             _inviteHovered = Translate(InviteLocal).Contains(MousePosition);
+            bool hasPages = _lines.Count > visible;
+            _prevHovered = hasPages && Translate(PagerPrevLocal(LogLocal)).Contains(MousePosition);
+            _nextHovered = hasPages && Translate(PagerNextLocal(LogLocal)).Contains(MousePosition);
             _hoveredPick = -1;
             if (_pickerOpen)
             {
@@ -206,6 +213,10 @@ namespace Client.Main.Controls.UI.Game.Friends
                 return true;
             }
             _pickerOpen = false;
+            int visible = VisibleLines;
+            int maxScroll = Math.Max(0, _lines.Count - visible);
+            if (_prevHovered) { _scrollFromBottom = Math.Min(maxScroll, _scrollFromBottom + visible); return true; }
+            if (_nextHovered) { _scrollFromBottom = Math.Max(0, _scrollFromBottom - visible); return true; }
             if (_sendHovered) { SendInput(); return true; }
             return false;
         }
@@ -214,12 +225,12 @@ namespace Client.Main.Controls.UI.Game.Friends
         {
             var log = Translate(LogLocal);
             PlayerShopUi.DrawPanel(sb, log, ModernHudTheme.BgDarkest, Alpha);
-            int visible = LogHeight / LineHeight - 1;
+            int visible = VisibleLines;
             int end = _lines.Count - _scrollFromBottom;
             int start = Math.Max(0, end - visible);
             for (int i = start; i < end; i++)
                 PlayerShopUi.DrawText(sb, _lines[i].Text, new Vector2(log.X + 10, log.Y + 8 + (i - start) * LineHeight), _lines[i].Color, TextSize, Alpha);
-            DrawScrollBar(sb, new Rectangle(log.X, log.Y + 4, log.Width - 2, log.Height - 8), Math.Max(0, _lines.Count - visible - _scrollFromBottom), visible, _lines.Count);
+            DrawPager(sb, log, Math.Max(0, _lines.Count - visible - _scrollFromBottom), visible, _lines.Count, _prevHovered, _nextHovered);
 
             PlayerShopUi.DrawButton(sb, Translate(SendLocal), "SEND", _sendHovered, _session.IsConnected && _input.Value.Trim().Length > 0,
                 ModernHudTheme.Success, Alpha, 12f);

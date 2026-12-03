@@ -24,8 +24,8 @@ namespace Client.Main.Controls.UI.Game.Friends
         private const int TabHeight = 24;
         private const int ListY = TabY + TabHeight + 8;
         private const int RowHeight = 20;
-        private const int VisibleRows = 12;
-        private const int ListHeight = RowHeight * VisibleRows + 20;
+        private const int VisibleRows = 10;
+        private const int ListHeight = RowHeight * 12 + 20;
         private const int InputY = ListY + ListHeight + 8;
         private const int ButtonY = InputY + 32;
         private const int Height = ButtonY + 32 + Pad;
@@ -42,7 +42,7 @@ namespace Client.Main.Controls.UI.Game.Friends
         private string? _selectedFriend;
         private int? _selectedLetter;
         private int _hoveredTab = -1, _hoveredRow = -1, _hoveredButton = -1;
-        private bool _addHovered, _onlineHovered;
+        private bool _addHovered, _onlineHovered, _prevHovered, _nextHovered;
 
         public FriendListWindow(FriendManager friends) : base(Width, Height)
         {
@@ -206,11 +206,16 @@ namespace Client.Main.Controls.UI.Game.Friends
                 if (Translate(ButtonLocal(i, buttons.Count)).Contains(MousePosition)) _hoveredButton = i;
             _addHovered = _tab == Tab.Friends && Translate(AddLocal).Contains(MousePosition);
             _onlineHovered = Translate(OnlineLocal).Contains(MousePosition);
+            bool hasPages = total > VisibleRows;
+            _prevHovered = hasPages && Translate(PagerPrevLocal(ListLocal)).Contains(MousePosition);
+            _nextHovered = hasPages && Translate(PagerNextLocal(ListLocal)).Contains(MousePosition);
         }
 
         protected override bool HandleClick()
         {
             if (_onlineHovered) { ToggleOnline(); return true; }
+            if (_prevHovered) { _scroll = Math.Max(0, _scroll - VisibleRows); return true; }
+            if (_nextHovered) { _scroll = Math.Min(Math.Max(0, RowCount - VisibleRows), _scroll + VisibleRows); return true; }
             if (_hoveredTab >= 0)
             {
                 _tab = (Tab)_hoveredTab;
@@ -269,7 +274,7 @@ namespace Client.Main.Controls.UI.Game.Friends
             if (_tab == Tab.Friends) DrawFriends(sb, list, header);
             else DrawLetters(sb, list, header);
 
-            DrawScrollBar(sb, new Rectangle(list.X, list.Y + 20, list.Width, RowHeight * VisibleRows), _scroll, VisibleRows, RowCount);
+            DrawPager(sb, list, _scroll, VisibleRows, RowCount, _prevHovered, _nextHovered);
 
             if (_tab == Tab.Friends)
                 PlayerShopUi.DrawButton(sb, Translate(AddLocal), Localization.Loc.IsChinese ? "添加" : "ADD", _addHovered, _nameField.Value.Trim().Length > 0, ModernHudTheme.Success, Alpha, 12f);

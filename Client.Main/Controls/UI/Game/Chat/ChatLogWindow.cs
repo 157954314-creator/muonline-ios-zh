@@ -68,6 +68,10 @@ namespace Client.Main.Controls.UI
         private Rectangle _scrollBarArea;
         private Rectangle _scrollThumbArea;
         private Rectangle _resizeHandleArea;
+        private Rectangle _pageUpArea;
+        private Rectangle _pageDownArea;
+        private bool _pageUpHovered;
+        private bool _pageDownHovered;
         private float _lineHeight; // Calculated line height from the font
 
         // --- Public Properties ---
@@ -521,7 +525,7 @@ namespace Client.Main.Controls.UI
             // 3. Draw frame (if visible)
             if (_showFrame)
             {
-                DrawScrollbar(spriteBatch);
+                DrawPageButtons(spriteBatch);
                 DrawResizeHandle(spriteBatch);
             }
         }
@@ -545,13 +549,39 @@ namespace Client.Main.Controls.UI
             float clientWidth = Width - (WND_LEFT_RIGHT_EDGE * 2);
             if (_showFrame)
             {
-                clientWidth -= SCROLL_BAR_WIDTH + WND_LEFT_RIGHT_EDGE;
+                clientWidth -= 32;
             }
             return Math.Max(10, clientWidth); // Minimum width
         }
 
         private void HandleScrollbarInteraction(MouseState mouse, MouseState prevMouse)
         {
+            if (!_showFrame) return;
+
+            _pageUpHovered = !_pageUpArea.IsEmpty && _pageUpArea.Contains(mouse.Position);
+            _pageDownHovered = !_pageDownArea.IsEmpty && _pageDownArea.Contains(mouse.Position);
+
+            if (mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released)
+            {
+                int pageStep = Math.Max(1, _showingLines - 1);
+                if (_pageUpHovered)
+                {
+                    _scrollOffset += pageStep;
+                    ClampScrollOffset();
+                    UpdateScrollbar();
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+                if (_pageDownHovered)
+                {
+                    _scrollOffset -= pageStep;
+                    ClampScrollOffset();
+                    UpdateScrollbar();
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+            }
+
             if (_scrollBarArea.IsEmpty) return;
 
             bool hoverScrollTrack = _scrollBarArea.Contains(mouse.Position);
@@ -718,6 +748,11 @@ namespace Client.Main.Controls.UI
                 int scrollHeight = DisplayRectangle.Height - WND_TOP_BOTTOM_EDGE * 2;
                 _scrollBarArea = new Rectangle(scrollX, scrollY, SCROLL_BAR_WIDTH, scrollHeight);
 
+                int btnH = Math.Clamp((DisplayRectangle.Height - 10) / 2, 16, 28);
+                int btnX = DisplayRectangle.Right - 30;
+                _pageUpArea = new Rectangle(btnX, DisplayRectangle.Y + 4, 26, btnH);
+                _pageDownArea = new Rectangle(btnX, DisplayRectangle.Bottom - 4 - btnH, 26, btnH);
+
                 int resizeX = DisplayRectangle.X;
                 // The resize handle is always ABOVE the top edge of the window
                 int resizeY = DisplayRectangle.Y - RESIZING_BTN_HEIGHT;
@@ -730,6 +765,8 @@ namespace Client.Main.Controls.UI
                 _scrollBarArea = Rectangle.Empty;
                 _scrollThumbArea = Rectangle.Empty;
                 _resizeHandleArea = Rectangle.Empty;
+                _pageUpArea = Rectangle.Empty;
+                _pageDownArea = Rectangle.Empty;
             }
         }
 
@@ -775,14 +812,7 @@ namespace Client.Main.Controls.UI
 
             if (_showFrame)
             {
-                Rectangle scrollbar = new(panel.Right - 8, panel.Y + 7, 4, Math.Max(1, panel.Height - 14));
-                spriteBatch.Draw(pixel, scrollbar, ModernHudTheme.SlotBg * Alpha);
-                int maxOffset = Math.Max(0, messages.Count - _showingLines);
-                float ratio = maxOffset == 0 ? 1f : 1f - _scrollOffset / (float)maxOffset;
-                int thumbHeight = Math.Clamp(panel.Height / 4, 18, panel.Height - 14);
-                int thumbY = scrollbar.Y + (int)((scrollbar.Height - thumbHeight) * (1f - ratio));
-                spriteBatch.Draw(pixel, new Rectangle(panel.Right - 10, thumbY, 8, thumbHeight),
-                    ModernHudTheme.Accent * 0.8f * Alpha);
+                DrawPageButtons(spriteBatch);
             }
         }
 
@@ -955,6 +985,41 @@ namespace Client.Main.Controls.UI
             }
 
             return lines;
+        }
+
+        private void DrawPageButtons(SpriteBatch spriteBatch)
+        {
+            if (_pageUpArea.IsEmpty || _pageDownArea.IsEmpty) return;
+            int total = _messages.TryGetValue(_currentViewType, out var list) ? list.Count : 0;
+            int maxOffset = Math.Max(0, total - _showingLines);
+            if (maxOffset <= 0) return;
+
+            bool canUp = _scrollOffset < maxOffset;
+            bool canDown = _scrollOffset > 0;
+            DrawChatPagerButton(spriteBatch, _pageUpArea, "^", _pageUpHovered, canUp);
+            DrawChatPagerButton(spriteBatch, _pageDownArea, "v", _pageDownHovered, canDown);
+        }
+
+        private void DrawChatPagerButton(SpriteBatch spriteBatch, Rectangle rect, string label, bool hover, bool enabled)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null) return;
+            float a = enabled ? Alpha : Alpha * 0.4f;
+            Color bg = enabled && hover ? ModernHudTheme.Accent * 0.85f : ModernHudTheme.BgMid * 0.9f;
+            Color border = enabled && hover ? ModernHudTheme.AccentBright : ModernHudTheme.BorderInner;
+            spriteBatch.Draw(pixel, rect, bg * a);
+            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 1), border * a);
+            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1), border * a);
+            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, 1, rect.Height), border * a);
+            spriteBatch.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y, 1, rect.Height), border * a);
+            if (_font != null)
+            {
+                float scale = 0.85f;
+                Vector2 sz = _font.MeasureString(label) * scale;
+                Vector2 pos = new(rect.X + (rect.Width - sz.X) * 0.5f, rect.Y + (rect.Height - sz.Y) * 0.5f);
+                spriteBatch.DrawString(_font, label, pos, (enabled ? ModernHudTheme.TextGold : ModernHudTheme.TextGray) * a,
+                    0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            }
         }
 
         // Draw scrollbar and resize handle

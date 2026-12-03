@@ -32,6 +32,7 @@ namespace Client.Main.Controls.UI.Game.Guild
         private const int BodyY = TabY + TabHeight + 8;
         private const int RowHeight = 20;
         private const int VisibleRows = 13;
+        private const int MemberVisibleRows = 11;
         private const int ListHeaderHeight = 20;
         private const int ListHeight = ListHeaderHeight + RowHeight * VisibleRows;
         private const int ButtonY = BodyY + ListHeight + 12;
@@ -53,6 +54,8 @@ namespace Client.Main.Controls.UI.Game.Guild
         private int _hoveredRow = -1;
         private int _hoveredButton = -1;
         private bool _closeHovered;
+        private bool _prevHovered;
+        private bool _nextHovered;
         private bool _isDragging;
         private Point _dragOffset;
 
@@ -135,6 +138,15 @@ namespace Client.Main.Controls.UI.Game.Guild
 
         private static Rectangle RowLocal(int visibleIndex)
             => new(Pad + 1, BodyY + ListHeaderHeight + visibleIndex * RowHeight, BodyWidth - 2, RowHeight);
+
+        private static Rectangle PrevPageLocal
+            => new(Pad + 8, BodyY + ListHeaderHeight + MemberVisibleRows * RowHeight + 6, 86, 28);
+
+        private static Rectangle NextPageLocal
+            => new(Pad + BodyWidth - 94, BodyY + ListHeaderHeight + MemberVisibleRows * RowHeight + 6, 86, 28);
+
+        private static Rectangle PageLabelLocal
+            => new(Pad + 98, BodyY + ListHeaderHeight + MemberVisibleRows * RowHeight + 6, BodyWidth - 196, 28);
 
         // ─────────────────────────────── Buttons ───────────────────────────────
 
@@ -231,12 +243,15 @@ namespace Client.Main.Controls.UI.Game.Guild
             }
 
             var members = _guilds.GetMembers();
-            int maxScroll = Math.Max(0, members.Count - VisibleRows);
+            int maxScroll = Math.Max(0, members.Count - MemberVisibleRows);
             if (_tab == Tab.Members && Translate(BodyLocal).Contains(position) && mouse.ScrollWheelValue != previous.ScrollWheelValue)
                 _scroll -= Math.Sign(mouse.ScrollWheelValue - previous.ScrollWheelValue) * 3;
             _scroll = Math.Clamp(_scroll, 0, maxScroll);
 
             _closeHovered = Translate(CloseLocal).Contains(position);
+            bool hasMemberPages = _tab == Tab.Members && _guilds.HasGuild && members.Count > MemberVisibleRows;
+            _prevHovered = hasMemberPages && Translate(PrevPageLocal).Contains(position);
+            _nextHovered = hasMemberPages && Translate(NextPageLocal).Contains(position);
             _hoveredTab = -1;
             for (int i = 0; i < TabNames.Length; i++)
                 if (Translate(TabLocal(i)).Contains(position)) _hoveredTab = i;
@@ -244,7 +259,7 @@ namespace Client.Main.Controls.UI.Game.Guild
             _hoveredRow = -1;
             if (_tab == Tab.Members)
             {
-                for (int i = 0; i < VisibleRows && _scroll + i < members.Count; i++)
+                for (int i = 0; i < MemberVisibleRows && _scroll + i < members.Count; i++)
                     if (Translate(RowLocal(i)).Contains(position)) _hoveredRow = _scroll + i;
             }
 
@@ -271,6 +286,16 @@ namespace Client.Main.Controls.UI.Game.Guild
             if (_hoveredRow >= 0)
             {
                 _selectedMember = members[_hoveredRow].Name;
+                return;
+            }
+            if (_prevHovered)
+            {
+                _scroll = Math.Max(0, _scroll - MemberVisibleRows);
+                return;
+            }
+            if (_nextHovered)
+            {
+                _scroll = Math.Min(maxScroll, _scroll + MemberVisibleRows);
                 return;
             }
             if (_hoveredButton >= 0 && buttons[_hoveredButton].Enabled)
@@ -417,7 +442,7 @@ namespace Client.Main.Controls.UI.Game.Guild
                 return;
             }
 
-            for (int i = 0; i < VisibleRows && _scroll + i < members.Count; i++)
+            for (int i = 0; i < MemberVisibleRows && _scroll + i < members.Count; i++)
             {
                 var member = members[_scroll + i];
                 var row = Translate(RowLocal(i));
@@ -436,14 +461,18 @@ namespace Client.Main.Controls.UI.Game.Guild
                 PlayerShopUi.DrawText(sb, server, new Vector2(serverX, row.Y + 3), member.IsOnline ? ModernHudTheme.Success : ModernHudTheme.TextGray * 0.7f, 11f, Alpha);
             }
 
-            if (members.Count > VisibleRows)
+            if (members.Count > MemberVisibleRows)
             {
-                int trackHeight = RowHeight * VisibleRows;
-                int thumbHeight = Math.Max(16, trackHeight * VisibleRows / members.Count);
-                int maxScroll = members.Count - VisibleRows;
-                int thumbY = body.Y + ListHeaderHeight + (trackHeight - thumbHeight) * _scroll / Math.Max(1, maxScroll);
-                sb.Draw(pixel, new Rectangle(body.Right - 4, body.Y + ListHeaderHeight, 2, trackHeight), ModernHudTheme.BorderInner * 0.4f * Alpha);
-                sb.Draw(pixel, new Rectangle(body.Right - 5, thumbY, 4, thumbHeight), ModernHudTheme.AccentBright * Alpha);
+                int maxScroll = members.Count - MemberVisibleRows;
+                int totalPages = Math.Max(1, (members.Count + MemberVisibleRows - 1) / MemberVisibleRows);
+                int currentPage = Math.Clamp(_scroll / MemberVisibleRows + 1, 1, totalPages);
+                if (_scroll >= maxScroll) currentPage = totalPages;
+
+                bool canPrev = _scroll > 0;
+                bool canNext = _scroll < maxScroll;
+                PlayerShopUi.DrawButton(sb, Translate(PrevPageLocal), zh ? "< 上页" : "< Prev", _prevHovered, canPrev, ModernHudTheme.Accent, Alpha, 11f);
+                PlayerShopUi.DrawTextCentered(sb, $"{currentPage}/{totalPages}", Translate(PageLabelLocal), ModernHudTheme.TextGold, 11f, Alpha);
+                PlayerShopUi.DrawButton(sb, Translate(NextPageLocal), zh ? "下页 >" : "Next >", _nextHovered, canNext, ModernHudTheme.Accent, Alpha, 11f);
             }
         }
 

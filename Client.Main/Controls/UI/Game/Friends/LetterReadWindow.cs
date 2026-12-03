@@ -32,6 +32,7 @@ namespace Client.Main.Controls.UI.Game.Friends
         private List<string> _lines = new();
         private int _scroll;
         private int _hoveredButton = -1;
+        private bool _prevHovered, _nextHovered;
 
         public LetterReadWindow(FriendManager friends) : base(Width, Height)
         {
@@ -105,18 +106,28 @@ namespace Client.Main.Controls.UI.Game.Friends
             });
         }
 
+        private int VisibleLines => _lines.Count > (BodyHeight / LineHeight - 1)
+            ? Math.Max(1, (BodyHeight - PagerHeight - 10) / LineHeight)
+            : (BodyHeight / LineHeight - 1);
+
         protected override void UpdateContent(GameTime gameTime, bool mouseInside, int wheel)
         {
-            int visible = BodyHeight / LineHeight - 1;
+            int visible = VisibleLines;
             if (wheel != 0) _scroll -= Math.Sign(wheel) * 2;
             _scroll = Math.Clamp(_scroll, 0, Math.Max(0, _lines.Count - visible));
             _hoveredButton = -1;
             for (int i = 0; i < 3; i++)
                 if (Translate(ButtonLocal(i)).Contains(MousePosition)) _hoveredButton = i;
+            bool hasPages = _letter?.Message != null && _lines.Count > visible;
+            _prevHovered = hasPages && Translate(PagerPrevLocal(BodyLocal)).Contains(MousePosition);
+            _nextHovered = hasPages && Translate(PagerNextLocal(BodyLocal)).Contains(MousePosition);
         }
 
         protected override bool HandleClick()
         {
+            int visible = VisibleLines;
+            if (_prevHovered) { _scroll = Math.Max(0, _scroll - visible); return true; }
+            if (_nextHovered) { _scroll = Math.Min(Math.Max(0, _lines.Count - visible), _scroll + visible); return true; }
             switch (_hoveredButton)
             {
                 case 0: Reply(); return true;
@@ -144,10 +155,10 @@ namespace Client.Main.Controls.UI.Game.Friends
             }
             else
             {
-                int visible = BodyHeight / LineHeight - 1;
+                int visible = VisibleLines;
                 for (int i = 0; i < visible && _scroll + i < _lines.Count; i++)
                     PlayerShopUi.DrawText(sb, _lines[_scroll + i], new Vector2(body.X + 10, body.Y + 8 + i * LineHeight), ModernHudTheme.TextWhite, TextSize, Alpha);
-                DrawScrollBar(sb, new Rectangle(body.X, body.Y + 4, body.Width - 2, body.Height - 8), _scroll, visible, _lines.Count);
+                DrawPager(sb, body, _scroll, visible, _lines.Count, _prevHovered, _nextHovered);
             }
 
             string[] captions = { "REPLY", "DELETE", "CLOSE" };
