@@ -831,6 +831,9 @@ namespace Client.Main.Scenes
                     World = null;
                 }
 
+                if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+                    GC.Collect(2, GCCollectionMode.Optimized, blocking: false);
+
                 worldInstance = (WorldControl)Activator.CreateInstance(initialWorldType);
                 worldInstance.Visible = false;
                 worldInstance.AudioSuppressed = true;

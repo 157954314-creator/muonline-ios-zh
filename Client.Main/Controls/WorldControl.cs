@@ -641,10 +641,14 @@ namespace Client.Main.Controls
 
             // Load terrain OBJ: load visible/near-arrival placements synchronously for zero pop-in,
             // and stream off-screen placements radially in the background after entering the map.
+            bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            List<WorldObject> mobileImmediateLoads = isMobile ? new List<WorldObject>(64) : null;
+
             if (obj?.Objects != null)
             {
                 bool hasStreamingFocus = TryGetInitialStreamingFocus(out Vector2 focusPos);
-                float immediateRadiusSq = ImmediateMapObjectLoadRadius * ImmediateMapObjectLoadRadius;
+                float effectiveRadius = isMobile ? ImmediateMapObjectLoadRadius * 0.72f : ImmediateMapObjectLoadRadius;
+                float immediateRadiusSq = effectiveRadius * effectiveRadius;
                 List<(float DistSq, WorldObject Obj)> deferredPlacements = hasStreamingFocus
                     ? new List<(float DistSq, WorldObject Obj)>(obj.Objects.Length)
                     : null;
@@ -669,7 +673,10 @@ namespace Client.Main.Controls
                             }
                         }
 
-                        tasks.Add(instance.Load());
+                        if (isMobile)
+                            mobileImmediateLoads.Add(instance);
+                        else
+                            tasks.Add(instance.Load());
                     }
                 }
                 finally
@@ -690,9 +697,43 @@ namespace Client.Main.Controls
                 }
             }
 
+            if (isMobile && mobileImmediateLoads is { Count: > 0 })
+            {
+                // Throttle concurrent map-object loads on mobile/containers (e.g. HarmonyOS DroiTong)
+                // to keep peak BMD/texture decode RAM well below the OS/container LMK limit.
+                const int mobileBatchSize = 4;
+                var deadline = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 30;
+                var batch = new List<Task>(mobileBatchSize);
+                for (int i = 0; i < mobileImmediateLoads.Count; i += mobileBatchSize)
+                {
+                    if (Stopwatch.GetTimestamp() >= deadline)
+                    {
+                        for (int j = i; j < mobileImmediateLoads.Count; j++)
+                            EnqueueMapPlacementInitialization(mobileImmediateLoads[j]);
+                        _logger?.LogWarning(
+                            "WorldControl.Load<{World}>: Mobile batched load reached 30s budget at {Done}/{Total}; deferring remainder.",
+                            WorldIndex, i, mobileImmediateLoads.Count);
+                        break;
+                    }
+
+                    batch.Clear();
+                    int end = Math.Min(i + mobileBatchSize, mobileImmediateLoads.Count);
+                    for (int j = i; j < end; j++)
+                        batch.Add(mobileImmediateLoads[j].Load());
+
+                    var batchTask = Task.WhenAll(batch);
+                    if (await Task.WhenAny(batchTask, Task.Delay(5000)) != batchTask)
+                    {
+                        _logger?.LogWarning(
+                            "WorldControl.Load<{World}>: Mobile load batch {Start}..{End} timed out after 5s; continuing.",
+                            WorldIndex, i, end);
+                    }
+                }
+            }
+
             if (tasks.Count > 0)
             {
-                int loadTimeoutMs = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 30000 : 15000;
+                int loadTimeoutMs = isMobile ? 30000 : 15000;
                 var allLoads = Task.WhenAll(tasks);
                 if (await Task.WhenAny(allLoads, Task.Delay(loadTimeoutMs)) != allLoads)
                 {
