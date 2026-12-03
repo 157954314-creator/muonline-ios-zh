@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.Network.Packets.ServerToClient;
 using Client.Main.Core.Client;
 using Client.Main.Core.Utilities;
+using Client.Main.Localization;
 using Client.Main.Networking;
 using Client.Main.Controls.UI;
 using Client.Main.Controls.UI.Game.Inventory;
@@ -58,7 +59,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     _logger.LogInformation("Trade request was declined by {Partner}.", partnerName);
                     MuGame.ScheduleOnMainThread(() =>
                     {
-                        MessageWindow.Show($"{partnerName} declined your trade request.");
+                        MessageWindow.Show(Loc.IsChinese
+                            ? $"{partnerName} 拒绝了你的交易请求。"
+                            : $"{partnerName} declined your trade request.");
                     });
                     return Task.CompletedTask;
                 }
@@ -221,12 +224,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 {
                     string message = result switch
                     {
-                        TradeFinished.TradeResult.Success => "Trade completed successfully!",
-                        TradeFinished.TradeResult.Cancelled => "Trade was cancelled.",
-                        TradeFinished.TradeResult.FailedByFullInventory => "Trade failed: Inventory is full.",
-                        TradeFinished.TradeResult.TimedOut => "Trade timed out.",
-                        TradeFinished.TradeResult.FailedByItemsNotAllowedToTrade => "Trade failed: One or more items cannot be traded.",
-                        _ => "Trade ended."
+                        TradeFinished.TradeResult.Success => Loc.IsChinese ? "交易成功！" : "Trade completed successfully!",
+                        TradeFinished.TradeResult.Cancelled => Loc.IsChinese ? "交易已取消。" : "Trade was cancelled.",
+                        TradeFinished.TradeResult.FailedByFullInventory => Loc.IsChinese ? "交易失败：背包空间不足。" : "Trade failed: Inventory is full.",
+                        TradeFinished.TradeResult.TimedOut => Loc.IsChinese ? "交易已超时。" : "Trade timed out.",
+                        TradeFinished.TradeResult.FailedByItemsNotAllowedToTrade => Loc.IsChinese ? "交易失败：包含不可交易的物品。" : "Trade failed: One or more items cannot be traded.",
+                        _ => Loc.IsChinese ? "交易已结束。" : "Trade ended."
                     };
 
                     MessageWindow.Show(message);

@@ -1612,18 +1612,6 @@ namespace Client.Main.Controls.UI.Game.Trade
             MuGame.ScheduleOnMainThread(() =>
             {
                 Hide();
-
-                string message = result switch
-                {
-                    TradeFinished.TradeResult.Success => "Trade completed successfully!",
-                    TradeFinished.TradeResult.Cancelled => "Trade was cancelled.",
-                    TradeFinished.TradeResult.FailedByFullInventory => "Trade failed: Inventory is full.",
-                    TradeFinished.TradeResult.TimedOut => "Trade timed out.",
-                    TradeFinished.TradeResult.FailedByItemsNotAllowedToTrade => "Trade failed: One or more items cannot be traded.",
-                    _ => "Trade ended."
-                };
-
-                MessageWindow.Show(message);
             });
         }
 

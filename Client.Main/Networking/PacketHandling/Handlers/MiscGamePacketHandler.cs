@@ -146,7 +146,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 MuGame.ScheduleOnMainThread(() =>
                 {
                     RequestDialog.Show(
-                        $"{requesterName} has requested a trade.",
+                        Client.Main.Localization.Loc.IsChinese
+                            ? $"{requesterName} 请求与你交易。"
+                            : $"{requesterName} has requested a trade.",
                         onAccept: () =>
                         {
                             _ = _characterService.SendTradeResponseAsync(true);
