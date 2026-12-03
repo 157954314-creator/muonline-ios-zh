@@ -497,6 +497,17 @@ namespace Client.Main.Core.Client
         public byte VaultProtectionState { get; private set; }
         public event Action<byte>? VaultProtectionChanged;
 
+        /// <summary>True when the account has unlocked the S6 120-slot expanded vault (240 total slots).</summary>
+        public bool IsVaultExtended { get; set; }
+        public event Action<bool>? VaultExtendedChanged;
+
+        public void SetVaultExtended(bool extended)
+        {
+            if (IsVaultExtended == extended) return;
+            IsVaultExtended = extended;
+            VaultExtendedChanged?.Invoke(extended);
+        }
+
         public void SetVaultProtectionState(byte state)
         {
             VaultProtectionState = state;

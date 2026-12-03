@@ -889,6 +889,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             return Task.CompletedTask;
                         }
                         count = packet.Span[6];
+                        _characterState.SetVaultExtended(packet.Span[7] != 0);
                         offset = 8;
                         int remaining = Math.Max(0, packet.Length - offset);
                         if (count > 0)

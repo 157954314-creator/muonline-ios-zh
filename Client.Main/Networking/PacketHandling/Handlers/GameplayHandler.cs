@@ -311,6 +311,22 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             return Task.CompletedTask;
         }
 
+        /// <summary>Custom StorageExtended (0xD2/0x7E): live inventory/vault expansion state update.</summary>
+        [PacketHandler(0xD2, 0x7E)]
+        public Task HandleStorageExtendedAsync(Memory<byte> packet)
+        {
+            var span = packet.Span;
+            if (span.Length < 6) return Task.CompletedTask;
+            byte inventoryExtensions = span[4];
+            bool vaultExtended = span[5] != 0;
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                _characterState.InventoryExpansionState = inventoryExtensions;
+                _characterState.SetVaultExtended(vaultExtended);
+            });
+            return Task.CompletedTask;
+        }
+
         /// <summary>VaultProtectionInformation (0x83): vault lock state (ReceiveStorageStatus).</summary>
         [PacketHandler(0x83, PacketRouter.NoSubCode)]
         public Task HandleVaultProtectionInformationAsync(Memory<byte> packet)

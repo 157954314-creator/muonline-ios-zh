@@ -117,6 +117,7 @@ namespace Client.Main.Controls.UI.Game
         private InventoryItem[,] _itemGrid = new InventoryItem[Columns, Rows];
         private readonly Dictionary<InventoryItem, byte> _serverSlots = new();
         private int _season6Page;
+        private bool _isExpandedSection;
         private bool _pagePreviousHovered;
         private bool _pageNextHovered;
 
@@ -282,6 +283,12 @@ namespace Client.Main.Controls.UI.Game
                     VaultLayout.ButtonW, VaultLayout.ButtonH);
                 _withdrawButtonRect = new Rectangle(
                     VaultLayout.ButtonRowX + VaultLayout.ButtonW + VaultLayout.ButtonGap,
+                    VaultLayout.ButtonRowY, VaultLayout.ButtonW, VaultLayout.ButtonH);
+                _lockButtonRect = new Rectangle(
+                    VaultLayout.ButtonRowX + (VaultLayout.ButtonW + VaultLayout.ButtonGap) * 2,
+                    VaultLayout.ButtonRowY, VaultLayout.ButtonW, VaultLayout.ButtonH);
+                _expandButtonRect = new Rectangle(
+                    VaultLayout.ButtonRowX + (VaultLayout.ButtonW + VaultLayout.ButtonGap) * 3,
                     VaultLayout.ButtonRowY, VaultLayout.ButtonW, VaultLayout.ButtonH);
                 _closeButtonRect = new Rectangle(VaultLayout.CloseX, VaultLayout.CloseY,
                     VaultLayout.CloseW, VaultLayout.CloseH);
@@ -523,8 +530,8 @@ namespace Client.Main.Controls.UI.Game
             var wdrRect = Translate(_withdrawButtonRect);
             _withdrawHovered = wdrRect.Contains(mousePos);
 
-            _lockHovered = !IsSeason6 && !_lockButtonRect.IsEmpty && Translate(_lockButtonRect).Contains(mousePos);
-            _expandHovered = !IsSeason6 && !_expandButtonRect.IsEmpty && Translate(_expandButtonRect).Contains(mousePos);
+            _lockHovered = !_lockButtonRect.IsEmpty && Translate(_lockButtonRect).Contains(mousePos);
+            _expandHovered = !_expandButtonRect.IsEmpty && Translate(_expandButtonRect).Contains(mousePos);
         }
 
         public override void Draw(GameTime gameTime)
@@ -615,6 +622,8 @@ namespace Client.Main.Controls.UI.Game
         {
             if (!Visible) return;
             Visible = false;
+            _isExpandedSection = false;
+            _season6Page = 0;
             HandleVisibilityLost();
             _wasVisible = false;
         }
@@ -660,6 +669,10 @@ namespace Client.Main.Controls.UI.Game
             return (byte)GetServerSlotForVisualSlot(visualSlot);
         }
 
+        private bool HasExpandedVault =>
+            (_characterState?.IsVaultExtended ?? false) ||
+            _items.Any(i => _serverSlots.TryGetValue(i, out byte s) && s >= 120);
+
         public bool TryFindFreeServerSlot(InventoryItem item, out byte serverSlot)
         {
             serverSlot = 0;
@@ -671,7 +684,7 @@ namespace Client.Main.Controls.UI.Game
             if (w > Columns || h > VisibleRows)
                 return false;
 
-            bool[,] occupied = new bool[Columns, Rows];
+            bool[,] occupied = new bool[Columns, Rows * 2];
             foreach (var existing in _items)
             {
                 if (existing?.Definition == null || !_serverSlots.TryGetValue(existing, out byte slot))
@@ -685,7 +698,7 @@ namespace Client.Main.Controls.UI.Game
                     {
                         int gx = sx + dx;
                         int gy = sy + dy;
-                        if (gx >= 0 && gx < Columns && gy >= 0 && gy < Rows)
+                        if (gx >= 0 && gx < Columns && gy >= 0 && gy < Rows * 2)
                             occupied[gx, gy] = true;
                     }
                 }
@@ -704,14 +717,35 @@ namespace Client.Main.Controls.UI.Game
                 return true;
             }
 
-            if (IsSeason6)
+            int[] sectionStarts = HasExpandedVault
+                ? (_isExpandedSection ? new[] { Rows, 0 } : new[] { 0, Rows })
+                : new[] { 0 };
+
+            foreach (int sectionRowStart in sectionStarts)
             {
-                for (int pOffset = 0; pOffset < Season6PageCount; pOffset++)
+                if (IsPaged)
                 {
-                    int page = (_season6Page + pOffset) % Season6PageCount;
-                    int pageStart = page * VisibleRows;
-                    int pageEnd = Math.Min(Rows, pageStart + VisibleRows);
-                    for (int y = pageStart; y <= pageEnd - h; y++)
+                    for (int pOffset = 0; pOffset < Season6PageCount; pOffset++)
+                    {
+                        int page = (_season6Page + pOffset) % Season6PageCount;
+                        int pageStart = sectionRowStart + page * VisibleRows;
+                        int pageEnd = Math.Min(sectionRowStart + Rows, pageStart + VisibleRows);
+                        for (int y = pageStart; y <= pageEnd - h; y++)
+                        {
+                            for (int x = 0; x <= Columns - w; x++)
+                            {
+                                if (CanFitAtServerRow(x, y))
+                                {
+                                    serverSlot = (byte)(y * Columns + x);
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    for (int y = sectionRowStart; y <= sectionRowStart + Rows - h; y++)
                     {
                         for (int x = 0; x <= Columns - w; x++)
                         {
@@ -721,19 +755,6 @@ namespace Client.Main.Controls.UI.Game
                                 return true;
                             }
                         }
-                    }
-                }
-                return false;
-            }
-
-            for (int y = 0; y <= Rows - h; y++)
-            {
-                for (int x = 0; x <= Columns - w; x++)
-                {
-                    if (CanFitAtServerRow(x, y))
-                    {
-                        serverSlot = (byte)(y * Columns + x);
-                        return true;
                     }
                 }
             }
@@ -1160,8 +1181,13 @@ namespace Client.Main.Controls.UI.Game
             OrnateDraw.Window(spriteBatch, frame, alpha);
             OrnateItemUi.Grid(spriteBatch, grid, Columns, VisibleRows, VAULT_SQUARE_WIDTH, alpha);
             OrnateDraw.Divider(spriteBatch, new Rectangle(frame.X + 40, grid.Bottom + 4, frame.Width - 80, 14), alpha);
-            string title = Localization.Loc.IsChinese ? "仓库 (开启状态)" : "Vault (Unlocked)";
-            OrnateDraw.TitlePlaque(spriteBatch, title, frame.Center.X, frame.Y + 2, 40, alpha);
+            bool zh = Localization.Loc.IsChinese;
+            byte lockState = _characterState?.VaultProtectionState ?? 0;
+            string vaultName = _isExpandedSection ? (zh ? "扩展仓库" : "Expanded Vault") : (zh ? "仓库" : "Vault");
+            string lockTag = lockState == 1 ? (zh ? "已锁定" : "Locked")
+                : lockState == 12 ? (zh ? "已解锁" : "Unlocked")
+                : (zh ? "开启状态" : "Unlocked");
+            OrnateDraw.TitlePlaque(spriteBatch, $"{vaultName} ({lockTag})", frame.Center.X, frame.Y + 2, 40, alpha);
         }
 
         /// <summary>Rim colour of an item's backing plate by rarity (as in the inventory); null for plain items.</summary>
@@ -1275,15 +1301,46 @@ namespace Client.Main.Controls.UI.Game
             {
                 bool depositOn = _isZenInputActive && _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault;
                 bool withdrawOn = _isZenInputActive && _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.VaultToInventory;
+                bool lockedOrPin = (_characterState?.VaultProtectionState ?? 0) is 1 or 12;
                 DrawVaultSquareButton(spriteBatch, Translate(_depositButtonRect), VaultSquareIcon.Deposit, _depositHovered, depositOn);
                 DrawVaultSquareButton(spriteBatch, Translate(_withdrawButtonRect), VaultSquareIcon.Withdraw, _withdrawHovered, withdrawOn);
-                DrawVaultSquareButton(spriteBatch, Translate(_lockButtonRect), VaultSquareIcon.Lock, _lockHovered, false);
-                DrawVaultSquareButton(spriteBatch, Translate(_expandButtonRect), VaultSquareIcon.Expand, _expandHovered, false);
+                DrawVaultSquareButton(spriteBatch, Translate(_lockButtonRect), VaultSquareIcon.Lock, _lockHovered, lockedOrPin);
+                DrawVaultSquareButton(spriteBatch, Translate(_expandButtonRect), VaultSquareIcon.Expand, _expandHovered, _isExpandedSection);
                 return;
             }
 
             DrawZenButton(spriteBatch, _depositButtonRect, "IN", _depositHovered, VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault);
             DrawZenButton(spriteBatch, _withdrawButtonRect, "OUT", _withdrawHovered, VaultMoveMoneyRequest.VaultMoneyMoveDirection.VaultToInventory);
+            bool s6Zh = Localization.Loc.IsChinese;
+            byte s6Lock = _characterState?.VaultProtectionState ?? 0;
+            string lockText = s6Lock == 1 ? (s6Zh ? "解锁" : "Unlock") : s6Lock == 12 ? (s6Zh ? "已解锁" : "Unlocked") : (s6Zh ? "密码锁" : "Lock");
+            string expText = _isExpandedSection ? (s6Zh ? "主仓库" : "Main") : (s6Zh ? "扩展仓" : "Expand");
+            DrawSeason6ActionButton(spriteBatch, _lockButtonRect, lockText, _lockHovered, s6Lock == 1);
+            DrawSeason6ActionButton(spriteBatch, _expandButtonRect, expText, _expandHovered, _isExpandedSection);
+        }
+
+        private void DrawSeason6ActionButton(SpriteBatch spriteBatch, Rectangle localRect, string label, bool hovered, bool active)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null || _font == null) return;
+
+            var rect = Translate(localRect);
+            Color bg = active ? new Color(72, 54, 28, 220) : Theme.BgDarkest * 0.8f;
+            if (hovered) bg = Color.Lerp(bg, Theme.BgLight, 0.28f);
+            Color border = active ? Theme.Accent : hovered ? Theme.AccentBright : Theme.BorderInner;
+
+            spriteBatch.Draw(pixel, rect, bg);
+            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 2), border);
+            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 2, rect.Width, 2), border);
+            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, 2, rect.Height), border);
+            spriteBatch.Draw(pixel, new Rectangle(rect.Right - 2, rect.Y, 2, rect.Height), border);
+
+            float scale = 0.28f;
+            Vector2 size = _font.MeasureString(label) * scale;
+            Vector2 pos = new(rect.X + (rect.Width - size.X) / 2f, rect.Y + (rect.Height - size.Y) / 2f);
+            Color textColor = active || hovered ? Theme.TextGold : Theme.TextWhite;
+            spriteBatch.DrawString(_font, label, pos + Vector2.One, Color.Black * 0.65f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            spriteBatch.DrawString(_font, label, pos, textColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
         private void DrawZenButton(SpriteBatch spriteBatch, Rectangle localRect, string label, bool hovered, VaultMoveMoneyRequest.VaultMoneyMoveDirection direction)
@@ -2097,14 +2154,35 @@ namespace Client.Main.Controls.UI.Game
             if (_lockHovered)
             {
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                RequestDialog.ShowInfo("当前仓库状态：开启状态（暂无仓库密码锁）。");
+                var service = MuGame.Network?.GetCharacterService();
+                if (service != null)
+                {
+                    byte state = _characterState?.VaultProtectionState ?? 0;
+                    var mode = state == 1
+                        ? VaultPinDialog.PinMode.Unlock
+                        : state == 12
+                            ? VaultPinDialog.PinMode.RemovePin
+                            : VaultPinDialog.PinMode.SetPin;
+                    VaultPinDialog.Show(mode, service);
+                }
                 return true;
             }
 
             if (_expandHovered)
             {
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                RequestDialog.ShowInfo("当前为标准 120 格仓库（8×15）。");
+                if (!HasExpandedVault)
+                {
+                    RequestDialog.ShowInfo(Localization.Loc.IsChinese
+                        ? "尚未解锁扩展仓库！\n请在 X 商店购买并使用【扩展仓库证明】解锁额外 120 格仓库。"
+                        : "Expanded Vault is locked.\nUse a Vault Expansion Certificate from the X-Shop to unlock +120 slots.");
+                }
+                else
+                {
+                    _isExpandedSection = !_isExpandedSection;
+                    _season6Page = 0;
+                    RebuildVisibleVaultGrid();
+                }
                 return true;
             }
 
@@ -2270,14 +2348,15 @@ namespace Client.Main.Controls.UI.Game
 
         private int GetVisualRow(byte serverSlot)
         {
-            int serverRow = serverSlot / Columns;
-            return IsPaged ? serverRow % VisibleRows : serverRow;
+            int sectionRow = (serverSlot % 120) / Columns;
+            return IsPaged ? sectionRow % VisibleRows : sectionRow;
         }
 
         private int GetServerSlotForVisualSlot(Point visualSlot)
         {
-            int serverRow = IsPaged ? _season6Page * VisibleRows + visualSlot.Y : visualSlot.Y;
-            return serverRow * Columns + visualSlot.X;
+            int sectionOffset = _isExpandedSection ? 120 : 0;
+            int sectionRow = IsPaged ? _season6Page * VisibleRows + visualSlot.Y : visualSlot.Y;
+            return sectionOffset + sectionRow * Columns + visualSlot.X;
         }
 
         private int GetServerSlot(InventoryItem item, Point visualSlot)
@@ -2289,10 +2368,18 @@ namespace Client.Main.Controls.UI.Game
 
         private bool IsItemOnCurrentPage(InventoryItem item)
         {
-            if (!IsPaged || item == null || !_serverSlots.TryGetValue(item, out byte serverSlot))
+            if (item == null || !_serverSlots.TryGetValue(item, out byte serverSlot))
                 return true;
 
-            return serverSlot / Columns / VisibleRows == _season6Page;
+            bool itemInExpanded = serverSlot >= 120;
+            if (itemInExpanded != _isExpandedSection)
+                return false;
+
+            if (!IsPaged)
+                return true;
+
+            int sectionRow = (serverSlot % 120) / Columns;
+            return sectionRow / VisibleRows == _season6Page;
         }
 
         private void RebuildVisibleVaultGrid()

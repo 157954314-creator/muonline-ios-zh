@@ -1646,6 +1646,61 @@ namespace Client.Main.Networking.Services
             }
         }
 
+        public async Task SendUnlockVaultAsync(ushort pin)
+        {
+            if (!_connectionManager.IsConnected) return;
+            try
+            {
+                await _connectionManager.Connection.SendAsync(() =>
+                {
+                    var packet = new UnlockVault(_connectionManager.Connection.Output.GetMemory(UnlockVault.Length).Slice(0, UnlockVault.Length));
+                    packet.Pin = pin;
+                    return UnlockVault.Length;
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error sending UnlockVault.");
+            }
+        }
+
+        public async Task SendSetVaultPinAsync(ushort pin, string accountPassword)
+        {
+            if (!_connectionManager.IsConnected) return;
+            try
+            {
+                await _connectionManager.Connection.SendAsync(() =>
+                {
+                    var packet = new SetVaultPin(_connectionManager.Connection.Output.GetMemory(SetVaultPin.Length).Slice(0, SetVaultPin.Length));
+                    packet.Pin = pin;
+                    packet.Password = accountPassword ?? string.Empty;
+                    return SetVaultPin.Length;
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error sending SetVaultPin.");
+            }
+        }
+
+        public async Task SendRemoveVaultPinAsync(string accountPassword)
+        {
+            if (!_connectionManager.IsConnected) return;
+            try
+            {
+                await _connectionManager.Connection.SendAsync(() =>
+                {
+                    var packet = new RemoveVaultPin(_connectionManager.Connection.Output.GetMemory(RemoveVaultPin.Length).Slice(0, RemoveVaultPin.Length));
+                    packet.Password = accountPassword ?? string.Empty;
+                    return RemoveVaultPin.Length;
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error sending RemoveVaultPin.");
+            }
+        }
+
         /// <summary>
         /// Sends a buy request for the given NPC shop slot.
         /// </summary>
