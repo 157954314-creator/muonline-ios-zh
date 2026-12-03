@@ -49,6 +49,7 @@ namespace Client.Main.Scenes
         private readonly Dictionary<ushort, double> _nextSkillAllowedMs = new();
         private byte _nextAreaSkillAnimationCounter;
         private bool _novaCharging;
+        private double _lastSiegeSkillNoticeMs;
 
         public GameSceneSkillController(
             GameScene scene,
@@ -1487,6 +1488,19 @@ namespace Client.Main.Scenes
         private bool TryBeginSkillCast(Core.Client.SkillEntryState skill, PlayerObject hero)
         {
             var characterState = MuGame.Network?.GetCharacterState();
+            if (Controls.UI.Game.MuHelper.MuHelperController.IsCastleSiegeOnlySkill(skill.SkillId) &&
+                characterState != null && characterState.MapId != 30)
+            {
+                double nowMs = GetNowMs();
+                if (nowMs - _lastSiegeSkillNoticeMs >= 2000d)
+                {
+                    _lastSiegeSkillNoticeMs = nowMs;
+                    _scene.ChatLog?.AddMessage("System", "【攻城战限定】该技能仅可在罗兰峡谷攻城战地图使用。", Models.MessageType.System);
+                }
+
+                return false;
+            }
+
             ushort effectiveSpeed = characterState != null
                 ? Math.Max(characterState.AttackSpeed, characterState.MagicSpeed)
                 : (ushort)0;
