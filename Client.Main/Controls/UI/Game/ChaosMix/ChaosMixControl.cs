@@ -281,9 +281,14 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (leftJustPressed)
                 {
+                    if (_closeHovered)
+                    {
+                        CloseWindow();
+                        return;
+                    }
                     HandleModeOverlayClick();
                 }
-                if (_modeModalRect.Contains(new Point(mousePos.X - DisplayRectangle.X, mousePos.Y - DisplayRectangle.Y)))
+                if (Translate(_modeModalRect).Contains(mousePos))
                 {
                     Scene?.SetMouseInputConsumed();
                 }
@@ -371,7 +376,7 @@ namespace Client.Main.Controls.UI.Game
             _infoRect = new Rectangle(frameX, _gridFrameRect.Bottom + SECTION_SPACING, frameW, INFO_PANEL_HEIGHT);
             _mixButtonRect = new Rectangle((WINDOW_WIDTH - 138) / 2, _infoRect.Bottom + SECTION_SPACING, 138, BUTTON_AREA_HEIGHT - 6);
             _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, Math.Max(300, ControlSize.Y)));
-            _switchModeButtonRect = new Rectangle(14, 14, 48, 24);
+            _switchModeButtonRect = new Rectangle(frameX + frameW - 56, HEADER_HEIGHT + 6, 48, 22);
 
             int modalW = WINDOW_WIDTH - 24;
             int modalH = 380;
@@ -623,6 +628,13 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawDynamicContent(SpriteBatch sb)
         {
+            if (_showModeSelectOverlay)
+            {
+                DrawModeSelectionOverlay(sb);
+                DrawCloseButton(sb);
+                return;
+            }
+
             DrawStatusText(sb);
             DrawInfoText(sb);
             DrawMixButton(sb);
@@ -630,10 +642,6 @@ namespace Client.Main.Controls.UI.Game
             DrawCloseButton(sb);
             DrawGridOverlays(sb);
             DrawChaosItems(sb);
-            if (_showModeSelectOverlay)
-            {
-                DrawModeSelectionOverlay(sb);
-            }
         }
 
         private void DrawCloseButton(SpriteBatch sb)
@@ -749,10 +757,12 @@ namespace Client.Main.Controls.UI.Game
             if (pixel == null || _font == null) return;
 
             var fullRect = Translate(new Rectangle(0, 0, ControlSize.X, ControlSize.Y));
-            sb.Draw(pixel, fullRect, Color.Black * 0.58f);
+            sb.Draw(pixel, fullRect, Color.Black * 0.78f);
 
             var modal = Translate(_modeModalRect);
-            S6ClassicFrame.DrawWindowFrame(sb, modal, "选择合成方式", Alpha);
+            if (S6ClassicFrame.Back != null && !S6ClassicFrame.Back.IsDisposed)
+                sb.Draw(S6ClassicFrame.Back, new Rectangle(modal.X + 4, modal.Y + 4, Math.Max(1, modal.Width - 8), Math.Max(1, modal.Height - 8)), Color.White * Alpha);
+            S6ClassicFrame.DrawTableBox(sb, modal, Alpha, 0.58f);
 
             void DrawCenteredText(string text, int yPos, float textScale, Color color)
             {
@@ -768,6 +778,9 @@ namespace Client.Main.Controls.UI.Game
                 bool hovered = _modeHoveredIndex == idx;
                 DrawS6StoneButton(sb, r, label, hovered, textScale: 0.32f);
             }
+
+            DrawCenteredText("选择合成方式", modal.Y + 14, 0.38f, OrnateStyle.Gold * Alpha);
+            sb.Draw(pixel, new Rectangle(modal.X + 18, modal.Y + 38, modal.Width - 36, 1), new Color(138, 134, 126) * (0.65f * Alpha));
 
             float descScale = 0.27f;
             DrawCenteredText("翅膀，果实，恶魔广场入场券", modal.Y + 48, descScale, Color.White);
@@ -882,7 +895,7 @@ namespace Client.Main.Controls.UI.Game
         {
             if (_showModeSelectOverlay)
             {
-                _closeHovered = false;
+                _closeHovered = Translate(_closeButtonRect).Contains(mousePos);
                 _mixHovered = false;
                 _switchModeHovered = false;
                 _modeHoveredIndex = Translate(_modeNormalBtnRect).Contains(mousePos) ? 0
