@@ -1277,7 +1277,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         // World effects share this BasicEffect. Their alpha, tint and
                         // fog must never become part of a cached inventory thumbnail.
                         effect.Alpha = 1f;
-                        effect.DiffuseColor = Vector3.One;
+                        effect.DiffuseColor = new Vector3(1.25f);
                         effect.TextureEnabled = true;
                         effect.VertexColorEnabled = true;
                         effect.LightingEnabled = false;
@@ -1649,9 +1649,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 bindings.ItemChrome2Tint?.SetValue(Client.Main.Core.Utilities.ItemVisualRules.GetChrome2Tint(props.ItemGroup, props.ItemIndex));
                 bindings.ItemAncientColor?.SetValue(Client.Main.Core.Utilities.ItemVisualRules.GetAncientColor(props.ItemGroup, props.ItemIndex));
 
-                // Inventory items are drawn with a neutral white light (as the unlit BasicEffect
-                // path used for ordinary items), so upgrades only add their chrome passes.
-                bindings.AmbientLight?.SetValue(Vector3.One);
+                // Inventory items are drawn with a slightly boosted neutral white light so dark
+                // metallic models (e.g. arrows/bolts/weapons) remain clearly visible in UI slots.
+                bindings.AmbientLight?.SetValue(new Vector3(1.25f));
                 bindings.SunStrength?.SetValue(0f);
                 bindings.Effect?.Parameters["RimStrength"]?.SetValue(0f);
                 bindings.ShadowStrength?.SetValue(0f);

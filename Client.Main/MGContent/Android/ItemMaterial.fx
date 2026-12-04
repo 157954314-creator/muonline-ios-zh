@@ -252,16 +252,16 @@ float4 MainPS(VertexShaderOutput input) : COLOR0
 
     // --- Item body
     float3 light = input.Light * ShadowLightScale(input.ShadowCoord);
-    float lum = sin(Time * 4.0) * 0.15 + 0.6;
+    float lum = sin(Time * 4.0) * 0.15 + 0.85;
     float3 bodyLight = light;
     if (level >= 3.0)
-        bodyLight = light * float3(lum, lum * 0.6, lum * 0.6);
+        bodyLight = light * float3(lum, lum * 0.72, lum * 0.72);
     if (level >= 5.0)
-        bodyLight = light * float3(lum * 0.5, lum * 0.7, lum);
+        bodyLight = light * float3(lum * 0.65, lum * 0.8, lum);
     if (level >= 7.0)
-        bodyLight = light * 0.8;
-    if (level >= 9.0)
         bodyLight = light * 0.9;
+    if (level >= 9.0)
+        bodyLight = light * 0.95;
 
     float3 rgb = diffuse.rgb * bodyLight;
 
@@ -274,11 +274,11 @@ float4 MainPS(VertexShaderOutput input) : COLOR0
             rgb += diffuse.rgb * light * 0.25;      // RENDER_TEXTURE | RENDER_BRIGHT
     }
     if (level >= 7.0)
-        rgb += chrome01 * ItemChromeColor * 0.65;
+        rgb += chrome01 * ItemChromeColor * 0.85;
     if (level >= 9.0)
-        rgb += shiny01 * ItemChromeColor * 0.65;
+        rgb += shiny01 * ItemChromeColor * 0.85;
     if (level >= 11.0)
-        rgb += chrome02 * (ItemChrome2Tint.w > 0.5 ? ItemChrome2Tint.xyz : bodyLight * ItemChrome2Tint.xyz) * 0.65;
+        rgb += chrome02 * (ItemChrome2Tint.w > 0.5 ? ItemChrome2Tint.xyz : bodyLight * ItemChrome2Tint.xyz) * 0.85;
 
     if (IsExcellent == true)
     {
