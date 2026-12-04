@@ -2301,6 +2301,21 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             return;
                         }
 
+                        if (VaultControl.QuickTransferEnabled)
+                        {
+                            if (ChaosMixControl.Instance?.Visible == true && TryQuickMoveItemToChaosMachine(_hoveredItem))
+                            {
+                                Scene?.SetMouseInputConsumed();
+                                return;
+                            }
+
+                            if (VaultControl.Instance?.Visible == true && TryQuickMoveItemToVault(_hoveredItem))
+                            {
+                                Scene?.SetMouseInputConsumed();
+                                return;
+                            }
+                        }
+
                         if (IsMobileTouch)
                         {
                             NpcShopControl.Instance?.ClearMobileSelection();

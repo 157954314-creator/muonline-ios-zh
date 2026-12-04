@@ -126,10 +126,12 @@ namespace Client.Main.Controls.UI.Game
         private Rectangle _mixButtonRect;
         private Rectangle _closeButtonRect;
         private Rectangle _switchModeButtonRect;
+        private Rectangle _quickTransferButtonRect;
 
         private bool _closeHovered;
         private bool _mixHovered;
         private bool _switchModeHovered;
+        private bool _quickTransferHovered;
 
         private MixInventoryType _selectedMode = MixInventoryType.GoblinNormal;
         private bool _showModeSelectOverlay;
@@ -381,6 +383,7 @@ namespace Client.Main.Controls.UI.Game
             _mixButtonRect = new Rectangle((WINDOW_WIDTH - 138) / 2, _infoRect.Bottom + SECTION_SPACING, 138, BUTTON_AREA_HEIGHT - 6);
             _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, Math.Max(300, ControlSize.Y)));
             _switchModeButtonRect = new Rectangle(frameX + frameW - 56, HEADER_HEIGHT + 6, 48, 22);
+            _quickTransferButtonRect = new Rectangle(frameX + frameW - 114, HEADER_HEIGHT + 6, 54, 22);
 
             int modalW = WINDOW_WIDTH - 24;
             int modalH = 380;
@@ -642,6 +645,7 @@ namespace Client.Main.Controls.UI.Game
             DrawStatusText(sb);
             DrawInfoText(sb);
             DrawMixButton(sb);
+            DrawQuickTransferButton(sb);
             DrawSwitchModeButton(sb);
             DrawCloseButton(sb);
             DrawGridOverlays(sb);
@@ -677,6 +681,16 @@ namespace Client.Main.Controls.UI.Game
             var rect = Translate(_switchModeButtonRect);
             string label = Localization.Loc.IsChinese ? "模式" : "Mode";
             DrawS6StoneButton(sb, rect, label, _switchModeHovered, textScale: 0.27f);
+        }
+
+        private void DrawQuickTransferButton(SpriteBatch sb)
+        {
+            var rect = Translate(_quickTransferButtonRect);
+            bool active = VaultControl.QuickTransferEnabled;
+            string label = Localization.Loc.IsChinese
+                ? (active ? "快取:开" : "快取:关")
+                : (active ? "1-Tap" : "Drag");
+            DrawS6StoneButton(sb, rect, label, _quickTransferHovered || active, textScale: 0.24f);
         }
 
         private void DrawStatusText(SpriteBatch sb)
@@ -902,6 +916,7 @@ namespace Client.Main.Controls.UI.Game
                 _closeHovered = Translate(_closeButtonRect).Contains(mousePos);
                 _mixHovered = false;
                 _switchModeHovered = false;
+                _quickTransferHovered = false;
                 _modeHoveredIndex = Translate(_modeNormalBtnRect).Contains(mousePos) ? 0
                     : Translate(_modeChaosBtnRect).Contains(mousePos) ? 1
                     : Translate(_mode380BtnRect).Contains(mousePos) ? 2
@@ -914,6 +929,7 @@ namespace Client.Main.Controls.UI.Game
             _closeHovered = Translate(_closeButtonRect).Contains(mousePos);
             _mixHovered = Translate(_mixButtonRect).Contains(mousePos);
             _switchModeHovered = Translate(_switchModeButtonRect).Contains(mousePos);
+            _quickTransferHovered = Translate(_quickTransferButtonRect).Contains(mousePos);
 
             UpdateHoverStateForGrid(mousePos);
         }
@@ -941,6 +957,13 @@ namespace Client.Main.Controls.UI.Game
             if (_closeHovered)
             {
                 CloseWindow();
+                return true;
+            }
+
+            if (_quickTransferHovered)
+            {
+                VaultControl.QuickTransferEnabled = !VaultControl.QuickTransferEnabled;
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                 return true;
             }
 
@@ -1070,6 +1093,11 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (_hoveredItem != null)
                 {
+                    if (VaultControl.QuickTransferEnabled && TryQuickWithdrawToInventory(_hoveredItem))
+                    {
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
                     BeginDrag(_hoveredItem);
                     Scene?.SetMouseInputConsumed();
                 }

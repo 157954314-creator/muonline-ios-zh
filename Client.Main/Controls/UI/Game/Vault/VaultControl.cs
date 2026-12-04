@@ -132,8 +132,12 @@ namespace Client.Main.Controls.UI.Game
         private Rectangle _feeFieldRect;
         private Rectangle _depositButtonRect;
         private Rectangle _withdrawButtonRect;
+        public static bool QuickTransferEnabled { get; set; } = IsMobileTouch;
+
         private Rectangle _lockButtonRect;
         private Rectangle _expandButtonRect;
+        private Rectangle _quickTransferButtonRect;
+        private bool _quickTransferHovered;
         private Rectangle _closeButtonRect;
         private Rectangle _pagePreviousRect;
         private Rectangle _pageNextRect;
@@ -317,6 +321,7 @@ namespace Client.Main.Controls.UI.Game
             _depositButtonRect = new Rectangle(_gridRect.X, buttonY, 44, ORNATE_BUTTON_HEIGHT);
             _withdrawButtonRect = new Rectangle(_gridRect.X + 50, buttonY, 44, ORNATE_BUTTON_HEIGHT);
             _lockButtonRect = new Rectangle(_gridRect.X + 100, buttonY, 44, ORNATE_BUTTON_HEIGHT);
+            _quickTransferButtonRect = new Rectangle(_gridRect.X + 148, buttonY, 60, ORNATE_BUTTON_HEIGHT);
             _expandButtonRect = new Rectangle(_gridRect.Right - 44, buttonY, 44, ORNATE_BUTTON_HEIGHT);
             _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
             if (IsMobilePaged)
@@ -536,6 +541,7 @@ namespace Client.Main.Controls.UI.Game
 
             _lockHovered = !_lockButtonRect.IsEmpty && Translate(_lockButtonRect).Contains(mousePos);
             _expandHovered = !_expandButtonRect.IsEmpty && Translate(_expandButtonRect).Contains(mousePos);
+            _quickTransferHovered = !_quickTransferButtonRect.IsEmpty && Translate(_quickTransferButtonRect).Contains(mousePos);
         }
 
         public override void Draw(GameTime gameTime)
@@ -1349,6 +1355,7 @@ namespace Client.Main.Controls.UI.Game
             DrawVaultSquareButton(spriteBatch, Translate(_depositButtonRect), VaultSquareIcon.Deposit, _depositHovered, depositOn);
             DrawVaultSquareButton(spriteBatch, Translate(_withdrawButtonRect), VaultSquareIcon.Withdraw, _withdrawHovered, withdrawOn);
             DrawVaultSquareButton(spriteBatch, Translate(_lockButtonRect), VaultSquareIcon.Lock, _lockHovered, lockedOrPin);
+            DrawQuickTransferToggleButton(spriteBatch, Translate(_quickTransferButtonRect), _quickTransferHovered, QuickTransferEnabled);
             DrawVaultSquareButton(spriteBatch, Translate(_expandButtonRect), VaultSquareIcon.Expand, _expandHovered, _isExpandedSection);
         }
 
@@ -1689,6 +1696,11 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (_hoveredItem != null)
                 {
+                    if (QuickTransferEnabled && TryQuickWithdrawToInventory(_hoveredItem))
+                    {
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
                     BeginDrag(_hoveredItem);
                     Scene?.SetMouseInputConsumed();
                 }
@@ -2190,6 +2202,13 @@ namespace Client.Main.Controls.UI.Game
                 return true;
             }
 
+            if (_quickTransferHovered)
+            {
+                QuickTransferEnabled = !QuickTransferEnabled;
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                return true;
+            }
+
             if (_lockHovered)
             {
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
@@ -2292,8 +2311,31 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
+        private void DrawQuickTransferToggleButton(SpriteBatch sb, Rectangle rect, bool hovered, bool active)
+        {
+            if (rect.IsEmpty) return;
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null) return;
+
+            Color top = active ? new Color(66, 56, 36) : hovered ? new Color(56, 58, 66) : new Color(36, 38, 44);
+            Color bot = active ? new Color(38, 32, 20) : hovered ? new Color(32, 34, 40) : new Color(20, 22, 26);
+            UiDrawHelper.DrawVerticalGradient(sb, rect, top * Alpha, bot * Alpha, 10);
+            Color border = active ? OrnateStyle.Gold : hovered ? new Color(180, 174, 160) : new Color(128, 124, 118);
+            UiDrawHelper.DrawBorder(sb, rect, border * Alpha);
+
+            if (_font == null) return;
+            bool zh = Localization.Loc.IsChinese;
+            string label = active ? (zh ? "快取:开" : "1-Tap") : (zh ? "快取:关" : "Drag");
+            float scale = 0.26f;
+            Vector2 sz = _font.MeasureString(label) * scale;
+            Vector2 pos = new(rect.X + (rect.Width - sz.X) / 2f, rect.Y + (rect.Height - sz.Y) / 2f);
+            Color textColor = active ? OrnateStyle.Gold : (hovered ? Color.White : new Color(190, 190, 195));
+            sb.DrawString(_font, label, pos + Vector2.One, Color.Black * (0.75f * Alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(_font, label, pos, textColor * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+        }
+
         private bool HasHoveredActionButton()
-            => _depositHovered || _withdrawHovered || _lockHovered || _expandHovered;
+            => _depositHovered || _withdrawHovered || _lockHovered || _expandHovered || _quickTransferHovered;
 
         private void DrawActionButtonTooltip(SpriteBatch spriteBatch)
         {
@@ -2306,14 +2348,17 @@ namespace Client.Main.Controls.UI.Game
                     ? (zh ? "取出金币" : "Withdraw Zen")
                     : _lockHovered
                         ? (lockState == 1 ? (zh ? "解锁仓库" : "Unlock Vault") : (zh ? "设置/锁定仓库密码" : "Lock Vault"))
-                        : _expandHovered
-                            ? (_isExpandedSection ? (zh ? "切换回主仓库" : "Switch to Main Vault") : (zh ? "切换扩展仓库 (+)" : "Switch to Expanded Vault (+)"))
-                            : null;
+                        : _quickTransferHovered
+                            ? (QuickTransferEnabled ? (zh ? "单点快取：开（点一下直接存入/取出）" : "Quick Transfer: ON") : (zh ? "单点快取：关（点击切换单点存取）" : "Quick Transfer: OFF"))
+                            : _expandHovered
+                                ? (_isExpandedSection ? (zh ? "切换回主仓库" : "Switch to Main Vault") : (zh ? "切换扩展仓库 (+)" : "Switch to Expanded Vault (+)"))
+                                : null;
             if (string.IsNullOrEmpty(text)) return;
 
             var anchor = _depositHovered ? Translate(_depositButtonRect)
                 : _withdrawHovered ? Translate(_withdrawButtonRect)
                 : _lockHovered ? Translate(_lockButtonRect)
+                : _quickTransferHovered ? Translate(_quickTransferButtonRect)
                 : Translate(_expandButtonRect);
             var lines = new List<(string text, Color color)> { (text, OrnateStyle.Gold) };
             OrnateItemUi.Tooltip(spriteBatch, lines, OrnateStyle.Gold, ToScreen(anchor), MuGame.Instance.UiMouseState.Position);

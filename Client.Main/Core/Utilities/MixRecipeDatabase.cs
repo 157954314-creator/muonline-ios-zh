@@ -425,7 +425,7 @@ namespace Client.Main.Core.Utilities
                     IsCharmItem = isCharm,
                     IsChaosCharmItem = isChaosCharm,
                     MixLuck = it.Details.HasLuck,
-                    MixValue = EvaluateMixItemValue(type, it.Definition)
+                    MixValue = EvaluateMixItemValue(type, it, isWing)
                 });
             }
 
@@ -743,25 +743,91 @@ namespace Client.Main.Core.Utilities
             return recipes[0];
         }
 
-        private static uint EvaluateMixItemValue(short type, ItemDefinition definition)
+        private static int GetDropLevelIncrease(int level) => level switch
         {
-            // Based on SourceMain5.2/source/MixMgr.cpp::EvaluateMixItemValue
-            // Types are (Group * 512) + Id.
-            // Jewel of Chaos: group 12 id 15 => 12*512+15 = 6159
-            // Jewel of Bless: group 14 id 13 => 14*512+13 = 7181
-            // Jewel of Soul:  group 14 id 14 => 14*512+14 = 7182
-            // Jewel of Creation: group 14 id 22 => 14*512+22 = 7190
-            // Jewel of Life: group 14 id 16 => 14*512+16 = 7184
+            5 => 4,
+            6 => 10,
+            7 => 25,
+            8 => 45,
+            9 => 65,
+            10 => 95,
+            11 => 135,
+            12 => 185,
+            13 => 245,
+            14 => 305,
+            15 => 365,
+            _ => 0
+        };
 
-            return type switch
+        private static uint EvaluateMixItemValue(short type, InventoryItem item, bool isWing)
+        {
+            // Matches OpenMU ItemPriceCalculator.CalculateFinalOldBuyingPrice / SourceMain5.2::EvaluateMixItemValue
+            // Types are (Group * 512) + Id.
+            // Jewel of Chaos: group 12 id 15 => 6159
+            // Jewel of Bless: group 14 id 13 => 7181
+            // Jewel of Soul:  group 14 id 14 => 7182
+            // Jewel of Creation: group 14 id 22 => 7190
+            // Jewel of Life: group 14 id 16 => 7184
+            switch (type)
             {
-                6159 => 40000,
-                7181 => 100000,
-                7182 => 70000,
-                7190 => 450000,
-                7184 => 0,
-                _ => (uint)Math.Max(0, definition?.ItemValue ?? 0)
-            };
+                case 6159: return 40000;
+                case 7181: return 100000;
+                case 7182: return 70000;
+                case 7190: return 450000;
+                case 7184: return 0;
+            }
+
+            var definition = item?.Definition;
+            if (definition == null)
+                return 0;
+
+            if (definition.ItemValue > 0 && (definition.Group == 15 || definition.Group == 12) && !isWing)
+                return (uint)definition.ItemValue;
+
+            var details = item.Details;
+            long price;
+            long dropLevel = definition.DropLevel + (details.Level * 3L);
+            if (details.IsExcellent)
+                dropLevel += 25;
+
+            if (definition.ItemValue > 0 && !isWing && definition.Group > 11)
+            {
+                price = (long)definition.ItemValue * definition.ItemValue * 10L / 12L;
+            }
+            else
+            {
+                dropLevel += GetDropLevelIncrease(details.Level);
+                if (isWing)
+                    price = ((dropLevel + 40) * dropLevel * dropLevel * 11L) + 40_000_000L;
+                else
+                    price = ((dropLevel + 40) * dropLevel * dropLevel / 8L) + 100L;
+
+                bool isOneHandedWeapon = definition.Group < 6 && definition.Width < 2;
+                bool isShield = definition.Group == 6;
+                if (isOneHandedWeapon || isShield)
+                    price = price * 80L / 100L;
+
+                if (details.HasSkill)
+                    price += (long)(price * 1.5);
+
+                if (details.HasLuck)
+                    price += price * 25L / 100L;
+
+                if (details.OptionLevel == 1)
+                    price += (long)(price * 0.6);
+                else if (details.OptionLevel > 1)
+                    price += (long)(price * 0.7 * Math.Pow(2, details.OptionLevel - 1));
+
+                if (details.IsExcellent)
+                {
+                    int excCount = System.Numerics.BitOperations.PopCount(details.ExcellentFlags);
+                    if (excCount <= 0) excCount = 1;
+                    for (int i = 0; i < excCount; i++)
+                        price += price;
+                }
+            }
+
+            return (uint)Math.Clamp(price, 0L, 2_000_000_000L);
         }
     }
 }
