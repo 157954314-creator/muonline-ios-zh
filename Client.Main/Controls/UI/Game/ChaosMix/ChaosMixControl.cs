@@ -36,13 +36,13 @@ namespace Client.Main.Controls.UI.Game
         private const int SLOT_WIDTH = 34;
         private const int SLOT_HEIGHT = 34;
 
-        private const int HEADER_HEIGHT = 52;
-        private const int SECTION_HEADER_HEIGHT = 22;
+        private const int HEADER_HEIGHT = 60;
+        private const int STATUS_PANEL_HEIGHT = 66;
         private const int GRID_PADDING = 10;
-        private const int INFO_PANEL_HEIGHT = 170;
-        private const int BUTTON_AREA_HEIGHT = 44;
+        private const int INFO_PANEL_HEIGHT = 166;
+        private const int BUTTON_AREA_HEIGHT = 46;
         private const int WINDOW_MARGIN = 12;
-        private const int SECTION_SPACING = 10;
+        private const int SECTION_SPACING = 8;
 
         private static readonly int GRID_WIDTH = Columns * SLOT_WIDTH;
         private static readonly int GRID_HEIGHT = Rows * SLOT_HEIGHT;
@@ -118,14 +118,29 @@ namespace Client.Main.Controls.UI.Game
         private SpriteFont _font;
 
         private Rectangle _headerRect;
+        private Rectangle _statusRect;
         private Rectangle _gridFrameRect;
         private Rectangle _gridRect;
         private Rectangle _infoRect;
         private Rectangle _mixButtonRect;
         private Rectangle _closeButtonRect;
+        private Rectangle _switchModeButtonRect;
 
         private bool _closeHovered;
         private bool _mixHovered;
+        private bool _switchModeHovered;
+
+        private MixInventoryType _selectedMode = MixInventoryType.GoblinNormal;
+        private bool _showModeSelectOverlay;
+        private Rectangle _modeModalRect;
+        private Rectangle _modeNormalBtnRect;
+        private Rectangle _modeChaosBtnRect;
+        private Rectangle _mode380BtnRect;
+        private Rectangle _modeCloseBtnRect;
+        private int _modeHoveredIndex = -1; // 0=normal, 1=chaos, 2=380, 3=close
+
+        private readonly record struct ColoredInfoLine(string Text, Color Color, bool Centered = false);
+        private readonly List<ColoredInfoLine> _styledInfoLines = new();
 
         private bool _isDraggingWindow;
         private Point _windowDragOffset;
@@ -192,6 +207,9 @@ namespace Client.Main.Controls.UI.Game
 
             _closeRequestSent = false;
             _mixInProgress = false;
+            _selectedMode = MixInventoryType.GoblinNormal;
+            _showModeSelectOverlay = true;
+            _modeHoveredIndex = -1;
             EnsureCharacterState();
             RefreshChaosMachineContent();
 
@@ -252,12 +270,25 @@ namespace Client.Main.Controls.UI.Game
             Point mousePos = ToLayout(screenMousePos);
             UpdateHoverStates(mousePos);
 
-            HandleWindowDrag(screenMousePos);
-
             bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
                                    MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
             bool rightJustPressed = MuGame.Instance.UiMouseState.RightButton == ButtonState.Pressed &&
                                     MuGame.Instance.PrevUiMouseState.RightButton == ButtonState.Released;
+
+            if (_showModeSelectOverlay)
+            {
+                if (leftJustPressed)
+                {
+                    HandleModeOverlayClick();
+                }
+                if (_modeModalRect.Contains(new Point(mousePos.X - DisplayRectangle.X, mousePos.Y - DisplayRectangle.Y)))
+                {
+                    Scene?.SetMouseInputConsumed();
+                }
+                return;
+            }
+
+            HandleWindowDrag(screenMousePos);
 
             if (leftJustPressed && HandleChromeClick())
             {
@@ -324,20 +355,38 @@ namespace Client.Main.Controls.UI.Game
             _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
 
             int frameX = WINDOW_MARGIN;
-            int frameY = HEADER_HEIGHT;
             int frameW = WINDOW_WIDTH - WINDOW_MARGIN * 2;
-            int frameH = SECTION_HEADER_HEIGHT + GRID_PADDING * 2 + GRID_HEIGHT;
+
+            _statusRect = new Rectangle(frameX, HEADER_HEIGHT + 2, frameW, STATUS_PANEL_HEIGHT);
+
+            int frameY = _statusRect.Bottom + SECTION_SPACING;
+            int frameH = GRID_PADDING * 2 + GRID_HEIGHT;
             _gridFrameRect = new Rectangle(frameX, frameY, frameW, frameH);
 
             _gridRect = new Rectangle(
                 frameX + GRID_PADDING,
-                frameY + SECTION_HEADER_HEIGHT + GRID_PADDING,
+                frameY + GRID_PADDING,
                 GRID_WIDTH,
                 GRID_HEIGHT);
 
             _infoRect = new Rectangle(frameX, _gridFrameRect.Bottom + SECTION_SPACING, frameW, INFO_PANEL_HEIGHT);
-            _mixButtonRect = new Rectangle(frameX, _infoRect.Bottom + SECTION_SPACING, frameW, BUTTON_AREA_HEIGHT);
+            _mixButtonRect = new Rectangle((WINDOW_WIDTH - 138) / 2, _infoRect.Bottom + SECTION_SPACING, 138, BUTTON_AREA_HEIGHT - 6);
             _closeButtonRect = new Rectangle(WINDOW_WIDTH - 30, 14, 20, 20);
+            _switchModeButtonRect = new Rectangle(14, 14, 42, 20);
+
+            int modalW = WINDOW_WIDTH - 24;
+            int modalH = 380;
+            int modalX = (WINDOW_WIDTH - modalW) / 2;
+            int modalY = HEADER_HEIGHT + 22;
+            _modeModalRect = new Rectangle(modalX, modalY, modalW, modalH);
+
+            int btnW = modalW - 44;
+            int btnH = 30;
+            int btnX = modalX + 22;
+            _modeNormalBtnRect = new Rectangle(btnX, modalY + 114, btnW, btnH);
+            _modeChaosBtnRect = new Rectangle(btnX, modalY + 198, btnW, btnH);
+            _mode380BtnRect = new Rectangle(btnX, modalY + 270, btnW, btnH);
+            _modeCloseBtnRect = new Rectangle(modalX + (modalW - 110) / 2, modalY + modalH - 42, 110, 28);
         }
 
         private void ForceAlignNow()
@@ -408,6 +457,7 @@ namespace Client.Main.Controls.UI.Game
 
             DrawWindowBackground(sb, new Rectangle(0, 0, ControlSize.X, ControlSize.Y));
             DrawHeader(sb);
+            DrawPanel(sb, _statusRect, Theme.BgMid);
             DrawGridSection(sb);
             DrawInfoPanel(sb);
         }
@@ -468,15 +518,27 @@ namespace Client.Main.Controls.UI.Game
 
             if (_font != null)
             {
-                string title = Localization.Loc.IsChinese ? "玛雅合成" : "CHAOS MIX";
-                float scale = 0.52f;
+                string title = _selectedMode switch
+                {
+                    MixInventoryType.GoblinChaosItem => Localization.Loc.IsChinese ? "玛雅物品合成" : "CHAOS WEAPON MIX",
+                    MixInventoryType.GoblinAdd380 => Localization.Loc.IsChinese ? "物品属性增加合成" : "380 ITEM OPTION MIX",
+                    _ => Localization.Loc.IsChinese ? "一般合成" : "GENERAL MIX"
+                };
+                float scale = 0.46f;
                 Vector2 size = _font.MeasureString(title) * scale;
-                Vector2 pos = new((ControlSize.X - size.X) / 2, (HEADER_HEIGHT - size.Y) / 2 + 3);
+                Vector2 pos = new((ControlSize.X - size.X) / 2, 13);
 
-                sb.Draw(pixel, new Rectangle((int)pos.X - 18, (int)pos.Y - 4, (int)size.X + 36, (int)size.Y + 8), Theme.AccentGlow * 0.28f);
+                sb.Draw(pixel, new Rectangle((int)pos.X - 16, (int)pos.Y - 2, (int)size.X + 32, (int)size.Y + 4), Theme.AccentGlow * 0.24f);
 
                 sb.DrawString(_font, title, pos + new Vector2(2, 2), Color.Black * 0.55f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
                 sb.DrawString(_font, title, pos, Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+
+                string taxText = Localization.Loc.IsChinese ? "税率: 0% (时时变动)" : "Tax Rate: 0%";
+                float taxScale = 0.28f;
+                Vector2 taxSize = _font.MeasureString(taxText) * taxScale;
+                Vector2 taxPos = new((ControlSize.X - taxSize.X) / 2, 36);
+                sb.DrawString(_font, taxText, taxPos + Vector2.One, Color.Black * 0.55f, 0f, Vector2.Zero, taxScale, SpriteEffects.None, 0f);
+                sb.DrawString(_font, taxText, taxPos, Theme.TextGold, 0f, Vector2.Zero, taxScale, SpriteEffects.None, 0f);
             }
 
             int sepY = HEADER_HEIGHT - 2;
@@ -495,7 +557,6 @@ namespace Client.Main.Controls.UI.Game
             if (pixel == null) return;
 
             DrawPanel(sb, _gridFrameRect, Theme.BgMid);
-            DrawSectionHeader(sb, "合成槽", _gridFrameRect.X, _gridFrameRect.Y + 2, _gridFrameRect.Width);
 
             sb.Draw(pixel, _gridRect, Theme.SlotBg);
 
@@ -523,11 +584,17 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawDynamicContent(SpriteBatch sb)
         {
+            DrawStatusText(sb);
             DrawInfoText(sb);
             DrawMixButton(sb);
+            DrawSwitchModeButton(sb);
             DrawCloseButton(sb);
             DrawGridOverlays(sb);
             DrawChaosItems(sb);
+            if (_showModeSelectOverlay)
+            {
+                DrawModeSelectionOverlay(sb);
+            }
         }
 
         private void DrawCloseButton(SpriteBatch sb)
@@ -553,34 +620,149 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
+        private void DrawSwitchModeButton(SpriteBatch sb)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null || _font == null) return;
+
+            var rect = Translate(_switchModeButtonRect);
+            Color bg = _switchModeHovered ? Color.Lerp(Theme.BgLight, Theme.AccentDim, 0.35f) : Theme.BgDarkest;
+            UiDrawHelper.DrawPanel(sb, rect, bg, Theme.BorderInner, Theme.BorderOuter, Theme.BorderHighlight * 0.25f, _switchModeHovered, Theme.Accent * 0.15f);
+
+            string label = Localization.Loc.IsChinese ? "模式" : "Mode";
+            float scale = 0.26f;
+            Vector2 sz = _font.MeasureString(label) * scale;
+            Vector2 pos = new(rect.X + (rect.Width - sz.X) / 2f, rect.Y + (rect.Height - sz.Y) / 2f);
+            sb.DrawString(_font, label, pos, _switchModeHovered ? Theme.TextWhite : Theme.TextGold, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+        }
+
+        private void DrawStatusText(SpriteBatch sb)
+        {
+            if (_font == null) return;
+
+            float scale = 0.31f;
+            int x = DisplayRectangle.X + _statusRect.X + 10;
+            int y = DisplayRectangle.Y + _statusRect.Y + 6;
+            int step = (int)(_font.LineSpacing * scale) + 2;
+
+            bool hasRecipe = _evaluation?.CurrentRecipe != null;
+            string statusLine = hasRecipe
+                ? $"配方：{FormatMixType(_evaluation.CurrentRecipe.MixId)}"
+                : "合成材料不足";
+            Color statusColor = hasRecipe ? Theme.Success : Theme.Danger;
+
+            int rate = _evaluation?.SuccessRate ?? 0;
+            uint zen = _evaluation?.RequiredZen ?? 0;
+            string rateLine = $"合成时成功率: {rate}%";
+            string zenLine = $"必要的金: {FormatZen(zen)}({FormatZen(zen)})";
+
+            sb.DrawString(_font, statusLine, new Vector2(x + 1, y + 1), Color.Black * 0.65f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(_font, statusLine, new Vector2(x, y), statusColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+
+            y += step;
+            sb.DrawString(_font, rateLine, new Vector2(x + 1, y + 1), Color.Black * 0.65f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(_font, rateLine, new Vector2(x, y), Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+
+            y += step;
+            sb.DrawString(_font, zenLine, new Vector2(x + 1, y + 1), Color.Black * 0.65f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(_font, zenLine, new Vector2(x, y), Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+        }
+
         private void DrawInfoText(SpriteBatch sb)
         {
             if (_font == null) return;
 
-            float scale = 0.32f;
+            float scale = 0.30f;
             int x = DisplayRectangle.X + _infoRect.X + 10;
-            int y = DisplayRectangle.Y + _infoRect.Y + 10;
+            int y = DisplayRectangle.Y + _infoRect.Y + 8;
+            int lineHeight = (int)(_font.LineSpacing * scale) + 2;
 
-            foreach (string line in _infoLines)
+            foreach (var line in _styledInfoLines)
             {
-                sb.DrawString(_font, line, new Vector2(x + 1, y + 1), Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                sb.DrawString(_font, line, new Vector2(x, y), Theme.TextGray, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                y += (int)(_font.LineSpacing * scale) + 2;
-                if (y > DisplayRectangle.Y + _infoRect.Bottom - 28) break;
+                if (string.IsNullOrEmpty(line.Text))
+                {
+                    y += lineHeight / 2;
+                    continue;
+                }
+
+                float drawX = x;
+                if (line.Centered)
+                {
+                    Vector2 sz = _font.MeasureString(line.Text) * scale;
+                    drawX = DisplayRectangle.X + _infoRect.X + (_infoRect.Width - sz.X) / 2f;
+                }
+
+                sb.DrawString(_font, line.Text, new Vector2(drawX + 1, y + 1), Color.Black * 0.65f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                sb.DrawString(_font, line.Text, new Vector2(drawX, y), line.Color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                y += lineHeight;
+                if (y > DisplayRectangle.Y + _infoRect.Bottom - 26) break;
             }
 
             string warn = _warningLine ?? string.Empty;
             if (!string.IsNullOrWhiteSpace(warn))
             {
-                float warnScale = 0.30f;
+                float warnScale = 0.28f;
                 Vector2 warnSize = _font.MeasureString(warn) * warnScale;
                 Vector2 warnPos = new(
-                    DisplayRectangle.X + _infoRect.X + (_infoRect.Width - warnSize.X) / 2,
-                    DisplayRectangle.Y + _infoRect.Bottom - warnSize.Y - 10);
+                    DisplayRectangle.X + _infoRect.X + (_infoRect.Width - warnSize.X) / 2f,
+                    DisplayRectangle.Y + _infoRect.Bottom - warnSize.Y - 6);
 
                 sb.DrawString(_font, warn, warnPos + Vector2.One, Color.Black * 0.7f, 0f, Vector2.Zero, warnScale, SpriteEffects.None, 0f);
-                sb.DrawString(_font, warn, warnPos, Theme.Warning, 0f, Vector2.Zero, warnScale, SpriteEffects.None, 0f);
+                sb.DrawString(_font, warn, warnPos, Theme.Danger, 0f, Vector2.Zero, warnScale, SpriteEffects.None, 0f);
             }
+        }
+
+        private void DrawModeSelectionOverlay(SpriteBatch sb)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null || _font == null) return;
+
+            var fullRect = Translate(new Rectangle(0, 0, ControlSize.X, ControlSize.Y));
+            sb.Draw(pixel, fullRect, Color.Black * 0.58f);
+
+            var modal = Translate(_modeModalRect);
+            DrawWindowBackground(sb, modal);
+
+            var modalHeader = new Rectangle(modal.X + 6, modal.Y + 6, modal.Width - 12, 30);
+            DrawPanel(sb, modalHeader, Theme.BgMid);
+
+            void DrawCenteredText(string text, int yPos, float textScale, Color color)
+            {
+                Vector2 sz = _font.MeasureString(text) * textScale;
+                Vector2 pos = new(modal.X + (modal.Width - sz.X) / 2f, yPos);
+                sb.DrawString(_font, text, pos + Vector2.One, Color.Black * 0.75f, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
+                sb.DrawString(_font, text, pos, color, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
+            }
+
+            void DrawModalBtn(Rectangle localRect, string label, int idx)
+            {
+                var r = Translate(localRect);
+                bool hovered = _modeHoveredIndex == idx;
+                Color bg = hovered ? Color.Lerp(Theme.BgLight, Theme.AccentDim, 0.4f) : Theme.BgDarkest;
+                UiDrawHelper.DrawPanel(sb, r, bg, Theme.BorderInner, Theme.BorderOuter, Theme.BorderHighlight * 0.3f, hovered, Theme.Accent * 0.2f);
+                float btnScale = 0.34f;
+                Vector2 sz = _font.MeasureString(label) * btnScale;
+                Vector2 pos = new(r.X + (r.Width - sz.X) / 2f, r.Y + (r.Height - sz.Y) / 2f);
+                sb.DrawString(_font, label, pos + Vector2.One, Color.Black * 0.7f, 0f, Vector2.Zero, btnScale, SpriteEffects.None, 0f);
+                sb.DrawString(_font, label, pos, hovered ? Theme.TextWhite : Theme.TextGold, 0f, Vector2.Zero, btnScale, SpriteEffects.None, 0f);
+            }
+
+            DrawCenteredText("选择合成方式", modal.Y + 12, 0.38f, Theme.TextGold);
+
+            float descScale = 0.27f;
+            DrawCenteredText("翅膀，果实，恶魔广场入场券", modal.Y + 52, descScale, Theme.TextWhite);
+            DrawCenteredText("彩云兽，+10 ~ +15装备，透明披风", modal.Y + 70, descScale, Theme.TextWhite);
+            DrawCenteredText("炎狼兽之角，血的卷纸，神鹰之羽", modal.Y + 88, descScale, Theme.TextWhite);
+            DrawModalBtn(_modeNormalBtnRect, "一般合成", 0);
+
+            DrawCenteredText("玛雅龙斧，玛雅雷杖", modal.Y + 156, descScale, Theme.TextWhite);
+            DrawCenteredText("玛雅神弓", modal.Y + 174, descScale, Theme.TextWhite);
+            DrawModalBtn(_modeChaosBtnRect, "玛雅物品合成", 1);
+
+            DrawCenteredText("380 物品属性增加", modal.Y + 244, descScale, Theme.TextWhite);
+            DrawModalBtn(_mode380BtnRect, "物品属性增加合成", 2);
+
+            DrawModalBtn(_modeCloseBtnRect, "关闭", 3);
         }
 
         private void DrawMixButton(SpriteBatch sb)
@@ -695,8 +877,23 @@ namespace Client.Main.Controls.UI.Game
 
         private void UpdateHoverStates(Point mousePos)
         {
+            if (_showModeSelectOverlay)
+            {
+                _closeHovered = false;
+                _mixHovered = false;
+                _switchModeHovered = false;
+                _modeHoveredIndex = Translate(_modeNormalBtnRect).Contains(mousePos) ? 0
+                    : Translate(_modeChaosBtnRect).Contains(mousePos) ? 1
+                    : Translate(_mode380BtnRect).Contains(mousePos) ? 2
+                    : Translate(_modeCloseBtnRect).Contains(mousePos) ? 3
+                    : -1;
+                return;
+            }
+
+            _modeHoveredIndex = -1;
             _closeHovered = Translate(_closeButtonRect).Contains(mousePos);
             _mixHovered = Translate(_mixButtonRect).Contains(mousePos);
+            _switchModeHovered = Translate(_switchModeButtonRect).Contains(mousePos);
 
             UpdateHoverStateForGrid(mousePos);
         }
@@ -727,6 +924,21 @@ namespace Client.Main.Controls.UI.Game
                 return true;
             }
 
+            if (_switchModeHovered)
+            {
+                if (_items.Count > 0)
+                {
+                    RequestDialog.ShowInfo("请先取出合成槽内的物品再切换合成方式。");
+                }
+                else
+                {
+                    _showModeSelectOverlay = true;
+                    _modeHoveredIndex = -1;
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                }
+                return true;
+            }
+
             if (_mixHovered)
             {
                 TryMix();
@@ -734,6 +946,36 @@ namespace Client.Main.Controls.UI.Game
             }
 
             return false;
+        }
+
+        private void HandleModeOverlayClick()
+        {
+            switch (_modeHoveredIndex)
+            {
+                case 0:
+                    SelectMixMode(MixInventoryType.GoblinNormal);
+                    break;
+                case 1:
+                    SelectMixMode(MixInventoryType.GoblinChaosItem);
+                    break;
+                case 2:
+                    SelectMixMode(MixInventoryType.GoblinAdd380);
+                    break;
+                case 3:
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    CloseWindow();
+                    break;
+            }
+        }
+
+        private void SelectMixMode(MixInventoryType mode)
+        {
+            _selectedMode = mode;
+            _showModeSelectOverlay = false;
+            _modeHoveredIndex = -1;
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            UpdateRecipeInfo();
+            InvalidateStaticSurface();
         }
 
         private void HandleWindowDrag(Point mousePos)
@@ -948,33 +1190,62 @@ namespace Client.Main.Controls.UI.Game
 
         private void UpdateRecipeInfo()
         {
-            _evaluation = MixRecipeDatabase.EvaluateChaosMachine(_items);
+            _evaluation = MixRecipeDatabase.EvaluateChaosMachine(_items, _selectedMode);
             _infoLines.Clear();
+            _styledInfoLines.Clear();
 
             var recipe = _evaluation?.CurrentRecipe;
             var similar = _evaluation?.MostSimilarRecipe;
 
-            if (recipe != null)
+            if (_selectedMode == MixInventoryType.GoblinChaosItem)
             {
-                _infoLines.Add($"配方：{FormatMixType(recipe.MixId)}");
-                _infoLines.Add($"成功率：{_evaluation.SuccessRate}%");
-                _infoLines.Add($"费用：{FormatZen(_evaluation.RequiredZen)} 金币");
-                _infoLines.Add(string.Empty);
+                bool hasEquip = HasItemMatching(i => i.Definition.Group <= 11 && i.Details.Level >= 4 && i.Details.OptionLevel >= 1);
+                bool hasChaos = HasJewel(12, 15);
+                bool hasSoul = HasJewel(14, 14);
+                bool hasBless = HasJewel(14, 13);
+
+                _styledInfoLines.Add(new ColoredInfoLine("合成: 玛雅物品合成", Theme.TextWhite));
+                _styledInfoLines.Add(new ColoredInfoLine("可装备的物品 +4以上 +4选项以上", hasEquip ? Theme.Success : Theme.Danger));
+                _styledInfoLines.Add(new ColoredInfoLine("1个 以上", hasEquip ? Theme.Success : Theme.Danger));
+                _styledInfoLines.Add(new ColoredInfoLine("玛雅之石 1个 以上", hasChaos ? Theme.Success : Theme.Danger));
+                _styledInfoLines.Add(new ColoredInfoLine("灵魂宝石 (增加概率)", hasSoul ? Theme.Success : Theme.TextWhite));
+                _styledInfoLines.Add(new ColoredInfoLine("祝福宝石 (增加概率)", hasBless ? Theme.Success : Theme.TextWhite));
+                _styledInfoLines.Add(new ColoredInfoLine(string.Empty, Theme.TextWhite));
+                _styledInfoLines.Add(new ColoredInfoLine("万一你失败了", Theme.Danger));
+                _styledInfoLines.Add(new ColoredInfoLine("等级会降低", Theme.Danger));
+                _styledInfoLines.Add(new ColoredInfoLine("请三思而后行", Theme.Danger));
+                _warningLine = string.Empty;
+                return;
             }
-            else
+
+            if (_selectedMode == MixInventoryType.GoblinAdd380)
             {
-                _infoLines.Add("请将材料放入合成槽。");
-                if (similar != null)
-                {
-                    _infoLines.Add($"近似配方：{FormatMixType(similar.MixId)}");
-                }
-                _infoLines.Add(string.Empty);
+                bool has380 = HasItemMatching(i => i.Definition.Group <= 11 && i.Definition.RequiredLevel >= 380 && i.Details.Level >= 4 && i.Details.OptionLevel >= 1);
+                bool hasGuardian = HasJewel(14, 31);
+                bool hasHarmony = HasJewel(14, 42);
+
+                _styledInfoLines.Add(new ColoredInfoLine("合成: 380 物品属性增加", Theme.TextWhite));
+                _styledInfoLines.Add(new ColoredInfoLine("380级物品 +4以上 +4选项以上 1个", has380 ? Theme.Success : Theme.Danger));
+                _styledInfoLines.Add(new ColoredInfoLine("守护宝石 1个", hasGuardian ? Theme.Success : Theme.Danger));
+                _styledInfoLines.Add(new ColoredInfoLine("再生宝石 1个", hasHarmony ? Theme.Success : Theme.Danger));
+                _warningLine = string.Empty;
+                return;
+            }
+
+            // 一般合成 (GoblinNormal)
+            if (_items.Count == 0)
+            {
+                _styledInfoLines.Add(new ColoredInfoLine("请把合成材料放上去。", Theme.Danger));
+                _warningLine = string.Empty;
+                return;
             }
 
             var showRecipe = recipe ?? similar;
             if (showRecipe != null)
             {
-                _infoLines.Add("所需材料：");
+                string prefix = recipe != null ? "合成" : "近似配方";
+                _styledInfoLines.Add(new ColoredInfoLine($"{prefix}: {FormatMixType(showRecipe.MixId)}", recipe != null ? Theme.TextGold : Theme.TextWhite));
+
                 int count = Math.Clamp(showRecipe.NumSources, 0, showRecipe.Sources.Length);
                 for (int i = 0; i < count; i++)
                 {
@@ -984,12 +1255,22 @@ namespace Client.Main.Controls.UI.Game
                         continue;
                     }
 
-                    _infoLines.Add($"- {FormatSource(src)}");
+                    _styledInfoLines.Add(new ColoredInfoLine($"- {FormatSource(src)}", Theme.TextGray));
                 }
+            }
+            else
+            {
+                _styledInfoLines.Add(new ColoredInfoLine("请把合成材料放上去。", Theme.Danger));
             }
 
             _warningLine = "合成失败可能导致物品消失。";
         }
+
+        private bool HasJewel(byte group, short number)
+            => _items.Any(i => i.Definition.Group == group && i.Definition.Id == number);
+
+        private bool HasItemMatching(Func<InventoryItem, bool> predicate)
+            => _items.Any(predicate);
 
         private static string FormatZen(uint value)
             // Original MU uses commas for grouping (see `ConvertGold` in SourceMain).

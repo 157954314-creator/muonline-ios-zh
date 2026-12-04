@@ -137,9 +137,13 @@ namespace Client.Main.Core.Utilities
                 .ToList();
         }
 
-        public static ChaosMixEvaluation EvaluateChaosMachine(IReadOnlyList<InventoryItem> items)
+        public static ChaosMixEvaluation EvaluateChaosMachine(
+            IReadOnlyList<InventoryItem> items,
+            MixInventoryType? modeFilter = null)
         {
-            var recipes = GetChaosMachineRecipes();
+            var recipes = modeFilter.HasValue
+                ? GetRecipes(modeFilter.Value)
+                : GetChaosMachineRecipes();
             if (recipes.Count == 0)
             {
                 return new ChaosMixEvaluation();
