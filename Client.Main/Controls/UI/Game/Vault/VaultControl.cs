@@ -318,7 +318,7 @@ namespace Client.Main.Controls.UI.Game
             _withdrawButtonRect = new Rectangle(_gridRect.X + 50, buttonY, 44, ORNATE_BUTTON_HEIGHT);
             _lockButtonRect = new Rectangle(_gridRect.X + 100, buttonY, 44, ORNATE_BUTTON_HEIGHT);
             _expandButtonRect = new Rectangle(_gridRect.Right - 44, buttonY, 44, ORNATE_BUTTON_HEIGHT);
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 46, 12, 32, 32);
+            _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
             if (IsMobilePaged)
             {
                 const int pageBtnW = 84;
@@ -337,6 +337,7 @@ namespace Client.Main.Controls.UI.Game
         {
             await base.Load();
             _font = GraphicsManager.Instance.Font;
+            await S6ClassicFrame.EnsureLoadedAsync();
             if (IsSeason6)
                 await EnsureSeason6AssetsAsync();
             InvalidateStaticSurface();
@@ -1166,16 +1167,35 @@ namespace Client.Main.Controls.UI.Game
         // DYNAMIC DRAWING
         // ═══════════════════════════════════════════════════════════════
 
-        /// <summary>Window, title plaque, slot grid and divider of the Modern theme (screen coordinates).</summary>
+        /// <summary>Window, title, slot grid using authentic S6 newui_* textures (matching InventoryControl).</summary>
         private void DrawOrnateFrame(SpriteBatch spriteBatch)
         {
             float alpha = Alpha;
+            var pixel = GraphicsManager.Instance?.Pixel;
             Rectangle frame = LayoutRectangle;
             Rectangle grid = Translate(_gridRect);
-            OrnateDraw.Window(spriteBatch, frame, alpha);
-            OrnateItemUi.Grid(spriteBatch, grid, Columns, VisibleRows, VAULT_SQUARE_WIDTH, alpha);
-            OrnateDraw.Divider(spriteBatch, new Rectangle(frame.X + 40, grid.Bottom + 4, frame.Width - 80, 14), alpha);
-            OrnateDraw.TitlePlaque(spriteBatch, GetVaultTitleText(), frame.Center.X, frame.Y + 2, 40, alpha);
+            Rectangle gridFrame = Translate(_gridFrameRect);
+
+            S6ClassicFrame.DrawWindowFrame(spriteBatch, frame, GetVaultTitleText(), alpha);
+
+            if (pixel != null)
+            {
+                spriteBatch.Draw(pixel, gridFrame, new Color(8, 10, 14) * (0.78f * alpha));
+                UiDrawHelper.DrawBorder(spriteBatch, gridFrame, new Color(138, 134, 126) * (0.85f * alpha), 1);
+            }
+
+            for (int r = 0; r < VisibleRows; r++)
+            {
+                for (int c = 0; c < Columns; c++)
+                {
+                    var cell = new Rectangle(
+                        grid.X + c * VAULT_SQUARE_WIDTH,
+                        grid.Y + r * VAULT_SQUARE_HEIGHT,
+                        VAULT_SQUARE_WIDTH,
+                        VAULT_SQUARE_HEIGHT);
+                    S6ClassicFrame.DrawItemBoxCell(spriteBatch, cell, alpha);
+                }
+            }
         }
 
         private string GetVaultTitleText()
@@ -1218,7 +1238,7 @@ namespace Client.Main.Controls.UI.Game
             var rect = Translate(_closeButtonRect);
             if (!IsSeason6)
             {
-                OrnateWidgets.CloseButton(spriteBatch, rect, _closeHovered, Alpha);
+                S6ClassicFrame.DrawBuiltInCloseHover(spriteBatch, LayoutRectangle, _closeHovered, Alpha);
                 return;
             }
             if (IsUsableTexture(_s6Close))
@@ -1252,13 +1272,7 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (!_isZenInputActive)
                 {
-                    // Zen row: coin glyph on left + dark inset box with white right-aligned Zen
-                    int coinSize = zenRect.Height - 4;
-                    OrnateItemUi.Glyph(spriteBatch, "zen", new Rectangle(zenRect.X + 2, zenRect.Center.Y - coinSize / 2, coinSize, coinSize), Color.White, Alpha);
-                    var zenBox = new Rectangle(zenRect.X + coinSize + 8, zenRect.Y, zenRect.Width - coinSize - 8, zenRect.Height);
-                    OrnateDraw.Inset(spriteBatch, zenBox, Alpha, 0.72f);
-                    UiDrawHelper.DrawBorder(spriteBatch, zenBox, OrnateItemUi.Rim * (0.85f * Alpha));
-                    OrnateDraw.TextRight(spriteBatch, _vaultZen.ToString("N0"), new Rectangle(zenBox.X + 6, zenBox.Y, zenBox.Width - 12, zenBox.Height), 13.5f, Color.White, Alpha);
+                    S6ClassicFrame.DrawMoneyBar(spriteBatch, zenRect, _vaultZen, Alpha);
                 }
                 else
                 {
@@ -1273,16 +1287,17 @@ namespace Client.Main.Controls.UI.Game
                     OrnateDraw.TextRight(spriteBatch, amount, area, 14f, OrnateStyle.Gold, Alpha, bold: true);
                 }
 
-                // Usage fee row: dark inset label "仓库使用费" on left + dark inset fee value on right
+                // Usage fee row: dark metallic inset label "仓库使用费" on left + fee value on right
                 var feeRect = Translate(_feeFieldRect);
                 int labelW = 88;
+                var s6Rim = new Color(128, 124, 118) * (0.85f * Alpha);
                 var feeLabelBox = new Rectangle(feeRect.X, feeRect.Y, labelW, feeRect.Height);
-                OrnateDraw.Inset(spriteBatch, feeLabelBox, Alpha, 0.72f);
-                UiDrawHelper.DrawBorder(spriteBatch, feeLabelBox, OrnateItemUi.Rim * (0.85f * Alpha));
+                if (pixel != null) spriteBatch.Draw(pixel, feeLabelBox, new Color(12, 14, 18) * (0.88f * Alpha));
+                UiDrawHelper.DrawBorder(spriteBatch, feeLabelBox, s6Rim);
                 OrnateDraw.TextLeft(spriteBatch, Localization.Loc.IsChinese ? "仓库使用费" : "Fee", new Rectangle(feeLabelBox.X + 8, feeLabelBox.Y, feeLabelBox.Width - 16, feeLabelBox.Height), 11.5f, new Color(225, 76, 68), Alpha);
                 var feeBox = new Rectangle(feeRect.X + labelW + 4, feeRect.Y, feeRect.Width - labelW - 4, feeRect.Height);
-                OrnateDraw.Inset(spriteBatch, feeBox, Alpha, 0.72f);
-                UiDrawHelper.DrawBorder(spriteBatch, feeBox, OrnateItemUi.Rim * (0.85f * Alpha));
+                if (pixel != null) spriteBatch.Draw(pixel, feeBox, new Color(12, 14, 18) * (0.88f * Alpha));
+                UiDrawHelper.DrawBorder(spriteBatch, feeBox, s6Rim);
                 long fee = CalculateVaultUsageFee();
                 OrnateDraw.TextRight(spriteBatch, fee.ToString("N0"), new Rectangle(feeBox.X + 6, feeBox.Y, feeBox.Width - 12, feeBox.Height), 13f, Color.White, Alpha);
                 return;
@@ -2220,10 +2235,10 @@ namespace Client.Main.Controls.UI.Game
             var pixel = GraphicsManager.Instance.Pixel;
             if (pixel == null) return;
 
-            Color top = selected ? new Color(78, 60, 30) : hovered ? new Color(62, 54, 44) : new Color(40, 36, 32);
-            Color bot = selected ? new Color(44, 34, 18) : hovered ? new Color(36, 31, 26) : new Color(22, 20, 18);
+            Color top = selected ? new Color(66, 56, 36) : hovered ? new Color(56, 58, 66) : new Color(36, 38, 44);
+            Color bot = selected ? new Color(38, 32, 20) : hovered ? new Color(32, 34, 40) : new Color(20, 22, 26);
             UiDrawHelper.DrawVerticalGradient(sb, rect, top * Alpha, bot * Alpha, 10);
-            Color border = selected ? OrnateStyle.Gold : hovered ? new Color(176, 146, 92) : OrnateItemUi.Rim;
+            Color border = selected ? OrnateStyle.Gold : hovered ? new Color(180, 174, 160) : new Color(128, 124, 118);
             UiDrawHelper.DrawBorder(sb, rect, border * Alpha);
 
             int cx = rect.Center.X;

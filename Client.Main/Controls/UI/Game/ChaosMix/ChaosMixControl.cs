@@ -194,6 +194,7 @@ namespace Client.Main.Controls.UI.Game
         {
             await base.Load();
             _font = GraphicsManager.Instance.Font;
+            await S6ClassicFrame.EnsureLoadedAsync();
             InvalidateStaticSurface();
         }
 
@@ -369,7 +370,7 @@ namespace Client.Main.Controls.UI.Game
 
             _infoRect = new Rectangle(frameX, _gridFrameRect.Bottom + SECTION_SPACING, frameW, INFO_PANEL_HEIGHT);
             _mixButtonRect = new Rectangle((WINDOW_WIDTH - 138) / 2, _infoRect.Bottom + SECTION_SPACING, 138, BUTTON_AREA_HEIGHT - 6);
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 42, 12, 28, 28);
+            _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, Math.Max(300, ControlSize.Y)));
             _switchModeButtonRect = new Rectangle(14, 14, 48, 24);
 
             int modalW = WINDOW_WIDTH - 24;
@@ -589,25 +590,35 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawOrnateFrame(SpriteBatch sb)
         {
+            var pixel = GraphicsManager.Instance?.Pixel;
             Rectangle frame = LayoutRectangle;
             Rectangle grid = Translate(_gridRect);
+            Rectangle gridFrame = Translate(_gridFrameRect);
+            string taxText = Localization.Loc.IsChinese ? "税率: 0% (时时变动)" : "Tax Rate: 0%";
 
-            OrnateDraw.Window(sb, frame, Alpha);
-            OrnateDraw.Inset(sb, Translate(_statusRect), Alpha, 0.38f);
-            OrnateItemUi.Grid(sb, grid, Columns, Rows, SLOT_WIDTH, Alpha);
-            OrnateDraw.Divider(sb, new Rectangle(frame.X + 36, grid.Bottom + 4, frame.Width - 72, 12), Alpha);
-            OrnateDraw.Inset(sb, Translate(_infoRect), Alpha, 0.34f);
-            OrnateDraw.TitlePlaque(sb, GetModeTitle(), frame.Center.X, frame.Y + 2, 36, Alpha);
+            S6ClassicFrame.DrawWindowFrame(sb, frame, GetModeTitle(), Alpha, subtitle: taxText);
+            S6ClassicFrame.DrawTableBox(sb, Translate(_statusRect), Alpha, 0.55f);
 
-            if (_font != null)
+            if (pixel != null)
             {
-                string taxText = Localization.Loc.IsChinese ? "税率: 0% (时时变动)" : "Tax Rate: 0%";
-                float taxScale = 0.28f;
-                Vector2 taxSize = _font.MeasureString(taxText) * taxScale;
-                Vector2 taxPos = new(frame.Center.X - taxSize.X / 2f, frame.Y + 28f);
-                sb.DrawString(_font, taxText, taxPos + Vector2.One, Color.Black * 0.65f, 0f, Vector2.Zero, taxScale, SpriteEffects.None, 0f);
-                sb.DrawString(_font, taxText, taxPos, OrnateStyle.Gold * Alpha, 0f, Vector2.Zero, taxScale, SpriteEffects.None, 0f);
+                sb.Draw(pixel, gridFrame, new Color(8, 10, 14) * (0.78f * Alpha));
+                UiDrawHelper.DrawBorder(sb, gridFrame, new Color(138, 134, 126) * (0.85f * Alpha), 1);
             }
+
+            for (int r = 0; r < Rows; r++)
+            {
+                for (int c = 0; c < Columns; c++)
+                {
+                    var cell = new Rectangle(
+                        grid.X + c * SLOT_WIDTH,
+                        grid.Y + r * SLOT_HEIGHT,
+                        SLOT_WIDTH,
+                        SLOT_HEIGHT);
+                    S6ClassicFrame.DrawItemBoxCell(sb, cell, Alpha);
+                }
+            }
+
+            S6ClassicFrame.DrawTableBox(sb, Translate(_infoRect), Alpha, 0.55f);
         }
 
         private void DrawDynamicContent(SpriteBatch sb)
@@ -627,14 +638,33 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawCloseButton(SpriteBatch sb)
         {
-            OrnateWidgets.CloseButton(sb, Translate(_closeButtonRect), _closeHovered, Alpha);
+            S6ClassicFrame.DrawBuiltInCloseHover(sb, LayoutRectangle, _closeHovered, Alpha);
+        }
+
+        private void DrawS6StoneButton(SpriteBatch sb, Rectangle rect, string label, bool hovered, bool disabled = false, float textScale = 0.32f)
+        {
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (pixel == null) return;
+
+            Color top = disabled ? new Color(24, 26, 30) : hovered ? new Color(62, 64, 72) : new Color(40, 42, 48);
+            Color bot = disabled ? new Color(16, 18, 22) : hovered ? new Color(36, 38, 44) : new Color(22, 24, 28);
+            UiDrawHelper.DrawVerticalGradient(sb, rect, top * Alpha, bot * Alpha, 10);
+            Color rim = hovered && !disabled ? new Color(196, 178, 130) : new Color(134, 130, 124);
+            UiDrawHelper.DrawBorder(sb, rect, rim * Alpha, 1);
+
+            if (_font == null || string.IsNullOrEmpty(label)) return;
+            Vector2 sz = _font.MeasureString(label) * textScale;
+            Vector2 pos = new(rect.X + (rect.Width - sz.X) / 2f, rect.Y + (rect.Height - sz.Y) / 2f);
+            Color textColor = disabled ? new Color(120, 120, 125) : hovered ? Color.White : new Color(235, 228, 210);
+            sb.DrawString(_font, label, pos + Vector2.One, Color.Black * (0.75f * Alpha), 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
+            sb.DrawString(_font, label, pos, textColor * Alpha, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
         }
 
         private void DrawSwitchModeButton(SpriteBatch sb)
         {
             var rect = Translate(_switchModeButtonRect);
             string label = Localization.Loc.IsChinese ? "模式" : "Mode";
-            OrnateWidgets.Button(sb, rect, label, new WidgetState(Hover: _switchModeHovered), Alpha);
+            DrawS6StoneButton(sb, rect, label, _switchModeHovered, textScale: 0.27f);
         }
 
         private void DrawStatusText(SpriteBatch sb)
@@ -722,8 +752,7 @@ namespace Client.Main.Controls.UI.Game
             sb.Draw(pixel, fullRect, Color.Black * 0.58f);
 
             var modal = Translate(_modeModalRect);
-            OrnateDraw.Window(sb, modal, Alpha);
-            OrnateDraw.TitlePlaque(sb, "选择合成方式", modal.Center.X, modal.Y + 2, 34, Alpha);
+            S6ClassicFrame.DrawWindowFrame(sb, modal, "选择合成方式", Alpha);
 
             void DrawCenteredText(string text, int yPos, float textScale, Color color)
             {
@@ -737,20 +766,20 @@ namespace Client.Main.Controls.UI.Game
             {
                 var r = Translate(localRect);
                 bool hovered = _modeHoveredIndex == idx;
-                OrnateWidgets.Button(sb, r, label, new WidgetState(Hover: hovered), Alpha);
+                DrawS6StoneButton(sb, r, label, hovered, textScale: 0.32f);
             }
 
             float descScale = 0.27f;
-            DrawCenteredText("翅膀，果实，恶魔广场入场券", modal.Y + 48, descScale, OrnateStyle.TextLight);
-            DrawCenteredText("彩云兽，+10 ~ +15装备，透明披风", modal.Y + 66, descScale, OrnateStyle.TextLight);
-            DrawCenteredText("炎狼兽之角，血的卷纸，神鹰之羽", modal.Y + 84, descScale, OrnateStyle.TextLight);
+            DrawCenteredText("翅膀，果实，恶魔广场入场券", modal.Y + 48, descScale, Color.White);
+            DrawCenteredText("彩云兽，+10 ~ +15装备，透明披风", modal.Y + 66, descScale, Color.White);
+            DrawCenteredText("炎狼兽之角，血的卷纸，神鹰之羽", modal.Y + 84, descScale, Color.White);
             DrawModalBtn(_modeNormalBtnRect, "一般合成", 0);
 
-            DrawCenteredText("玛雅龙斧，玛雅雷杖", modal.Y + 154, descScale, OrnateStyle.TextLight);
-            DrawCenteredText("玛雅神弓", modal.Y + 172, descScale, OrnateStyle.TextLight);
+            DrawCenteredText("玛雅龙斧，玛雅雷杖", modal.Y + 154, descScale, Color.White);
+            DrawCenteredText("玛雅神弓", modal.Y + 172, descScale, Color.White);
             DrawModalBtn(_modeChaosBtnRect, "玛雅物品合成", 1);
 
-            DrawCenteredText("380 物品属性增加", modal.Y + 242, descScale, OrnateStyle.TextLight);
+            DrawCenteredText("380 物品属性增加", modal.Y + 242, descScale, Color.White);
             DrawModalBtn(_mode380BtnRect, "物品属性增加合成", 2);
 
             DrawModalBtn(_modeCloseBtnRect, "关闭", 3);
@@ -760,8 +789,7 @@ namespace Client.Main.Controls.UI.Game
         {
             var rect = Translate(_mixButtonRect);
             string text = _mixInProgress ? "合成中..." : "开始合成";
-            var state = new WidgetState(Hover: _mixHovered, Disabled: _mixInProgress);
-            OrnateWidgets.Button(sb, rect, text, state, Alpha);
+            DrawS6StoneButton(sb, rect, text, _mixHovered, _mixInProgress, textScale: 0.36f);
         }
 
         private void DrawGridOverlays(SpriteBatch sb)
