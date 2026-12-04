@@ -279,6 +279,9 @@ namespace Client.Main.Controls.UI.Game
                 _zenFieldRect = new Rectangle(VaultLayout.ZenFieldX,
                     VaultLayout.ZenRowY - VaultLayout.ZenFieldH / 2,
                     VaultLayout.ZenFieldW, VaultLayout.ZenFieldH);
+                _feeFieldRect = new Rectangle(VaultLayout.FeeFieldX,
+                    VaultLayout.FeeRowY - VaultLayout.FeeFieldH / 2,
+                    VaultLayout.FeeFieldW, VaultLayout.FeeFieldH);
                 _depositButtonRect = new Rectangle(VaultLayout.ButtonRowX, VaultLayout.ButtonRowY,
                     VaultLayout.ButtonW, VaultLayout.ButtonH);
                 _withdrawButtonRect = new Rectangle(
@@ -559,6 +562,7 @@ namespace Client.Main.Controls.UI.Game
                 else if (_staticSurface != null && !_staticSurface.IsDisposed)
                 {
                     spriteBatch.Draw(_staticSurface, DisplayRectangle, Color.White * Alpha);
+                    DrawSeason6LiveTitle(spriteBatch);
                 }
 
                 DrawGridOverlays(spriteBatch);
@@ -576,7 +580,7 @@ namespace Client.Main.Controls.UI.Game
 
         public override void DrawAfter(GameTime gameTime)
         {
-            if (!Visible || _hoveredItem == null) return;
+            if (!Visible || (_hoveredItem == null && !HasHoveredActionButton())) return;
 
             var gm = GraphicsManager.Instance;
             var spriteBatch = gm?.Sprite;
@@ -590,7 +594,10 @@ namespace Client.Main.Controls.UI.Game
 
             try
             {
-                DrawTooltip(spriteBatch);
+                if (_hoveredItem != null)
+                    DrawTooltip(spriteBatch);
+                else
+                    DrawActionButtonTooltip(spriteBatch);
             }
             finally
             {
@@ -932,18 +939,6 @@ namespace Client.Main.Controls.UI.Game
             else
                 DrawWindowBackground(spriteBatch, fullRect);
 
-            if (_font != null)
-            {
-                string title = Localization.Loc.IsChinese ? "仓库" : "Storage";
-                float scale = 13f / 25f;
-                Vector2 size = _font.MeasureString(title) * scale;
-                Vector2 pos = new((WINDOW_WIDTH - size.X) / 2f, 65f - size.Y / 2f);
-                spriteBatch.DrawString(_font, title, pos + Vector2.One, Color.Black * 0.6f,
-                    0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                spriteBatch.DrawString(_font, title, pos, Theme.TextWhite,
-                    0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            }
-
             if (IsUsableTexture(_s6DarkCard))
                 spriteBatch.Draw(_s6DarkCard, new Rectangle(VaultLayout.DarkCardX, VaultLayout.DarkCardY,
                     VaultLayout.DarkCardW, VaultLayout.DarkCardH), Color.White);
@@ -973,14 +968,13 @@ namespace Client.Main.Controls.UI.Game
             if (IsUsableTexture(_s6Field))
             {
                 spriteBatch.Draw(_s6Field, _zenFieldRect, Color.White);
+                spriteBatch.Draw(_s6Field, _feeFieldRect, Color.White);
             }
             else
             {
                 DrawPanel(spriteBatch, _zenFieldRect, Theme.SlotBg);
+                DrawPanel(spriteBatch, _feeFieldRect, Theme.SlotBg);
             }
-
-            DrawSeason6Button(spriteBatch, _depositButtonRect, Localization.Loc.IsChinese ? "存入" : "Deposit", _s6ButtonGold);
-            DrawSeason6Button(spriteBatch, _withdrawButtonRect, Localization.Loc.IsChinese ? "取出" : "Withdraw", _s6ButtonDark);
         }
 
         private void DrawSeason6PageButtons(SpriteBatch spriteBatch)
@@ -1181,13 +1175,32 @@ namespace Client.Main.Controls.UI.Game
             OrnateDraw.Window(spriteBatch, frame, alpha);
             OrnateItemUi.Grid(spriteBatch, grid, Columns, VisibleRows, VAULT_SQUARE_WIDTH, alpha);
             OrnateDraw.Divider(spriteBatch, new Rectangle(frame.X + 40, grid.Bottom + 4, frame.Width - 80, 14), alpha);
+            OrnateDraw.TitlePlaque(spriteBatch, GetVaultTitleText(), frame.Center.X, frame.Y + 2, 40, alpha);
+        }
+
+        private string GetVaultTitleText()
+        {
             bool zh = Localization.Loc.IsChinese;
             byte lockState = _characterState?.VaultProtectionState ?? 0;
             string vaultName = _isExpandedSection ? (zh ? "扩展仓库" : "Expanded Vault") : (zh ? "仓库" : "Vault");
             string lockTag = lockState == 1 ? (zh ? "已锁定" : "Locked")
                 : lockState == 12 ? (zh ? "已解锁" : "Unlocked")
                 : (zh ? "开启状态" : "Unlocked");
-            OrnateDraw.TitlePlaque(spriteBatch, $"{vaultName} ({lockTag})", frame.Center.X, frame.Y + 2, 40, alpha);
+            return $"{vaultName} ({lockTag})";
+        }
+
+        private void DrawSeason6LiveTitle(SpriteBatch spriteBatch)
+        {
+            if (_font == null) return;
+            string title = GetVaultTitleText();
+            float scale = 13f / 25f;
+            Vector2 size = _font.MeasureString(title) * scale;
+            Vector2 pos = new(LayoutRectangle.X + (WINDOW_WIDTH - size.X) / 2f,
+                              LayoutRectangle.Y + 65f - size.Y / 2f);
+            spriteBatch.DrawString(_font, title, pos + Vector2.One, Color.Black * 0.6f,
+                0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            spriteBatch.DrawString(_font, title, pos, Theme.TextWhite * Alpha,
+                0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
         /// <summary>Rim colour of an item's backing plate by rarity (as in the inventory); null for plain items.</summary>
@@ -1260,10 +1273,13 @@ namespace Client.Main.Controls.UI.Game
                     OrnateDraw.TextRight(spriteBatch, amount, area, 14f, OrnateStyle.Gold, Alpha, bold: true);
                 }
 
-                // Usage fee row: red label "仓库使用费" + right-aligned fee
+                // Usage fee row: dark inset label "仓库使用费" on left + dark inset fee value on right
                 var feeRect = Translate(_feeFieldRect);
-                int labelW = 86;
-                OrnateDraw.TextLeft(spriteBatch, Localization.Loc.IsChinese ? "仓库使用费" : "Fee", new Rectangle(feeRect.X + 4, feeRect.Y, labelW, feeRect.Height), 12f, new Color(225, 76, 68), Alpha);
+                int labelW = 88;
+                var feeLabelBox = new Rectangle(feeRect.X, feeRect.Y, labelW, feeRect.Height);
+                OrnateDraw.Inset(spriteBatch, feeLabelBox, Alpha, 0.72f);
+                UiDrawHelper.DrawBorder(spriteBatch, feeLabelBox, OrnateItemUi.Rim * (0.85f * Alpha));
+                OrnateDraw.TextLeft(spriteBatch, Localization.Loc.IsChinese ? "仓库使用费" : "Fee", new Rectangle(feeLabelBox.X + 8, feeLabelBox.Y, feeLabelBox.Width - 16, feeLabelBox.Height), 11.5f, new Color(225, 76, 68), Alpha);
                 var feeBox = new Rectangle(feeRect.X + labelW + 4, feeRect.Y, feeRect.Width - labelW - 4, feeRect.Height);
                 OrnateDraw.Inset(spriteBatch, feeBox, Alpha, 0.72f);
                 UiDrawHelper.DrawBorder(spriteBatch, feeBox, OrnateItemUi.Rim * (0.85f * Alpha));
@@ -1271,6 +1287,9 @@ namespace Client.Main.Controls.UI.Game
                 OrnateDraw.TextRight(spriteBatch, fee.ToString("N0"), new Rectangle(feeBox.X + 6, feeBox.Y, feeBox.Width - 12, feeBox.Height), 13f, Color.White, Alpha);
                 return;
             }
+
+            int s6CoinSize = zenRect.Height - 2;
+            OrnateItemUi.Glyph(spriteBatch, "zen", new Rectangle(zenRect.X - s6CoinSize - 8, zenRect.Center.Y - s6CoinSize / 2, s6CoinSize, s6CoinSize), Color.White, Alpha);
 
             if (_isZenInputActive && pixel != null)
             {
@@ -1282,14 +1301,26 @@ namespace Client.Main.Controls.UI.Game
             }
 
             string zenText = _isZenInputActive
-                ? $"{(_zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault ? "IN" : "OUT")}: {(_zenInputText.Length == 0 ? "0" : _zenInputText)}{(_zenInputShowCursor ? "|" : string.Empty)}"
-                : _vaultZen.ToString();
+                ? $"{(_zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault ? (Localization.Loc.IsChinese ? "存入" : "IN") : (Localization.Loc.IsChinese ? "取出" : "OUT"))}: {(_zenInputText.Length == 0 ? "0" : _zenInputText)}{(_zenInputShowCursor ? "|" : string.Empty)}"
+                : _vaultZen.ToString("N0");
             float scale = 0.35f;
             Vector2 size = _font.MeasureString(zenText) * scale;
-            Vector2 pos = new(zenRect.X + 8, zenRect.Y + (zenRect.Height - size.Y) / 2);
+            Vector2 pos = new(zenRect.Right - size.X - 8, zenRect.Y + (zenRect.Height - size.Y) / 2f);
 
-            spriteBatch.DrawString(_font, zenText, pos, Theme.TextGold * Alpha,
+            spriteBatch.DrawString(_font, zenText, pos, (_isZenInputActive ? Theme.TextGold : Color.White) * Alpha,
                                   0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+
+            var s6FeeRect = Translate(_feeFieldRect);
+            string feeLabel = Localization.Loc.IsChinese ? "仓库使用费" : "Usage Fee";
+            float feeLabelScale = 0.31f;
+            Vector2 feeLabelSize = _font.MeasureString(feeLabel) * feeLabelScale;
+            Vector2 feeLabelPos = new(s6FeeRect.X - feeLabelSize.X - 10, s6FeeRect.Y + (s6FeeRect.Height - feeLabelSize.Y) / 2f);
+            spriteBatch.DrawString(_font, feeLabel, feeLabelPos, new Color(225, 76, 68) * Alpha, 0f, Vector2.Zero, feeLabelScale, SpriteEffects.None, 0f);
+
+            string feeText = CalculateVaultUsageFee().ToString("N0");
+            Vector2 feeSize = _font.MeasureString(feeText) * scale;
+            Vector2 feePos = new(s6FeeRect.Right - feeSize.X - 8, s6FeeRect.Y + (s6FeeRect.Height - feeSize.Y) / 2f);
+            spriteBatch.DrawString(_font, feeText, feePos, Color.White * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
         private void DrawZenButtons(SpriteBatch spriteBatch)
@@ -1297,26 +1328,13 @@ namespace Client.Main.Controls.UI.Game
             var pixel = GraphicsManager.Instance.Pixel;
             if (pixel == null || _font == null) return;
 
-            if (!IsSeason6)
-            {
-                bool depositOn = _isZenInputActive && _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault;
-                bool withdrawOn = _isZenInputActive && _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.VaultToInventory;
-                bool lockedOrPin = (_characterState?.VaultProtectionState ?? 0) is 1 or 12;
-                DrawVaultSquareButton(spriteBatch, Translate(_depositButtonRect), VaultSquareIcon.Deposit, _depositHovered, depositOn);
-                DrawVaultSquareButton(spriteBatch, Translate(_withdrawButtonRect), VaultSquareIcon.Withdraw, _withdrawHovered, withdrawOn);
-                DrawVaultSquareButton(spriteBatch, Translate(_lockButtonRect), VaultSquareIcon.Lock, _lockHovered, lockedOrPin);
-                DrawVaultSquareButton(spriteBatch, Translate(_expandButtonRect), VaultSquareIcon.Expand, _expandHovered, _isExpandedSection);
-                return;
-            }
-
-            DrawZenButton(spriteBatch, _depositButtonRect, "IN", _depositHovered, VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault);
-            DrawZenButton(spriteBatch, _withdrawButtonRect, "OUT", _withdrawHovered, VaultMoveMoneyRequest.VaultMoneyMoveDirection.VaultToInventory);
-            bool s6Zh = Localization.Loc.IsChinese;
-            byte s6Lock = _characterState?.VaultProtectionState ?? 0;
-            string lockText = s6Lock == 1 ? (s6Zh ? "解锁" : "Unlock") : s6Lock == 12 ? (s6Zh ? "已解锁" : "Unlocked") : (s6Zh ? "密码锁" : "Lock");
-            string expText = _isExpandedSection ? (s6Zh ? "主仓库" : "Main") : (s6Zh ? "扩展仓" : "Expand");
-            DrawSeason6ActionButton(spriteBatch, _lockButtonRect, lockText, _lockHovered, s6Lock == 1);
-            DrawSeason6ActionButton(spriteBatch, _expandButtonRect, expText, _expandHovered, _isExpandedSection);
+            bool depositOn = _isZenInputActive && _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault;
+            bool withdrawOn = _isZenInputActive && _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.VaultToInventory;
+            bool lockedOrPin = (_characterState?.VaultProtectionState ?? 0) is 1 or 12;
+            DrawVaultSquareButton(spriteBatch, Translate(_depositButtonRect), VaultSquareIcon.Deposit, _depositHovered, depositOn);
+            DrawVaultSquareButton(spriteBatch, Translate(_withdrawButtonRect), VaultSquareIcon.Withdraw, _withdrawHovered, withdrawOn);
+            DrawVaultSquareButton(spriteBatch, Translate(_lockButtonRect), VaultSquareIcon.Lock, _lockHovered, lockedOrPin);
+            DrawVaultSquareButton(spriteBatch, Translate(_expandButtonRect), VaultSquareIcon.Expand, _expandHovered, _isExpandedSection);
         }
 
         private void DrawSeason6ActionButton(SpriteBatch spriteBatch, Rectangle localRect, string label, bool hovered, bool active)
@@ -2251,6 +2269,33 @@ namespace Client.Main.Controls.UI.Game
                     break;
                 }
             }
+        }
+
+        private bool HasHoveredActionButton()
+            => _depositHovered || _withdrawHovered || _lockHovered || _expandHovered;
+
+        private void DrawActionButtonTooltip(SpriteBatch spriteBatch)
+        {
+            if (_font == null) return;
+            bool zh = Localization.Loc.IsChinese;
+            byte lockState = _characterState?.VaultProtectionState ?? 0;
+            string text = _depositHovered
+                ? (zh ? "存入金币" : "Deposit Zen")
+                : _withdrawHovered
+                    ? (zh ? "取出金币" : "Withdraw Zen")
+                    : _lockHovered
+                        ? (lockState == 1 ? (zh ? "解锁仓库" : "Unlock Vault") : (zh ? "设置/锁定仓库密码" : "Lock Vault"))
+                        : _expandHovered
+                            ? (_isExpandedSection ? (zh ? "切换回主仓库" : "Switch to Main Vault") : (zh ? "切换扩展仓库 (+)" : "Switch to Expanded Vault (+)"))
+                            : null;
+            if (string.IsNullOrEmpty(text)) return;
+
+            var anchor = _depositHovered ? Translate(_depositButtonRect)
+                : _withdrawHovered ? Translate(_withdrawButtonRect)
+                : _lockHovered ? Translate(_lockButtonRect)
+                : Translate(_expandButtonRect);
+            var lines = new List<(string text, Color color)> { (text, OrnateStyle.Gold) };
+            OrnateItemUi.Tooltip(spriteBatch, lines, OrnateStyle.Gold, ToScreen(anchor), MuGame.Instance.UiMouseState.Position);
         }
 
         private void BeginZenInput(VaultMoveMoneyRequest.VaultMoneyMoveDirection direction)
