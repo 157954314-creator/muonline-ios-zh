@@ -1202,7 +1202,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     1f,
                     100f);
 
-                Matrix baseRotation = ItemOrientationHelper.GetInventoryBaseRotation(def);
+                Matrix baseRotation = ItemOrientationHelper.GetInventoryBaseRotation(def, pose.Bounds);
                 Matrix mouseRotation = Matrix.CreateRotationY(MathHelper.ToRadians(rotationAngle));
 
                 BoundingBox originalBounds = pose.Bounds;
@@ -1800,8 +1800,24 @@ namespace Client.Main.Controls.UI.Game.Inventory
     {
         private const float MinAxisLengthSq = 1e-6f;
 
-        public static Matrix GetInventoryBaseRotation(ItemDefinition definition)
+        public static Matrix GetInventoryBaseRotation(ItemDefinition definition, BoundingBox? bounds = null)
         {
+            if (definition != null && definition.Group == 4 && bounds.HasValue)
+            {
+                Vector3 size = bounds.Value.Max - bounds.Value.Min;
+                Matrix upright;
+                if (size.Z >= size.X && size.Z >= size.Y)
+                    upright = Matrix.CreateRotationX(-MathHelper.PiOver2);
+                else if (size.X >= size.Y && size.X >= size.Z)
+                    upright = Matrix.CreateRotationZ(MathHelper.PiOver2);
+                else
+                    return MuRotationConverter.ConvertToMonoGame(25f, 45f, 0f);
+
+                return upright *
+                       Matrix.CreateRotationY(MathHelper.ToRadians(-45f)) *
+                       Matrix.CreateRotationX(MathHelper.ToRadians(15f));
+            }
+
             var (muX, muY, muZ) = GetMuRotationValues(definition);
             return MuRotationConverter.ConvertToMonoGame(muX, muY, muZ);
         }
@@ -1864,21 +1880,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return (270f, 0f, 0f);
             }
 
-            // Bows, Crossbows, Arrows, and Bolts (matches ZzzInventory.cpp RenderObjectScreen)
-            if (group == 4)
-            {
-                int id = definition.Id;
-                if (id == 7 || id == 15) // Bolt / Arrows
-                    return (0f, 270f, 15f);
-                if (id == 17) // Celestial Bow
-                    return (0f, 90f, 15f);
-                if (id == 19 || id == 21 || id == 22 || id == 24) // Arrow Viper / Sylph Wind / Albatross / Stinger
-                    return (180f, -90f, 15f);
-                return (90f, 180f, 20f);
-            }
-
-            // Weapons (swords, axes, maces, spears, staffs)
-            if (group == 0 || group == 1 || group == 2 || group == 3 || group == 5)
+            // Weapons (swords, axes, maces, spears, bows, staffs)
+            if (group == 0 || group == 1 || group == 2 || group == 3 || group == 4 || group == 5)
             {
                 return (25f, 45f, 0f);
             }
