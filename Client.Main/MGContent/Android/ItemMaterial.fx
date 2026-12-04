@@ -38,11 +38,11 @@ Texture2D Chrome02Texture;
 sampler Chrome02Sampler = sampler_state
 {
     Texture = <Chrome02Texture>;
-    MinFilter = Point;
-    MagFilter = Point;
+    MinFilter = Linear;
+    MagFilter = Linear;
     MipFilter = Point;
-    AddressU = Clamp;
-    AddressV = Clamp;
+    AddressU = Wrap;
+    AddressV = Wrap;
 };
 
 Texture2D Shiny01Texture;
@@ -52,8 +52,8 @@ sampler Shiny01Sampler = sampler_state
     MinFilter = Linear;
     MagFilter = Linear;
     MipFilter = Point;
-    AddressU = Clamp;
-    AddressV = Clamp;
+    AddressU = Wrap;
+    AddressV = Wrap;
 };
 
 Texture2D Chrome01Texture;
@@ -274,11 +274,11 @@ float4 MainPS(VertexShaderOutput input) : COLOR0
             rgb += diffuse.rgb * light * 0.25;      // RENDER_TEXTURE | RENDER_BRIGHT
     }
     if (level >= 7.0)
-        rgb += chrome01 * ItemChromeColor;
+        rgb += chrome01 * ItemChromeColor * 0.65;
     if (level >= 9.0)
-        rgb += shiny01 * ItemChromeColor;
+        rgb += shiny01 * ItemChromeColor * 0.65;
     if (level >= 11.0)
-        rgb += chrome02 * (ItemChrome2Tint.w > 0.5 ? ItemChrome2Tint.xyz : bodyLight * ItemChrome2Tint.xyz);
+        rgb += chrome02 * (ItemChrome2Tint.w > 0.5 ? ItemChrome2Tint.xyz : bodyLight * ItemChrome2Tint.xyz) * 0.65;
 
     if (IsExcellent == true)
     {

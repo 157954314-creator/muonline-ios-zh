@@ -60,9 +60,9 @@ float3 ApplyWorldFog(float3 color, float3 worldPos)
 }
 
 #if OPENGL
-static const float GlowIntensityScale = 1.0;
+static const float GlowIntensityScale = 0.65;
 #else
-static const float GlowIntensityScale = 0.80;
+static const float GlowIntensityScale = 0.65;
 #endif
 
 float4x4 World;
@@ -132,17 +132,17 @@ SamplerState DiffuseSampler : register(s0)
 Texture2D Chrome02Texture : register(t1);
 SamplerState Chrome02Sampler : register(s1)
 {
-    Filter = Point;
-    AddressU = Clamp;
-    AddressV = Clamp;
+    Filter = Linear;
+    AddressU = Wrap;
+    AddressV = Wrap;
 };
 
 Texture2D Shiny01Texture : register(t2);
 SamplerState Shiny01Sampler : register(s2)
 {
     Filter = Linear;
-    AddressU = Clamp;
-    AddressV = Clamp;
+    AddressU = Wrap;
+    AddressV = Wrap;
 };
 
 Texture2D Chrome01Texture : register(t3);
@@ -176,11 +176,11 @@ Texture2D Chrome02Texture;
 sampler Chrome02Sampler = sampler_state
 {
     Texture = <Chrome02Texture>;
-    MinFilter = Point;
-    MagFilter = Point;
+    MinFilter = Linear;
+    MagFilter = Linear;
     MipFilter = Point;
-    AddressU = Clamp;
-    AddressV = Clamp;
+    AddressU = Wrap;
+    AddressV = Wrap;
 };
 
 Texture2D Shiny01Texture;
@@ -190,8 +190,8 @@ sampler Shiny01Sampler = sampler_state
     MinFilter = Linear;
     MagFilter = Linear;
     MipFilter = Point;
-    AddressU = Clamp;
-    AddressV = Clamp;
+    AddressU = Wrap;
+    AddressV = Wrap;
 };
 
 Texture2D Chrome01Texture;
@@ -538,13 +538,13 @@ float4 ShadeItemCore(float4 diffuse, float3 worldPos, float3 normal, float itemO
 
         // RENDER_CHROME (Chrome01, GL_REPEAT)
         float2 chromeUv = float2(normal.z * 0.5 + wave, normal.y * 0.5 + wave * 2.0);
-        rgb += tex2D(Chrome01Sampler, chromeUv).rgb * chromeColor;
+        rgb += tex2D(Chrome01Sampler, chromeUv).rgb * chromeColor * GlowIntensityScale;
 
-        // RENDER_METAL (Shiny01, clamp) from +9
+        // RENDER_METAL (Shiny01, GL_REPEAT) from +9
         if (level >= 9.0)
         {
             float2 metalUv = float2(normal.z * 0.5 + 0.2, normal.y * 0.5 + 0.5);
-            rgb += tex2D(Shiny01Sampler, metalUv).rgb * chromeColor;
+            rgb += tex2D(Shiny01Sampler, metalUv).rgb * chromeColor * GlowIntensityScale;
         }
 
         // RENDER_CHROME2 (+11/+12) and RENDER_CHROME4 (+13..+15), both Chrome02
@@ -564,7 +564,7 @@ float4 ShadeItemCore(float4 diffuse, float3 worldPos, float3 normal, float itemO
                              (normal.y + normal.x) * 1.0 + wave2 * 3.0);
             }
             float3 chrome2Color = chrome2Tint.w > 0.5 ? chrome2Tint.xyz : bodyLight * chrome2Tint.xyz;
-            rgb += tex2D(Chrome02Sampler, uv2).rgb * chrome2Color;
+            rgb += tex2D(Chrome02Sampler, uv2).rgb * chrome2Color * GlowIntensityScale;
         }
     }
 
