@@ -258,8 +258,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     });
                 }
 
-                // Zen requirement
-                if (minZen > 0)
+                // Zen requirement (only charged when starting Inactive quest)
+                if (minZen > 0 && state == LegacyQuestState.Inactive)
                 {
                     requirements.Add(new QuestDialogControl.QuestRequirement
                     {
@@ -288,7 +288,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             var questItems = GetQuestItems(questIndex, characterState);
             foreach (var item in questItems)
             {
-                item.CurrentCount = CountItemsInInventory(characterState, item.Group, item.Id);
+                item.CurrentCount = CountItemsInInventory(characterState, item.Group, item.Id, item.RequiredLevel);
                 requiredItems.Add(item);
             }
 
@@ -366,11 +366,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
             switch (questIndex)
             {
-                case 0: // Sebina - Scroll of Emperor
+                case 0: // Sebina - Scroll of Emperor (14/23 Lv0)
                     items.Add(CreateQuestItem(
                         requiredCount: 1,
                         fallbackGroup: questItemGroup,
                         fallbackId: 23,
+                        requiredLevel: 0,
                         displayNameZh: "帝王之书",
                         "Scroll of the Emperor",
                         "Scroll of Emperor"));
@@ -385,31 +386,33 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     }
                     break;
 
-                case 2: // Marlon - Ring of Glory
+                case 2: // Marlon - Ring of Glory (14/23 Lv1)
                     items.Add(CreateQuestItem(
                         requiredCount: 1,
                         fallbackGroup: questItemGroup,
                         fallbackId: 23,
+                        requiredLevel: 1,
                         displayNameZh: "荣誉戒指",
                         "Ring of Glory",
                         "Ring of Honor"));
                     break;
 
-                case 3: // Marlon - Dark Stone
+                case 3: // Marlon - Dark Stone (14/24 Lv3)
                     items.Add(CreateQuestItem(
                         requiredCount: 1,
                         fallbackGroup: questItemGroup,
                         fallbackId: 24,
+                        requiredLevel: 3,
                         displayNameZh: "暗黑之石",
                         "Dark Stone"));
                     break;
 
-                case 4: // Devin - Certificate of Strength (items vary by server)
-                    // Common items: Flame of Death Beam Knight or similar
+                case 4: // Devin - Certificate of Strength
                     items.Add(CreateQuestItem(
                         requiredCount: 1,
                         fallbackGroup: questItemGroup,
                         fallbackId: 65,
+                        requiredLevel: 0,
                         displayNameZh: "炽炎魔的火种",
                         "Flame of Death Beam Knight",
                         "Death-beam Knight Flame",
@@ -418,6 +421,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         requiredCount: 1,
                         fallbackGroup: questItemGroup,
                         fallbackId: 66,
+                        requiredLevel: 0,
                         displayNameZh: "丛林召唤者的角",
                         "Horn of Hell Maine",
                         "Hell-Miner Horn"));
@@ -425,6 +429,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         requiredCount: 1,
                         fallbackGroup: questItemGroup,
                         fallbackId: 67,
+                        requiredLevel: 0,
                         displayNameZh: "天魔菲尼斯的羽毛",
                         "Feather of Dark Phoenix",
                         "Dark Phoenix Feather"));
@@ -436,7 +441,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             return items;
         }
 
-        private static QuestDialogControl.QuestItem CreateQuestItem(int requiredCount, byte fallbackGroup, short fallbackId, string displayNameZh, params string[] candidateNames)
+        private static QuestDialogControl.QuestItem CreateQuestItem(int requiredCount, byte fallbackGroup, short fallbackId, int requiredLevel, string displayNameZh, params string[] candidateNames)
         {
             if (candidateNames != null)
             {
@@ -449,6 +454,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             Name = Localization.Loc.IsChinese && !string.IsNullOrEmpty(displayNameZh) ? displayNameZh : def.Name,
                             Group = (byte)def.Group,
                             Id = (short)def.Id,
+                            RequiredLevel = requiredLevel,
                             RequiredCount = requiredCount
                         };
                     }
@@ -460,6 +466,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 Name = Localization.Loc.IsChinese && !string.IsNullOrEmpty(displayNameZh) ? displayNameZh : (candidateNames?.FirstOrDefault() ?? "未知物品"),
                 Group = fallbackGroup,
                 Id = fallbackId,
+                RequiredLevel = requiredLevel,
                 RequiredCount = requiredCount
             };
         }
@@ -478,7 +485,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 CharacterClassNumber.DarkWizard or
                 CharacterClassNumber.SoulMaster or
                 CharacterClassNumber.GrandMaster
-                    => CreateQuestItem(1, questItemGroup, 24, "先知之魂",
+                    => CreateQuestItem(1, questItemGroup, 24, 1, "先知之魂",
                         "Soul of Wizard",
                         "Soul Shard of Wizard",
                         "Soul of the Wizard",
@@ -487,26 +494,26 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 CharacterClassNumber.DarkKnight or
                 CharacterClassNumber.BladeKnight or
                 CharacterClassNumber.BladeMaster
-                    => CreateQuestItem(1, questItemGroup, 24, "断魂之剑", "Broken Sword"),
+                    => CreateQuestItem(1, questItemGroup, 24, 0, "断魂之剑", "Broken Sword"),
 
                 CharacterClassNumber.FairyElf or
                 CharacterClassNumber.MuseElf or
                 CharacterClassNumber.HighElf
-                    => CreateQuestItem(1, questItemGroup, 24, "精灵之泪", "Tear of Elf", "Tear of the Elf"),
+                    => CreateQuestItem(1, questItemGroup, 24, 2, "精灵之泪", "Tear of Elf", "Tear of the Elf"),
 
                 CharacterClassNumber.Summoner or
                 CharacterClassNumber.BloodySummoner or
                 CharacterClassNumber.DimensionMaster
-                    => CreateQuestItem(1, questItemGroup, 68, "深渊之眼", "Abyssal Eye", "Eye of Abyssal"),
+                    => CreateQuestItem(1, questItemGroup, 68, 0, "深渊之眼", "Abyssal Eye", "Eye of Abyssal"),
 
                 _ => null
             };
         }
 
         /// <summary>
-        /// Counts how many items of a specific type are in the character's inventory.
+        /// Counts how many items of a specific type (and optional level) are in the character's inventory.
         /// </summary>
-        private static int CountItemsInInventory(CharacterState characterState, byte group, short id)
+        private static int CountItemsInInventory(CharacterState characterState, byte group, short id, int requiredLevel = -1)
         {
             var inventory = characterState.GetInventoryItems();
             int count = 0;
@@ -521,6 +528,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     && itemGroup == group
                     && itemId == id)
                 {
+                    if (requiredLevel >= 0 && ItemDatabase.ParseItemDetails(itemData).Level != requiredLevel)
+                    {
+                        continue;
+                    }
+
                     // For stackable items, durability represents count
                     byte durability = ItemDatabase.GetItemDurability(itemData);
                     count += durability > 0 ? durability : 1;
@@ -554,7 +566,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 var requiredItems = GetQuestItems(questIndex, characterState);
                 foreach (var item in requiredItems)
                 {
-                    int count = CountItemsInInventory(characterState, item.Group, item.Id);
+                    int count = CountItemsInInventory(characterState, item.Group, item.Id, item.RequiredLevel);
                     if (count < item.RequiredCount)
                     {
                         blockReason = $"缺少任务物品：{item.Name}";
@@ -589,7 +601,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 return false;
             }
 
-            if (minZen > 0 && characterState.InventoryZen < minZen)
+            if (minZen > 0 && characterState.GetLegacyQuestState(questIndex) == LegacyQuestState.Inactive && characterState.InventoryZen < minZen)
             {
                 error = $"条件未满足：需要 {FormatZen(minZen)} 金币。";
                 return false;
@@ -635,10 +647,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     prerequisiteState = LegacyQuestState.Complete;
                     return true;
                 case 2: // Marlon - ring
+                    minLevel = 220;
                     minZen = 3_000_000;
                     return true;
                 case 3: // Marlon - dark stone / combo
-                    minZen = 3_000_000;
+                    minLevel = 220;
+                    minZen = 2_000_000;
                     prerequisiteQuestIndex = 2;
                     prerequisiteState = LegacyQuestState.Complete;
                     return true;

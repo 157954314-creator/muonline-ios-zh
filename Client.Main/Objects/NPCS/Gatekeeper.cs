@@ -35,30 +35,24 @@ namespace Client.Main.Objects.NPCS
             if (questState != LegacyQuestState.Active)
             {
                 string msg = questState == LegacyQuestState.Complete
-                    ? "You have already completed this step."
-                    : "You are not on the Refuge of Balgass quest step.";
+                    ? "你已完成该阶段转职任务。"
+                    : "需先接取黛彬「深入黑暗（三转）」任务。";
                 RequestDialog.ShowInfo(msg);
                 return;
             }
 
             if (state.Level < 400)
             {
-                RequestDialog.ShowInfo("Level 400+ is required.");
-                return;
-            }
-
-            if (state.InventoryZen < 10_000_000)
-            {
-                RequestDialog.ShowInfo("10,000,000 Zen is required.");
+                RequestDialog.ShowInfo("需要达到 400 级才能进入巴卡斯休息室。");
                 return;
             }
 
             RequestDialog.Show(
-                "Enter Refuge of Balgass?\n(Requires Devin's 3rd class quest - Part 3 active)",
+                "确定进入【巴卡斯休息室】？",
                 onAccept: () => _ = svc.SendEnterOnGatekeeperRequestAsync(),
                 onReject: () => { },
-                acceptText: "Enter",
-                rejectText: "Cancel");
+                acceptText: "进入",
+                rejectText: "取消");
         }
     }
 }

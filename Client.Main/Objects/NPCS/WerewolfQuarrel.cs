@@ -30,35 +30,36 @@ namespace Client.Main.Objects.NPCS
                 return;
             }
 
-            // Devin Part 2 (quest index 5)
-            var questState = state.GetLegacyQuestState(5);
-            if (questState != LegacyQuestState.Active)
+            // Devin Part 2 (quest 5) or Part 3 (quest 6) both enter Barracks of Balgass
+            var quest5 = state.GetLegacyQuestState(5);
+            var quest6 = state.GetLegacyQuestState(6);
+            if (quest5 != LegacyQuestState.Active && quest6 != LegacyQuestState.Active)
             {
-                string msg = questState == LegacyQuestState.Complete
-                    ? "You have already completed this step."
-                    : "You are not on the Barracks of Balgass quest step.";
+                string msg = quest6 == LegacyQuestState.Complete
+                    ? "你已完成该阶段转职任务。"
+                    : "需先接取黛彬「潜入巴卡斯兵营」或「深入黑暗」任务。";
                 RequestDialog.ShowInfo(msg);
                 return;
             }
 
             if (state.Level < 400)
             {
-                RequestDialog.ShowInfo("Level 400+ is required.");
+                RequestDialog.ShowInfo("需要达到 400 级才能进入巴卡斯兵营。");
                 return;
             }
 
-            if (state.InventoryZen < 7_000_000)
+            if (state.InventoryZen < 3_000_000)
             {
-                RequestDialog.ShowInfo("7,000,000 Zen is required.");
+                RequestDialog.ShowInfo("进入巴卡斯兵营需要 3,000,000 金币。");
                 return;
             }
 
             RequestDialog.Show(
-                "Enter Barracks of Balgass?\n(Requires Devin's 3rd class quest - Part 2 active)",
+                "确定进入【巴卡斯兵营】？（需消耗 3,000,000 金币）",
                 onAccept: () => _ = svc.SendEnterOnWerewolfRequestAsync(),
                 onReject: () => { },
-                acceptText: "Enter",
-                rejectText: "Cancel");
+                acceptText: "进入",
+                rejectText: "取消");
         }
     }
 }

@@ -106,6 +106,7 @@ namespace Client.Main.Controls.UI.Game.Quest
             public string Name { get; init; }
             public byte Group { get; init; }
             public short Id { get; init; }
+            public int RequiredLevel { get; init; } = -1;
             public int RequiredCount { get; init; } = 1;
             public int CurrentCount { get; set; }
             public bool IsMet => CurrentCount >= RequiredCount;
