@@ -523,17 +523,17 @@ float4 ShadeItemCore(float4 diffuse, float3 worldPos, float3 normal, float itemO
     }
     else if (level < 5.0)
     {
-        float lum = sin(Time * 4.0) * 0.15 + 0.85;
-        rgb = diffuse.rgb * light * float3(lum, lum * 0.72, lum * 0.72);
+        float pulse = sin(Time * 4.0) * 0.5 + 0.5;
+        rgb = diffuse.rgb * light * float3(1.10 + pulse * 0.30, 0.85 + pulse * 0.15, 0.85 + pulse * 0.15);
     }
     else if (level < 7.0)
     {
-        float lum = sin(Time * 4.0) * 0.15 + 0.85;
-        rgb = diffuse.rgb * light * float3(lum * 0.65, lum * 0.8, lum);
+        float pulse = sin(Time * 4.0) * 0.5 + 0.5;
+        rgb = diffuse.rgb * light * float3(0.85 + pulse * 0.15, 0.95 + pulse * 0.15, 1.15 + pulse * 0.30);
     }
     else
     {
-        float3 bodyLight = light * (level < 9.0 ? 0.9 : 0.95);
+        float3 bodyLight = light * (level < 9.0 ? 0.95 : 1.0);
         rgb = diffuse.rgb * bodyLight;
 
         // RENDER_CHROME (Chrome01, GL_REPEAT)

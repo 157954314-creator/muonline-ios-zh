@@ -252,16 +252,16 @@ float4 MainPS(VertexShaderOutput input) : COLOR0
 
     // --- Item body
     float3 light = input.Light * ShadowLightScale(input.ShadowCoord);
-    float lum = sin(Time * 4.0) * 0.15 + 0.85;
+    float pulse = sin(Time * 4.0) * 0.5 + 0.5;
     float3 bodyLight = light;
     if (level >= 3.0)
-        bodyLight = light * float3(lum, lum * 0.72, lum * 0.72);
+        bodyLight = light * float3(1.10 + pulse * 0.30, 0.85 + pulse * 0.15, 0.85 + pulse * 0.15);
     if (level >= 5.0)
-        bodyLight = light * float3(lum * 0.65, lum * 0.8, lum);
+        bodyLight = light * float3(0.85 + pulse * 0.15, 0.95 + pulse * 0.15, 1.15 + pulse * 0.30);
     if (level >= 7.0)
-        bodyLight = light * 0.9;
-    if (level >= 9.0)
         bodyLight = light * 0.95;
+    if (level >= 9.0)
+        bodyLight = light;
 
     float3 rgb = diffuse.rgb * bodyLight;
 
