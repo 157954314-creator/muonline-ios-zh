@@ -21,7 +21,7 @@ namespace Client.Main.Controls.UI.Game
         private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
 
-        private int OrnateMobilePageBarH => IsMobilePagedShop ? 34 : 0;
+        private int OrnateMobilePageBarH => IsMobilePagedShop ? 42 : 0;
         private int OrnateGridTop => (_ornateCompactVert ? 40 : 48) + OrnateMobilePageBarH;
         private int OrnateAfterGridGap => _ornateCompactVert ? 6 : 8;
         private int OrnateButtonRow => _ornateCompactVert ? 30 : 34;
@@ -77,7 +77,7 @@ namespace Client.Main.Controls.UI.Game
             _gridFrameRect = _gridRect;
             if (IsMobilePagedShop)
             {
-                const int pageBtnW = 92;
+                const int pageBtnW = 124;
                 int pageY = _headerRect.Bottom + 2;
                 int pageH = OrnateMobilePageBarH - 6;
                 _mobilePrevPageRect = new Rectangle(OrnateSidePad, pageY, pageBtnW, pageH);

@@ -50,7 +50,7 @@ namespace Client.Main.Controls.UI.Game
         private const int ORNATE_HEADER_Y = 58;
         private const int ORNATE_LIST_Y = 82;
         private const int ORNATE_ROW_HEIGHT = 40;
-        private const int ORNATE_PAGER_HEIGHT = 34;
+        private const int ORNATE_PAGER_HEIGHT = 38;
         private const int ORNATE_FOOTER_HEIGHT = 36;
         private const int ORNATE_SCROLL_WIDTH = 0;
         private const int ORNATE_SCROLL_HIT_WIDTH = 0;
@@ -747,7 +747,7 @@ namespace Client.Main.Controls.UI.Game
             get
             {
                 Rectangle pager = OrnatePagerRect;
-                return new Rectangle(pager.X, pager.Y, 112, pager.Height);
+                return new Rectangle(pager.X, pager.Y, 136, pager.Height);
             }
         }
 
@@ -756,7 +756,7 @@ namespace Client.Main.Controls.UI.Game
             get
             {
                 Rectangle pager = OrnatePagerRect;
-                return new Rectangle(pager.Right - 112, pager.Y, 112, pager.Height);
+                return new Rectangle(pager.Right - 136, pager.Y, 136, pager.Height);
             }
         }
 

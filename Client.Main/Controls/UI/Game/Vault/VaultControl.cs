@@ -43,7 +43,7 @@ namespace Client.Main.Controls.UI.Game
         private static int HEADER_HEIGHT => IsSeason6 ? VaultLayout.DragBarH : 58;
         private const int SECTION_HEADER_HEIGHT = 22;
         private const int GRID_PADDING = 10;
-        private const int MobilePageBarHeight = 32;
+        private const int MobilePageBarHeight = 38;
         private const int FOOTER_HEIGHT = 50;
         private const int WINDOW_MARGIN = 12;
 
@@ -326,7 +326,7 @@ namespace Client.Main.Controls.UI.Game
             _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
             if (IsMobilePaged)
             {
-                const int pageBtnW = 84;
+                const int pageBtnW = 116;
                 int pageY = HEADER_HEIGHT + 4;
                 _pagePreviousRect = new Rectangle(_gridRect.X, pageY, pageBtnW, MobilePageBarHeight);
                 _pageNextRect = new Rectangle(_gridRect.Right - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
@@ -1017,7 +1017,7 @@ namespace Client.Main.Controls.UI.Game
             spriteBatch.Draw(GraphicsManager.Instance.Pixel, rect, background);
             UiDrawHelper.DrawBorder(spriteBatch, rect, enabled ? Theme.BorderInner : Theme.BorderOuter, 1);
 
-            float scale = 0.28f;
+            float scale = IsMobilePaged ? 0.34f : 0.28f;
             Vector2 size = _font.MeasureString(label) * scale;
             Vector2 position = new(rect.X + (rect.Width - size.X) / 2f,
                 rect.Y + (rect.Height - size.Y) / 2f);
@@ -1375,7 +1375,7 @@ namespace Client.Main.Controls.UI.Game
             spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, 2, rect.Height), border);
             spriteBatch.Draw(pixel, new Rectangle(rect.Right - 2, rect.Y, 2, rect.Height), border);
 
-            float scale = 0.28f;
+            float scale = IsMobilePaged ? 0.34f : 0.28f;
             Vector2 size = _font.MeasureString(label) * scale;
             Vector2 pos = new(rect.X + (rect.Width - size.X) / 2f, rect.Y + (rect.Height - size.Y) / 2f);
             Color textColor = active || hovered ? Theme.TextGold : Theme.TextWhite;

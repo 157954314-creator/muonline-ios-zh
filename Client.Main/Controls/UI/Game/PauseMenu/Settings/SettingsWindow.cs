@@ -90,9 +90,9 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
         private Rectangle ResetBounds => At(ContentX, WindowHeight - 58, 170, 40);
         private Rectangle TabBounds(int i) => At(TabX, TabY + i * TabStep, TabWidth, TabHeight);
         private Rectangle InfoBounds => At(ContentX, WindowHeight - 110, ContentRight - ContentX, 40);
-        private Rectangle PrevPageBounds => At(ContentX, RowsTop + VisibleRows * RowHeight + 2, 118, 32);
-        private Rectangle NextPageBounds => At(ContentRight - 118, RowsTop + VisibleRows * RowHeight + 2, 118, 32);
-        private Rectangle PageInfoBounds => At(ContentX + 124, RowsTop + VisibleRows * RowHeight + 2, ContentRight - ContentX - 248, 32);
+        private Rectangle PrevPageBounds => At(ContentX, RowsTop + VisibleRows * RowHeight + 2, 136, 36);
+        private Rectangle NextPageBounds => At(ContentRight - 136, RowsTop + VisibleRows * RowHeight + 2, 136, 36);
+        private Rectangle PageInfoBounds => At(ContentX + 142, RowsTop + VisibleRows * RowHeight + 2, ContentRight - ContentX - 284, 36);
         private int RowsWidth => ContentRight - ContentX;
         private Rectangle RowBounds(int visibleIndex) => At(ContentX, RowsTop + visibleIndex * RowHeight, RowsWidth, RowHeight - 2);
         private static Rectangle ControlBounds(Rectangle row) => new(row.Right - ControlWidth - 10, row.Y, ControlWidth, row.Height);
