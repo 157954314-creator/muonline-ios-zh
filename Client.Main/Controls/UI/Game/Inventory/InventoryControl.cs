@@ -2788,6 +2788,27 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return true;
             }
 
+            if (resolvedSlot == 0 && !def.TwoHanded && def.Group >= 0 && def.Group <= 5)
+            {
+                var cls = _networkManager?.GetCharacterState()?.Class;
+                bool canDualWield = cls is CharacterClassNumber.DarkKnight
+                    or CharacterClassNumber.BladeKnight
+                    or CharacterClassNumber.BladeMaster
+                    or CharacterClassNumber.MagicGladiator
+                    or CharacterClassNumber.DuelMaster
+                    or CharacterClassNumber.RageFighter
+                    or CharacterClassNumber.FistMaster;
+                if (canDualWield &&
+                    _equippedItems.TryGetValue(0, out var mainHand) &&
+                    mainHand?.Definition?.TwoHanded != true &&
+                    !_equippedItems.ContainsKey(1) &&
+                    IsEquipSlotEnabledForCurrentClass(1))
+                {
+                    targetSlot = 1;
+                    return true;
+                }
+            }
+
             targetSlot = (byte)resolvedSlot;
             if (!IsEquipSlotEnabledForCurrentClass(targetSlot))
                 return false;
