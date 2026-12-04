@@ -13,6 +13,7 @@ using Client.Main.Controls.UI;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Game.Inventory;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Helpers;
 using Client.Main.Networking;
 using Client.Main.Models;
@@ -305,14 +306,11 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            EnsureStaticSurface();
-
             var sb = GraphicsManager.Instance.Sprite;
             using (UiScaler.PushLocalScale(DisplayRectangle.Location.ToVector2(), Scale))
             using (var scope = new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, GraphicsManager.GetQualityLinearSamplerState(), transform: UiScaler.SpriteTransform))
             {
-                sb.Draw(_staticSurface, LayoutRectangle, Color.White * Alpha);
-
+                DrawOrnateFrame(sb);
                 DrawDynamicContent(sb);
             }
         }
@@ -371,8 +369,8 @@ namespace Client.Main.Controls.UI.Game
 
             _infoRect = new Rectangle(frameX, _gridFrameRect.Bottom + SECTION_SPACING, frameW, INFO_PANEL_HEIGHT);
             _mixButtonRect = new Rectangle((WINDOW_WIDTH - 138) / 2, _infoRect.Bottom + SECTION_SPACING, 138, BUTTON_AREA_HEIGHT - 6);
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 30, 14, 20, 20);
-            _switchModeButtonRect = new Rectangle(14, 14, 42, 20);
+            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 42, 12, 28, 28);
+            _switchModeButtonRect = new Rectangle(14, 14, 48, 24);
 
             int modalW = WINDOW_WIDTH - 24;
             int modalH = 380;
@@ -582,6 +580,36 @@ namespace Client.Main.Controls.UI.Game
         // Dynamic rendering
         // ═══════════════════════════════════════════════════════════════
 
+        private string GetModeTitle() => _selectedMode switch
+        {
+            MixInventoryType.GoblinChaosItem => Localization.Loc.IsChinese ? "玛雅物品合成" : "CHAOS WEAPON MIX",
+            MixInventoryType.GoblinAdd380 => Localization.Loc.IsChinese ? "物品属性增加合成" : "380 ITEM OPTION MIX",
+            _ => Localization.Loc.IsChinese ? "一般合成" : "GENERAL MIX"
+        };
+
+        private void DrawOrnateFrame(SpriteBatch sb)
+        {
+            Rectangle frame = LayoutRectangle;
+            Rectangle grid = Translate(_gridRect);
+
+            OrnateDraw.Window(sb, frame, Alpha);
+            OrnateDraw.Inset(sb, Translate(_statusRect), Alpha, 0.38f);
+            OrnateItemUi.Grid(sb, grid, Columns, Rows, SLOT_WIDTH, Alpha);
+            OrnateDraw.Divider(sb, new Rectangle(frame.X + 36, grid.Bottom + 4, frame.Width - 72, 12), Alpha);
+            OrnateDraw.Inset(sb, Translate(_infoRect), Alpha, 0.34f);
+            OrnateDraw.TitlePlaque(sb, GetModeTitle(), frame.Center.X, frame.Y + 2, 36, Alpha);
+
+            if (_font != null)
+            {
+                string taxText = Localization.Loc.IsChinese ? "税率: 0% (时时变动)" : "Tax Rate: 0%";
+                float taxScale = 0.28f;
+                Vector2 taxSize = _font.MeasureString(taxText) * taxScale;
+                Vector2 taxPos = new(frame.Center.X - taxSize.X / 2f, frame.Y + 28f);
+                sb.DrawString(_font, taxText, taxPos + Vector2.One, Color.Black * 0.65f, 0f, Vector2.Zero, taxScale, SpriteEffects.None, 0f);
+                sb.DrawString(_font, taxText, taxPos, OrnateStyle.Gold * Alpha, 0f, Vector2.Zero, taxScale, SpriteEffects.None, 0f);
+            }
+        }
+
         private void DrawDynamicContent(SpriteBatch sb)
         {
             DrawStatusText(sb);
@@ -599,41 +627,14 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawCloseButton(SpriteBatch sb)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            var rect = Translate(_closeButtonRect);
-            Color bg = _closeHovered ? Color.Lerp(Theme.BgLight, Theme.Danger, 0.3f) : Theme.BgDarkest;
-            UiDrawHelper.DrawPanel(sb, rect, bg, Theme.BorderInner, Theme.BorderOuter, Theme.BorderHighlight * 0.3f, _closeHovered, Theme.Accent * 0.15f);
-
-            // Draw an X
-            int cx = rect.X + rect.Width / 2;
-            int cy = rect.Y + rect.Height / 2;
-            int half = 6;
-            int thickness = 2;
-            Color color = _closeHovered ? Theme.TextWhite : Theme.TextGray;
-
-            for (int i = -half; i <= half; i++)
-            {
-                sb.Draw(pixel, new Rectangle(cx + i - thickness / 2, cy + i - thickness / 2, thickness, thickness), color);
-                sb.Draw(pixel, new Rectangle(cx + i - thickness / 2, cy - i - thickness / 2, thickness, thickness), color);
-            }
+            OrnateWidgets.CloseButton(sb, Translate(_closeButtonRect), _closeHovered, Alpha);
         }
 
         private void DrawSwitchModeButton(SpriteBatch sb)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null || _font == null) return;
-
             var rect = Translate(_switchModeButtonRect);
-            Color bg = _switchModeHovered ? Color.Lerp(Theme.BgLight, Theme.AccentDim, 0.35f) : Theme.BgDarkest;
-            UiDrawHelper.DrawPanel(sb, rect, bg, Theme.BorderInner, Theme.BorderOuter, Theme.BorderHighlight * 0.25f, _switchModeHovered, Theme.Accent * 0.15f);
-
             string label = Localization.Loc.IsChinese ? "模式" : "Mode";
-            float scale = 0.26f;
-            Vector2 sz = _font.MeasureString(label) * scale;
-            Vector2 pos = new(rect.X + (rect.Width - sz.X) / 2f, rect.Y + (rect.Height - sz.Y) / 2f);
-            sb.DrawString(_font, label, pos, _switchModeHovered ? Theme.TextWhite : Theme.TextGold, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            OrnateWidgets.Button(sb, rect, label, new WidgetState(Hover: _switchModeHovered), Alpha);
         }
 
         private void DrawStatusText(SpriteBatch sb)
@@ -721,10 +722,8 @@ namespace Client.Main.Controls.UI.Game
             sb.Draw(pixel, fullRect, Color.Black * 0.58f);
 
             var modal = Translate(_modeModalRect);
-            DrawWindowBackground(sb, modal);
-
-            var modalHeader = new Rectangle(modal.X + 6, modal.Y + 6, modal.Width - 12, 30);
-            DrawPanel(sb, modalHeader, Theme.BgMid);
+            OrnateDraw.Window(sb, modal, Alpha);
+            OrnateDraw.TitlePlaque(sb, "选择合成方式", modal.Center.X, modal.Y + 2, 34, Alpha);
 
             void DrawCenteredText(string text, int yPos, float textScale, Color color)
             {
@@ -738,28 +737,20 @@ namespace Client.Main.Controls.UI.Game
             {
                 var r = Translate(localRect);
                 bool hovered = _modeHoveredIndex == idx;
-                Color bg = hovered ? Color.Lerp(Theme.BgLight, Theme.AccentDim, 0.4f) : Theme.BgDarkest;
-                UiDrawHelper.DrawPanel(sb, r, bg, Theme.BorderInner, Theme.BorderOuter, Theme.BorderHighlight * 0.3f, hovered, Theme.Accent * 0.2f);
-                float btnScale = 0.34f;
-                Vector2 sz = _font.MeasureString(label) * btnScale;
-                Vector2 pos = new(r.X + (r.Width - sz.X) / 2f, r.Y + (r.Height - sz.Y) / 2f);
-                sb.DrawString(_font, label, pos + Vector2.One, Color.Black * 0.7f, 0f, Vector2.Zero, btnScale, SpriteEffects.None, 0f);
-                sb.DrawString(_font, label, pos, hovered ? Theme.TextWhite : Theme.TextGold, 0f, Vector2.Zero, btnScale, SpriteEffects.None, 0f);
+                OrnateWidgets.Button(sb, r, label, new WidgetState(Hover: hovered), Alpha);
             }
 
-            DrawCenteredText("选择合成方式", modal.Y + 12, 0.38f, Theme.TextGold);
-
             float descScale = 0.27f;
-            DrawCenteredText("翅膀，果实，恶魔广场入场券", modal.Y + 52, descScale, Theme.TextWhite);
-            DrawCenteredText("彩云兽，+10 ~ +15装备，透明披风", modal.Y + 70, descScale, Theme.TextWhite);
-            DrawCenteredText("炎狼兽之角，血的卷纸，神鹰之羽", modal.Y + 88, descScale, Theme.TextWhite);
+            DrawCenteredText("翅膀，果实，恶魔广场入场券", modal.Y + 48, descScale, OrnateStyle.TextLight);
+            DrawCenteredText("彩云兽，+10 ~ +15装备，透明披风", modal.Y + 66, descScale, OrnateStyle.TextLight);
+            DrawCenteredText("炎狼兽之角，血的卷纸，神鹰之羽", modal.Y + 84, descScale, OrnateStyle.TextLight);
             DrawModalBtn(_modeNormalBtnRect, "一般合成", 0);
 
-            DrawCenteredText("玛雅龙斧，玛雅雷杖", modal.Y + 156, descScale, Theme.TextWhite);
-            DrawCenteredText("玛雅神弓", modal.Y + 174, descScale, Theme.TextWhite);
+            DrawCenteredText("玛雅龙斧，玛雅雷杖", modal.Y + 154, descScale, OrnateStyle.TextLight);
+            DrawCenteredText("玛雅神弓", modal.Y + 172, descScale, OrnateStyle.TextLight);
             DrawModalBtn(_modeChaosBtnRect, "玛雅物品合成", 1);
 
-            DrawCenteredText("380 物品属性增加", modal.Y + 244, descScale, Theme.TextWhite);
+            DrawCenteredText("380 物品属性增加", modal.Y + 242, descScale, OrnateStyle.TextLight);
             DrawModalBtn(_mode380BtnRect, "物品属性增加合成", 2);
 
             DrawModalBtn(_modeCloseBtnRect, "关闭", 3);
@@ -767,26 +758,10 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawMixButton(SpriteBatch sb)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
             var rect = Translate(_mixButtonRect);
-            Color bg = _mixHovered ? Color.Lerp(Theme.BgLight, Theme.AccentDim, 0.35f) : Theme.BgDarkest;
-            if (_mixInProgress) bg = Color.Lerp(bg, Theme.SecondaryDim, 0.35f);
-            UiDrawHelper.DrawPanel(sb, rect, bg, Theme.BorderInner, Theme.BorderOuter, Theme.BorderHighlight * 0.3f, _mixHovered, Theme.Accent * 0.15f);
-
-            if (_font == null) return;
-
             string text = _mixInProgress ? "合成中..." : "开始合成";
-            float scale = 0.45f;
-            Vector2 size = _font.MeasureString(text) * scale;
-            Vector2 pos = new(rect.X + (rect.Width - size.X) / 2, rect.Y + (rect.Height - size.Y) / 2);
-
-            sb.Draw(pixel, new Rectangle((int)pos.X - 18, (int)pos.Y - 4, (int)size.X + 36, (int)size.Y + 8), Theme.AccentGlow * (_mixHovered ? 0.35f : 0.22f));
-
-            Color textColor = _mixInProgress ? Theme.TextGray : Theme.TextWhite;
-            sb.DrawString(_font, text, pos + new Vector2(2, 2), Color.Black * 0.55f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            sb.DrawString(_font, text, pos, textColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            var state = new WidgetState(Hover: _mixHovered, Disabled: _mixInProgress);
+            OrnateWidgets.Button(sb, rect, text, state, Alpha);
         }
 
         private void DrawGridOverlays(SpriteBatch sb)
