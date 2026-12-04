@@ -2122,6 +2122,10 @@ namespace Client.Main.Objects.Player
             cls == CharacterClassNumber.BladeKnight ||
             cls == CharacterClassNumber.BladeMaster;
 
+        private static bool IsMagicGladiatorClass(CharacterClassNumber cls) =>
+            cls == CharacterClassNumber.MagicGladiator ||
+            cls == CharacterClassNumber.DuelMaster;
+
         private static bool IsRageFighterClass(CharacterClassNumber cls) =>
             cls == CharacterClassNumber.RageFighter ||
             cls == CharacterClassNumber.FistMaster;
@@ -2370,6 +2374,7 @@ namespace Client.Main.Objects.Player
 
             bool canRun =
                 IsDarkKnightClass(CharacterClass) ||
+                IsMagicGladiatorClass(CharacterClass) ||
                 IsDarkLordClass(CharacterClass) ||
                 IsRageFighterClass(CharacterClass) ||
                 hasRunItem ||
