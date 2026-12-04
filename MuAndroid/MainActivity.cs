@@ -434,6 +434,15 @@ namespace MuAndroid
         /// </summary>
         private void HideSystemUI()
         {
+            if (Build.VERSION.SdkInt >= BuildVersionCodes.N && IsInMultiWindowMode)
+            {
+                if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
+                {
+                    Window?.SetDecorFitsSystemWindows(true);
+                }
+                return;
+            }
+
             EnableEdgeToEdgeCutout();
 
             if (Build.VERSION.SdkInt >= BuildVersionCodes.R)

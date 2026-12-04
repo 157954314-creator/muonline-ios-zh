@@ -2266,17 +2266,16 @@ namespace Client.Main
 
             var adapter = GraphicsDevice.Adapter ?? GraphicsAdapter.DefaultAdapter;
             var displayMode = adapter?.CurrentDisplayMode;
-            int viewW = displayMode != null && displayMode.Width > 0 ? displayMode.Width : _mobileViewWidth;
-            int viewH = displayMode != null && displayMode.Height > 0 ? displayMode.Height : _mobileViewHeight;
+            // Prefer the actual GameView/SurfaceView dimensions (_mobileViewWidth/_mobileViewHeight)
+            // so non-fullscreen tablet modes (split-screen, floating window, visible taskbar) keep
+            // the backbuffer and touch coordinates 1:1 with the visible window instead of full displayMode.
+            int viewW = _mobileViewWidth > 0 ? _mobileViewWidth : (displayMode?.Width ?? 0);
+            int viewH = _mobileViewHeight > 0 ? _mobileViewHeight : (displayMode?.Height ?? 0);
             if (viewW <= 0 || viewH <= 0)
                 return;
 
-            // Keep live SurfaceView dimensions up to date (MonoGame Android DisplayMode == GameView.Width x Height).
-            if (displayMode != null && displayMode.Width > 0 && displayMode.Height > 0)
-            {
-                _mobileViewWidth = displayMode.Width;
-                _mobileViewHeight = displayMode.Height;
-            }
+            _mobileViewWidth = viewW;
+            _mobileViewHeight = viewH;
 
             int bbW = GraphicsDevice.PresentationParameters.BackBufferWidth;
             int bbH = GraphicsDevice.PresentationParameters.BackBufferHeight;
@@ -2313,21 +2312,25 @@ namespace Client.Main
             if (width <= 0 || height <= 0)
                 return;
 
-            // On Android, MonoGame's ResetClientBounds() computes letterboxing by comparing
-            // PreferredBackBufferWidth/Height against GraphicsDevice.DisplayMode (GameView.Width x Height).
-            // Always align target dimensions to the actual SurfaceView when available so ClientBounds
-            // stays (0, 0, viewW, viewH) with zero offset and 1:1 touch-to-cursor accuracy.
+            // On Android, MonoGame's ResetClientBounds() compares PreferredBackBufferWidth/Height
+            // against the GameView size. Keep the target aligned to the actual view dimensions
+            // (already passed from _view.LayoutChange / SurfaceChanged or stored in _mobileViewWidth/Height)
+            // so non-fullscreen tablet windows (split-screen, floating window, taskbar) stay 1:1.
             if (OperatingSystem.IsAndroid())
             {
-                var displayMode = (GraphicsDevice?.Adapter ?? GraphicsAdapter.DefaultAdapter)?.CurrentDisplayMode;
-                if (displayMode != null && displayMode.Width > 0 && displayMode.Height > 0)
+                if (_mobileViewWidth > 0 && _mobileViewHeight > 0 && (width <= 0 || height <= 0))
                 {
-                    width = displayMode.Width;
-                    height = displayMode.Height;
+                    width = _mobileViewWidth;
+                    height = _mobileViewHeight;
                 }
-                else if (height > width)
+                else if (width <= 0 || height <= 0)
                 {
-                    (width, height) = (height, width);
+                    var displayMode = (GraphicsDevice?.Adapter ?? GraphicsAdapter.DefaultAdapter)?.CurrentDisplayMode;
+                    if (displayMode != null && displayMode.Width > 0 && displayMode.Height > 0)
+                    {
+                        width = displayMode.Width;
+                        height = displayMode.Height;
+                    }
                 }
             }
 
