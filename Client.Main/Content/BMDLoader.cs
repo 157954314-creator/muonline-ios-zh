@@ -575,6 +575,15 @@ namespace Client.Main.Content
                     {
                         fullPath = Path.Combine("Item", mesh.TexturePath);
                     }
+                    else if (
+                        relativePath.Equals("Item/ArmorElf03.bmd", StringComparison.OrdinalIgnoreCase)
+                        && mesh.TexturePath.Equals("upper_09.jpg", StringComparison.OrdinalIgnoreCase)
+                    )
+                    {
+                        // Item/upper_09.OZJ in Data.zip was overwritten with upper_09_m.ozj (Sphinx Armor);
+                        // Player/upper_09.OZJ has the authentic Elf Wind Armor texture.
+                        fullPath = Path.Combine("Player", mesh.TexturePath);
+                    }
                     if (texturePathMap.TryAdd(mesh.TexturePath.ToLowerInvariant(), fullPath))
                         tasks.Add(TextureLoader.Instance.Prepare(fullPath));
                 }
