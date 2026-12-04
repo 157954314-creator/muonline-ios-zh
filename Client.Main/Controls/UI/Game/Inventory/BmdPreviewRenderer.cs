@@ -1802,28 +1802,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         public static Matrix GetInventoryBaseRotation(ItemDefinition definition)
         {
-            if (definition == null)
-            {
-                return MuRotationConverter.ConvertToMonoGame(25f, 45f, 0f);
-            }
-
-            short group = (short)definition.Group;
-            if (group == 6)
-            {
-                return MuRotationConverter.ConvertToMonoGame(270f, 270f, 0f);
-            }
-
-            if (group == 13 || group == 14)
-            {
-                return MuRotationConverter.ConvertToMonoGame(270f, 0f, 0f);
-            }
-
-            if (group == 0 || group == 1 || group == 2 || group == 3 || group == 5)
-            {
-                return MuRotationConverter.ConvertToMonoGame(25f, 45f, 0f);
-            }
-
-            return MuRotationConverter.ConvertToMonoGame(270f, -10f, 0f);
+            var (muX, muY, muZ) = GetMuRotationValues(definition);
+            return MuRotationConverter.ConvertToMonoGame(muX, muY, muZ);
         }
 
         public static Quaternion GetInventoryOrientation(ItemDefinition definition)
@@ -1884,7 +1864,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return (270f, 0f, 0f);
             }
 
-            // Weapons (swords, axes, maces, spears, bows)
+            // Bows, Crossbows, Arrows, and Bolts (matches ZzzInventory.cpp RenderObjectScreen)
+            if (group == 4)
+            {
+                int id = definition.Id;
+                if (id == 7 || id == 15) // Bolt / Arrows
+                    return (0f, 270f, 15f);
+                if (id == 17) // Celestial Bow
+                    return (0f, 90f, 15f);
+                if (id == 19 || id == 21 || id == 22 || id == 24) // Arrow Viper / Sylph Wind / Albatross / Stinger
+                    return (180f, -90f, 15f);
+                return (90f, 180f, 20f);
+            }
+
+            // Weapons (swords, axes, maces, spears, staffs)
             if (group == 0 || group == 1 || group == 2 || group == 3 || group == 5)
             {
                 return (25f, 45f, 0f);
