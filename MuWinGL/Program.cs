@@ -1,7 +1,12 @@
 using Client.Main;
+using Client.Main.Core.Logging;
 
 if (MuWinGL.WindowsAutoUpdater.TryRunAutoUpdate(args))
     return;
+
+using var fileLogger = new FileLoggerProvider();
+fileLogger.HookGlobalExceptionHandlers();
+MuGame.PlatformLoggerProvider = fileLogger;
 
 // Enable native Windows/OS IME candidate UI in SDL2 BEFORE SDL_Init so Chinese Pinyin/Wubi
 // input works seamlessly in MU Helper, Chat, Guild, Letter, and all in-game text fields.

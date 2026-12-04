@@ -588,7 +588,17 @@ namespace Client.Main
                 builder.ClearProviders();
                 builder.AddConfiguration(AppConfiguration.GetSection("Logging"));
                 if (PlatformLoggerProvider != null)
+                {
                     builder.AddProvider(PlatformLoggerProvider);
+                    if (PlatformLoggerProvider is Core.Logging.FileLoggerProvider)
+                    {
+                        builder.AddFilter<Core.Logging.FileLoggerProvider>("Client.Main.MuGame", LogLevel.Information);
+                        builder.AddFilter<Core.Logging.FileLoggerProvider>("Client.Main.Scenes", LogLevel.Information);
+                        builder.AddFilter<Core.Logging.FileLoggerProvider>("Client.Main.Controls.WorldControl", LogLevel.Information);
+                        builder.AddFilter<Core.Logging.FileLoggerProvider>("Client.Main.Controls.UI.Game.MoveCommandWindow", LogLevel.Information);
+                        builder.AddFilter<Core.Logging.FileLoggerProvider>("Client.Main.Networking", LogLevel.Information);
+                    }
+                }
 
                 bool enableSimpleConsole = AppConfiguration.GetValue("Logging:SimpleConsole:Enabled", false);
                 if (enableSimpleConsole)
