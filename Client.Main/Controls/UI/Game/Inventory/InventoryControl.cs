@@ -2314,6 +2314,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                                 Scene?.SetMouseInputConsumed();
                                 return;
                             }
+
+                            if (Client.Main.Controls.UI.Game.Trade.TradeControl.Instance?.Visible == true && TryQuickMoveItemToTrade(_hoveredItem))
+                            {
+                                Scene?.SetMouseInputConsumed();
+                                return;
+                            }
                         }
 
                         if (IsMobileTouch)

@@ -1393,6 +1393,11 @@ namespace Client.Main.Controls.UI.Game.Trade
             var myGridScreen = Translate(_myGridRect);
             if (myGridScreen.Contains(mousePos) && _hoveredItem != null && !_hoverIsPartnerGrid)
             {
+                if (VaultControl.QuickTransferEnabled && TryQuickWithdrawToInventory(_hoveredItem))
+                {
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
                 BeginDrag(_hoveredItem);
                 Scene?.SetMouseInputConsumed();
                 return;

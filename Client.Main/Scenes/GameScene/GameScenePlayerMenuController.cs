@@ -90,8 +90,11 @@ namespace Client.Main.Scenes
                 bool altPressed = keyboardState.IsKeyDown(Keys.LeftAlt) || keyboardState.IsKeyDown(Keys.RightAlt);
                 bool rightClickReleased = prevUiMouse.RightButton == ButtonState.Pressed &&
                                           uiMouse.RightButton == ButtonState.Released;
+                bool touchTapReleased = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) &&
+                                        prevUiMouse.LeftButton == ButtonState.Pressed &&
+                                        uiMouse.LeftButton == ButtonState.Released;
 
-                if (altPressed && rightClickReleased)
+                if ((altPressed && rightClickReleased) || touchTapReleased)
                 {
                     ShowPlayerContextMenu(hoveredPlayer, uiMouse.Position);
                     _scene.SetMouseInputConsumed();
