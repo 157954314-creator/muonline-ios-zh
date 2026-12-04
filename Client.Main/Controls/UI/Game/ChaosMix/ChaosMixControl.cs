@@ -189,6 +189,10 @@ namespace Client.Main.Controls.UI.Game
         public static ChaosMixControl Instance => _instance ??= new ChaosMixControl();
 
         public static bool IsOpen => _instance?.Visible == true;
+        public InventoryItem GetDraggedItem() => _draggedItem;
+
+        private DateTime _lastChaosItemClickTime = DateTime.MinValue;
+        private Point _lastChaosItemClickSlot = new(-1, -1);
 
         public override async Task Load()
         {
@@ -1613,6 +1617,8 @@ namespace Client.Main.Controls.UI.Game
         {
             _draggedItem = item;
             _draggedOriginalSlot = item.GridPosition;
+            _lastChaosItemClickTime = DateTime.Now;
+            _lastChaosItemClickSlot = item.GridPosition;
             RemoveItemFromGrid(item);
             _hoveredItem = null;
             _pendingDropSlot = new Point(-1, -1);
@@ -1628,7 +1634,22 @@ namespace Client.Main.Controls.UI.Game
 
             var dropSlot = GetSlotAtScreenPosition(mousePos);
             var inventory = InventoryControl.Instance;
+            Point screenMousePos = MuGame.Instance.UiMouseState.Position;
             bool dropped = false;
+
+            if (dropSlot.X >= 0 && dropSlot == _draggedOriginalSlot &&
+                _draggedOriginalSlot == _lastChaosItemClickSlot &&
+                (DateTime.Now - _lastChaosItemClickTime).TotalMilliseconds <= 450)
+            {
+                _lastChaosItemClickTime = DateTime.MinValue;
+                var itemToWithdraw = _draggedItem;
+                PlaceItemOnGrid(itemToWithdraw, _draggedOriginalSlot);
+                _draggedItem = null;
+                _draggedOriginalSlot = new Point(-1, -1);
+                _pendingDropSlot = new Point(-1, -1);
+                TryQuickWithdrawToInventory(itemToWithdraw);
+                return;
+            }
 
             if (dropSlot.X >= 0 && CanPlaceAt(dropSlot, _draggedItem))
             {
@@ -1639,9 +1660,9 @@ namespace Client.Main.Controls.UI.Game
                 }
                 dropped = true;
             }
-            else if (inventory != null && inventory.Visible && inventory.DisplayRectangle.Contains(mousePos))
+            else if (inventory != null && inventory.Visible && inventory.DisplayRectangle.Contains(screenMousePos))
             {
-                Point invSlot = inventory.GetSlotAtScreenPositionPublic(mousePos);
+                Point invSlot = inventory.GetSlotAtScreenPositionPublic(screenMousePos);
                 if (invSlot.X >= 0 && inventory.CanPlaceAt(invSlot, _draggedItem))
                 {
                     MoveItemToInventory(invSlot, inventory);

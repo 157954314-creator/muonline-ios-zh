@@ -2194,6 +2194,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         return;
                     }
 
+                    // Check if there's an item from ChaosMixControl being dragged
+                    var chaosDraggedItem = ChaosMixControl.Instance?.GetDraggedItem();
+                    if (chaosDraggedItem != null && _pickedItemRenderer.Item == null)
+                    {
+                        // ChaosMixControl will handle the drop via its own AttemptDrop logic
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+
                     if (_pickedItemRenderer.Item != null)
                     {
                         if (CanPlaceItem(_pickedItemRenderer.Item, gridSlot))
@@ -4980,7 +4989,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             Rectangle gridRect = Translate(_gridRect);
-            var dragged = _pickedItem_renderer_item() ?? VaultControl.Instance?.GetDraggedItem();
+            var dragged = _pickedItem_renderer_item() ?? VaultControl.Instance?.GetDraggedItem() ?? ChaosMixControl.Instance?.GetDraggedItem();
 
             // When holding an upgrade jewel (PC drag or Mobile tap-enhance), softly highlight all
             // valid upgradeable items (both bag AND equipped slots) so the player sees immediately what can be enhanced.
