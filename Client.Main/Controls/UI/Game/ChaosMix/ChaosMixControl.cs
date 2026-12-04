@@ -1637,9 +1637,15 @@ namespace Client.Main.Controls.UI.Game
             Point screenMousePos = MuGame.Instance.UiMouseState.Position;
             bool dropped = false;
 
-            if (dropSlot.X >= 0 && dropSlot == _draggedOriginalSlot &&
+            bool inOriginalFootprint = _draggedOriginalSlot.X >= 0 &&
+                                       dropSlot.X >= _draggedOriginalSlot.X &&
+                                       dropSlot.X < _draggedOriginalSlot.X + _draggedItem.Definition.Width &&
+                                       dropSlot.Y >= _draggedOriginalSlot.Y &&
+                                       dropSlot.Y < _draggedOriginalSlot.Y + _draggedItem.Definition.Height;
+
+            if (inOriginalFootprint &&
                 _draggedOriginalSlot == _lastChaosItemClickSlot &&
-                (DateTime.Now - _lastChaosItemClickTime).TotalMilliseconds <= 450)
+                (DateTime.Now - _lastChaosItemClickTime).TotalMilliseconds <= 600)
             {
                 _lastChaosItemClickTime = DateTime.MinValue;
                 var itemToWithdraw = _draggedItem;

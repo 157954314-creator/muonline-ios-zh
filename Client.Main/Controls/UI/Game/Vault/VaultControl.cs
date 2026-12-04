@@ -1791,9 +1791,15 @@ namespace Client.Main.Controls.UI.Game
             var inventory = InventoryControl.Instance;
             bool dropped = false;
 
-            if (dropSlot == _draggedOriginalSlot &&
-                dropSlot == _lastVaultItemClickSlot &&
-                (DateTime.Now - _lastVaultItemClickTime).TotalMilliseconds <= 450)
+            bool inOriginalFootprint = _draggedOriginalSlot.X >= 0 &&
+                                       dropSlot.X >= _draggedOriginalSlot.X &&
+                                       dropSlot.X < _draggedOriginalSlot.X + _draggedItem.Definition.Width &&
+                                       dropSlot.Y >= _draggedOriginalSlot.Y &&
+                                       dropSlot.Y < _draggedOriginalSlot.Y + _draggedItem.Definition.Height;
+
+            if (inOriginalFootprint &&
+                _draggedOriginalSlot == _lastVaultItemClickSlot &&
+                (DateTime.Now - _lastVaultItemClickTime).TotalMilliseconds <= 600)
             {
                 var clickedItem = _draggedItem;
                 ReturnDraggedItem();
