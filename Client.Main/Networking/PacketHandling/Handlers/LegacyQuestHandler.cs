@@ -373,6 +373,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         fallbackId: 23,
                         requiredLevel: 0,
                         displayNameZh: "帝王之书",
+                        "帝王之书",
                         "Scroll of the Emperor",
                         "Scroll of Emperor"));
                     break;
@@ -393,17 +394,19 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         fallbackId: 23,
                         requiredLevel: 1,
                         displayNameZh: "荣誉戒指",
+                        "荣誉戒指",
                         "Ring of Glory",
                         "Ring of Honor"));
                     break;
 
-                case 3: // Marlon - Dark Stone (14/24 Lv3)
+                case 3: // Marlon - Dark Stone (14/24 Lv1)
                     items.Add(CreateQuestItem(
                         requiredCount: 1,
                         fallbackGroup: questItemGroup,
                         fallbackId: 24,
-                        requiredLevel: 3,
+                        requiredLevel: 1,
                         displayNameZh: "暗黑之石",
+                        "暗黑之石",
                         "Dark Stone"));
                     break;
 
@@ -485,7 +488,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 CharacterClassNumber.DarkWizard or
                 CharacterClassNumber.SoulMaster or
                 CharacterClassNumber.GrandMaster
-                    => CreateQuestItem(1, questItemGroup, 24, 1, "先知之魂",
+                    => CreateQuestItem(1, questItemGroup, 26, 0, "先知之魂",
+                        "先知之魂",
                         "Soul of Wizard",
                         "Soul Shard of Wizard",
                         "Soul of the Wizard",
@@ -494,17 +498,25 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 CharacterClassNumber.DarkKnight or
                 CharacterClassNumber.BladeKnight or
                 CharacterClassNumber.BladeMaster
-                    => CreateQuestItem(1, questItemGroup, 24, 0, "断魂之剑", "Broken Sword"),
+                    => CreateQuestItem(1, questItemGroup, 24, 0, "断魂之剑",
+                        "断魂之剑",
+                        "Broken Sword"),
 
                 CharacterClassNumber.FairyElf or
                 CharacterClassNumber.MuseElf or
                 CharacterClassNumber.HighElf
-                    => CreateQuestItem(1, questItemGroup, 24, 2, "精灵之泪", "Tear of Elf", "Tear of the Elf"),
+                    => CreateQuestItem(1, questItemGroup, 25, 0, "精灵之泪",
+                        "精灵之泪",
+                        "Tear of Elf",
+                        "Tear of the Elf"),
 
                 CharacterClassNumber.Summoner or
                 CharacterClassNumber.BloodySummoner or
                 CharacterClassNumber.DimensionMaster
-                    => CreateQuestItem(1, questItemGroup, 68, 0, "深渊之眼", "Abyssal Eye", "Eye of Abyssal"),
+                    => CreateQuestItem(1, questItemGroup, 68, 0, "深渊之眼",
+                        "深渊之眼",
+                        "Abyssal Eye",
+                        "Eye of Abyssal"),
 
                 _ => null
             };

@@ -3359,16 +3359,19 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return SendDropItemAtPlayerTile(item, "当前位置无法扔出或未满足开启条件。");
         }
 
-        private static bool IsDropForbiddenItem(InventoryItem item) =>
-            item != null && (item.Details.IsExcellent || item.Details.IsAncient || item.Definition?.IsExpensive == true);
-
-        private static bool RequiresSellConfirmation(InventoryItem item) =>
+        private static bool IsValuableProtectedItem(InventoryItem item) =>
             item?.Definition != null &&
-            (item.Definition.IsExpensive ||
-             item.Details.IsExcellent ||
+            (item.Details.IsExcellent ||
              item.Details.IsAncient ||
              item.Details.Level >= 7 ||
-             item.Definition.IsJewel());
+             item.Definition.IsJewel() ||
+             BmdPreviewRenderer.IsWingOrCape(item.Definition));
+
+        private static bool IsDropForbiddenItem(InventoryItem item) =>
+            IsValuableProtectedItem(item);
+
+        private static bool RequiresSellConfirmation(InventoryItem item) =>
+            IsValuableProtectedItem(item);
 
         private bool HasOpenModalDialog()
         {
@@ -3554,8 +3557,6 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             Point origGrid = item.GridPosition;
             byte slotIndex = (byte)(InventorySlotOffsetConstant + (origGrid.Y * Columns) + origGrid.X);
-            RemoveItemFromGrid(item);
-            _items.Remove(item);
             ClearMobilePreview();
             ShowSellConfirmation(item, slotIndex, origGrid, -1);
         }
@@ -4892,6 +4893,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var state = _networkManager.GetCharacterState();
             state.StashPendingSellSlot(slotIndex);
 
+            if (slotIndex >= InventorySlotOffsetConstant)
+            {
+                int rel = slotIndex - InventorySlotOffsetConstant;
+                int gx = rel % Columns;
+                int gy = rel / Columns;
+                if (gx >= 0 && gx < Columns && gy >= 0 && gy < Rows && _itemGrid[gx, gy] is { } bagItem)
+                {
+                    RemoveItemFromGrid(bagItem);
+                    _items.Remove(bagItem);
+                }
+            }
+
             _ = Task.Run(async () =>
             {
                 try
@@ -4921,7 +4934,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private void RestoreItemAfterCancelledSell(InventoryItem item, Point originalGrid, int fromEquipSlot)
         {
-            if (item == null)
+            if (item == null || _items.Contains(item))
             {
                 return;
             }

@@ -1423,7 +1423,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return dark;
         }
 
-        private static bool IsWingOrCape(ItemDefinition def)
+        internal static bool IsWingOrCape(ItemDefinition def)
         {
             if (def == null)
                 return false;
