@@ -57,6 +57,7 @@ namespace Client.Main.Controls.UI.Game.XShop
         private static readonly ShopCatalogItem[] s_catalog =
         {
             // 1. 离线挂机
+            new(ShopCategory.OffLevel, 117, "离线挂机卷（1小时）", "背包右键使用：1小时/张（有挂机卡时不扣卷）", 1, "入口", 14, 210),
             new(ShopCategory.OffLevel, 1, "离线挂机卡（1天）", "24小时内无限次服务端离线内挂打怪拾取", 10, "体验"),
             new(ShopCategory.OffLevel, 2, "离线挂机卡（7天）", "168小时超值周卡 · 可叠加续费", 50, "推荐"),
             new(ShopCategory.OffLevel, 3, "离线挂机卡（30天）", "720小时畅玩月卡 · 折合每天仅6积分", 180, "超值"),

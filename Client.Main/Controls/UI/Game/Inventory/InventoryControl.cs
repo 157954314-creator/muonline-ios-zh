@@ -3312,10 +3312,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
             if (item.Definition.IsConsumable())
                 return true;
-            // Blood Castle / Devil Square / Illusion Temple tickets
+            // Blood Castle / Devil Square / Illusion Temple tickets & Offline Hang Scroll (14/210)
             int g = item.Definition.Group;
             int id = item.Definition.Id;
-            return (g == 13 && (id == 18 || id == 51)) || (g == 14 && id == 19);
+            return (g == 13 && (id == 18 || id == 51)) || (g == 14 && (id == 19 || id == 210));
         }
 
         private bool TryMobileDropRewardBox(InventoryItem item)
