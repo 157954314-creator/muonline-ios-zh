@@ -266,6 +266,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _mobileSellBtnRect;
         private Rectangle _mobileCloseBtnRect;
         private bool _swallowReleaseAfterMobileBar;
+        private bool _swallowInputUntilRelease;
         private bool _mobileJewelTapMode;
         private bool _isSwappingEquip;
         private InventoryItem _mobilePressItem;
@@ -750,6 +751,21 @@ namespace Client.Main.Controls.UI.Game.Inventory
             EnsureEquipSlotsMatchCurrentClass();
             base.Update(gameTime);
 
+            bool leftPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed;
+            if (HasOpenModalDialog())
+            {
+                _swallowInputUntilRelease = true;
+                _pickedItemRenderer.Update(gameTime);
+                return;
+            }
+            if (_swallowInputUntilRelease)
+            {
+                if (!leftPressed && MuGame.Instance.UiMouseState.RightButton == ButtonState.Released)
+                    _swallowInputUntilRelease = false;
+                _pickedItemRenderer.Update(gameTime);
+                return;
+            }
+
             // Window dragging works in screen units; hit tests in layout units.
             Point screenMousePos = MuGame.Instance.UiMouseState.Position;
             Point mousePos = ToLayout(screenMousePos);
@@ -757,7 +773,6 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _hoveredSlot = new Point(-1, -1);
             _hoveredEquipSlot = GetEquipSlotAtScreenPosition(mousePos);
 
-            bool leftPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed;
             bool leftJustPressed = leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
             bool leftJustReleased = !leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed;
 
@@ -916,9 +931,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     return;
                 }
 
-                if (!IsMouseOverGrid() && _itemDragMoved)
+                if (!IsMouseOver && _itemDragMoved)
                 {
                     HandleDropOutsideInventory();
+                    return;
+                }
+
+                if (IsMouseOver && _itemDragMoved)
+                {
+                    RestorePickedItemToOriginalLocation();
                     return;
                 }
 
@@ -3339,7 +3360,28 @@ namespace Client.Main.Controls.UI.Game.Inventory
         }
 
         private static bool IsDropForbiddenItem(InventoryItem item) =>
-            item != null && (item.Details.IsExcellent || item.Details.IsAncient);
+            item != null && (item.Details.IsExcellent || item.Details.IsAncient || item.Definition?.IsExpensive == true);
+
+        private static bool RequiresSellConfirmation(InventoryItem item) =>
+            item?.Definition != null &&
+            (item.Definition.IsExpensive ||
+             item.Details.IsExcellent ||
+             item.Details.IsAncient ||
+             item.Details.Level >= 7 ||
+             item.Definition.IsJewel());
+
+        private bool HasOpenModalDialog()
+        {
+            if (Scene?.Controls == null)
+                return false;
+            var controls = Scene.Controls.GetSnapshot();
+            for (int i = 0; i < controls.Count; i++)
+            {
+                if (controls[i] is { Visible: true } c && (c is RequestDialog || c is MessageWindow))
+                    return true;
+            }
+            return false;
+        }
 
         private bool TryMobileDropBagItem(InventoryItem item)
         {
@@ -3349,7 +3391,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (IsDropForbiddenItem(item))
             {
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                ShowInventoryNotice("卓越/套装物品禁止丢弃。");
+                ShowInventoryNotice("卓越/套装/贵重物品禁止丢弃。");
                 return false;
             }
 
@@ -3890,6 +3932,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var shop = NpcShopControl.Instance;
             if (shop != null && shop.Visible && shop.DisplayRectangle.Contains(MuGame.Instance.UiMouseState.Position))
             {
+                if (shop.IsRepairMode)
+                {
+                    RestorePickedItemToOriginalLocation();
+                    ShowInventoryNotice("当前处于修理模式，请先关闭修理模式后再出售物品。");
+                    return;
+                }
+
                 var itemToSell = _pickedItem_renderer_item();
                 var originalGrid = _pickedItemOriginalGrid;
                 int fromEquipSlot = _pickedFromEquipSlot;
@@ -3990,10 +4039,24 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     ReleasePickedItem();
                 }
             }
-            else if (Scene?.World is Controls.WalkableWorldControl world && _network_manager_exists())
+            else if (Scene?.World is Controls.WalkableWorldControl world &&
+                     _network_manager_exists() &&
+                     (Scene.MouseHoverControl == null || ReferenceEquals(Scene.MouseHoverControl, Scene.World)))
             {
+                if (IsDropForbiddenItem(item))
+                {
+                    RestorePickedItemToOriginalLocation();
+                    ShowInventoryNotice("卓越/套装/贵重物品禁止丢弃。");
+                    return;
+                }
+
                 byte tileX = world.MouseTileX;
                 byte tileY = world.MouseTileY;
+                if (((tileX == 0 && tileY == 0) || !world.IsWalkable(new Vector2(tileX, tileY))) && world.Walker != null)
+                {
+                    tileX = (byte)Math.Clamp((int)world.Walker.Location.X, 0, Constants.TERRAIN_SIZE - 1);
+                    tileY = (byte)Math.Clamp((int)world.Walker.Location.Y, 0, Constants.TERRAIN_SIZE - 1);
+                }
 
                 _ = Task.Run(async () =>
                 {
@@ -4011,8 +4074,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
             else
             {
-                AddItem(item);
-                ReleasePickedItem();
+                RestorePickedItemToOriginalLocation();
             }
         }
 
@@ -4792,13 +4854,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
             }
 
+            if (!RequiresSellConfirmation(item))
+            {
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                ExecuteSellToNpc(slotIndex);
+                return;
+            }
+
             var builder = new StringBuilder();
             builder.AppendLine($"确定出售 {displayName} 吗？");
-            if (definition.IsExpensive)
-            {
-                builder.AppendLine();
-                builder.AppendLine("警告：该物品属于贵重物品！");
-            }
+            builder.AppendLine();
+            builder.AppendLine("警告：该物品属于贵重物品！");
 
             RequestDialog.Show(
                 builder.ToString(),

@@ -664,7 +664,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     {
                         _characterState.RaiseInventoryChanged();
                         var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
-                        gameScene?.ChatLog?.AddMessage("System", "Dropping the item failed.", Client.Main.Models.MessageType.Error);
+                        gameScene?.ChatLog?.AddMessage("System", "丢弃物品失败（当前位置无法丢弃或物品不可丢弃）。", Client.Main.Models.MessageType.Error);
                     });
                 }
             }

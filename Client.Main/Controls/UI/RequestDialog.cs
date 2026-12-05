@@ -120,7 +120,7 @@ namespace Client.Main.Controls.UI
                 textColor: Theme.TextWhite,
                 hoverTextColor: Theme.TextGold,
                 disabledTextColor: Theme.TextDark);
-            _acceptButton.Click += (s, e) => { Accepted?.Invoke(this, EventArgs.Empty); Close(); };
+            _acceptButton.Click += (s, e) => { Scene?.SetMouseInputConsumed(); Accepted?.Invoke(this, EventArgs.Empty); Close(); };
             Controls.Add(_acceptButton);
 
             _rejectButton = MakeButton(
@@ -132,7 +132,7 @@ namespace Client.Main.Controls.UI
                 textColor: Theme.TextWhite,
                 hoverTextColor: Theme.TextGold,
                 disabledTextColor: Theme.TextDark);
-            _rejectButton.Click += (s, e) => { Rejected?.Invoke(this, EventArgs.Empty); Close(); };
+            _rejectButton.Click += (s, e) => { Scene?.SetMouseInputConsumed(); Rejected?.Invoke(this, EventArgs.Empty); Close(); };
             Controls.Add(_rejectButton);
 
             AdjustButtonSize(_acceptButton);

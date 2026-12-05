@@ -541,8 +541,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 }
                 else
                 {
-                    // Sell failed; just raise refresh to restore UI state, if needed
-                    _characterState.RaiseInventoryChanged();
+                    // Sell failed; clear pending slot, refresh inventory, and notify user
+                    _characterState.TryConsumePendingSellSlot(out _);
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        _characterState.RaiseInventoryChanged();
+                        var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
+                        gameScene?.ChatLog?.AddMessage("System", "出售物品失败（可能是金币已满或该物品不可出售）。", Client.Main.Models.MessageType.Error);
+                    });
                 }
             }
             catch (Exception ex)

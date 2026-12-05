@@ -1072,7 +1072,11 @@ namespace Client.Main.Controls.UI.Game
             if (Scene?.FocusControl != this) return;
 
             // Ignore shop clicks while dragging an item from inventory/vault (so a sell drop doesn't auto-buy a shop item)
-            if (InventoryControl.Instance?.GetDraggedItem() != null || VaultControl.Instance?.GetDraggedItem() != null) return;
+            if (InventoryControl.Instance?.GetDraggedItem() != null || VaultControl.Instance?.GetDraggedItem() != null)
+            {
+                Scene?.SetMouseInputConsumed();
+                return;
+            }
 
             Point mousePos = PointerForHitTest(mouse.Position);
 
