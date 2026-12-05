@@ -209,7 +209,19 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                 MuGame.ScheduleOnMainThread(() =>
                 {
+                    if (reward.Reward == LegacyQuestReward.QuestRewardType.CharacterEvolutionFirstToSecond ||
+                        reward.Reward == LegacyQuestReward.QuestRewardType.CharacterEvolutionSecondToThird)
+                    {
+                        _characterState.Class = AdvanceCharacterClass(_characterState.Class, reward.Reward);
+                    }
+
                     var scene = MuGame.Instance?.ActiveScene as GameScene;
+                    if (scene?.Hero != null &&
+                        (reward.Reward == LegacyQuestReward.QuestRewardType.CharacterEvolutionFirstToSecond ||
+                         reward.Reward == LegacyQuestReward.QuestRewardType.CharacterEvolutionSecondToThird))
+                    {
+                        scene.Hero.CharacterClass = _characterState.Class;
+                    }
                     scene?.ChatLog?.AddMessage("System", msg, MessageType.System);
                     if (scene?.Hero != null && playRewardSound)
                         SoundController.Instance.PlayBuffer("Sound/nMalonSkillMaster.wav");
@@ -559,6 +571,38 @@ namespace Client.Main.Networking.PacketHandling.Handlers
         /// For Inactive quests, only check prerequisites (level/zen/prerequisite quest), not items.
         /// For Active quests, also check required items.
         /// </summary>
+        private static CharacterClassNumber AdvanceCharacterClass(CharacterClassNumber current, LegacyQuestReward.QuestRewardType rewardType)
+        {
+            if (rewardType == LegacyQuestReward.QuestRewardType.CharacterEvolutionFirstToSecond)
+            {
+                return current switch
+                {
+                    CharacterClassNumber.DarkWizard => CharacterClassNumber.SoulMaster,
+                    CharacterClassNumber.DarkKnight => CharacterClassNumber.BladeKnight,
+                    CharacterClassNumber.FairyElf => CharacterClassNumber.MuseElf,
+                    CharacterClassNumber.Summoner => CharacterClassNumber.BloodySummoner,
+                    _ => current
+                };
+            }
+
+            if (rewardType == LegacyQuestReward.QuestRewardType.CharacterEvolutionSecondToThird)
+            {
+                return current switch
+                {
+                    CharacterClassNumber.SoulMaster => CharacterClassNumber.GrandMaster,
+                    CharacterClassNumber.BladeKnight => CharacterClassNumber.BladeMaster,
+                    CharacterClassNumber.MuseElf => CharacterClassNumber.HighElf,
+                    CharacterClassNumber.MagicGladiator => CharacterClassNumber.DuelMaster,
+                    CharacterClassNumber.DarkLord => CharacterClassNumber.LordEmperor,
+                    CharacterClassNumber.BloodySummoner => CharacterClassNumber.DimensionMaster,
+                    CharacterClassNumber.RageFighter => CharacterClassNumber.FistMaster,
+                    _ => current
+                };
+            }
+
+            return current;
+        }
+
         private static bool CheckAllRequirements(byte questIndex, CharacterState characterState, out string blockReason)
         {
             blockReason = null;
