@@ -85,6 +85,7 @@ namespace Client.Main.Objects.Player
             13 or 17 => 3, // gold
             _ => 1,  // red / default
         };
+        public bool IsRidingMount => _isRiding;
         public bool IsRidingFenrir => _isRiding && IsFenrirVehicle(_currentVehicleIndex);
         public bool SuppressesHitReaction =>
             (_isRiding && _currentVehicleIndex is 0 or 7 or 8) ||

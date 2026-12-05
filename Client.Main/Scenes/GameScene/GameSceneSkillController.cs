@@ -1532,6 +1532,18 @@ namespace Client.Main.Scenes
                 return false;
             }
 
+            if (skill.SkillId == 47 && !hero.IsRidingMount)
+            {
+                double nowMs = GetNowMs();
+                if (nowMs - _lastSiegeSkillNoticeMs >= 2000d)
+                {
+                    _lastSiegeSkillNoticeMs = nowMs;
+                    _scene.ChatLog?.AddMessage("System", "钻云枪需要在骑乘坐骑（彩云兽/炎狼兽等）时才能释放。", Models.MessageType.System);
+                }
+
+                return false;
+            }
+
             ushort effectiveSpeed = characterState != null
                 ? Math.Max(characterState.AttackSpeed, characterState.MagicSpeed)
                 : (ushort)0;
