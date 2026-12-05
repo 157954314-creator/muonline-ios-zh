@@ -33,14 +33,14 @@ namespace Client.Main.Controls.UI.Game
         // WINDOW DIMENSIONS
         // ═══════════════════════════════════════════════════════════════
         public const int Columns = 8;
-        public const int Rows = 4;
+        public const int Rows = 6;
         private const int SLOT_WIDTH = 34;
         private const int SLOT_HEIGHT = 34;
 
         private const int HEADER_HEIGHT = 60;
         private const int STATUS_PANEL_HEIGHT = 66;
         private const int GRID_PADDING = 10;
-        private const int INFO_PANEL_HEIGHT = 166;
+        private const int INFO_PANEL_HEIGHT = 132;
         private const int BUTTON_AREA_HEIGHT = 46;
         private const int WINDOW_MARGIN = 12;
         private const int SECTION_SPACING = 8;
@@ -178,6 +178,7 @@ namespace Client.Main.Controls.UI.Game
             AutoViewSize = false;
             ControlSize = new Point(WINDOW_WIDTH, _mixButtonRect.Bottom + WINDOW_MARGIN);
             ViewSize = ControlSize;
+            BuildLayoutMetrics();
             Scale = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 1.28f : 1f;
             Interactive = true;
             Visible = false;
@@ -1327,6 +1328,37 @@ namespace Client.Main.Controls.UI.Game
 
         private static string FormatMixType(int mixId)
         {
+            if (Localization.Loc.IsChinese)
+            {
+                string zh = mixId switch
+                {
+                    1 => "玛雅物品合成",
+                    2 => "恶魔广场入场券",
+                    3 => "+10 装备强化",
+                    4 => "+11 装备强化",
+                    5 => "彩云兽合成",
+                    6 => "能力果实合成",
+                    7 => "二代翅膀合成",
+                    8 => "生命之石合成",
+                    11 => "透明披风合成",
+                    22 => "+12 装备强化",
+                    23 => "+13 装备强化",
+                    24 => "圣导师披风合成",
+                    25 => "药水合成",
+                    26 => "黑王马/黑王鹰合成",
+                    27 => "炎狼兽合成",
+                    38 => "神鹰之羽合成",
+                    39 => "三代翅膀合成",
+                    49 => "+14 装备强化",
+                    50 => "+15 装备强化",
+                    _ => null
+                };
+                if (zh != null)
+                {
+                    return zh;
+                }
+            }
+
             if (s_mixTypeNames.TryGetValue(mixId, out var cached))
             {
                 return cached;
