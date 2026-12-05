@@ -199,7 +199,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 6 : GapFromLocation);
             Y = mobile
-                ? Math.Max(18, loc.Y > 0 ? loc.Y - 4 : 24)
+                ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 24)
                 : (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16);
             ControlSize = new Point(width, barHeight);
             ViewSize = ControlSize;

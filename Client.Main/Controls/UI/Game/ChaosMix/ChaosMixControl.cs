@@ -206,8 +206,7 @@ namespace Client.Main.Controls.UI.Game
 
         public void Show()
         {
-            ForceAlignNow();
-            Align = ControlAlign.None;
+            DockNextToInventory();
 
             Visible = true;
             BringToFront();
@@ -224,7 +223,7 @@ namespace Client.Main.Controls.UI.Game
             InvalidateStaticSurface();
         }
 
-        public bool CloseWindow()
+        public bool CloseWindow(bool alsoCloseInventory = true)
         {
             if (!CanCloseWindow(out string blockReason))
             {
@@ -237,6 +236,12 @@ namespace Client.Main.Controls.UI.Game
 
             Hide();
             SendCraftingDialogCloseRequest();
+
+            if (alsoCloseInventory && InventoryControl.Instance?.Visible == true)
+            {
+                InventoryControl.Instance.Hide();
+            }
+
             return true;
         }
 
@@ -400,26 +405,17 @@ namespace Client.Main.Controls.UI.Game
             _modeCloseBtnRect = new Rectangle(modalX + (modalW - 110) / 2, modalY + modalH - 42, 110, 28);
         }
 
+        private void DockNextToInventory()
+        {
+            InventoryControl.DockLeftOfInventory(this);
+        }
+
         private void ForceAlignNow()
         {
             if (Parent == null || Align == ControlAlign.None)
                 return;
 
-            const int padding = 20;
-
-            if (Align.HasFlag(ControlAlign.Top))
-                Y = padding;
-            else if (Align.HasFlag(ControlAlign.Bottom))
-                Y = Parent.DisplaySize.Y - DisplaySize.Y - padding;
-            else if (Align.HasFlag(ControlAlign.VerticalCenter))
-                Y = (Parent.DisplaySize.Y / 2) - (DisplaySize.Y / 2);
-
-            if (Align.HasFlag(ControlAlign.Left))
-                X = padding;
-            else if (Align.HasFlag(ControlAlign.Right))
-                X = Parent.DisplaySize.X - DisplaySize.X - padding;
-            else if (Align.HasFlag(ControlAlign.HorizontalCenter))
-                X = (Parent.DisplaySize.X / 2) - (DisplaySize.X / 2);
+            DockNextToInventory();
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -1032,9 +1028,7 @@ namespace Client.Main.Controls.UI.Game
                 DateTime now = DateTime.Now;
                 if ((now - _lastClickTime).TotalMilliseconds < 500)
                 {
-                    Align = ControlAlign.VerticalCenter | ControlAlign.Left;
-                    ForceAlignNow();
-                    Align = ControlAlign.None;
+                    DockNextToInventory();
                     _lastClickTime = DateTime.MinValue;
                 }
                 else

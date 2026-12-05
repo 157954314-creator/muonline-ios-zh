@@ -76,14 +76,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 MuGame.ScheduleOnMainThread(() =>
                 {
                     var scene = MuGame.Instance?.ActiveScene as GameScene;
+                    // Auto-open inventory first so TradeControl docks cleanly side-by-side
+                    scene?.InventoryControl?.Show();
+
                     if (scene?.TradeControl != null)
                     {
                         scene.TradeControl.Show();
                         scene.TradeControl.BringToFront();
                     }
-
-                    // Auto-open inventory as requested
-                    scene?.InventoryControl?.Show();
                 });
             }
             catch (Exception ex)

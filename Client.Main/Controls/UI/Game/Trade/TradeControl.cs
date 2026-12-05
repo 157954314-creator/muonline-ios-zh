@@ -385,6 +385,7 @@ namespace Client.Main.Controls.UI.Game.Trade
 
         public void Show()
         {
+            InventoryControl.DockLeftOfInventory(this);
             Visible = true;
             BringToFront();
             InvalidateStaticSurface();
@@ -479,7 +480,7 @@ namespace Client.Main.Controls.UI.Game.Trade
                 DateTime now = DateTime.Now;
                 if ((now - _lastClickTime).TotalMilliseconds < 500)
                 {
-                    Align = ControlAlign.VerticalCenter | ControlAlign.HorizontalCenter;
+                    InventoryControl.DockLeftOfInventory(this);
                     _lastClickTime = DateTime.MinValue;
                 }
                 else

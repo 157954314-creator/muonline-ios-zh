@@ -161,11 +161,11 @@ namespace Client.Main.Controls.UI.Game.Map
             int baseH = IsSeason6 ? 32 : BaseHeight;
             if (IsMobile)
             {
-                baseW += 54;
-                baseH = Math.Max(baseH, 34);
+                baseW += 82;
+                baseH = 46;
             }
             int width = ScaleValue(baseW, scale);
-            int height = ScaleValue(baseH, scale);
+            int height = IsMobile ? baseH : ScaleValue(baseH, scale);
             ControlSize = new Point(width, height);
             ViewSize = ControlSize;
 
@@ -206,15 +206,16 @@ namespace Client.Main.Controls.UI.Game.Map
             float wScale = Math.Max(0.82f, ViewSize.X / (float)BaseWidth);
             int padX = ScaleValue(PadX, wScale);
 
-            // Draw prominent golden "传送" pill badge on the right side of the location bar on mobile
+            // Draw prominent golden "传送" pill badge on the right side of the location bar on mobile,
+            // matching the exact button size (74x36) of the adjacent MuHelper Setup/Start buttons.
             int rightContentEdge = rect.Right - padX;
             if (IsMobile)
             {
                 string badgeText = Localization.Loc.IsChinese ? "传送" : "Warp";
-                float badgeScale = Math.Max(_coordsScale, 0.80f);
+                float badgeScale = Math.Max(_coordsScale, 0.85f);
                 Vector2 badgeTextSize = _font!.MeasureString(badgeText) * badgeScale;
-                int badgeW = Math.Max(46, (int)MathF.Ceiling(badgeTextSize.X) + 16);
-                int badgeH = Math.Max(20, rect.Height - 8);
+                int badgeW = Math.Max(74, (int)MathF.Ceiling(badgeTextSize.X) + 16);
+                int badgeH = Math.Min(36, Math.Max(24, rect.Height - 10));
                 _warpBadgeRect = new Rectangle(
                     rect.Right - badgeW - 5,
                     rect.Y + (rect.Height - badgeH) / 2,

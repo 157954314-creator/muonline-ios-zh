@@ -206,14 +206,15 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                     MuGame.ScheduleOnMainThread(() =>
                     {
-                        var shop = NpcShopControl.Instance;
-                        shop.SetRepairShop(canRepair);
-                        shop.Visible = true;
-                        shop.BringToFront();
-
-                        // Also open the inventory side-by-side
+                        // Open the inventory on the right first so NPC windows dock cleanly side-by-side
                         var scene = MuGame.Instance?.ActiveScene as GameScene;
                         scene?.InventoryControl?.Show();
+
+                        var shop = NpcShopControl.Instance;
+                        shop.SetRepairShop(canRepair);
+                        shop.DockNextToInventory();
+                        shop.Visible = true;
+                        shop.BringToFront();
                     });
                 }
                 else if (resp.Window == NpcWindowResponse.NpcWindow.VaultStorage)
@@ -221,11 +222,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     _characterState.ClearVaultItems();
                     MuGame.ScheduleOnMainThread(() =>
                     {
-                        var vault = VaultControl.Instance;
-                        vault.Visible = true;
-                        vault.BringToFront();
                         var scene = MuGame.Instance?.ActiveScene as GameScene;
                         scene?.InventoryControl?.Show();
+
+                        var vault = VaultControl.Instance;
+                        vault.DockNextToInventory();
+                        vault.Visible = true;
+                        vault.BringToFront();
                     });
                 }
                 else if (resp.Window == NpcWindowResponse.NpcWindow.ChaosMachine)
@@ -233,11 +236,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     _characterState.ClearChaosMachineItems();
                     MuGame.ScheduleOnMainThread(() =>
                     {
-                        var chaos = ChaosMixControl.Instance;
-                        chaos.Show();
-
                         var scene = MuGame.Instance?.ActiveScene as GameScene;
                         scene?.InventoryControl?.Show();
+
+                        var chaos = ChaosMixControl.Instance;
+                        chaos.Show();
                     });
                 }
                 else if (resp.Window == NpcWindowResponse.NpcWindow.DevilSquare)

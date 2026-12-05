@@ -167,11 +167,27 @@ namespace Client.Main.Controls
                 Client.Main.Controls.UI.Game.VaultControl.Instance.GetDraggedItem() == null &&
                 Client.Main.Controls.UI.Game.Inventory.InventoryControl.Instance?.GetDraggedItem() == null)
             {
-                Client.Main.Controls.UI.Game.VaultControl.Instance.CloseWindow();
-                if (Client.Main.Controls.UI.Game.Inventory.InventoryControl.Instance?.Visible == true)
-                    Client.Main.Controls.UI.Game.Inventory.InventoryControl.Instance.Hide();
+                Client.Main.Controls.UI.Game.VaultControl.Instance.CloseWindow(alsoCloseInventory: true);
                 if (Scene is Client.Main.Scenes.BaseScene bsVault)
                     bsVault.SetMouseInputConsumed();
+                _suppressClickUntilRelease = true;
+                _cursorNextMoveTime = 250f;
+                base.Update(time);
+                return;
+            }
+
+            // Clicking/tapping the ground while Chaos Machine ("合成") is open closes it (and paired inventory)
+            // cleanly without walking on that same tap or interrupting an item drag.
+            if (leftJustPressed &&
+                !Scene.IsMouseInputConsumedThisFrame &&
+                (Scene.MouseControl == this || Scene.MouseControl == World) &&
+                Client.Main.Controls.UI.Game.ChaosMixControl.Instance?.Visible == true &&
+                Client.Main.Controls.UI.Game.ChaosMixControl.Instance.GetDraggedItem() == null &&
+                Client.Main.Controls.UI.Game.Inventory.InventoryControl.Instance?.GetDraggedItem() == null)
+            {
+                Client.Main.Controls.UI.Game.ChaosMixControl.Instance.CloseWindow(alsoCloseInventory: true);
+                if (Scene is Client.Main.Scenes.BaseScene bsChaos)
+                    bsChaos.SetMouseInputConsumed();
                 _suppressClickUntilRelease = true;
                 _cursorNextMoveTime = 250f;
                 base.Update(time);

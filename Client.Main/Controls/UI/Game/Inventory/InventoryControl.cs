@@ -553,6 +553,49 @@ namespace Client.Main.Controls.UI.Game.Inventory
         }
 
         /// <summary>
+        /// Docks an NPC/companion item window (Shop, Vault, Chaos Machine, Trade, etc.)
+        /// immediately to the left of the Inventory panel so both sit side-by-side on the right.
+        /// </summary>
+        internal static void DockLeftOfInventory(UIControl control, int gap = 4)
+        {
+            if (control == null)
+                return;
+
+            Point screen = control.Parent?.DisplaySize ?? UiScaler.VirtualSize;
+            int winW = control.ViewSize.X > 0 ? (int)MathF.Round(control.ViewSize.X * control.Scale) : control.DisplaySize.X;
+            int winH = control.ViewSize.Y > 0 ? (int)MathF.Round(control.ViewSize.Y * control.Scale) : control.DisplaySize.Y;
+            int rightMargin = Math.Max(10, UiScaler.SafeInsetRight + 6);
+            const int bottomHudReserve = 56;
+
+            var inv = Instance;
+            if (inv != null && inv.Parent != null)
+            {
+                int invW = inv.ViewSize.X > 0 ? (int)MathF.Round(inv.ViewSize.X * inv.Scale) : inv.DisplaySize.X;
+                int invH = inv.ViewSize.Y > 0 ? (int)MathF.Round(inv.ViewSize.Y * inv.Scale) : inv.DisplaySize.Y;
+
+                int invX = inv.Visible
+                    ? inv.X
+                    : Math.Max(8, screen.X - invW - rightMargin);
+                int invY = inv.Visible
+                    ? inv.Y
+                    : Math.Clamp((Math.Max(invH, screen.Y - bottomHudReserve) - invH) / 2, 10, Math.Max(10, screen.Y - invH - bottomHudReserve));
+
+                control.X = Math.Clamp(invX - winW - gap, 4, Math.Max(4, screen.X - winW - 4));
+                int targetY = invH > 0
+                    ? invY + (invH - winH) / 2
+                    : (screen.Y - winH) / 2;
+                control.Y = Math.Clamp(targetY, 4, Math.Max(4, screen.Y - winH - 4));
+            }
+            else
+            {
+                control.X = Math.Max(4, screen.X - winW - rightMargin);
+                control.Y = Math.Clamp((screen.Y - winH) / 2, 4, Math.Max(4, screen.Y - winH - 4));
+            }
+
+            control.Align = ControlAlign.None;
+        }
+
+        /// <summary>
         /// Forces immediate position calculation based on Align property.
         /// Call this before showing the control to prevent position flickering.
         /// </summary>
@@ -586,6 +629,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         public void Hide()
         {
+            if (ChaosMixControl.Instance?.Visible == true &&
+                !ChaosMixControl.Instance.CloseWindow(alsoCloseInventory: false))
+            {
+                return;
+            }
+
             if (_pickedItemRenderer.Item != null)
             {
                 InventoryItem itemToReturn = _pickedItemRenderer.Item;
@@ -601,6 +650,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             _zenText.Visible = false;
+
+            if (NpcShopControl.IsOpen)
+            {
+                NpcShopControl.Instance.CloseShop(alsoCloseInventory: false);
+            }
+            if (VaultControl.Instance?.Visible == true)
+            {
+                VaultControl.Instance.CloseWindow(alsoCloseInventory: false);
+            }
         }
 
         public void HookEvents()

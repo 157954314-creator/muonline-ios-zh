@@ -212,39 +212,17 @@ namespace Client.Main.Controls.UI.Game
         /// Forces immediate position calculation based on Align property.
         /// Call this before showing the control to prevent position flickering.
         /// </summary>
+        internal void DockNextToInventory()
+        {
+            InventoryControl.DockLeftOfInventory(this);
+        }
+
         private void ForceAlignNow()
         {
             if (Parent == null || Align == ControlAlign.None)
                 return;
 
-            const int padding = 20;
-
-            if (Align.HasFlag(ControlAlign.Top))
-                Y = padding;
-            else if (Align.HasFlag(ControlAlign.Bottom))
-                Y = Parent.DisplaySize.Y - DisplaySize.Y - padding;
-            else if (Align.HasFlag(ControlAlign.VerticalCenter))
-            {
-                if (Parent.DisplaySize.Y >= 860)
-                {
-                    const int safeTop = 54;
-                    int safeBottom = Parent.DisplaySize.Y - 112;
-                    Y = safeTop + ((safeBottom - safeTop) - DisplaySize.Y) / 2;
-                }
-                else
-                {
-                    Y = (Parent.DisplaySize.Y / 2) - (DisplaySize.Y / 2);
-                }
-            }
-
-            if (Align.HasFlag(ControlAlign.Left))
-                X = padding;
-            else if (Align.HasFlag(ControlAlign.Right))
-                X = Parent.DisplaySize.X - DisplaySize.X - padding;
-            else if (Align.HasFlag(ControlAlign.HorizontalCenter))
-                X = (Parent.DisplaySize.X / 2) - (DisplaySize.X / 2);
-
-            Y = Math.Clamp(Y, 4, Math.Max(4, Parent.DisplaySize.Y - DisplaySize.Y - 4));
+            DockNextToInventory();
         }
 
         private void BuildQuickBuyRects(int x, int y, int width, int totalHeight = 60)
@@ -292,9 +270,7 @@ namespace Client.Main.Controls.UI.Game
 
             if (realignIfVisible && Visible)
             {
-                Align = ControlAlign.VerticalCenter | ControlAlign.Left;
-                ForceAlignNow();
-                Align = ControlAlign.None;
+                DockNextToInventory();
             }
         }
 
@@ -426,8 +402,7 @@ namespace Client.Main.Controls.UI.Game
                 // Handle close button
                 if (leftJustPressed && _closeHovered)
                 {
-                    Visible = false;
-                    HandleVisibilityLost();
+                    CloseShop(alsoCloseInventory: true);
                     return;
                 }
 
@@ -479,7 +454,7 @@ namespace Client.Main.Controls.UI.Game
                     if ((now - _lastClickTime).TotalMilliseconds < 500)
                     {
                         // Double-click to reset position
-                        Align = ControlAlign.None;
+                        DockNextToInventory();
                         _lastClickTime = DateTime.MinValue;
                     }
                     else
@@ -1687,9 +1662,7 @@ namespace Client.Main.Controls.UI.Game
             {
                 // Recompute adaptive cell size for current viewport (e.g. foldable vs 16:9) before aligning
                 UpdateLayoutForCurrentViewport();
-                Align = ControlAlign.VerticalCenter | ControlAlign.Left;
-                ForceAlignNow();
-                Align = ControlAlign.None;
+                DockNextToInventory();
                 // Use deferred show - warmup happens in Update(), window shows one frame later
                 // to avoid black screen flicker from render target switches during Draw().
                 _pendingShow = true;

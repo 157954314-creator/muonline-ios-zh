@@ -226,6 +226,11 @@ namespace Client.Main.Controls.UI.Game
         public override bool NonDisposable => true;
         public static VaultControl Instance => _instance ??= new VaultControl();
 
+        internal void DockNextToInventory()
+        {
+            InventoryControl.DockLeftOfInventory(this);
+        }
+
         /// <summary>
         /// Forces immediate position calculation based on Align property.
         /// Call this before showing the control to prevent position flickering.
@@ -235,37 +240,7 @@ namespace Client.Main.Controls.UI.Game
             if (Parent == null || Align == ControlAlign.None)
                 return;
 
-            const int padding = 20;
-            const int dockGap = 6;
-
-            var inv = InventoryControl.Instance;
-            if (inv != null && inv.Parent != null && inv.DisplaySize.X > 0)
-            {
-                int invX = inv.Visible
-                    ? inv.X
-                    : Math.Max(4, Parent.DisplaySize.X - inv.DisplaySize.X - padding);
-                X = Math.Clamp(invX - DisplaySize.X - dockGap, 4, Math.Max(4, Parent.DisplaySize.X - DisplaySize.X - 4));
-
-                int targetY = inv.Visible && inv.DisplaySize.Y > 0
-                    ? inv.Y + (inv.DisplaySize.Y - DisplaySize.Y) / 2
-                    : (Parent.DisplaySize.Y / 2) - (DisplaySize.Y / 2);
-                Y = Math.Clamp(targetY, 4, Math.Max(4, Parent.DisplaySize.Y - DisplaySize.Y - 4));
-                return;
-            }
-
-            if (Align.HasFlag(ControlAlign.Top))
-                Y = padding;
-            else if (Align.HasFlag(ControlAlign.Bottom))
-                Y = Parent.DisplaySize.Y - DisplaySize.Y - padding;
-            else if (Align.HasFlag(ControlAlign.VerticalCenter))
-                Y = (Parent.DisplaySize.Y / 2) - (DisplaySize.Y / 2);
-
-            if (Align.HasFlag(ControlAlign.Left))
-                X = padding;
-            else if (Align.HasFlag(ControlAlign.Right))
-                X = Parent.DisplaySize.X - DisplaySize.X - padding;
-            else if (Align.HasFlag(ControlAlign.HorizontalCenter))
-                X = (Parent.DisplaySize.X / 2) - (DisplaySize.X / 2);
+            DockNextToInventory();
         }
 
         private void BuildLayoutMetrics()
@@ -472,7 +447,7 @@ namespace Client.Main.Controls.UI.Game
                     DateTime now = DateTime.Now;
                     if ((now - _lastClickTime).TotalMilliseconds < 500)
                     {
-                        Align = ControlAlign.None;
+                        DockNextToInventory();
                         _lastClickTime = DateTime.MinValue;
                     }
                     else
@@ -632,7 +607,7 @@ namespace Client.Main.Controls.UI.Game
             InvalidateStaticSurface();
         }
 
-        public void CloseWindow()
+        public void CloseWindow(bool alsoCloseInventory = true)
         {
             if (!Visible) return;
             Visible = false;
@@ -640,6 +615,11 @@ namespace Client.Main.Controls.UI.Game
             _season6Page = 0;
             HandleVisibilityLost();
             _wasVisible = false;
+
+            if (alsoCloseInventory && InventoryControl.Instance?.Visible == true)
+            {
+                InventoryControl.Instance.Hide();
+            }
         }
 
         public InventoryItem GetDraggedItem() => _draggedItem;
@@ -2128,9 +2108,9 @@ namespace Client.Main.Controls.UI.Game
             {
                 // Dock tightly to the left of InventoryControl before showing, then freeze position
                 if (!wasVisible)
-                    Align = ControlAlign.VerticalCenter | ControlAlign.Left;
-                ForceAlignNow();
-                Align = ControlAlign.None;
+                    DockNextToInventory();
+                else
+                    Align = ControlAlign.None;
                 // Use deferred show - warmup happens in Update(), window shows one frame later
                 // to avoid black screen flicker from render target switches during Draw().
                 // Only trigger pending show if not already visible (to avoid re-triggering sound on refresh)
