@@ -1219,7 +1219,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
                 Vector3 rotatedSize = rotatedMax - rotatedMin;
                 float largestDimension = Math.Max(rotatedSize.X, Math.Max(rotatedSize.Y, rotatedSize.Z));
-                float scale = largestDimension > 0.0001f ? 15f / largestDimension : 1f;
+                float scale;
+                if (IsWingOrCape(def) && rotatedSize.X > 0.0001f && rotatedSize.Y > 0.0001f)
+                {
+                    float aspect = MathF.Max(0.5f, (float)width / Math.Max(1, height));
+                    float targetH = 17.5f;
+                    float targetW = targetH * aspect;
+                    scale = Math.Min(targetH / rotatedSize.Y, targetW / rotatedSize.X);
+                    if (rotatedSize.Z > 0.0001f)
+                    {
+                        scale = Math.Min(scale, 24f / rotatedSize.Z);
+                    }
+                }
+                else
+                {
+                    scale = largestDimension > 0.0001f ? 15f / largestDimension : 1f;
+                }
                 Vector3 originalCenter = (originalBounds.Min + originalBounds.Max) * 0.5f;
                 Matrix finalRotation = rotationAngle != 0f ? baseRotation * mouseRotation : baseRotation;
                 Matrix worldBase = Matrix.CreateScale(scale) *
@@ -1406,6 +1421,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
             dark = count > 0 && sum / count < DarkModelLuminance;
             _darkModels[bmd] = dark;
             return dark;
+        }
+
+        private static bool IsWingOrCape(ItemDefinition def)
+        {
+            if (def == null)
+                return false;
+
+            if (def.Group == 12)
+                return (def.Id >= 0 && def.Id <= 6) || (def.Id >= 36 && def.Id <= 43) || def.Id == 49 || def.Id == 50;
+
+            return def.Group == 13 && def.Id == 30;
         }
 
         private static bool TryGetTextureLuminance(string path, out float luminance)
