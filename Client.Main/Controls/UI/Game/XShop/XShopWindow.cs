@@ -152,8 +152,8 @@ namespace Client.Main.Controls.UI.Game.XShop
         private readonly List<ShopCatalogItem> _filteredItems = new();
         private SpriteFont _font;
 
-        private const int WinW = 580;
-        private const int WinH = 510;
+        private const int WinW = 450;
+        private const int WinH = 496;
         private const int HeaderH = 58;
         private const int ItemsPerPage = 4;
 
@@ -313,17 +313,17 @@ namespace Client.Main.Controls.UI.Game.XShop
             Rectangle r = DisplayRectangle;
             _closeBtnRect = S6ClassicFrame.GetBuiltInCloseRect(r);
 
-            int padX = 18;
+            int padX = 16;
             int statusY = r.Y + HeaderH + 6;
             int statusH = 44;
-            _refreshBtnRect = new Rectangle(r.Right - padX - 66, statusY + 8, 62, 28);
-            _startOffLevelBtnRect = new Rectangle(_refreshBtnRect.X - 116, statusY + 8, 110, 28);
+            _refreshBtnRect = new Rectangle(r.Right - padX - 54, statusY + 8, 50, 28);
+            _startOffLevelBtnRect = new Rectangle(_refreshBtnRect.X - 102, statusY + 8, 96, 28);
 
             // Category tabs row
             int tabY = statusY + statusH + 8;
             int tabH = 24;
             int totalTabW = r.Width - padX * 2;
-            int tabGap = 4;
+            int tabGap = 3;
             int tabW = (totalTabW - tabGap * (s_categories.Length - 1)) / s_categories.Length;
             for (int i = 0; i < s_categories.Length; i++)
             {
@@ -332,19 +332,19 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             // Item rows
             int listTop = tabY + tabH + 8;
-            const int rowH = 68;
+            const int rowH = 66;
             const int rowGap = 6;
             int listW = r.Width - padX * 2;
             for (int i = 0; i < ItemsPerPage; i++)
             {
                 int rowY = listTop + i * (rowH + rowGap);
-                _buyBtnRects[i] = new Rectangle(r.X + padX + listW - 84, rowY + 19, 72, 30);
+                _buyBtnRects[i] = new Rectangle(r.X + padX + listW - 72, rowY + 18, 64, 30);
             }
 
             // Pagination footer
-            int pageY = r.Bottom - 56;
-            _prevPageBtnRect = new Rectangle(r.X + padX + 80, pageY, 76, 26);
-            _nextPageBtnRect = new Rectangle(r.Right - padX - 156, pageY, 76, 26);
+            int pageY = r.Bottom - 54;
+            _prevPageBtnRect = new Rectangle(r.X + padX + 40, pageY, 72, 26);
+            _nextPageBtnRect = new Rectangle(r.Right - padX - 112, pageY, 72, 26);
         }
 
         public override void Update(GameTime gameTime)
@@ -549,7 +549,7 @@ namespace Client.Main.Controls.UI.Game.XShop
             S6ClassicFrame.DrawBuiltInCloseHover(sb, r, _hoverClose, Alpha);
 
             // Account status bar
-            int padX = 18;
+            int padX = 16;
             Rectangle statusBar = new(r.X + padX, r.Y + HeaderH + 6, r.Width - padX * 2, 44);
             S6ClassicFrame.DrawTableBox(sb, statusBar, Alpha, 0.62f);
 
@@ -557,18 +557,18 @@ namespace Client.Main.Controls.UI.Game.XShop
             string cardText = $"离线卡：{XShopState.FormatRemainingDuration()}";
             string devText = $"挂机：{XShopState.DeviceUsed}/{XShopState.DeviceLimit}";
 
-            DrawTextShadow(sb, ptsText, new Vector2(statusBar.X + 10, statusBar.Y + 6), 0.39f, new Color(255, 216, 102));
-            DrawTextShadow(sb, cardText, new Vector2(statusBar.X + 10, statusBar.Y + 24), 0.35f,
+            DrawTextShadow(sb, ptsText, new Vector2(statusBar.X + 8, statusBar.Y + 6), 0.37f, new Color(255, 216, 102));
+            DrawTextShadow(sb, cardText, new Vector2(statusBar.X + 8, statusBar.Y + 24), 0.33f,
                 XShopState.IsOffLevelActive ? new Color(110, 242, 154) : new Color(195, 200, 212));
-            DrawTextShadow(sb, devText, new Vector2(statusBar.X + 186, statusBar.Y + 24), 0.35f,
+            DrawTextShadow(sb, devText, new Vector2(statusBar.X + 150, statusBar.Y + 24), 0.33f,
                 XShopState.DeviceUsed >= XShopState.DeviceLimit ? new Color(255, 130, 115) : new Color(150, 215, 255));
 
             S6ClassicFrame.DrawThreeFramePillButton(
                 sb, _startOffLevelBtnRect, "开启离线挂机", _hoverStartOffLevel, false,
-                selected: XShopState.IsOffLevelActive, fontSize: 12f, alpha: Alpha, useSmall: true);
+                selected: XShopState.IsOffLevelActive, fontSize: 11.5f, alpha: Alpha, useSmall: true);
             S6ClassicFrame.DrawThreeFramePillButton(
                 sb, _refreshBtnRect, "刷新", _hoverRefresh, false,
-                fontSize: 12f, alpha: Alpha, useSmall: true);
+                fontSize: 11.5f, alpha: Alpha, useSmall: true);
 
             // Category tabs
             for (int i = 0; i < s_categories.Length; i++)
@@ -579,7 +579,7 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             // Item rows
             int listTop = _tabRects[0].Bottom + 8;
-            const int rowH = 68;
+            const int rowH = 66;
             const int rowGap = 6;
             int listW = r.Width - padX * 2;
             int startIdx = _pageIndex * ItemsPerPage;
@@ -594,12 +594,12 @@ namespace Client.Main.Controls.UI.Game.XShop
                 S6ClassicFrame.DrawTableBox(sb, cRect, Alpha, 0.56f);
 
                 // Item icon slot
-                Rectangle slotRect = new(cRect.X + 10, cRect.Y + 11, 46, 46);
+                Rectangle slotRect = new(cRect.X + 8, cRect.Y + 11, 44, 44);
                 S6ClassicFrame.DrawItemBoxCell(sb, slotRect, Alpha);
                 DrawCatalogItemIcon(sb, pixel, item, slotRect);
 
                 // Badge
-                Rectangle badgeRect = new(slotRect.Right + 10, cRect.Y + 10, 42, 18);
+                Rectangle badgeRect = new(slotRect.Right + 8, cRect.Y + 10, 38, 17);
                 Color badgeBg = item.Badge is "30天" or "超值" or "永久"
                     ? new Color(156, 62, 32)
                     : item.Badge is "7天" or "推荐"
@@ -607,21 +607,21 @@ namespace Client.Main.Controls.UI.Game.XShop
                         : new Color(42, 88, 134);
                 sb.Draw(pixel, badgeRect, badgeBg * Alpha);
                 UiDrawHelper.DrawBorder(sb, badgeRect, new Color(210, 180, 110) * (0.7f * Alpha));
-                DrawCenteredText(sb, item.Badge, badgeRect, 0.32f, Color.White);
+                DrawCenteredText(sb, item.Badge, badgeRect, 0.30f, Color.White);
 
-                DrawTextShadow(sb, item.Title, new Vector2(badgeRect.Right + 8, cRect.Y + 9), 0.42f, new Color(255, 238, 194));
-                DrawTextShadow(sb, item.Subtitle, new Vector2(slotRect.Right + 10, cRect.Y + 37), 0.34f, new Color(196, 200, 212));
+                DrawTextShadow(sb, item.Title, new Vector2(badgeRect.Right + 6, cRect.Y + 9), 0.38f, new Color(255, 238, 194));
+                DrawTextShadow(sb, item.Subtitle, new Vector2(slotRect.Right + 8, cRect.Y + 37), 0.30f, new Color(196, 200, 212));
 
                 // Price & Buy button
                 string priceLabel = $"{item.Price} 积分";
-                Vector2 priceSz = _font.MeasureString(priceLabel) * 0.42f;
+                Vector2 priceSz = _font.MeasureString(priceLabel) * 0.37f;
                 DrawTextShadow(sb, priceLabel,
-                    new Vector2(_buyBtnRects[i].X - priceSz.X - 10, cRect.Y + (rowH - priceSz.Y) * 0.5f),
-                    0.42f, affordable ? new Color(255, 216, 96) : new Color(235, 128, 118));
+                    new Vector2(_buyBtnRects[i].X - priceSz.X - 8, cRect.Y + (rowH - priceSz.Y) * 0.5f),
+                    0.37f, affordable ? new Color(255, 216, 96) : new Color(235, 128, 118));
 
                 S6ClassicFrame.DrawThreeFramePillButton(
                     sb, _buyBtnRects[i], "购买", _hoverBuyIndex == i, false,
-                    selected: false, disabled: !affordable, fontSize: 12.5f, alpha: Alpha, useSmall: true);
+                    selected: false, disabled: !affordable, fontSize: 12f, alpha: Alpha, useSmall: true);
             }
 
             // Pagination

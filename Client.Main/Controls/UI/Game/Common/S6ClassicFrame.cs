@@ -233,11 +233,12 @@ namespace Client.Main.Controls.UI.Game.Common
         public static Rectangle GetBuiltInCloseRect(Rectangle frame)
         {
             float sx = frame.Width / 190f;
-            int topH = Math.Min(frame.Height / 3, (int)MathF.Round(64f * MathF.Min(sx, 1.75f)));
+            float capScale = MathF.Min(sx, 1.75f);
+            int topH = Math.Min(frame.Height / 3, (int)MathF.Round(64f * capScale));
             float sy = topH / 64f;
-            int w = Math.Max(24, (int)MathF.Round(20f * sx));
+            int w = Math.Max(24, (int)MathF.Round(20f * capScale));
             int h = Math.Max(24, (int)MathF.Round(20f * sy));
-            int x = frame.Right - (int)MathF.Round(23f * sx);
+            int x = frame.Right - (int)MathF.Round(23f * capScale);
             int y = frame.Y + (int)MathF.Round(4f * sy);
             return new Rectangle(x, y, w, h);
         }
@@ -297,13 +298,56 @@ namespace Client.Main.Controls.UI.Game.Common
             }
 
             if (IsUsable(Top))
-                sb.Draw(Top, new Rectangle(rect.X, rect.Y, rect.Width, topH), ClampSrc(Top, TopSrc), tint);
+            {
+                if (scaleX > 1.75f)
+                {
+                    // 3-slice top scrollwork so left/right corners and the close (X) icon never stretch horizontally.
+                    const int srcCap = 42;
+                    int dstCap = Math.Min(rect.Width / 3, (int)MathF.Round(srcCap * MathF.Min(scaleX, 1.75f)));
+                    int midDstW = Math.Max(0, rect.Width - dstCap * 2);
+                    Rectangle fullTop = ClampSrc(Top, TopSrc);
+                    sb.Draw(Top, new Rectangle(rect.X, rect.Y, dstCap, topH),
+                        new Rectangle(fullTop.X, fullTop.Y, srcCap, fullTop.Height), tint);
+                    if (midDstW > 0)
+                    {
+                        sb.Draw(Top, new Rectangle(rect.X + dstCap, rect.Y, midDstW, topH),
+                            new Rectangle(fullTop.X + srcCap, fullTop.Y, fullTop.Width - srcCap * 2, fullTop.Height), tint);
+                    }
+                    sb.Draw(Top, new Rectangle(rect.Right - dstCap, rect.Y, dstCap, topH),
+                        new Rectangle(fullTop.Right - srcCap, fullTop.Y, srcCap, fullTop.Height), tint);
+                }
+                else
+                {
+                    sb.Draw(Top, new Rectangle(rect.X, rect.Y, rect.Width, topH), ClampSrc(Top, TopSrc), tint);
+                }
+            }
             if (IsUsable(Left) && midH > 0)
                 sb.Draw(Left, new Rectangle(rect.X, rect.Y + topH, sideW, midH), ClampSrc(Left, SideSrc), tint);
             if (IsUsable(Right) && midH > 0)
                 sb.Draw(Right, new Rectangle(rect.Right - sideW, rect.Y + topH, sideW, midH), ClampSrc(Right, SideSrc), tint);
             if (IsUsable(Bottom))
-                sb.Draw(Bottom, new Rectangle(rect.X, rect.Bottom - botH, rect.Width, botH), ClampSrc(Bottom, BottomSrc), tint);
+            {
+                if (scaleX > 1.75f)
+                {
+                    const int srcCap = 42;
+                    int dstCap = Math.Min(rect.Width / 3, (int)MathF.Round(srcCap * MathF.Min(scaleX, 1.75f)));
+                    int midDstW = Math.Max(0, rect.Width - dstCap * 2);
+                    Rectangle fullBot = ClampSrc(Bottom, BottomSrc);
+                    sb.Draw(Bottom, new Rectangle(rect.X, rect.Bottom - botH, dstCap, botH),
+                        new Rectangle(fullBot.X, fullBot.Y, srcCap, fullBot.Height), tint);
+                    if (midDstW > 0)
+                    {
+                        sb.Draw(Bottom, new Rectangle(rect.X + dstCap, rect.Bottom - botH, midDstW, botH),
+                            new Rectangle(fullBot.X + srcCap, fullBot.Y, fullBot.Width - srcCap * 2, fullBot.Height), tint);
+                    }
+                    sb.Draw(Bottom, new Rectangle(rect.Right - dstCap, rect.Bottom - botH, dstCap, botH),
+                        new Rectangle(fullBot.Right - srcCap, fullBot.Y, srcCap, fullBot.Height), tint);
+                }
+                else
+                {
+                    sb.Draw(Bottom, new Rectangle(rect.X, rect.Bottom - botH, rect.Width, botH), ClampSrc(Bottom, BottomSrc), tint);
+                }
+            }
 
             if (!string.IsNullOrEmpty(title))
             {
