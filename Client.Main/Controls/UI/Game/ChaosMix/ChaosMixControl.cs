@@ -290,6 +290,7 @@ namespace Client.Main.Controls.UI.Game
 
             if (_showModeSelectOverlay)
             {
+                HandleWindowDrag(screenMousePos);
                 if (leftJustPressed)
                 {
                     if (_closeHovered)
@@ -299,7 +300,7 @@ namespace Client.Main.Controls.UI.Game
                     }
                     HandleModeOverlayClick();
                 }
-                if (Translate(_modeModalRect).Contains(mousePos))
+                if (IsMouseOver)
                 {
                     Scene?.SetMouseInputConsumed();
                 }
@@ -390,15 +391,15 @@ namespace Client.Main.Controls.UI.Game
             _switchModeButtonRect = new Rectangle(frameX + frameW - 56, HEADER_HEIGHT + 6, 48, 22);
             _quickTransferButtonRect = new Rectangle(frameX + frameW - 114, HEADER_HEIGHT + 6, 54, 22);
 
-            int modalW = WINDOW_WIDTH - 24;
-            int modalH = 380;
-            int modalX = (WINDOW_WIDTH - modalW) / 2;
-            int modalY = HEADER_HEIGHT + 22;
+            int modalW = frameW;
+            int modalH = Math.Max(360, ControlSize.Y - HEADER_HEIGHT - 16);
+            int modalX = frameX;
+            int modalY = HEADER_HEIGHT + 6;
             _modeModalRect = new Rectangle(modalX, modalY, modalW, modalH);
 
-            int btnW = modalW - 44;
+            int btnW = modalW - 36;
             int btnH = 30;
-            int btnX = modalX + 22;
+            int btnX = modalX + 18;
             _modeNormalBtnRect = new Rectangle(btnX, modalY + 114, btnW, btnH);
             _modeChaosBtnRect = new Rectangle(btnX, modalY + 198, btnW, btnH);
             _mode380BtnRect = new Rectangle(btnX, modalY + 270, btnW, btnH);
@@ -589,12 +590,18 @@ namespace Client.Main.Controls.UI.Game
         // Dynamic rendering
         // ═══════════════════════════════════════════════════════════════
 
-        private string GetModeTitle() => _selectedMode switch
+        private string GetModeTitle()
         {
-            MixInventoryType.GoblinChaosItem => Localization.Loc.IsChinese ? "玛雅物品合成" : "CHAOS WEAPON MIX",
-            MixInventoryType.GoblinAdd380 => Localization.Loc.IsChinese ? "物品属性增加合成" : "380 ITEM OPTION MIX",
-            _ => Localization.Loc.IsChinese ? "一般合成" : "GENERAL MIX"
-        };
+            if (_showModeSelectOverlay)
+                return Localization.Loc.IsChinese ? "玛雅哥布林" : "CHAOS GOBLIN";
+
+            return _selectedMode switch
+            {
+                MixInventoryType.GoblinChaosItem => Localization.Loc.IsChinese ? "玛雅物品合成" : "CHAOS WEAPON MIX",
+                MixInventoryType.GoblinAdd380 => Localization.Loc.IsChinese ? "物品属性增加合成" : "380 ITEM OPTION MIX",
+                _ => Localization.Loc.IsChinese ? "一般合成" : "GENERAL MIX"
+            };
+        }
 
         private void DrawOrnateFrame(SpriteBatch sb)
         {
@@ -605,6 +612,12 @@ namespace Client.Main.Controls.UI.Game
             string taxText = Localization.Loc.IsChinese ? "税率: 0% (时时变动)" : "Tax Rate: 0%";
 
             S6ClassicFrame.DrawWindowFrame(sb, frame, GetModeTitle(), Alpha, subtitle: taxText);
+            if (_showModeSelectOverlay)
+            {
+                S6ClassicFrame.DrawTableBox(sb, Translate(_modeModalRect), Alpha, 0.50f);
+                return;
+            }
+
             S6ClassicFrame.DrawTableBox(sb, Translate(_statusRect), Alpha, 0.55f);
 
             if (pixel != null)
@@ -770,13 +783,7 @@ namespace Client.Main.Controls.UI.Game
             var pixel = GraphicsManager.Instance.Pixel;
             if (pixel == null || _font == null) return;
 
-            var fullRect = Translate(new Rectangle(0, 0, ControlSize.X, ControlSize.Y));
-            sb.Draw(pixel, fullRect, Color.Black * 0.78f);
-
             var modal = Translate(_modeModalRect);
-            if (S6ClassicFrame.Back != null && !S6ClassicFrame.Back.IsDisposed)
-                sb.Draw(S6ClassicFrame.Back, new Rectangle(modal.X + 4, modal.Y + 4, Math.Max(1, modal.Width - 8), Math.Max(1, modal.Height - 8)), Color.White * Alpha);
-            S6ClassicFrame.DrawTableBox(sb, modal, Alpha, 0.58f);
 
             void DrawCenteredText(string text, int yPos, float textScale, Color color)
             {
