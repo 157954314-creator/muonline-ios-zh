@@ -311,6 +311,8 @@ namespace Client.Main.Controls.UI.Game
             _font = GraphicsManager.Instance.Font;
             if (IsSeason6)
                 await EnsureSeason6AssetsAsync();
+            else
+                await S6ClassicFrame.EnsureLoadedAsync();
             InvalidateStaticSurface();
         }
 
@@ -1445,6 +1447,15 @@ namespace Client.Main.Controls.UI.Game
                 bool isStopBtn = _isBatchBuying && i == 3;
                 bool enabled = isStopBtn || hasItem;
 
+                if (!IsSeason6)
+                {
+                    S6ClassicFrame.DrawThreeFramePillButton(
+                        sb, btnRect, labels[i], hovered, false,
+                        selected: isStopBtn, disabled: !enabled,
+                        fontSize: 12f, alpha: alpha, useSmall: true);
+                    continue;
+                }
+
                 Color topCol;
                 Color botCol;
                 Color borderCol;
@@ -1660,6 +1671,9 @@ namespace Client.Main.Controls.UI.Game
 
             if (_items.Count > 0)
             {
+                if (!IsSeason6 && S6ClassicFrame.Back == null)
+                    _ = S6ClassicFrame.EnsureLoadedAsync();
+
                 // Recompute adaptive cell size for current viewport (e.g. foldable vs 16:9) before aligning
                 UpdateLayoutForCurrentViewport();
                 DockNextToInventory();

@@ -21,22 +21,22 @@ namespace Client.Main.Controls.UI.Game
         private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
 
-        private int OrnateMobilePageBarH => IsMobilePagedShop ? 42 : 0;
-        private int OrnateGridTop => (_ornateCompactVert ? 40 : 48) + OrnateMobilePageBarH;
+        private int OrnateMobilePageBarH => IsMobilePagedShop ? 36 : 0;
+        private int OrnateGridTop => (_ornateCompactVert ? 54 : 58) + OrnateMobilePageBarH;
         private int OrnateAfterGridGap => _ornateCompactVert ? 6 : 8;
         private int OrnateButtonRow => _ornateCompactVert ? 30 : 34;
-        private int OrnateQuickBuyRow => _ornateCompactVert ? 52 : 60;
-        private int OrnateFooterHeight => _ornateCompactVert ? 26 : 30;
-        private int OrnateBottomPad => _ornateCompactVert ? 6 : 8;
+        private int OrnateQuickBuyRow => _ornateCompactVert ? 50 : 58;
+        private int OrnateFooterHeight => _ornateCompactVert ? 28 : 30;
+        private int OrnateBottomPad => _ornateCompactVert ? 14 : 16;
 
         private int GetOrnateChromeHeight(bool compactVert)
         {
-            int gridTop = (compactVert ? 40 : 48) + OrnateMobilePageBarH;
+            int gridTop = (compactVert ? 54 : 58) + OrnateMobilePageBarH;
             int afterGridGap = compactVert ? 6 : 8;
             int buttonRow = _isRepairShop ? (compactVert ? 30 : 34) : 0;
-            int quickBuyRow = compactVert ? 52 : 60;
-            int footerHeight = compactVert ? 26 : 30;
-            int bottomPad = compactVert ? 6 : 8;
+            int quickBuyRow = compactVert ? 50 : 58;
+            int footerHeight = compactVert ? 28 : 30;
+            int bottomPad = compactVert ? 14 : 16;
             return gridTop + afterGridGap + buttonRow + quickBuyRow + footerHeight + bottomPad;
         }
 
@@ -72,13 +72,13 @@ namespace Client.Main.Controls.UI.Game
         {
             _shopSquareSize = ComputeOrnateSquareSize(out _ornateCompactVert);
 
-            _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, (_ornateCompactVert ? 40 : 48) - 6);
+            _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, 52);
             _gridRect = new Rectangle(OrnateSidePad, OrnateGridTop, GRID_WIDTH, GRID_HEIGHT);
             _gridFrameRect = _gridRect;
             if (IsMobilePagedShop)
             {
-                const int pageBtnW = 124;
-                int pageY = _headerRect.Bottom + 2;
+                const int pageBtnW = 104;
+                int pageY = _headerRect.Bottom + 4;
                 int pageH = OrnateMobilePageBarH - 6;
                 _mobilePrevPageRect = new Rectangle(OrnateSidePad, pageY, pageBtnW, pageH);
                 _mobileNextPageRect = new Rectangle(WINDOW_WIDTH - OrnateSidePad - pageBtnW, pageY, pageBtnW, pageH);
@@ -88,8 +88,7 @@ namespace Client.Main.Controls.UI.Game
                 _mobilePrevPageRect = Rectangle.Empty;
                 _mobileNextPageRect = Rectangle.Empty;
             }
-            int closeSize = _ornateCompactVert ? 26 : 28;
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - closeSize - 14, _ornateCompactVert ? 6 : 10, closeSize, closeSize);
+            _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WindowHeight));
 
             int y = _gridRect.Bottom + OrnateAfterGridGap;
             if (_isRepairShop)
@@ -119,48 +118,65 @@ namespace Client.Main.Controls.UI.Game
         {
             float alpha = Alpha;
             Rectangle frame = DisplayRectangle;
-            OrnateDraw.Window(sb, frame, alpha);
+            bool repairing = _shopMode == ShopMode.Repair;
+            bool zh = Localization.Loc.IsChinese;
+            string title = zh ? (repairing ? "修理" : "商店") : (repairing ? "Repair" : "Shop");
+
+            S6ClassicFrame.DrawWindowFrame(sb, frame, title, alpha, titleColor: new Color(255, 224, 140));
+            S6ClassicFrame.DrawBuiltInCloseHover(sb, frame, _closeHovered, alpha);
 
             Rectangle grid = Translate(_gridRect);
-            OrnateItemUi.Grid(sb, grid, SHOP_COLUMNS, VisibleShopRows, SHOP_SQUARE_WIDTH, alpha);
+            Rectangle gridBox = new(grid.X - 4, grid.Y - 4, grid.Width + 8, grid.Height + 8);
+            S6ClassicFrame.DrawTableBox(sb, gridBox, alpha, 0.58f);
+            for (int row = 0; row < VisibleShopRows; row++)
+            {
+                for (int col = 0; col < SHOP_COLUMNS; col++)
+                {
+                    var cell = new Rectangle(
+                        grid.X + col * SHOP_SQUARE_WIDTH,
+                        grid.Y + row * SHOP_SQUARE_HEIGHT,
+                        SHOP_SQUARE_WIDTH,
+                        SHOP_SQUARE_HEIGHT);
+                    S6ClassicFrame.DrawItemBoxCell(sb, cell, alpha);
+                }
+            }
+
             if (IsMobilePagedShop)
             {
                 Rectangle prevR = Translate(_mobilePrevPageRect);
                 Rectangle nextR = Translate(_mobileNextPageRect);
-                OrnateWidgets.Button(sb, prevR, "上一页",
-                    new WidgetState(Hover: _mobilePrevPageHovered, Disabled: _mobilePage <= 0),
-                    alpha);
-                OrnateWidgets.Button(sb, nextR, "下一页",
-                    new WidgetState(Hover: _mobileNextPageHovered, Disabled: _mobilePage >= MobilePageCount - 1),
-                    alpha);
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    sb, prevR, "上一页", _mobilePrevPageHovered, false,
+                    disabled: _mobilePage <= 0, fontSize: 12f, alpha: alpha, useSmall: true);
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    sb, nextR, "下一页", _mobileNextPageHovered, false,
+                    disabled: _mobilePage >= MobilePageCount - 1, fontSize: 12f, alpha: alpha, useSmall: true);
                 Rectangle pageLabelRect = new(prevR.Right, prevR.Y, Math.Max(1, nextR.X - prevR.Right), prevR.Height);
-                OrnateDraw.TextCentered(sb, $"第 {_mobilePage + 1} / {MobilePageCount} 页", pageLabelRect, 12f, OrnateStyle.Gold, alpha, bold: true);
+                OrnateDraw.TextCentered(sb, $"第 {_mobilePage + 1} / {MobilePageCount} 页", pageLabelRect, 12f, new Color(255, 224, 140), alpha, bold: true);
             }
-            bool repairing = _shopMode == ShopMode.Repair;
+
             if (repairing)
             {
                 Rectangle well = grid;
-                well.Inflate(6, 6);
-                UiDrawHelper.DrawBorder(sb, well, OrnateStyle.Danger * (0.8f * alpha), 2);
+                well.Inflate(4, 4);
+                UiDrawHelper.DrawBorder(sb, well, OrnateStyle.Danger * (0.85f * alpha), 2);
             }
 
             DrawOrnateItems(sb, grid, alpha);
 
-            bool zh = Localization.Loc.IsChinese;
             if (_isRepairShop)
             {
-                OrnateItemUi.ActionButton(sb, Translate(_repairButtonRect), "repair", zh ? "修理" : "Repair",
-                    new WidgetState(Hover: _repairButtonHovered, Selected: repairing), alpha);
-                OrnateItemUi.ActionButton(sb, Translate(_repairAllButtonRect), "repair", zh ? "全部修理" : "Repair All",
-                    new WidgetState(Hover: _repairAllButtonHovered), alpha);
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    sb, Translate(_repairButtonRect), zh ? "修理" : "Repair",
+                    _repairButtonHovered, false, selected: repairing, fontSize: 12f, alpha: alpha, useSmall: true);
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    sb, Translate(_repairAllButtonRect), zh ? "全部修理" : "Repair All",
+                    _repairAllButtonHovered, false, fontSize: 12f, alpha: alpha, useSmall: true);
             }
 
             DrawQuickBuySection(sb);
 
-            OrnateItemUi.ZenField(sb, Translate(_ornateZenRect), _characterState?.InventoryZen ?? 0, alpha, zh ? "当前金币" : "Your Zen");
-
-            OrnateWidgets.CloseButton(sb, Translate(_closeButtonRect), _closeHovered, alpha);
-            OrnateDraw.TitlePlaque(sb, Localization.Loc.IsChinese ? (repairing ? "修理" : "商店") : (repairing ? "Repair" : "Shop"), frame.Center.X, frame.Y + 2, _ornateCompactVert ? 29 : 32, alpha);
+            S6ClassicFrame.DrawMoneyBar(sb, Translate(_ornateZenRect), _characterState?.InventoryZen ?? 0, alpha);
         }
 
         private void DrawOrnateItems(SpriteBatch sb, Rectangle grid, float alpha)
