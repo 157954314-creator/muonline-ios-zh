@@ -55,6 +55,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
         private static readonly ConcurrentQueue<PlayerSpawnRequest> _playerSpawnQueue = new();
         private static readonly ConcurrentDictionary<ushort, int> _npcSpawnGenerations = new();
         private static readonly ConcurrentDictionary<ushort, ScheduledNpcSpawn> _scheduledNpcSpawnGenerations = new();
+        private static readonly ConcurrentDictionary<ushort, byte> _warnedMissingNpcTypes = new();
         private static readonly object _npcSpawnScheduleLock = new();
         private static int _npcSpawnsInFlight;
         private static long _nextNpcScopeReconcileTick;
@@ -1336,7 +1337,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
             if (!NpcDatabase.TryGetNpcType(type, out var npcClassType))
             {
-                _logger.LogWarning("ScopeHandler: NPC type not found in NpcDatabase for TypeID {TypeId}.", type);
+                if (_warnedMissingNpcTypes.TryAdd(type, 0))
+                    _logger.LogWarning("ScopeHandler: NPC type not found in NpcDatabase for TypeID {TypeId}.", type);
                 return;
             }
 

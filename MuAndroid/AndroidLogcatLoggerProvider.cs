@@ -14,7 +14,7 @@ namespace MuAndroid
         private sealed class LogcatLogger(string categoryName) : ILogger
         {
             public IDisposable BeginScope<TState>(TState state) => null;
-            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning && logLevel < LogLevel.None;
+            public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error && logLevel < LogLevel.None;
 
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
                 Exception exception, Func<TState, Exception, string> formatter)
@@ -22,8 +22,7 @@ namespace MuAndroid
                 if (!IsEnabled(logLevel)) return;
                 string message = $"{categoryName}: {formatter(state, exception)}";
                 if (exception != null) message += $"\n{exception}";
-                global::Android.Util.Log.WriteLine(logLevel == LogLevel.Warning ? LogPriority.Warn : LogPriority.Error,
-                    "MuAndroid", message);
+                global::Android.Util.Log.WriteLine(LogPriority.Error, "MuAndroid", message);
             }
         }
     }

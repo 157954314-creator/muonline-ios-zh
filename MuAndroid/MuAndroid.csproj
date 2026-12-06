@@ -115,6 +115,7 @@
     <AndroidAsset Include="..\Client.Main\appsettings.json">
       <Link>appsettings.json</Link>
     </AndroidAsset>
+    <AndroidEnvironment Include="environment.txt" />
   </ItemGroup>
 
   <ItemGroup>
