@@ -2830,11 +2830,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var def = item?.Definition;
             if (def == null)
                 return false;
+            if (def.Group == 12 && def.Id >= 32 && def.Id <= 34)
+                return true;
             if (def.Group == 13 && def.Id == 20)
                 return item.Details.Level > 0;
             if (def.Group == 14)
             {
                 return def.Id == 11
+                    || def.Id == 28
                     || (def.Id >= 32 && def.Id <= 34)
                     || def.Id == 45
                     || def.Id == 51
@@ -3339,22 +3342,29 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return (g == 13 && (id == 18 || id == 51)) || (g == 14 && (id == 19 || id == 210));
         }
 
-        private bool TryMobileDropRewardBox(InventoryItem item)
+        private bool TryValidateDropRewardBoxRequirement(InventoryItem item)
         {
-            if (item == null || !_items.Contains(item) || !IsDropRewardBox(item) || _networkManager == null || !_networkManager.IsConnected)
-                return false;
-
-            var state = _networkManager.GetCharacterState();
-            if (item.Definition?.Group == 13 && item.Definition?.Id == 20)
+            var state = _networkManager?.GetCharacterState();
+            if (item?.Definition?.Group == 13 && item.Definition?.Id == 20)
             {
                 int reqLevel = item.Details.Level == 1 ? 40 : (item.Details.Level == 2 ? 80 : 0);
                 if (reqLevel > 0 && state != null && state.Level < reqLevel)
                 {
                     ShowInventoryNotice($"需要角色达到 {reqLevel} 级才能扔出开启勇者指环。");
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                    return true;
+                    return false;
                 }
             }
+            return true;
+        }
+
+        private bool TryMobileDropRewardBox(InventoryItem item)
+        {
+            if (item == null || !_items.Contains(item) || !IsDropRewardBox(item) || _networkManager == null || !_networkManager.IsConnected)
+                return false;
+
+            if (!TryValidateDropRewardBoxRequirement(item))
+                return true;
 
             return SendDropItemAtPlayerTile(item, "当前位置无法扔出或未满足开启条件。");
         }
@@ -3367,8 +3377,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
              item.Definition.IsJewel() ||
              BmdPreviewRenderer.IsWingOrCape(item.Definition));
 
-        private static bool IsDropForbiddenItem(InventoryItem item) =>
-            IsValuableProtectedItem(item);
+        private static bool RequiresDropConfirmation(InventoryItem item) =>
+            !IsDropRewardBox(item) && IsValuableProtectedItem(item);
 
         private static bool RequiresSellConfirmation(InventoryItem item) =>
             IsValuableProtectedItem(item);
@@ -3391,28 +3401,21 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (item == null || !_items.Contains(item) || _networkManager == null || !_networkManager.IsConnected)
                 return false;
 
-            if (IsDropForbiddenItem(item))
-            {
-                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                ShowInventoryNotice("卓越/套装/贵重物品禁止丢弃。");
-                return false;
-            }
+            if (IsDropRewardBox(item))
+                return TryMobileDropRewardBox(item);
 
-            bool highValue = item.Details.Level >= 7 || item.Definition?.IsJewel() == true;
-            if (highValue)
+            if (RequiresDropConfirmation(item))
             {
-                string name = item.Definition?.Name ?? "该物品";
-                if (item.Details.Level > 0)
-                    name = $"{name} +{item.Details.Level}";
+                string displayName = BuildItemDisplayName(item);
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                 RequestDialog.Show(
-                    $"确定将【{name}】丢弃到地面？",
+                    $"确定将【{displayName}】丢弃到地面？\n\n警告：该物品属于贵重物品！",
                     onAccept: () =>
                     {
                         if (_items.Contains(item))
                             SendDropItemAtPlayerTile(item, "当前位置无法丢弃该物品。");
                     },
-                    acceptText: "丢弃",
+                    acceptText: "确认丢弃",
                     rejectText: "取消");
                 return true;
             }
@@ -3422,18 +3425,23 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool SendDropItemAtPlayerTile(InventoryItem item, string failNotice)
         {
-            if (item == null || !_items.Contains(item) || _networkManager == null || !_networkManager.IsConnected)
-                return false;
-
             if (Scene?.World is not Controls.WalkableWorldControl world || world.Walker == null)
             {
                 ShowInventoryNotice("当前场景无法扔出物品。");
                 return true;
             }
 
-            var state = _networkManager.GetCharacterState();
             byte tileX = (byte)Math.Clamp((int)world.Walker.Location.X, 0, Constants.TERRAIN_SIZE - 1);
             byte tileY = (byte)Math.Clamp((int)world.Walker.Location.Y, 0, Constants.TERRAIN_SIZE - 1);
+            return SendDropBagItemAtTile(item, tileX, tileY, failNotice);
+        }
+
+        private bool SendDropBagItemAtTile(InventoryItem item, byte tileX, byte tileY, string failNotice)
+        {
+            if (item == null || !_items.Contains(item) || _networkManager == null || !_networkManager.IsConnected)
+                return false;
+
+            var state = _networkManager.GetCharacterState();
             byte slotIndex = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
 
             ClearMobilePreview();
@@ -3456,6 +3464,34 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 }
             });
             return true;
+        }
+
+        private void SendDropEquipItemAtTile(byte equipSlot, InventoryItem item, byte tileX, byte tileY, string failNotice)
+        {
+            if (item == null || _networkManager == null || !_networkManager.IsConnected)
+                return;
+            if (!_equippedItems.TryGetValue(equipSlot, out var current) || !ReferenceEquals(current, item))
+                return;
+
+            var state = _networkManager.GetCharacterState();
+            ClearMobilePreview();
+            _equippedItems.Remove(equipSlot);
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+
+            var svc = _networkManager.GetCharacterService();
+            _ = Task.Run(async () =>
+            {
+                await svc.SendDropItemRequestAsync(tileX, tileY, equipSlot).ConfigureAwait(false);
+                await Task.Delay(800).ConfigureAwait(false);
+                if (state != null && state.HasInventoryItem(equipSlot))
+                {
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        state.RaiseInventoryChanged();
+                        ShowInventoryNotice(failNotice);
+                    });
+                }
+            });
         }
 
         private bool TryMobileUseOrLearnItem(InventoryItem item)
@@ -3646,7 +3682,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 else if (ChaosMixControl.Instance?.Visible != true && !IsDropRewardBox(_mobilePreviewItem))
                 {
                     showSecondary = true;
-                    secondaryLabel = IsDropForbiddenItem(_mobilePreviewItem) ? "禁止丢弃" : "丢弃";
+                    secondaryLabel = "丢弃";
                 }
             }
 
@@ -3840,12 +3876,6 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, secondaryLabel,
                         new Color(138, 86, 26, 245), new Color(86, 48, 12, 250),
                         OrnateStyle.Gold, new Color(255, 240, 195));
-                }
-                else if (secondaryLabel == "禁止丢弃")
-                {
-                    DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, secondaryLabel,
-                        new Color(52, 56, 66, 230), new Color(34, 36, 44, 240),
-                        new Color(110, 115, 128), new Color(175, 180, 192));
                 }
                 else
                 {
@@ -4044,10 +4074,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                      _network_manager_exists() &&
                      (Scene.MouseHoverControl == null || ReferenceEquals(Scene.MouseHoverControl, Scene.World)))
             {
-                if (IsDropForbiddenItem(item))
+                if (IsDropRewardBox(item) && !TryValidateDropRewardBoxRequirement(item))
                 {
                     RestorePickedItemToOriginalLocation();
-                    ShowInventoryNotice("卓越/套装/贵重物品禁止丢弃。");
                     return;
                 }
 
@@ -4057,6 +4086,28 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 {
                     tileX = (byte)Math.Clamp((int)world.Walker.Location.X, 0, Constants.TERRAIN_SIZE - 1);
                     tileY = (byte)Math.Clamp((int)world.Walker.Location.Y, 0, Constants.TERRAIN_SIZE - 1);
+                }
+
+                if (RequiresDropConfirmation(item))
+                {
+                    int fromEquipSlot = _pickedFromEquipSlot;
+                    byte targetX = tileX;
+                    byte targetY = tileY;
+                    string displayName = BuildItemDisplayName(item);
+                    RestorePickedItemToOriginalLocation();
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    RequestDialog.Show(
+                        $"确定将【{displayName}】丢弃到地面？\n\n警告：该物品属于贵重物品！",
+                        onAccept: () =>
+                        {
+                            if (fromEquipSlot >= 0)
+                                SendDropEquipItemAtTile((byte)fromEquipSlot, item, targetX, targetY, "当前位置无法丢弃该物品。");
+                            else
+                                SendDropBagItemAtTile(item, targetX, targetY, "当前位置无法丢弃该物品。");
+                        },
+                        acceptText: "确认丢弃",
+                        rejectText: "取消");
+                    return;
                 }
 
                 _ = Task.Run(async () =>
