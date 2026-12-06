@@ -307,6 +307,7 @@ namespace Client.Main.Core.Client
         private readonly ConcurrentDictionary<byte, byte[]> _tradePartnerItems = new();
         private uint _tradePartnerMoney;
         private readonly ConcurrentDictionary<byte, byte[]> _myTradeItems = new();
+        private readonly ConcurrentQueue<(bool FromTrade, byte FromSlot, byte ToSlot)> _pendingTradeMoves = new();
         private uint _myTradeMoney;
         private MUnique.OpenMU.Network.Packets.ServerToClient.TradeButtonStateChanged.TradeButtonState _myButtonState;
         private MUnique.OpenMU.Network.Packets.ServerToClient.TradeButtonStateChanged.TradeButtonState _partnerButtonState;
@@ -1158,6 +1159,7 @@ namespace Client.Main.Core.Client
             _tradePartnerGuild = partnerGuild ?? string.Empty;
             _tradePartnerItems.Clear();
             _myTradeItems.Clear();
+            ClearPendingTradeMoves();
             _tradePartnerMoney = 0;
             _myTradeMoney = 0;
             _myButtonState = MUnique.OpenMU.Network.Packets.ServerToClient.TradeButtonStateChanged.TradeButtonState.Unchecked;
@@ -1175,6 +1177,7 @@ namespace Client.Main.Core.Client
             _tradePartnerGuild = string.Empty;
             _tradePartnerItems.Clear();
             _myTradeItems.Clear();
+            ClearPendingTradeMoves();
             _tradePartnerMoney = 0;
             _myTradeMoney = 0;
             _myButtonState = MUnique.OpenMU.Network.Packets.ServerToClient.TradeButtonStateChanged.TradeButtonState.Unchecked;
@@ -1199,6 +1202,31 @@ namespace Client.Main.Core.Client
         {
             _myTradeItems[slot] = itemData;
             TradeItemsChanged?.Invoke();
+        }
+
+        public void EnqueuePendingTradeMove(bool fromTrade, byte fromSlot, byte toSlot)
+        {
+            _pendingTradeMoves.Enqueue((fromTrade, fromSlot, toSlot));
+        }
+
+        public bool TryConsumePendingTradeMove(out bool fromTrade, out byte fromSlot, out byte toSlot)
+        {
+            if (_pendingTradeMoves.TryDequeue(out var entry))
+            {
+                fromTrade = entry.FromTrade;
+                fromSlot = entry.FromSlot;
+                toSlot = entry.ToSlot;
+                return true;
+            }
+            fromTrade = false;
+            fromSlot = 0;
+            toSlot = 0xFF;
+            return false;
+        }
+
+        public void ClearPendingTradeMoves()
+        {
+            while (_pendingTradeMoves.TryDequeue(out _)) { }
         }
 
         public void RemoveMyTradeItem(byte slot)

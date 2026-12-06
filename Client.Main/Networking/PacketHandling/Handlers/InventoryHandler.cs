@@ -457,8 +457,37 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     var failed = new ItemMoveRequestFailed(packet);
                     var itemData = failed.ItemData.ToArray();
                     bool hasValidItemData = ItemDataParser.IsValidItemData(itemData, allowAllZeroFiveByte: false);
-                    // First, try restore inventory<->inventory failed move
-                    if (_characterState.TryConsumePendingInventoryMove(out var fromSlot, out _))
+                    // First, check pending trade move failures so optimistic trade items are cleanly reverted.
+                    if (_characterState.TryConsumePendingTradeMove(out bool failedFromTrade, out byte tradeFrom, out byte tradeTo))
+                    {
+                        if (!failedFromTrade)
+                        {
+                            // Inventory -> Trade rejected by server: remove ghost trade item & restore inventory slot.
+                            _characterState.RemoveMyTradeItem(tradeTo);
+                            if (_characterState.TryConsumePendingInventoryMove(out var invFrom, out _))
+                            {
+                                if (hasValidItemData && _characterState.HasInventoryItem(invFrom))
+                                    _characterState.AddOrUpdateInventoryItem(invFrom, itemData);
+                                _characterState.CompletePendingInventoryMove(false);
+                            }
+                            _characterState.RaiseInventoryChanged();
+                        }
+                        else
+                        {
+                            // Trade -> Inventory rejected by server: restore trade slot.
+                            if (hasValidItemData)
+                                _characterState.AddOrUpdateMyTradeItem(tradeFrom, itemData);
+                            _characterState.RaiseInventoryChanged();
+                        }
+                        _logger.LogWarning("Trade item move failed (fromTrade={FromTrade}, {From} -> {To}). Reverted.", failedFromTrade, tradeFrom, tradeTo);
+                        MuGame.ScheduleOnMainThread(() =>
+                        {
+                            var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
+                            gameScene?.ChatLog?.AddMessage("System", Localization.Loc.IsChinese ? "交易物品移动失败，已恢复原位。" : "Moving the trade item failed.", Client.Main.Models.MessageType.Error);
+                        });
+                    }
+                    // Next, try restore inventory<->inventory failed move
+                    else if (_characterState.TryConsumePendingInventoryMove(out var fromSlot, out _))
                     {
                         // Never conjure a phantom item into an empty slot from a failed-move packet (e.g. OpenMU
                         // ItemMoveFailedAsync(null) leaves PipeWriter bytes uninitialized). Only refresh an existing slot.
@@ -597,9 +626,37 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         _characterState.RaiseChaosMachineItemsChanged();
                         _logger.LogInformation("Chaos machine item moved to slot {To}.", toSlot);
                     }
+                    else if (targetStore == ItemStorageKind.Trade)
+                    {
+                        if (_characterState.TryConsumePendingTradeMove(out bool fromTrade, out byte tradeFrom, out _))
+                        {
+                            if (fromTrade && tradeFrom != toSlot)
+                            {
+                                _characterState.RemoveMyTradeItem(tradeFrom);
+                            }
+                        }
+                        // If the move originated from Inventory -> Trade, remove the source inventory slot now.
+                        if (_characterState.TryConsumePendingInventoryMove(out var invFrom, out var _, succeeded: true))
+                        {
+                            _characterState.RemoveInventoryItem(invFrom);
+                            _characterState.RaiseInventoryChanged();
+                        }
+
+                        _characterState.AddOrUpdateMyTradeItem(toSlot, itemData);
+                        _logger.LogInformation("Trade item moved to slot {To}.", toSlot);
+                    }
                     else // Inventory or others -> inventory fallback
                     {
                         bool fromExternalStorage = false;
+                        // If we had a pending trade->inventory move, remove from my trade grid
+                        if (_characterState.TryConsumePendingTradeMove(out bool fromTrade, out byte tf, out _))
+                        {
+                            if (fromTrade)
+                            {
+                                fromExternalStorage = true;
+                                _characterState.RemoveMyTradeItem(tf);
+                            }
+                        }
                         // If we had a pending vault->inventory move, remove from vault
                         if (_characterState.TryConsumePendingVaultMove(out var vf, out var vt))
                         {

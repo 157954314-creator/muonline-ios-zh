@@ -3651,6 +3651,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     showUse = true;
                     useLabel = "存入";
                 }
+                else if (Client.Main.Controls.UI.Game.Trade.TradeControl.Instance?.Visible == true)
+                {
+                    showUse = true;
+                    useLabel = "放入交易";
+                }
                 else if (_mobilePreviewItem.Definition?.IsJewel() == true)
                 {
                     showUse = true;
@@ -3679,7 +3684,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     showSecondary = true;
                     secondaryLabel = "出售";
                 }
-                else if (ChaosMixControl.Instance?.Visible != true && !IsDropRewardBox(_mobilePreviewItem))
+                else if (ChaosMixControl.Instance?.Visible != true &&
+                         Client.Main.Controls.UI.Game.Trade.TradeControl.Instance?.Visible != true &&
+                         !IsDropRewardBox(_mobilePreviewItem))
                 {
                     showSecondary = true;
                     secondaryLabel = "丢弃";
@@ -3766,6 +3773,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 else if (useLabel == "存入")
                 {
                     if (TryQuickMoveItemToVault(target))
+                        ClearMobilePreview();
+                }
+                else if (useLabel == "放入交易")
+                {
+                    if (TryQuickMoveItemToTrade(target))
                         ClearMobilePreview();
                 }
                 else if (useLabel == "移动" && target != null && _items.Contains(target))

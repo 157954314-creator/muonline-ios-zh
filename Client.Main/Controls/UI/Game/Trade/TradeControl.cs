@@ -27,23 +27,23 @@ namespace Client.Main.Controls.UI.Game.Trade
     public class TradeControl : UIControl, IKeyboardCapture
     {
         // ═══════════════════════════════════════════════════════════════
-        // WINDOW DIMENSIONS
+        // WINDOW DIMENSIONS (compact so it never collides with top/bottom HUD bars)
         // ═══════════════════════════════════════════════════════════════
-        private const int WINDOW_WIDTH = 396;
-        private const int WINDOW_HEIGHT = 650;
+        private const int WINDOW_WIDTH = 356;
+        private const int WINDOW_HEIGHT = 532;
 
-        private const int HEADER_HEIGHT = 52;
-        private const int PARTNER_INFO_HEIGHT = 30;
-        private const int GRID_PADDING = 10;
+        private const int HEADER_HEIGHT = 40;
+        private const int PARTNER_INFO_HEIGHT = 24;
+        private const int GRID_PADDING = 8;
         private const int WINDOW_MARGIN = 12;
-        private const int MONEY_INPUT_HEIGHT = 32;
-        private const int TRADE_BUTTON_HEIGHT = 48;
-        private const int DIVIDER_HEIGHT = 30;
+        private const int MONEY_INPUT_HEIGHT = 26;
+        private const int TRADE_BUTTON_HEIGHT = 40;
+        private const int DIVIDER_HEIGHT = 22;
 
         private const int TRADE_COLUMNS = 8;
         private const int TRADE_ROWS = 4;
-        private const int TRADE_SQUARE_WIDTH = 34;
-        private const int TRADE_SQUARE_HEIGHT = 34;
+        private const int TRADE_SQUARE_WIDTH = 32;
+        private const int TRADE_SQUARE_HEIGHT = 30;
         // Matches the original client behavior (~150 frames @ 60fps).
         private const int TRADE_RED_SECONDS = 3;
 
@@ -128,6 +128,7 @@ namespace Client.Main.Controls.UI.Game.Trade
         private Rectangle _myGridRect;
         private Rectangle _myMoneyInputRect;
         private Rectangle _tradeButtonRect;
+        private Rectangle _cancelButtonRect;
         private Rectangle _closeButtonRect;
 
         private RenderTarget2D _staticSurface;
@@ -149,6 +150,7 @@ namespace Client.Main.Controls.UI.Game.Trade
         private GameTime _currentGameTime;
         private bool _closeHovered;
         private bool _tradeButtonHovered;
+        private bool _cancelButtonHovered;
 
         // Money input
         private const uint MaxZen = 2_000_000_000;
@@ -269,8 +271,9 @@ namespace Client.Main.Controls.UI.Game.Trade
                 var raw = item.RawData ?? Array.Empty<byte>();
                 state.AddOrUpdateMyTradeItem(tradeSlot, raw);
 
-                // Mark inventory item as pending to prevent visual duplication
+                // Mark both inventory and trade moves as pending for clean server ACK / rollback
                 state.StashPendingInventoryMove(inventorySlot, inventorySlot);
+                state.EnqueuePendingTradeMove(fromTrade: false, fromSlot: inventorySlot, toSlot: tradeSlot);
 
                 EnqueueTradeSend(async () =>
                 {
@@ -322,34 +325,35 @@ namespace Client.Main.Controls.UI.Game.Trade
 
             // Partner info
             _partnerInfoRect = new Rectangle(WINDOW_MARGIN, currentY, WINDOW_WIDTH - WINDOW_MARGIN * 2, PARTNER_INFO_HEIGHT);
-            currentY += PARTNER_INFO_HEIGHT;
+            currentY += PARTNER_INFO_HEIGHT + 2;
 
-            // Partner grid frame
+            // Partner grid frame (centered horizontally)
             int gridFrameWidth = GRID_WIDTH + GRID_PADDING * 2;
             int gridFrameHeight = GRID_PADDING * 2 + GRID_HEIGHT;
-            _partnerGridFrameRect = new Rectangle(WINDOW_MARGIN, currentY, gridFrameWidth, gridFrameHeight);
+            int gridFrameX = (WINDOW_WIDTH - gridFrameWidth) / 2;
+            _partnerGridFrameRect = new Rectangle(gridFrameX, currentY, gridFrameWidth, gridFrameHeight);
 
             _partnerGridRect = new Rectangle(
                 _partnerGridFrameRect.X + GRID_PADDING,
                 _partnerGridFrameRect.Y + GRID_PADDING,
                 GRID_WIDTH,
                 GRID_HEIGHT);
-            currentY += gridFrameHeight + 4;
+            currentY += gridFrameHeight + 3;
 
             // Partner money display
-            _partnerMoneyRect = new Rectangle(WINDOW_MARGIN + 50, currentY, 200, 24);
-            currentY += 28;
+            _partnerMoneyRect = new Rectangle(gridFrameX + 46, currentY, gridFrameWidth - 52, 22);
+            currentY += 24;
 
             // Divider with warning
             _dividerRect = new Rectangle(0, currentY, WINDOW_WIDTH, DIVIDER_HEIGHT);
             currentY += DIVIDER_HEIGHT;
 
             // My info
-            _myInfoRect = new Rectangle(WINDOW_MARGIN, currentY, WINDOW_WIDTH - WINDOW_MARGIN * 2, 20);
+            _myInfoRect = new Rectangle(WINDOW_MARGIN, currentY, WINDOW_WIDTH - WINDOW_MARGIN * 2, 18);
             currentY += 20;
 
-            // My grid frame
-            _myGridFrameRect = new Rectangle(WINDOW_MARGIN, currentY, gridFrameWidth, gridFrameHeight);
+            // My grid frame (centered horizontally)
+            _myGridFrameRect = new Rectangle(gridFrameX, currentY, gridFrameWidth, gridFrameHeight);
 
             _myGridRect = new Rectangle(
                 _myGridFrameRect.X + GRID_PADDING,
@@ -359,18 +363,19 @@ namespace Client.Main.Controls.UI.Game.Trade
             currentY += gridFrameHeight + 4;
 
             // My money input
-            _myMoneyInputRect = new Rectangle(WINDOW_MARGIN + 50, currentY, 200, MONEY_INPUT_HEIGHT);
+            _myMoneyInputRect = new Rectangle(gridFrameX + 46, currentY, gridFrameWidth - 52, MONEY_INPUT_HEIGHT);
             currentY += MONEY_INPUT_HEIGHT + 8;
 
-            // Trade button
-            _tradeButtonRect = new Rectangle(
-                WINDOW_MARGIN + 40,
-                currentY,
-                gridFrameWidth - 80,
-                TRADE_BUTTON_HEIGHT);
+            // Bottom dual action buttons: [确认交易] + [取消交易]
+            const int btnGap = 10;
+            int totalBtnW = gridFrameWidth;
+            int cancelW = 104;
+            int tradeW = totalBtnW - cancelW - btnGap;
+            _tradeButtonRect = new Rectangle(gridFrameX, currentY, tradeW, TRADE_BUTTON_HEIGHT);
+            _cancelButtonRect = new Rectangle(gridFrameX + tradeW + btnGap, currentY, cancelW, TRADE_BUTTON_HEIGHT);
 
-            // Close button
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 30, 10, 20, 20);
+            // Large touch-friendly close button inside header
+            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 40, 5, 34, 30);
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -386,6 +391,10 @@ namespace Client.Main.Controls.UI.Game.Trade
         public void Show()
         {
             InventoryControl.DockLeftOfInventory(this);
+            // Keep safely below top MuHelperBarControl / status bar so X button is never covered.
+            Point screen = Parent?.DisplaySize ?? UiScaler.VirtualSize;
+            int maxY = Math.Max(54, screen.Y - WINDOW_HEIGHT - 58);
+            Y = Math.Clamp(Y, 54, maxY);
             Visible = true;
             BringToFront();
             InvalidateStaticSurface();
@@ -395,6 +404,7 @@ namespace Client.Main.Controls.UI.Game.Trade
         public void Hide()
         {
             Visible = false;
+            _isDragging = false;
             ClearTradeData();
         }
 
@@ -460,9 +470,18 @@ namespace Client.Main.Controls.UI.Game.Trade
 
             HandleMoneyInputKeyboard();
 
-            // Handle close button
+            // Handle close button (top-right X)
             if (leftJustPressed && _closeHovered)
             {
+                Scene?.SetMouseInputConsumed();
+                CancelTrade();
+                return;
+            }
+
+            // Handle bottom cancel button
+            if (leftJustPressed && _cancelButtonHovered)
+            {
+                Scene?.SetMouseInputConsumed();
                 CancelTrade();
                 return;
             }
@@ -470,6 +489,7 @@ namespace Client.Main.Controls.UI.Game.Trade
             // Handle trade button
             if (leftJustPressed && _tradeButtonHovered)
             {
+                Scene?.SetMouseInputConsumed();
                 ToggleTradeButton();
                 return;
             }
@@ -481,6 +501,8 @@ namespace Client.Main.Controls.UI.Game.Trade
                 if ((now - _lastClickTime).TotalMilliseconds < 500)
                 {
                     InventoryControl.DockLeftOfInventory(this);
+                    Point screen = Parent?.DisplaySize ?? UiScaler.VirtualSize;
+                    Y = Math.Clamp(Y, 54, Math.Max(54, screen.Y - WINDOW_HEIGHT - 58));
                     _lastClickTime = DateTime.MinValue;
                 }
                 else
@@ -512,16 +534,21 @@ namespace Client.Main.Controls.UI.Game.Trade
         {
             Rectangle headerScreen = Translate(_headerRect);
             Rectangle closeScreen = Translate(_closeButtonRect);
+            closeScreen.Inflate(6, 6);
             return headerScreen.Contains(mousePos) && !closeScreen.Contains(mousePos);
         }
 
         private void UpdateChromeHover(Point mousePos)
         {
             var closeRect = Translate(_closeButtonRect);
+            closeRect.Inflate(6, 6);
             _closeHovered = closeRect.Contains(mousePos);
 
             var tradeButtonRect = Translate(_tradeButtonRect);
             _tradeButtonHovered = tradeButtonRect.Contains(mousePos);
+
+            var cancelButtonRect = Translate(_cancelButtonRect);
+            _cancelButtonHovered = cancelButtonRect.Contains(mousePos);
 
             var moneyRect = Translate(_myMoneyInputRect);
             _moneyInputHovered = moneyRect.Contains(mousePos);
@@ -772,10 +799,12 @@ namespace Client.Main.Controls.UI.Game.Trade
             // Warning text
             if (_font != null)
             {
-                string warning = "[!] CHECK ITEMS BEFORE ACCEPTING";
-                float scale = 0.32f;
+                string warning = Localization.Loc.IsChinese
+                    ? "请仔细核对物品后再确认交易"
+                    : "[!] CHECK ITEMS BEFORE ACCEPTING";
+                float scale = 0.30f;
                 Vector2 size = _font.MeasureString(warning) * scale;
-                Vector2 pos = new((WINDOW_WIDTH - size.X) / 2, _dividerRect.Y + 12);
+                Vector2 pos = new((WINDOW_WIDTH - size.X) / 2, _dividerRect.Y + (_dividerRect.Height - size.Y) / 2);
                 spriteBatch.DrawString(_font, warning, pos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
                 spriteBatch.DrawString(_font, warning, pos, Theme.Warning, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
             }
@@ -844,9 +873,14 @@ namespace Client.Main.Controls.UI.Game.Trade
             if (pixel == null) return;
 
             var rect = Translate(_closeButtonRect);
-            Color btnColor = _closeHovered ? Theme.Accent : Theme.TextGray;
+            Color bg = _closeHovered ? new Color(170, 52, 52, 240) : new Color(108, 36, 36, 220);
+            Color border = _closeHovered ? new Color(255, 160, 160) : new Color(200, 105, 105);
+            Color btnColor = Color.White;
 
-            // Draw X symbol
+            spriteBatch.Draw(pixel, rect, bg);
+            UiDrawHelper.DrawBorder(spriteBatch, rect, border);
+
+            // Draw crisp X symbol
             int cx = rect.X + rect.Width / 2;
             int cy = rect.Y + rect.Height / 2;
             int halfSize = 6;
@@ -864,46 +898,54 @@ namespace Client.Main.Controls.UI.Game.Trade
             var pixel = GraphicsManager.Instance.Pixel;
             if (pixel == null || _font == null) return;
 
+            bool zh = Localization.Loc.IsChinese;
+
+            // Left button: Confirm / Accept Trade
             var rect = Translate(_tradeButtonRect);
 
-            // Determine button color based on state
             Color bgColor = _myButtonState switch
             {
                 TradeButtonStateChanged.TradeButtonState.Red => Theme.Danger,
                 TradeButtonStateChanged.TradeButtonState.Checked => Theme.Success,
-                _ => Theme.BgMid
+                _ => _tradeButtonHovered ? new Color(36, 112, 74, 245) : new Color(26, 86, 56, 240)
             };
 
             Color borderColor = _myButtonState switch
             {
                 TradeButtonStateChanged.TradeButtonState.Red => Theme.Danger,
                 TradeButtonStateChanged.TradeButtonState.Checked => Theme.Success,
-                _ => _tradeButtonHovered ? Theme.Accent : Theme.BorderInner
+                _ => _tradeButtonHovered ? new Color(135, 240, 175) : new Color(86, 185, 128)
             };
 
-            // Background
             spriteBatch.Draw(pixel, rect, bgColor);
+            UiDrawHelper.DrawBorder(spriteBatch, rect, borderColor, 2);
 
-            // Border
-            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 2), borderColor);
-            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 2, rect.Width, 2), borderColor);
-            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, 2, rect.Height), borderColor);
-            spriteBatch.Draw(pixel, new Rectangle(rect.Right - 2, rect.Y, 2, rect.Height), borderColor);
-
-            // Text
             string text = _myButtonState switch
             {
                 TradeButtonStateChanged.TradeButtonState.Red =>
-                    $"CHANGED ({Math.Max(1, GetRemainingSeconds(_myLockEndTime))}s)",
-                TradeButtonStateChanged.TradeButtonState.Checked => "ACCEPTED",
-                _ => "TRADE",
+                    zh ? $"等待 ({Math.Max(1, GetRemainingSeconds(_myLockEndTime))}秒)" : $"CHANGED ({Math.Max(1, GetRemainingSeconds(_myLockEndTime))}s)",
+                TradeButtonStateChanged.TradeButtonState.Checked => zh ? "已确认" : "ACCEPTED",
+                _ => zh ? "确认交易" : "TRADE",
             };
-            float scale = 0.45f;
+            float scale = 0.42f;
             Vector2 size = _font.MeasureString(text) * scale;
             Vector2 pos = new(rect.X + (rect.Width - size.X) / 2, rect.Y + (rect.Height - size.Y) / 2);
 
             spriteBatch.DrawString(_font, text, pos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
             spriteBatch.DrawString(_font, text, pos, Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+
+            // Right button: Cancel Trade (always clickable)
+            var cancelRect = Translate(_cancelButtonRect);
+            Color cancelBg = _cancelButtonHovered ? new Color(165, 48, 48, 245) : new Color(118, 36, 36, 240);
+            Color cancelBorder = _cancelButtonHovered ? new Color(255, 150, 150) : new Color(210, 105, 105);
+            spriteBatch.Draw(pixel, cancelRect, cancelBg);
+            UiDrawHelper.DrawBorder(spriteBatch, cancelRect, cancelBorder, 2);
+
+            string cancelText = zh ? "取消交易" : "CANCEL";
+            Vector2 cancelSize = _font.MeasureString(cancelText) * scale;
+            Vector2 cancelPos = new(cancelRect.X + (cancelRect.Width - cancelSize.X) / 2, cancelRect.Y + (cancelRect.Height - cancelSize.Y) / 2);
+            spriteBatch.DrawString(_font, cancelText, cancelPos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            spriteBatch.DrawString(_font, cancelText, cancelPos, Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
         private void DrawDynamicText(SpriteBatch spriteBatch)
@@ -1266,10 +1308,15 @@ namespace Client.Main.Controls.UI.Game.Trade
 
             spriteBatch.Draw(pixel, rect, overlayColor);
 
-            string label = isMine ? "YOUR OFFER LOCKED" : "PARTNER READY";
+            bool zh = Localization.Loc.IsChinese;
+            string label = isMine
+                ? (zh ? "我方已锁定" : "YOUR OFFER LOCKED")
+                : (zh ? "对方已确认" : "PARTNER READY");
             if (state == TradeButtonStateChanged.TradeButtonState.Red)
             {
-                label = isMine ? "LOCKING" : "PARTNER LOCKING";
+                label = isMine
+                    ? (zh ? "变更冷却中" : "LOCKING")
+                    : (zh ? "对方冷却中" : "PARTNER LOCKING");
             }
 
             if (remainingSeconds > 0)
@@ -1394,7 +1441,8 @@ namespace Client.Main.Controls.UI.Game.Trade
             var myGridScreen = Translate(_myGridRect);
             if (myGridScreen.Contains(mousePos) && _hoveredItem != null && !_hoverIsPartnerGrid)
             {
-                if (VaultControl.QuickTransferEnabled && TryQuickWithdrawToInventory(_hoveredItem))
+                bool mobileTouch = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+                if ((mobileTouch || VaultControl.QuickTransferEnabled) && TryQuickWithdrawToInventory(_hoveredItem))
                 {
                     Scene?.SetMouseInputConsumed();
                     return;
@@ -1497,6 +1545,7 @@ namespace Client.Main.Controls.UI.Game.Trade
                 byte[] raw = item.RawData ?? Array.Empty<byte>();
 
                 state.RemoveMyTradeItem(tradeSlot);
+                state.EnqueuePendingTradeMove(fromTrade: true, fromSlot: tradeSlot, toSlot: targetInventorySlot);
                 EnqueueTradeSend(async () =>
                 {
                     await svc.SendStorageItemMoveAsync(
