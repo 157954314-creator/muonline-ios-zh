@@ -124,7 +124,7 @@ namespace Client.Main.Diagnostics
 
         public static void FlushSessionBlackbox(bool urgent = false)
         {
-            if (Volatile.Read(ref _cleanExitMarked) != 0)
+            if (Volatile.Read(ref _cleanExitMarked) != 0 || Volatile.Read(ref _blackboxInitialized) == 0)
                 return;
 
             long nowMs = Environment.TickCount64;

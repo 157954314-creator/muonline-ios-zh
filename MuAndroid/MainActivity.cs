@@ -145,58 +145,129 @@ namespace MuAndroid
             }
         }
 
+        private static string ReadProcMemSummary()
+        {
+            try
+            {
+                if (!File.Exists("/proc/meminfo"))
+                    return string.Empty;
+
+                long totalKb = 0;
+                long availKb = 0;
+                long freeKb = 0;
+                long rssKb = 0;
+                using (var sr = new StreamReader("/proc/meminfo", Encoding.ASCII))
+                {
+                    string line;
+                    while ((line = sr.ReadLine()) != null)
+                    {
+                        if (line.StartsWith("MemTotal:", StringComparison.Ordinal))
+                            totalKb = ParseProcKb(line);
+                        else if (line.StartsWith("MemAvailable:", StringComparison.Ordinal))
+                            availKb = ParseProcKb(line);
+                        else if (line.StartsWith("MemFree:", StringComparison.Ordinal))
+                            freeKb = ParseProcKb(line);
+
+                        if (totalKb > 0 && availKb > 0)
+                            break;
+                    }
+                }
+
+                if (File.Exists("/proc/self/status"))
+                {
+                    using var sr = new StreamReader("/proc/self/status", Encoding.ASCII);
+                    string line;
+                    while ((line = sr.ReadLine()) != null)
+                    {
+                        if (line.StartsWith("VmRSS:", StringComparison.Ordinal))
+                        {
+                            rssKb = ParseProcKb(line);
+                            break;
+                        }
+                    }
+                }
+
+                long effectiveAvail = availKb > 0 ? availKb : freeKb;
+                var sb = new StringBuilder(64);
+                if (rssKb > 0)
+                    sb.Append($", ProcRSS={rssKb / 1024}MB");
+                if (totalKb > 0)
+                    sb.Append($", SysAvail={effectiveAvail / 1024}/{totalKb / 1024}MB");
+                return sb.ToString();
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        private static long ParseProcKb(string line)
+        {
+            int idx = line.IndexOf(':');
+            if (idx < 0)
+                return 0;
+            int i = idx + 1;
+            while (i < line.Length && (line[i] == ' ' || line[i] == '\t'))
+                i++;
+            long val = 0;
+            while (i < line.Length && line[i] >= '0' && line[i] <= '9')
+            {
+                val = (val * 10) + (line[i] - '0');
+                i++;
+            }
+            return val;
+        }
+
         private void ConfigureCrashLogUploader(string dataRoot)
         {
             try
             {
+                string cachedDevicePrefix = $"{Build.Manufacturer} {Build.Brand} {Build.Model} (HW={Build.Hardware}, SDK={(int)Build.VERSION.SdkInt}/{Build.VERSION.Release}";
+                string cachedAppVersion = "Android";
+                try
+                {
+                    var pm = PackageManager;
+                    if (pm != null && !string.IsNullOrEmpty(PackageName))
+                    {
+#pragma warning disable CA1422
+                        using PackageInfo info = Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu
+                            ? pm.GetPackageInfo(PackageName, PackageManager.PackageInfoFlags.Of(0L))
+                            : pm.GetPackageInfo(PackageName, 0);
+#pragma warning restore CA1422
+                        if (info != null)
+                        {
+                            long code = Build.VERSION.SdkInt >= BuildVersionCodes.P
+                                ? info.LongVersionCode
+#pragma warning disable CS0618
+                                : info.VersionCode;
+#pragma warning restore CS0618
+                            cachedAppVersion = $"v{info.VersionName} ({code})";
+                        }
+                    }
+                }
+                catch { }
+
                 Client.Main.Diagnostics.ClientLogUploader.LogDirectory = Path.Combine(dataRoot, "logs");
+                // Pure C# /proc/meminfo & GC stats: zero JNI/Java peer allocations on background heartbeat threads.
                 Client.Main.Diagnostics.ClientLogUploader.DeviceInfoProvider = () =>
                 {
-                    var sb = new StringBuilder(256);
-                    sb.Append($"{Build.Manufacturer} {Build.Brand} {Build.Model} (HW={Build.Hardware}, SDK={(int)Build.VERSION.SdkInt}/{Build.VERSION.Release}, Screen={ScreenWidth}x{ScreenHeight})");
+                    var sb = new StringBuilder(192);
+                    sb.Append(cachedDevicePrefix);
+                    sb.Append($", Screen={ScreenWidth}x{ScreenHeight})");
                     try
                     {
                         long managedMb = GC.GetTotalMemory(false) / (1024 * 1024);
-                        var rt = Java.Lang.Runtime.GetRuntime();
-                        long javaUsedMb = (rt.TotalMemory() - rt.FreeMemory()) / (1024 * 1024);
-                        long javaMaxMb = rt.MaxMemory() / (1024 * 1024);
-                        sb.Append($", Managed={managedMb}MB, JavaHeap={javaUsedMb}/{javaMaxMb}MB");
-                        if (GetSystemService(Context.ActivityService) is ActivityManager am)
-                        {
-                            var memInfo = new ActivityManager.MemoryInfo();
-                            am.GetMemoryInfo(memInfo);
-                            sb.Append($", SysAvail={memInfo.AvailMem / (1024 * 1024)}/{memInfo.TotalMem / (1024 * 1024)}MB");
-                        }
+                        sb.Append($", Managed={managedMb}MB");
+                        sb.Append(ReadProcMemSummary());
                     }
                     catch { }
                     return sb.ToString();
                 };
-                Client.Main.Diagnostics.ClientLogUploader.AppVersionProvider = () =>
-                {
-                    try
-                    {
-                        var pm = PackageManager;
-                        if (pm == null || string.IsNullOrEmpty(PackageName))
-                            return "Android";
-#pragma warning disable CA1422
-                        PackageInfo info = Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu
-                            ? pm.GetPackageInfo(PackageName, PackageManager.PackageInfoFlags.Of(0L))
-                            : pm.GetPackageInfo(PackageName, 0);
-#pragma warning restore CA1422
-                        if (info == null) return "Android";
-                        long code = Build.VERSION.SdkInt >= BuildVersionCodes.P
-                            ? info.LongVersionCode
-#pragma warning disable CS0618
-                            : info.VersionCode;
-#pragma warning restore CS0618
-                        return $"v{info.VersionName} ({code})";
-                    }
-                    catch
-                    {
-                        return "Android";
-                    }
-                };
+                Client.Main.Diagnostics.ClientLogUploader.AppVersionProvider = () => cachedAppVersion;
                 Client.Main.Diagnostics.ClientLogUploader.PreviousExitInfoProvider = CollectPreviousExitInfo;
+
+                // Archive any leftover session_active.log from an unclean previous exit BEFORE OnResume can write to it.
+                Client.Main.Diagnostics.ClientLogUploader.InitializeSessionBlackbox();
             }
             catch
             {
@@ -288,7 +359,7 @@ namespace MuAndroid
                 if (stream == null)
                     return string.Empty;
 
-                const int MaxBytes = 48 * 1024;
+                const int MaxBytes = 256 * 1024;
                 byte[] buf = new byte[MaxBytes];
                 int total = 0;
                 int read;
@@ -311,48 +382,102 @@ namespace MuAndroid
 
                 if (nonPrintable <= sampleLen / 10)
                 {
-                    return Encoding.UTF8.GetString(buf, 0, total);
+                    int textCap = Math.Min(total, 64 * 1024);
+                    return Encoding.UTF8.GetString(buf, 0, textCap);
                 }
 
-                // Binary native tombstone: extract printable ASCII tokens (.so names, signal, abort msg, frames).
-                var tokens = new StringBuilder(4096);
-                var current = new StringBuilder(128);
-                int emittedLines = 0;
-                for (int i = 0; i < total && emittedLines < 180; i++)
+                // Binary native tombstone: prioritize abort/assertion/error messages first, then deduplicated stack symbols.
+                var priorityMsgs = new StringBuilder(4096);
+                var stackTokens = new StringBuilder(4096);
+                var current = new StringBuilder(256);
+                int priorityLines = 0;
+                int stackLines = 0;
+                string lastStackLine = string.Empty;
+
+                void FlushToken()
+                {
+                    if (current.Length < 6)
+                    {
+                        current.Clear();
+                        return;
+                    }
+
+                    string s = current.ToString().Trim();
+                    current.Clear();
+                    if (s.Length < 6)
+                        return;
+
+                    bool isPriority =
+                        s.Contains("Assertion", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("condition", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("not met", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("Abort at", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("abort_application", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("mono_log_handler", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("sgen", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("tarjan", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("Attempting to JIT", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("OutOfMemory", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("FATAL", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("JNI", StringComparison.Ordinal) ||
+                        s.Contains("Exception", StringComparison.OrdinalIgnoreCase) ||
+                        s.Contains("SIGABRT", StringComparison.Ordinal) ||
+                        s.Contains("SIGSEGV", StringComparison.Ordinal) ||
+                        s.Contains("SIGBUS", StringComparison.Ordinal);
+
+                    if (isPriority && priorityLines < 80 && priorityMsgs.Length < 8192)
+                    {
+                        priorityMsgs.AppendLine(s);
+                        priorityLines++;
+                        return;
+                    }
+
+                    if (stackLines < 140 &&
+                        stackTokens.Length < 10240 &&
+                        !string.Equals(s, lastStackLine, StringComparison.Ordinal) &&
+                        (s.Contains(".so", StringComparison.OrdinalIgnoreCase) ||
+                         s.Contains("SIG", StringComparison.Ordinal) ||
+                         s.Contains("abort", StringComparison.OrdinalIgnoreCase) ||
+                         s.Contains("fault", StringComparison.OrdinalIgnoreCase) ||
+                         s.Contains("gl", StringComparison.OrdinalIgnoreCase) ||
+                         s.Contains("mono", StringComparison.OrdinalIgnoreCase) ||
+                         s.Contains("openal", StringComparison.OrdinalIgnoreCase) ||
+                         s.Contains("MuMono", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        stackTokens.AppendLine(s);
+                        lastStackLine = s;
+                        stackLines++;
+                    }
+                }
+
+                for (int i = 0; i < total; i++)
                 {
                     byte b = buf[i];
-                    if (b >= 32 && b <= 126)
+                    if ((b >= 32 && b <= 126) || b == 9)
                     {
-                        current.Append((char)b);
+                        if (current.Length < 512)
+                            current.Append((char)b);
                     }
                     else
                     {
-                        if (current.Length >= 6)
-                        {
-                            string s = current.ToString().Trim();
-                            if (s.Length >= 6 &&
-                                (s.Contains(".so", StringComparison.OrdinalIgnoreCase) ||
-                                 s.Contains("SIG", StringComparison.Ordinal) ||
-                                 s.Contains("abort", StringComparison.OrdinalIgnoreCase) ||
-                                 s.Contains("fatal", StringComparison.OrdinalIgnoreCase) ||
-                                 s.Contains("fault", StringComparison.OrdinalIgnoreCase) ||
-                                 s.Contains("gl", StringComparison.OrdinalIgnoreCase) ||
-                                 s.Contains("mono", StringComparison.OrdinalIgnoreCase) ||
-                                 s.Contains("openal", StringComparison.OrdinalIgnoreCase) ||
-                                 s.Contains("lib", StringComparison.OrdinalIgnoreCase) ||
-                                 s.Contains("MuMono", StringComparison.OrdinalIgnoreCase) ||
-                                 s.Contains('/')))
-                            {
-                                tokens.AppendLine(s);
-                                emittedLines++;
-                            }
-                        }
-                        current.Clear();
+                        FlushToken();
                     }
                 }
-                return tokens.Length > 0
-                    ? $"[Binary tombstone {total} bytes, extracted symbols/messages]:\n{tokens}"
-                    : $"[Binary tombstone {total} bytes]";
+                FlushToken();
+
+                var result = new StringBuilder(8192);
+                result.AppendLine($"[Binary tombstone {total} bytes]");
+                if (priorityMsgs.Length > 0)
+                {
+                    result.AppendLine("--- Abort / Assertion / Runtime Messages ---");
+                    result.Append(priorityMsgs);
+                }
+                if (stackTokens.Length > 0)
+                {
+                    result.AppendLine("--- Native Stack / Library Symbols ---");
+                    result.Append(stackTokens);
+                }
+                return result.ToString();
             }
             catch
             {

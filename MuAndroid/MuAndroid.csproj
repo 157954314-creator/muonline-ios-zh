@@ -67,8 +67,8 @@
     <AndroidStripNativeLibraries>true</AndroidStripNativeLibraries>
     <UseInterpreter>false</UseInterpreter>
 
-    <!-- Favor stable frame pacing over peak collector throughput. -->
-    <AndroidEnableSGenConcurrent>true</AndroidEnableSGenConcurrent>
+    <!-- Disable concurrent SGen GC to avoid known .NET Android ARM64 libmonosgen-2.0.so SIGABRT races during long AFK sessions. -->
+    <AndroidEnableSGenConcurrent>false</AndroidEnableSGenConcurrent>
     <AndroidEnablePreloadAssemblies>false</AndroidEnablePreloadAssemblies>
 
     <!-- Remove diagnostic runtime components from the shipping package. -->
