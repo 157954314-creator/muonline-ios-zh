@@ -243,6 +243,32 @@ namespace Client.Main.Objects.Player
             }
         }
 
+        internal Rectangle LastShopSignRect { get; private set; }
+        internal long LastShopSignTick { get; private set; }
+
+        /// <summary>
+        /// Hit-tests drawn overhead personal-shop signboards of remote players in viewport pixel coordinates.
+        /// </summary>
+        public static PlayerObject HitTestShopSignboard(WorldControl world, Point screenPos)
+        {
+            if (world == null) return null;
+            long now = Environment.TickCount64;
+            var objs = world.Objects;
+            for (int i = objs.Count - 1; i >= 0; i--)
+            {
+                if (objs[i] is PlayerObject p &&
+                    !p.IsMainWalker &&
+                    p.Visible &&
+                    !p.LastShopSignRect.IsEmpty &&
+                    now - p.LastShopSignTick <= 350 &&
+                    p.LastShopSignRect.Contains(screenPos))
+                {
+                    return p;
+                }
+            }
+            return null;
+        }
+
         /// <summary>
         /// Draws the title of this player's open personal shop above the head.
         /// Must be called inside an active SpriteBatch scope (see BaseScene pass 2c).
@@ -254,11 +280,17 @@ namespace Client.Main.Objects.Player
             var pixel = GraphicsManager.Instance.Pixel;
             var charState = _networkManager?.GetCharacterState();
             if (font == null || sb == null || pixel == null || pixel.IsDisposed || charState == null || !Visible)
+            {
+                LastShopSignRect = Rectangle.Empty;
                 return;
+            }
 
             ushort id = IsMainWalker ? charState.Id : NetworkId;
             if (!charState.PlayerShopTitles.TryGet(id, out string title))
+            {
+                LastShopSignRect = Rectangle.Empty;
                 return;
+            }
 
             Vector3 anchor = new((BoundingBoxWorld.Min.X + BoundingBoxWorld.Max.X) * 0.5f,
                 (BoundingBoxWorld.Min.Y + BoundingBoxWorld.Max.Y) * 0.5f,
@@ -266,7 +298,10 @@ namespace Client.Main.Objects.Player
             Vector3 screen = GraphicsDevice.Viewport.Project(
                 anchor, Camera.Instance.Projection, Camera.Instance.View, Matrix.Identity);
             if (screen.Z < 0f || screen.Z > 1f)
+            {
+                LastShopSignRect = Rectangle.Empty;
                 return;
+            }
 
             font = GraphicsManager.GetScreenFont(Constants.BASE_FONT_SIZE * 0.42f * Constants.RENDER_SCALE, out float scale);
             Vector2 size = font.MeasureString(title) * scale;
@@ -280,15 +315,30 @@ namespace Client.Main.Objects.Player
             var box = new Rectangle((int)(pos.X - 6), (int)(pos.Y - 3), (int)(size.X + 12), (int)(size.Y + 6));
             var viewport = GraphicsDevice.Viewport;
             if (box.Right < 0 || box.Bottom < 0 || box.X > viewport.Width || box.Y > viewport.Height)
+            {
+                LastShopSignRect = Rectangle.Empty;
                 return;
+            }
 
-            var border = new Color(214, 170, 70, 220);
-            sb.Draw(pixel, box, new Color(25, 18, 8, 190));
+            if (!IsMainWalker)
+            {
+                int touchPad = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 10 : 4;
+                LastShopSignRect = new Rectangle(box.X - touchPad, box.Y - touchPad, box.Width + touchPad * 2, box.Height + touchPad * 2);
+                LastShopSignTick = Environment.TickCount64;
+            }
+            else
+            {
+                LastShopSignRect = Rectangle.Empty;
+            }
+
+            bool signHovered = !IsMainWalker && LastShopSignRect.Contains(MuGame.Instance.Mouse.Position);
+            var border = signHovered ? new Color(255, 224, 118, 255) : new Color(214, 170, 70, 220);
+            sb.Draw(pixel, box, signHovered ? new Color(48, 34, 12, 220) : new Color(25, 18, 8, 190));
             sb.Draw(pixel, new Rectangle(box.X, box.Y, box.Width, 1), border);
             sb.Draw(pixel, new Rectangle(box.X, box.Bottom - 1, box.Width, 1), border);
             sb.Draw(pixel, new Rectangle(box.X, box.Y, 1, box.Height), border);
             sb.Draw(pixel, new Rectangle(box.Right - 1, box.Y, 1, box.Height), border);
-            sb.DrawString(font, title, pos, new Color(255, 232, 150), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(font, title, pos, signHovered ? Color.White : new Color(255, 232, 150), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
         private readonly CharacterService _characterService;

@@ -71,6 +71,11 @@ namespace Client.Main.Controls.UI
         private SpriteControl _transparencyButton;
         private ButtonControl _mobileSendButton;
         private ButtonControl _mobileCloseButton;
+        private ButtonControl[] _mobileQuickPhraseButtons;
+        private static readonly string[] s_mobileQuickPhrases =
+        {
+            "求组队", "来打手", "收宝石", "卖装备", "+1", "谢谢"
+        };
         private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         // State
@@ -216,6 +221,33 @@ namespace Client.Main.Controls.UI
                 };
                 _mobileCloseButton.Click += (_, _) => Hide();
                 Controls.Add(_mobileCloseButton);
+
+                _mobileQuickPhraseButtons = new ButtonControl[s_mobileQuickPhrases.Length];
+                for (int i = 0; i < s_mobileQuickPhrases.Length; i++)
+                {
+                    string phrase = s_mobileQuickPhrases[i];
+                    var qBtn = new ButtonControl
+                    {
+                        Text = phrase,
+                        AutoViewSize = false,
+                        FontSize = 11.5f,
+                        BackgroundColor = new Color(34, 42, 58, 230),
+                        HoverBackgroundColor = new Color(52, 66, 90, 240),
+                        PressedBackgroundColor = new Color(24, 30, 42, 245),
+                        BorderColor = new Color(108, 126, 158, 200),
+                        BorderThickness = 1,
+                        TextColor = new Color(235, 224, 194),
+                        Visible = false
+                    };
+                    qBtn.Click += (_, _) =>
+                    {
+                        _chatInput.Value = phrase;
+                        _suppressNextEnter = false;
+                        ProcessEnterKey();
+                    };
+                    _mobileQuickPhraseButtons[i] = qBtn;
+                    Controls.Add(qBtn);
+                }
             }
 
             // --- Buttons --------------------------------------------------------------
@@ -330,7 +362,7 @@ namespace Client.Main.Controls.UI
         {
             if (IsMobileTouch)
             {
-                Point mobileSize = new Point(480, 86);
+                Point mobileSize = new Point(480, 118);
                 ViewSize = mobileSize;
                 ControlSize = mobileSize;
 
@@ -375,16 +407,32 @@ namespace Client.Main.Controls.UI
                     _mobileCloseButton.ControlSize = _mobileCloseButton.ViewSize;
                 }
 
+                // Row 2: 1-tap quick chat phrases
+                if (_mobileQuickPhraseButtons != null && _mobileQuickPhraseButtons.Length > 0)
+                {
+                    int qGap = 6;
+                    int qCount = _mobileQuickPhraseButtons.Length;
+                    int qW = (mobileSize.X - 16 - qGap * (qCount - 1)) / qCount;
+                    for (int i = 0; i < qCount; i++)
+                    {
+                        var qBtn = _mobileQuickPhraseButtons[i];
+                        qBtn.X = 8 + i * (qW + qGap);
+                        qBtn.Y = 42;
+                        qBtn.ViewSize = new Point(qW, 28);
+                        qBtn.ControlSize = qBtn.ViewSize;
+                    }
+                }
+
                 if (_mobileSendButton != null)
                 {
                     _mobileSendButton.X = mobileSize.X - 76;
-                    _mobileSendButton.Y = 44;
+                    _mobileSendButton.Y = 76;
                     _mobileSendButton.ViewSize = new Point(68, 34);
                     _mobileSendButton.ControlSize = _mobileSendButton.ViewSize;
                 }
 
                 _whisperIdInput.X = 8;
-                _whisperIdInput.Y = 44;
+                _whisperIdInput.Y = 76;
                 _whisperIdInput.ViewSize = new Point(108, 34);
                 _whisperIdInput.ControlSize = _whisperIdInput.ViewSize;
                 _whisperIdInput.FontSize = 13f;
@@ -394,7 +442,7 @@ namespace Client.Main.Controls.UI
                 int chatX = _isWhisperSendMode ? 122 : 8;
                 int chatW = (mobileSize.X - 82) - chatX;
                 _chatInput.X = chatX;
-                _chatInput.Y = 44;
+                _chatInput.Y = 76;
                 _chatInput.ViewSize = new Point(Math.Max(120, chatW), 34);
                 _chatInput.ControlSize = _chatInput.ViewSize;
                 _chatInput.FontSize = 13f;
@@ -510,6 +558,8 @@ namespace Client.Main.Controls.UI
             _whisperIdInput.Visible = _isWhisperSendMode;
             if (_mobileSendButton != null) _mobileSendButton.Visible = true;
             if (_mobileCloseButton != null) _mobileCloseButton.Visible = true;
+            if (_mobileQuickPhraseButtons != null)
+                foreach (var qb in _mobileQuickPhraseButtons) qb.Visible = true;
 
             _suppressNextEnter = !TextFieldControl.UsesNativeModalInput;
             foreach (var btn in GetAllButtons()) btn.Visible = true;
@@ -568,6 +618,8 @@ namespace Client.Main.Controls.UI
             _whisperIdInput.Visible = false;
             if (_mobileSendButton != null) _mobileSendButton.Visible = false;
             if (_mobileCloseButton != null) _mobileCloseButton.Visible = false;
+            if (_mobileQuickPhraseButtons != null)
+                foreach (var qb in _mobileQuickPhraseButtons) qb.Visible = false;
             foreach (var btn in GetAllButtons()) btn.Visible = false;
 
             if (Scene.FocusControl == _chatInput || Scene.FocusControl == _whisperIdInput)
@@ -917,6 +969,8 @@ namespace Client.Main.Controls.UI
                 DrawSeason6();
                 if (IsMobileTouch)
                 {
+                    if (_mobileQuickPhraseButtons != null)
+                        foreach (var qb in _mobileQuickPhraseButtons) qb.Draw(gameTime);
                     _mobileSendButton?.Draw(gameTime);
                     _mobileCloseButton?.Draw(gameTime);
                 }

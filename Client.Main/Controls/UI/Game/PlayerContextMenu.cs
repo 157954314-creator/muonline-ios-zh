@@ -92,11 +92,14 @@ namespace Client.Main.Controls.UI.Game
             X = x;
             Y = y;
 
-            // Clamp to screen bounds
-            int maxX = UiScaler.VirtualSize.X - ViewSize.X;
-            int maxY = UiScaler.VirtualSize.Y - ViewSize.Y;
-            X = Math.Clamp(X, 0, maxX);
-            Y = Math.Clamp(Y, 0, maxY);
+            // Clamp to screen bounds (reserving top helper bar & bottom HUD on mobile)
+            bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            int minX = mobile ? Math.Max(8, UiScaler.SafeInsetLeft + 6) : 0;
+            int minY = mobile ? 56 : 0;
+            int maxX = Math.Max(minX, UiScaler.VirtualSize.X - ViewSize.X - (mobile ? 8 : 0));
+            int maxY = Math.Max(minY, UiScaler.VirtualSize.Y - ViewSize.Y - (mobile ? 64 : 0));
+            X = Math.Clamp(X, minX, maxX);
+            Y = Math.Clamp(Y, minY, maxY);
 
             Visible = true;
         }

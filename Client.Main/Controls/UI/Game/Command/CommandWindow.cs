@@ -2,8 +2,10 @@
 using System;
 using System.Collections.Generic;
 using Client.Main.Controllers;
+using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Ornate;
 using Client.Main.Core.Models;
+using Client.Main.Helpers;
 using Client.Main.Models;
 using Client.Main.Objects.Player;
 using Client.Main.Scenes;
@@ -33,18 +35,20 @@ namespace Client.Main.Controls.UI.Game.Command
             Follow
         }
 
-        private const int WindowWidth = 340;
-        private const int WindowHeight = 408;
+        private const int WindowWidth = 384;
+        private const int WindowHeight = 508;
+        private const int VisiblePlayerRows = 4;
 
         private const int HitCmdBase = FirstHitId + 0;      // +0..7
         private const int HitTargetPrev = FirstHitId + 20;
         private const int HitTargetNext = FirstHitId + 21;
         private const int HitStopFollow = FirstHitId + 22;
+        private const int HitPlayerRowBase = FirstHitId + 30; // +30..33
 
         private static readonly (SocialCommand Cmd, string Label)[] Commands =
         {
             (SocialCommand.Trade, "交易"),
-            (SocialCommand.Buy, "购买商店"),
+            (SocialCommand.Buy, "逛摊位"),
             (SocialCommand.Party, "邀请组队"),
             (SocialCommand.Whisper, "私聊"),
             (SocialCommand.GuildJoin, "加入战盟"),
@@ -59,6 +63,8 @@ namespace Client.Main.Controls.UI.Game.Command
 
         private readonly List<PlayerScopeObject> _nearbyPlayers = new();
         private int _selectedTargetIndex = -1; // -1 = manual right-click target in world
+        private int _playerPage;
+        private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         private SocialCommand _armedCommand = SocialCommand.None;
         private ushort _followTargetId;
@@ -76,10 +82,10 @@ namespace Client.Main.Controls.UI.Game.Command
             _whisperRequested = whisperRequested;
             _duelRequested = duelRequested;
 
-            Title = "社交指令";
+            Title = "附近玩家 · 交互";
             ShowCloseButton = true;
             ModalDim = 0.15f;
-            Margin = new Margin { Bottom = 56 };
+            Margin = new Margin { Bottom = 58 };
             Visible = false;
             CloseRequested += (_, _) => Hide();
         }
@@ -197,6 +203,7 @@ namespace Client.Main.Controls.UI.Game.Command
             _nearbyPlayers.Clear();
             var scope = MuGame.Network?.GetScopeManager();
             var state = MuGame.Network?.GetCharacterState();
+            var heroLoc = _scene.Hero?.Location ?? Vector2.Zero;
             if (scope != null && state != null)
             {
                 foreach (var obj in scope.GetScopeItems(ScopeObjectType.Player))
@@ -204,6 +211,14 @@ namespace Client.Main.Controls.UI.Game.Command
                     if (obj is PlayerScopeObject p && p.Id != state.Id && !string.IsNullOrWhiteSpace(p.Name))
                         _nearbyPlayers.Add(p);
                 }
+
+                // Sort nearest first so the closest player/shop is always at the top
+                _nearbyPlayers.Sort((a, b) =>
+                {
+                    float da = Vector2.DistanceSquared(heroLoc, new Vector2(a.PositionX, a.PositionY));
+                    float db = Vector2.DistanceSquared(heroLoc, new Vector2(b.PositionX, b.PositionY));
+                    return da.CompareTo(db);
+                });
             }
 
             if (prevId != 0)
@@ -215,6 +230,15 @@ namespace Client.Main.Controls.UI.Game.Command
             {
                 _selectedTargetIndex = -1;
             }
+
+            // On mobile, auto-select the nearest player so 1-tap actions work immediately without cycling arrows
+            if (IsMobileTouch && _selectedTargetIndex < 0 && _nearbyPlayers.Count > 0)
+            {
+                _selectedTargetIndex = 0;
+            }
+
+            int maxPage = Math.Max(0, (_nearbyPlayers.Count - 1) / VisiblePlayerRows);
+            _playerPage = Math.Clamp(_playerPage, 0, maxPage);
         }
 
         private void ExecuteCommand(SocialCommand cmd, ushort targetId, string targetName)
@@ -266,28 +290,45 @@ namespace Client.Main.Controls.UI.Game.Command
 
         // --- Layout ---------------------------------------------------------------------------------
 
-        private const int PadX = 28;
+        private const int PadX = 24;
         private int ContentW => WindowWidth - PadX * 2;
-        private Rectangle TargetChoiceArea => At(PadX, 86, ContentW, 30);
+        private const int ListStartY = 82;
+        private const int PlayerRowH = 34;
+        private const int PlayerRowGap = 4;
+
+        private Rectangle PlayerRowRect(int visIdx)
+            => At(PadX, ListStartY + visIdx * (PlayerRowH + PlayerRowGap), ContentW, PlayerRowH);
+
+        private Rectangle PagePrevBtnRect => At(PadX, ListStartY + VisiblePlayerRows * (PlayerRowH + PlayerRowGap) + 4, 96, 26);
+        private Rectangle PageNextBtnRect => At(WindowWidth - PadX - 96, ListStartY + VisiblePlayerRows * (PlayerRowH + PlayerRowGap) + 4, 96, 26);
 
         private Rectangle CommandBtnRect(int idx)
         {
             int col = idx % 2;
             int row = idx / 2;
-            int gapX = 14;
-            int gapY = 12;
+            int gapX = 12;
+            int gapY = 10;
             int btnW = (ContentW - gapX) / 2;
             int btnH = 34;
-            return At(PadX + col * (btnW + gapX), 156 + row * (btnH + gapY), btnW, btnH);
+            return At(PadX + col * (btnW + gapX), 296 + row * (btnH + gapY), btnW, btnH);
         }
 
-        private Rectangle StopFollowBtnRect => At(WindowWidth / 2 - 80, WindowHeight - 52, 160, 32);
+        private Rectangle StopFollowBtnRect => At(WindowWidth / 2 - 86, WindowHeight - 44, 172, 30);
 
         protected override int HitTest(Point p)
         {
-            var box = OrnateWidgets.ChoiceBox(TargetChoiceArea);
-            if (OrnateWidgets.ChoiceLeft(box).Contains(p)) return HitTargetPrev;
-            if (OrnateWidgets.ChoiceRight(box).Contains(p)) return HitTargetNext;
+            int pageStart = _playerPage * VisiblePlayerRows;
+            for (int i = 0; i < VisiblePlayerRows; i++)
+            {
+                if (pageStart + i < _nearbyPlayers.Count && PlayerRowRect(i).Contains(p))
+                    return HitPlayerRowBase + i;
+            }
+
+            if (_nearbyPlayers.Count > VisiblePlayerRows)
+            {
+                if (PagePrevBtnRect.Contains(p)) return HitTargetPrev;
+                if (PageNextBtnRect.Contains(p)) return HitTargetNext;
+            }
 
             for (int i = 0; i < Commands.Length; i++)
             {
@@ -305,17 +346,24 @@ namespace Client.Main.Controls.UI.Game.Command
         {
             PlayClickSound();
 
+            if (hit >= HitPlayerRowBase && hit < HitPlayerRowBase + VisiblePlayerRows)
+            {
+                int idx = _playerPage * VisiblePlayerRows + (hit - HitPlayerRowBase);
+                if (idx >= 0 && idx < _nearbyPlayers.Count)
+                    _selectedTargetIndex = idx;
+                return;
+            }
+
             if (hit == HitTargetPrev)
             {
-                if (_nearbyPlayers.Count == 0) _selectedTargetIndex = -1;
-                else _selectedTargetIndex = _selectedTargetIndex <= -1 ? _nearbyPlayers.Count - 1 : _selectedTargetIndex - 1;
+                if (_playerPage > 0) _playerPage--;
                 return;
             }
 
             if (hit == HitTargetNext)
             {
-                if (_nearbyPlayers.Count == 0) _selectedTargetIndex = -1;
-                else _selectedTargetIndex = _selectedTargetIndex >= _nearbyPlayers.Count - 1 ? -1 : _selectedTargetIndex + 1;
+                int maxPage = Math.Max(0, (_nearbyPlayers.Count - 1) / VisiblePlayerRows);
+                if (_playerPage < maxPage) _playerPage++;
                 return;
             }
 
@@ -333,6 +381,12 @@ namespace Client.Main.Controls.UI.Game.Command
                     var target = _nearbyPlayers[_selectedTargetIndex];
                     _armedCommand = SocialCommand.None;
                     ExecuteCommand(cmd, target.Id, target.Name);
+                    if (cmd is SocialCommand.Buy or SocialCommand.Trade)
+                        Hide();
+                }
+                else if (IsMobileTouch)
+                {
+                    _scene.ChatLog?.AddMessage("系统", "附近暂无其他玩家。", MessageType.System);
                 }
                 else
                 {
@@ -345,34 +399,81 @@ namespace Client.Main.Controls.UI.Game.Command
 
         protected override void DrawContent(SpriteBatch sb, float alpha)
         {
-            // Target selector section
-            OrnateWidgets.SectionHeader(sb, At(PadX, 54, ContentW, 28), "目标玩家", alpha);
+            var pixel = GraphicsManager.Instance?.Pixel;
+            var charState = MuGame.Network?.GetCharacterState();
+            var heroLoc = _scene.Hero?.Location ?? Vector2.Zero;
 
-            string targetText = (_selectedTargetIndex >= 0 && _selectedTargetIndex < _nearbyPlayers.Count)
-                ? _nearbyPlayers[_selectedTargetIndex].Name
-                : (_nearbyPlayers.Count > 0 ? "手动右键点选目标" : "附近暂无其他玩家");
+            // Nearby players clickable list
+            OrnateWidgets.SectionHeader(sb, At(PadX, 50, ContentW, 28), $"附近玩家 ({_nearbyPlayers.Count})", alpha);
 
-            OrnateWidgets.Choice(
-                sb,
-                TargetChoiceArea,
-                targetText,
-                _nearbyPlayers.Count > 0,
-                _nearbyPlayers.Count > 0,
-                Clicks.IsHover(HitTargetPrev),
-                Clicks.IsHover(HitTargetNext),
-                alpha);
+            int pageStart = _playerPage * VisiblePlayerRows;
+            if (_nearbyPlayers.Count == 0)
+            {
+                var emptyBox = At(PadX, ListStartY, ContentW, VisiblePlayerRows * (PlayerRowH + PlayerRowGap) - PlayerRowGap);
+                if (pixel != null)
+                {
+                    sb.Draw(pixel, emptyBox, new Color(18, 22, 30, 175) * alpha);
+                    UiDrawHelper.DrawBorder(sb, emptyBox, OrnateStyle.GoldDim * 0.45f * alpha);
+                }
+                OrnateDraw.TextCentered(sb, "附近暂无其他玩家", emptyBox, 13f, OrnateStyle.TextMuted, alpha);
+            }
+            else
+            {
+                for (int i = 0; i < VisiblePlayerRows; i++)
+                {
+                    int idx = pageStart + i;
+                    var rowRect = PlayerRowRect(i);
+                    if (idx >= _nearbyPlayers.Count)
+                        continue;
+
+                    var p = _nearbyPlayers[idx];
+                    bool selected = idx == _selectedTargetIndex;
+                    bool hovered = Clicks.IsHover(HitPlayerRowBase + i);
+                    bool hasShop = charState != null && charState.PlayerShopTitles.TryGet(p.Id, out string shopTitle) && !string.IsNullOrWhiteSpace(shopTitle);
+                    int dist = (int)MathF.Round(Vector2.Distance(heroLoc, new Vector2(p.PositionX, p.PositionY)));
+
+                    if (pixel != null)
+                    {
+                        Color bg = selected
+                            ? new Color(72, 54, 24, 230)
+                            : (hovered ? new Color(40, 46, 62, 210) : new Color(20, 24, 34, 195));
+                        Color rim = selected ? OrnateStyle.Gold : (hovered ? OrnateStyle.GoldDim : new Color(78, 86, 104, 160));
+                        sb.Draw(pixel, rowRect, bg * alpha);
+                        UiDrawHelper.DrawBorder(sb, rowRect, rim * alpha, selected ? 2 : 1);
+                    }
+
+                    string rightTag = hasShop ? $"[摆摊] {dist}格" : $"{dist}格";
+                    Color rightColor = hasShop ? new Color(255, 216, 108) : OrnateStyle.TextMuted;
+                    var rightRect = new Rectangle(rowRect.Right - 104, rowRect.Y, 96, rowRect.Height);
+                    OrnateDraw.TextRight(sb, rightTag, rightRect, 12f, rightColor, alpha, bold: hasShop);
+
+                    var nameRect = new Rectangle(rowRect.X + 10, rowRect.Y, Math.Max(60, rowRect.Width - 118), rowRect.Height);
+                    OrnateDraw.TextLeft(sb, p.Name, nameRect, 13f, selected ? OrnateStyle.Gold : OrnateStyle.TextLight, alpha, bold: selected);
+                }
+
+                if (_nearbyPlayers.Count > VisiblePlayerRows)
+                {
+                    int totalPages = (_nearbyPlayers.Count + VisiblePlayerRows - 1) / VisiblePlayerRows;
+                    OrnateWidgets.Button(sb, PagePrevBtnRect, "< 上页", new WidgetState(Hover: Clicks.IsHover(HitTargetPrev), Pressed: Clicks.IsPressed(HitTargetPrev), Disabled: _playerPage <= 0), alpha, overhang: 0.25f);
+                    OrnateWidgets.Button(sb, PageNextBtnRect, "下页 >", new WidgetState(Hover: Clicks.IsHover(HitTargetNext), Pressed: Clicks.IsPressed(HitTargetNext), Disabled: _playerPage >= totalPages - 1), alpha, overhang: 0.25f);
+                    var pageTextRect = At(PadX + 100, PagePrevBtnRect.Y - DisplayRectangle.Y, ContentW - 200, 26);
+                    OrnateDraw.TextCentered(sb, $"{_playerPage + 1} / {totalPages}", pageTextRect, 12f, OrnateStyle.TextMuted, alpha);
+                }
+            }
 
             // Command buttons section
-            OrnateWidgets.SectionHeader(sb, At(PadX, 122, ContentW, 28), "指令列表", alpha);
+            bool selectedHasShop = _selectedTargetIndex >= 0 && _selectedTargetIndex < _nearbyPlayers.Count &&
+                                   charState != null && charState.PlayerShopTitles.TryGet(_nearbyPlayers[_selectedTargetIndex].Id, out _);
+            OrnateWidgets.SectionHeader(sb, At(PadX, 264, ContentW, 28), "一键交互", alpha);
 
             for (int i = 0; i < Commands.Length; i++)
             {
                 var (cmd, label) = Commands[i];
                 int hitId = HitCmdBase + i;
-                bool isArmed = _armedCommand == cmd;
+                bool highlightPrimary = _armedCommand == cmd || (cmd == SocialCommand.Buy && selectedHasShop);
                 var rect = CommandBtnRect(i);
 
-                if (isArmed)
+                if (highlightPrimary)
                 {
                     OrnateWidgets.PrimaryButton(
                         sb,
@@ -406,10 +507,12 @@ namespace Client.Main.Controls.UI.Game.Command
             }
             else
             {
-                string hint = _armedCommand != SocialCommand.None
-                    ? "请右键点击画面中的目标玩家执行指令"
-                    : "选择上方目标直接执行，或点指令后右键点人";
-                OrnateDraw.TextCentered(sb, hint, At(PadX, WindowHeight - 48, ContentW, 26), 12.5f,
+                string hint = IsMobileTouch
+                    ? "点选上方玩家 → 一键交易 / 逛摊 / 组队 / 私聊"
+                    : (_armedCommand != SocialCommand.None
+                        ? "请右键点击画面中的目标玩家执行指令"
+                        : "点选上方玩家直接执行，或点指令后右键点人");
+                OrnateDraw.TextCentered(sb, hint, At(PadX, WindowHeight - 40, ContentW, 24), 12f,
                     _armedCommand != SocialCommand.None ? OrnateStyle.Gold : OrnateStyle.TextMuted, alpha);
             }
         }

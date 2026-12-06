@@ -153,10 +153,11 @@ namespace Client.Main.Scenes
                 _playerMenuHintCooldown = Math.Max(0, _playerMenuHintCooldown - dt);
             }
 
+            bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
             bool ctrlDown = keyboardState.IsKeyDown(Keys.LeftControl) || keyboardState.IsKeyDown(Keys.RightControl);
             bool menuOpen = _playerContextMenu?.Visible == true;
             bool playerValid = hoveredPlayer != null && hoveredPlayer != _scene.Hero && hoveredPlayer.World == _scene.World;
-            bool shouldShow = playerValid && !ctrlDown && !menuOpen && _playerMenuHintCooldown <= 0;
+            bool shouldShow = !isMobile && playerValid && !ctrlDown && !menuOpen && _playerMenuHintCooldown <= 0;
 
             if (!playerValid)
             {

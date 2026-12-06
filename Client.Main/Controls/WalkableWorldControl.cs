@@ -211,6 +211,24 @@ namespace Client.Main.Controls
                     return;
                 }
 
+                // Tapping a remote player's overhead personal-shop signboard opens their shop directly without walking away.
+                if (PlayerObject.HitTestShopSignboard(this, MuGame.Instance.Mouse.Position) is { } shopOwner &&
+                    Scene is Client.Main.Scenes.GameScene gsShop)
+                {
+                    var svc = MuGame.Network?.GetCharacterService();
+                    if (svc != null && gsShop.PlayerShop != null)
+                    {
+                        SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                        gsShop.PlayerShop.ExpectShop(shopOwner.NetworkId);
+                        _ = svc.SendPlayerStoreListRequestAsync(shopOwner.NetworkId, shopOwner.Name);
+                    }
+                    gsShop.SetMouseInputConsumed();
+                    _suppressClickUntilRelease = true;
+                    _cursorNextMoveTime = 250f;
+                    base.Update(time);
+                    return;
+                }
+
                 MonsterObject hoveredMonster = Walker is PlayerObject && !WorldHoverSystem.IsAltPressed()
                     ? WorldHoverSystem.FindBestLiveMonster(
                         VisibleObjects,

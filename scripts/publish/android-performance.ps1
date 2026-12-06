@@ -9,6 +9,12 @@ param(
     [string]$RuntimeIdentifier = "android-arm64",
     [string]$OutputDirectory = "artifacts/publish/android-arm64-performance",
 
+    [int]$VersionCode = 0,
+    [string]$VersionName = "",
+    [string]$KeystorePath = "",
+    [string]$KeystoreAlias = "",
+    [string]$KeystorePass = "",
+
     [switch]$SkipWorkloadRestore,
     [switch]$SkipToolRestore,
     [switch]$NoArchive
@@ -107,6 +113,19 @@ try {
     }
     if ($env:JAVA_HOME) {
         $commonProperties += "-p:JavaSdkDirectory=$env:JAVA_HOME"
+    }
+    if ($VersionCode -gt 0) {
+        $commonProperties += "-p:ApplicationVersion=$VersionCode"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($VersionName)) {
+        $commonProperties += "-p:ApplicationDisplayVersion=$VersionName"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($KeystorePath)) {
+        $commonProperties += "-p:AndroidKeyStore=true"
+        $commonProperties += "-p:AndroidSigningKeyStore=$KeystorePath"
+        $commonProperties += "-p:AndroidSigningKeyAlias=$KeystoreAlias"
+        $commonProperties += "-p:AndroidSigningKeyPass=$KeystorePass"
+        $commonProperties += "-p:AndroidSigningStorePass=$KeystorePass"
     }
 
     Invoke-DotNet -Arguments (@(

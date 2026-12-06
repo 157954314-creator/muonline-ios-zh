@@ -139,15 +139,25 @@ jobs:
       - name: Build Android ARM64 APK (FullAot mode)
         if: ${{ inputs.build_mode == 'FullAot' }}
         shell: pwsh
-        run: >
-          ./scripts/publish/android-performance.ps1
-          -Mode FullAot
-          -PackageFormats apk
-          -RuntimeIdentifier android-arm64
-          -OutputDirectory artifacts/android-apk
-          -SkipWorkloadRestore
-          -SkipToolRestore
-          -NoArchive
+        run: |
+          $verCode = [int]"${{ github.run_number }}"
+          if ($verCode -lt 2) { $verCode = 2 }
+          $verName = "1.0.$verCode"
+          $keystorePath = (Resolve-Path "MuAndroid/Signing/mumono-dev.p12").Path
+          Write-Host "Building FullAOT Android APK version $verName (code $verCode) with keystore: $keystorePath"
+          ./scripts/publish/android-performance.ps1 `
+            -Mode FullAot `
+            -PackageFormats apk `
+            -RuntimeIdentifier android-arm64 `
+            -OutputDirectory artifacts/android-apk `
+            -VersionCode $verCode `
+            -VersionName $verName `
+            -KeystorePath $keystorePath `
+            -KeystoreAlias mumono `
+            -KeystorePass mumono123 `
+            -SkipWorkloadRestore `
+            -SkipToolRestore `
+            -NoArchive
 
       - name: Collect Signed APK & Generate version.json
         shell: pwsh
