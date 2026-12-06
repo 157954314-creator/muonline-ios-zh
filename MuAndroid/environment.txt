@@ -1,0 +1,4 @@
+# Switch Mono runtime from hybrid/cooperative suspension to preemptive suspension
+# to prevent "Cannot transition thread ... from RUNNING with DONE_BLOCKING" SIGABRT
+# on Huawei Kirin / Android 16 / HarmonyOS container devices.
+MONO_THREADS_SUSPEND=preemptive
