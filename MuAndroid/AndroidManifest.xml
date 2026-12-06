@@ -13,6 +13,7 @@
   <!-- minSdk, targetSdk and version metadata are generated from MuAndroid.csproj. -->
   <application
       android:hardwareAccelerated="true"
+      android:largeHeap="true"
       android:label="MuMono"
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher"

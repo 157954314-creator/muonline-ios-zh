@@ -151,6 +151,12 @@ namespace Client.Main
         private int _mobileSurfaceWidth;
         private int _mobileSurfaceHeight;
         private Rectangle _lastSyncedClientBounds;
+        private int _lastMobileApplyWidth;
+        private int _lastMobileApplyHeight;
+        private Rectangle _lastMobileApplyBounds;
+        private int _mobileApplyRetryCount;
+        private long _lastMobileApplyTickMs;
+        private long _lastMobileMemoryTrimTickMs;
         private int _lastSlowFrameEventFrame = -1000;
         private int _lastHighAllocationEventFrame = -1000;
         // Black-frame diagnostics: throttled frame indexes of the last logged
@@ -577,16 +583,22 @@ namespace Client.Main
 
             // --- Logging Setup ---
 #if PERFORMANCE_RELEASE
-            // Keep platform warnings/errors available in shipping mobile builds.
-            AppLoggerFactory = PlatformLoggerProvider == null
-                ? NullLoggerFactory.Instance
-                : LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Warning)
-                    .AddProvider(PlatformLoggerProvider));
+            // Keep platform warnings/errors + in-memory diagnostic ring buffer available in shipping builds.
+            AppLoggerFactory = LoggerFactory.Create(builder =>
+            {
+                builder.SetMinimumLevel(LogLevel.Warning);
+                if (PlatformLoggerProvider != null)
+                    builder.AddProvider(PlatformLoggerProvider);
+                builder.AddProvider(ClientLogUploader.LoggerProvider);
+            });
 #else
             AppLoggerFactory = LoggerFactory.Create(builder =>
             {
                 builder.ClearProviders();
                 builder.AddConfiguration(AppConfiguration.GetSection("Logging"));
+                builder.AddProvider(ClientLogUploader.LoggerProvider);
+                builder.AddFilter("Client.Main.MuGame", LogLevel.Information);
+                builder.AddFilter("Client.Main.Scenes", LogLevel.Information);
                 if (PlatformLoggerProvider != null)
                 {
                     builder.AddProvider(PlatformLoggerProvider);
@@ -682,6 +694,11 @@ namespace Client.Main
                 if (string.IsNullOrWhiteSpace(AppSettings.MobilePatchManifestUrl))
                 {
                     AppSettings.MobilePatchManifestUrl = "https://luopeng.oss-cn-beijing.aliyuncs.com/mobile/patches.json";
+                }
+
+                if (string.IsNullOrWhiteSpace(AppSettings.ClientLogUploadUrl))
+                {
+                    AppSettings.ClientLogUploadUrl = ClientLogUploader.DefaultUploadUrl;
                 }
 
                 AppSettings.QuickLogin ??= new QuickLoginSettings();
@@ -789,6 +806,9 @@ namespace Client.Main
                 UiScaler.VirtualSize.Y,
                 UiScaler.ActualSize.X,
                 UiScaler.ActualSize.Y);
+
+            // Silently upload any pending crash reports from previous runs in the background.
+            ClientLogUploader.TriggerPendingCrashUploadInBackground();
 
             base.Initialize();
         }
@@ -2303,9 +2323,45 @@ namespace Client.Main
 
             if (needsDisplayApply)
             {
+                long nowMs = Environment.TickCount64;
+                bool sameTargetAsLastAttempt =
+                    _lastMobileApplyWidth == viewW &&
+                    _lastMobileApplyHeight == viewH &&
+                    _lastMobileApplyBounds == cb;
+
+                if (sameTargetAsLastAttempt)
+                {
+                    // Guard against infinite per-frame ApplyChanges() thrashing on containers
+                    // (e.g. HarmonyOS DroiTong / multi-window insets) where ClientBounds or
+                    // BackBuffer does not converge to the requested view dimensions.
+                    if (_mobileApplyRetryCount >= 2 && nowMs - _lastMobileApplyTickMs < 1500)
+                    {
+                        if (TouchPanel.DisplayWidth != bbW ||
+                            TouchPanel.DisplayHeight != bbH ||
+                            cb != _lastSyncedClientBounds)
+                        {
+                            TouchPanel.DisplayWidth = bbW;
+                            TouchPanel.DisplayHeight = bbH;
+                            _lastSyncedClientBounds = cb;
+                        }
+                        return;
+                    }
+                    _mobileApplyRetryCount++;
+                }
+                else
+                {
+                    _lastMobileApplyWidth = viewW;
+                    _lastMobileApplyHeight = viewH;
+                    _lastMobileApplyBounds = cb;
+                    _mobileApplyRetryCount = 1;
+                }
+
+                _lastMobileApplyTickMs = nowMs;
                 ApplyMobileDisplaySize(viewW, viewH);
                 return;
             }
+
+            _mobileApplyRetryCount = 0;
 
             if (TouchPanel.DisplayWidth != bbW ||
                 TouchPanel.DisplayHeight != bbH ||
@@ -2361,10 +2417,17 @@ namespace Client.Main
                 _graphics.PreferredBackBufferWidth != width ||
                 _graphics.PreferredBackBufferHeight != height))
             {
-                _graphics.PreferredBackBufferWidth = width;
-                _graphics.PreferredBackBufferHeight = height;
-                _graphics.ApplyChanges();
-                appliedChanges = true;
+                try
+                {
+                    _graphics.PreferredBackBufferWidth = width;
+                    _graphics.PreferredBackBufferHeight = height;
+                    _graphics.ApplyChanges();
+                    appliedChanges = true;
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "ApplyMobileDisplaySize({Width}x{Height}) ApplyChanges failed; continuing with current surface.", width, height);
+                }
             }
 
             int actualWidth = GraphicsDevice?.PresentationParameters.BackBufferWidth ?? width;
@@ -2399,6 +2462,74 @@ namespace Client.Main
                 Camera.Instance.AspectRatio = (float)actualWidth / actualHeight;
                 GraphicsManager.Instance?.UpdateRenderScale();
                 NotifyScreenSizeChanged();
+            }
+        }
+
+        /// <summary>
+        /// Safely releases transient GPU/CPU caches when Android/iOS reports memory pressure
+        /// (e.g. OnTrimMemory / OnLowMemory inside HarmonyOS DroiTong containers).
+        /// </summary>
+        public void HandleMobileMemoryPressure(bool aggressive = false)
+        {
+            long nowMs = Environment.TickCount64;
+            long prevMs = Interlocked.Read(ref _lastMobileMemoryTrimTickMs);
+            if (!aggressive && nowMs - prevMs < 3000)
+                return;
+            Interlocked.Exchange(ref _lastMobileMemoryTrimTickMs, nowMs);
+
+            ScheduleOnMainThread(() =>
+            {
+                try
+                {
+                    BmdPreviewRenderer.ClearCache(releaseGpuResources: true);
+                    UiRenderTargetPool.Clear();
+                    SoundController.Instance.TrimMemory(aggressive);
+                    int releasedTexBuffers = TextureLoader.Instance.ReleaseUploadedCpuBuffers();
+
+                    if (aggressive)
+                    {
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false);
+                    }
+                    else
+                    {
+                        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+                    }
+
+                    _logger?.LogWarning(
+                        "HandleMobileMemoryPressure(aggressive={Aggressive}) completed. ReleasedCpuTextureBuffers={Count}",
+                        aggressive,
+                        releasedTexBuffers);
+                    ClientLogUploader.AddBreadcrumb($"MemoryPressure(aggressive={aggressive}) trimmed={releasedTexBuffers}");
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogWarning(ex, "HandleMobileMemoryPressure failed.");
+                }
+            }, MainThreadDispatcher.WorkPriority.High, "Mobile.MemoryPressureTrim");
+        }
+
+        /// <summary>
+        /// Returns a lightweight, exception-safe snapshot of current scene/graphics state for crash reports.
+        /// </summary>
+        public string GetDiagnosticSummary()
+        {
+            try
+            {
+                string sceneName = ActiveScene?.GetType().Name ?? "null";
+                var world = ActiveScene?.World;
+                string worldInfo = world != null
+                    ? $"{world.GetType().Name}(MapId={world.MapId},WorldIndex={world.WorldIndex})"
+                    : "none";
+                int bbW = GraphicsDevice?.PresentationParameters.BackBufferWidth ?? 0;
+                int bbH = GraphicsDevice?.PresentationParameters.BackBufferHeight ?? 0;
+                return $"Scene={sceneName}, World={worldInfo}, Frame={FrameIndex}, DrawPhase={_currentDrawPhase}, " +
+                       $"BB={bbW}x{bbH}, View={_mobileViewWidth}x{_mobileViewHeight}, " +
+                       $"RenderScale={Constants.RENDER_SCALE:F2}, HQTex={Constants.HIGH_QUALITY_TEXTURES}, " +
+                       $"DynLight={Constants.ENABLE_DYNAMIC_LIGHTS}, FXAA={GraphicsManager.Instance?.IsFXAAEnabled}";
+            }
+            catch
+            {
+                return "unavailable";
             }
         }
 

@@ -552,8 +552,18 @@ namespace Client.Main.Content
                 return clientTexture.Texture;
 
             var textureInfo = clientTexture.Info;
-            if (textureInfo?.Width <= 0 || textureInfo.Height <= 0 || textureInfo.Data == null)
+            if (textureInfo?.Width <= 0 || textureInfo.Height <= 0 || textureInfo.Data == null || textureInfo.Data.Length == 0)
+            {
+                // On mobile, CPU staging bytes are freed right after GPU upload. If the GPU texture
+                // was later disposed (e.g. GL context reset), evict the stale shell so a fresh Prepare reloads it.
+                if (clientTexture.Texture == null || clientTexture.Texture.IsDisposed)
+                {
+                    _textures.TryRemove(normalizedKey, out _);
+                    _textureTasks.TryRemove(normalizedKey, out _);
+                    _gpuTextureTasks.TryRemove(normalizedKey, out _);
+                }
                 return null;
+            }
 
             // Prevent duplicate GPU uploads when several async loads complete at the same time.
             // The caller is still responsible for invoking this method on the graphics thread.
@@ -607,6 +617,16 @@ namespace Client.Main.Content
                     // chain now, so release the extra CPU memory while retaining the base asset.
                     if (textureInfo.MipDataGenerated)
                     {
+                        textureInfo.MipData = Array.Empty<byte[]>();
+                        textureInfo.MipDataGenerated = false;
+                    }
+
+                    // On mobile (Android/iOS, especially memory-constrained HarmonyOS/DroiTong containers),
+                    // keeping a full uncompressed CPU copy of every uploaded texture doubles RAM usage.
+                    // Keep lightweight metadata (Width/Height/Components/LogicalSize) and drop the raw pixel array.
+                    if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+                    {
+                        textureInfo.Data = Array.Empty<byte>();
                         textureInfo.MipData = Array.Empty<byte[]>();
                         textureInfo.MipDataGenerated = false;
                     }
@@ -1053,6 +1073,49 @@ namespace Client.Main.Content
                     _logger?.LogDebug(ex, "TextureLoader cleanup loop error.");
                 }
             }
+        }
+
+        /// <summary>
+        /// Releases CPU-side pixel staging buffers for textures that are already uploaded to the GPU.
+        /// Safe to call during map transitions or OS memory pressure callbacks without invalidating live GPU textures.
+        /// </summary>
+        public int ReleaseUploadedCpuBuffers()
+        {
+            int released = 0;
+            foreach (var kvp in _textures)
+            {
+                var entry = kvp.Value;
+                if (entry == null || entry.Texture == null || entry.Texture.IsDisposed)
+                    continue;
+
+                bool clearedAny = false;
+                if (entry.PreparedRgba != null)
+                {
+                    entry.PreparedRgba = null;
+                    clearedAny = true;
+                }
+
+                var info = entry.Info;
+                if (info != null)
+                {
+                    if (info.Data != null && info.Data.Length > 0)
+                    {
+                        info.Data = Array.Empty<byte>();
+                        clearedAny = true;
+                    }
+                    if (info.MipData != null && info.MipData.Length > 0)
+                    {
+                        info.MipData = Array.Empty<byte[]>();
+                        info.MipDataGenerated = false;
+                        clearedAny = true;
+                    }
+                }
+
+                if (clearedAny)
+                    released++;
+            }
+
+            return released;
         }
 
         private void CleanupStaleTextures()

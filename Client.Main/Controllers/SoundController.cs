@@ -23,6 +23,7 @@ namespace Client.Main.Controllers
         private SoundEffectInstance _activeBackgroundMusicInstance;
         private SoundEffectInstance _fadingOutBackgroundMusicInstance;
         private string _currentBackgroundMusicPath;
+        private string _fadingOutBackgroundMusicPath;
         private float _backgroundMusicFade;
         private float _fadingOutBackgroundMusicFade;
         private double _lastAudioUpdateMs;
@@ -165,6 +166,7 @@ namespace Client.Main.Controllers
 
             DisposeFadingOutBackgroundMusicInstance();
             _fadingOutBackgroundMusicInstance = _activeBackgroundMusicInstance;
+            _fadingOutBackgroundMusicPath = _currentBackgroundMusicPath;
             _fadingOutBackgroundMusicFade = _backgroundMusicFade;
             _activeBackgroundMusicInstance = null;
             _currentBackgroundMusicPath = null;
@@ -174,10 +176,14 @@ namespace Client.Main.Controllers
 
         private void DisposeFadingOutBackgroundMusicInstance()
         {
-            _fadingOutBackgroundMusicInstance?.Stop(true);
-            _fadingOutBackgroundMusicInstance?.Dispose();
+            try { _fadingOutBackgroundMusicInstance?.Stop(true); } catch { }
+            try { _fadingOutBackgroundMusicInstance?.Dispose(); } catch { }
             _fadingOutBackgroundMusicInstance = null;
+            _fadingOutBackgroundMusicPath = null;
             _fadingOutBackgroundMusicFade = 0f;
+
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+                TrimInactiveMusicCaches();
         }
 
         public void StopBackgroundMusic()
@@ -820,6 +826,82 @@ namespace Client.Main.Controllers
             }
         }
 
+        /// <summary>
+        /// Disposes cached decoded MP3/OGG background music buffers that are no longer playing or fading out.
+        /// Each decoded music track occupies ~25-40 MB of uncompressed PCM RAM + native audio buffer memory.
+        /// </summary>
+        public int TrimInactiveMusicCaches()
+        {
+            string activeMusicKey = string.IsNullOrEmpty(_currentBackgroundMusicPath)
+                ? null
+                : Path.Combine(Constants.DataPath, _currentBackgroundMusicPath).ToLowerInvariant();
+            string fadingMusicKey = string.IsNullOrEmpty(_fadingOutBackgroundMusicPath)
+                ? null
+                : Path.Combine(Constants.DataPath, _fadingOutBackgroundMusicPath).ToLowerInvariant();
+            string activeAmbientKey = string.IsNullOrEmpty(_currentAmbientSoundPath)
+                ? null
+                : Path.Combine(Constants.DataPath, _currentAmbientSoundPath).ToLowerInvariant();
+
+            List<(string Key, SoundEffect Effect)> toDispose = null;
+            lock (_soundCacheLock)
+            {
+                foreach (var kvp in _soundEffectCache)
+                {
+                    string key = kvp.Key;
+                    if (!key.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) &&
+                        !key.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(key, activeMusicKey, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(key, fadingMusicKey, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(key, activeAmbientKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    toDispose ??= new List<(string, SoundEffect)>();
+                    toDispose.Add((key, kvp.Value));
+                }
+
+                if (toDispose != null)
+                {
+                    foreach (var item in toDispose)
+                    {
+                        _soundEffectCache.Remove(item.Key);
+                    }
+                }
+            }
+
+            if (toDispose == null)
+                return 0;
+
+            foreach (var item in toDispose)
+            {
+                try { item.Effect?.Dispose(); } catch { }
+            }
+
+            return toDispose.Count;
+        }
+
+        public void TrimMemory(bool aggressive)
+        {
+            TrimInactiveMusicCaches();
+            lock (_recentOneShotsLock)
+            {
+                _recentOneShots.Clear();
+                _recentCombatSounds.Clear();
+            }
+            if (aggressive)
+            {
+                lock (_soundCacheLock)
+                {
+                    _failedPaths.Clear();
+                }
+            }
+        }
+
         public void ClearSoundCaches()
         {
             Interlocked.Increment(ref _cacheGeneration);
@@ -946,6 +1028,7 @@ namespace Client.Main.Controllers
                 {
                     DisposeFadingOutBackgroundMusicInstance();
                     _fadingOutBackgroundMusicInstance = _activeBackgroundMusicInstance;
+                    _fadingOutBackgroundMusicPath = _currentBackgroundMusicPath;
                     _fadingOutBackgroundMusicFade = _backgroundMusicFade;
                     _activeBackgroundMusicInstance = null;
                 }

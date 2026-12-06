@@ -752,6 +752,14 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 Get = () => Constants.ENABLE_LOW_QUALITY_IN_LOGIN_SCENE,
                 Set = v => Constants.ENABLE_LOW_QUALITY_IN_LOGIN_SCENE = v
             },
+            new SettingHeader { Label = "问题反馈与日志" },
+            new SettingButton
+            {
+                Label = "上传诊断日志",
+                Description = "遇到闪退、卡顿或异常时，点击一键上传运行日志与设备信息，获取日志编号发给管理员。",
+                ButtonText = "一键上传",
+                OnClick = () => Client.Main.Diagnostics.ClientLogUploader.UploadManualFromUi("settings")
+            },
         };
 
         private static List<SettingOption> BuildAdvanced() => new()

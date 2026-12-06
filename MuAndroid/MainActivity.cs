@@ -4,6 +4,7 @@ using Android.Content;
 using Android.Content.PM;
 using Android.OS;
 using Android.Provider;
+using Android.Runtime;
 using Android.Util;
 using Android.Views;
 using Client.Data.Texture;
@@ -12,6 +13,9 @@ using Client.Main.Content;
 using Client.Main.Controls.UI;
 using System;
 using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using AndroidGameActivity = Microsoft.Xna.Framework.AndroidGameActivity;
 
 namespace MuAndroid
@@ -29,9 +33,16 @@ namespace MuAndroid
             ConfigChanges.KeyboardHidden |
             ConfigChanges.ScreenSize |
             ConfigChanges.SmallestScreenSize |
-            ConfigChanges.ScreenLayout)]
+            ConfigChanges.ScreenLayout |
+            ConfigChanges.Density |
+            ConfigChanges.UiMode |
+            ConfigChanges.FontScale |
+            ConfigChanges.Navigation |
+            ConfigChanges.LayoutDirection |
+            ConfigChanges.Touchscreen)]
     public class MainActivity : AndroidGameActivity
     {
+        private static int _globalHandlersRegistered;
         private Client.Main.MuGame _game;
         private View _view;
         private MobileSurfaceSizeCallback _surfaceSizeCallback;
@@ -134,6 +145,64 @@ namespace MuAndroid
             }
         }
 
+        private void ConfigureCrashLogUploader(string dataRoot)
+        {
+            try
+            {
+                Client.Main.Diagnostics.ClientLogUploader.LogDirectory = Path.Combine(dataRoot, "logs");
+                Client.Main.Diagnostics.ClientLogUploader.DeviceInfoProvider = () =>
+                {
+                    var sb = new StringBuilder(256);
+                    sb.Append($"{Build.Manufacturer} {Build.Brand} {Build.Model} (HW={Build.Hardware}, SDK={(int)Build.VERSION.SdkInt}/{Build.VERSION.Release}, Screen={ScreenWidth}x{ScreenHeight})");
+                    try
+                    {
+                        long managedMb = GC.GetTotalMemory(false) / (1024 * 1024);
+                        var rt = Java.Lang.Runtime.GetRuntime();
+                        long javaUsedMb = (rt.TotalMemory() - rt.FreeMemory()) / (1024 * 1024);
+                        long javaMaxMb = rt.MaxMemory() / (1024 * 1024);
+                        sb.Append($", Managed={managedMb}MB, JavaHeap={javaUsedMb}/{javaMaxMb}MB");
+                        if (GetSystemService(Context.ActivityService) is ActivityManager am)
+                        {
+                            var memInfo = new ActivityManager.MemoryInfo();
+                            am.GetMemoryInfo(memInfo);
+                            sb.Append($", SysAvail={memInfo.AvailMem / (1024 * 1024)}/{memInfo.TotalMem / (1024 * 1024)}MB");
+                        }
+                    }
+                    catch { }
+                    return sb.ToString();
+                };
+                Client.Main.Diagnostics.ClientLogUploader.AppVersionProvider = () =>
+                {
+                    try
+                    {
+                        var pm = PackageManager;
+                        if (pm == null || string.IsNullOrEmpty(PackageName))
+                            return "Android";
+#pragma warning disable CA1422
+                        PackageInfo info = Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu
+                            ? pm.GetPackageInfo(PackageName, PackageManager.PackageInfoFlags.Of(0L))
+                            : pm.GetPackageInfo(PackageName, 0);
+#pragma warning restore CA1422
+                        if (info == null) return "Android";
+                        long code = Build.VERSION.SdkInt >= BuildVersionCodes.P
+                            ? info.LongVersionCode
+#pragma warning disable CS0618
+                            : info.VersionCode;
+#pragma warning restore CS0618
+                        return $"v{info.VersionName} ({code})";
+                    }
+                    catch
+                    {
+                        return "Android";
+                    }
+                };
+            }
+            catch
+            {
+                // Never block startup.
+            }
+        }
+
         private static string EnsureAndroidConfig()
         {
             var ctx = Application.Context!;
@@ -155,50 +224,163 @@ namespace MuAndroid
             return dst;
         }
 
-        private static string SaveCrashLog(string text)
+        private static string BuildCrashReport(string source, Exception exception)
         {
-            var ctx = Application.Context!;
-            var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            var name = $"MuAndroid_crash_{stamp}.txt";
-            var dirPath = Android.OS.Environment
-                            .GetExternalStoragePublicDirectory(
-                                Android.OS.Environment.DirectoryDownloads)
-                            .AbsolutePath;
-            var filePath = Path.Combine(dirPath, name);
+            var sb = new StringBuilder(1024);
+            sb.AppendLine($"=== {source} ===");
+            sb.AppendLine($"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"Device: {Build.Manufacturer} {Build.Brand} {Build.Model} (Hardware={Build.Hardware}, Device={Build.Device})");
+            sb.AppendLine($"Android SDK: {(int)Build.VERSION.SdkInt} ({Build.VERSION.Release}), Fingerprint: {Build.Fingerprint}");
+            sb.AppendLine($"Screen: {ScreenWidth}x{ScreenHeight}");
 
             try
             {
-                Directory.CreateDirectory(dirPath);
-                File.AppendAllText(filePath, text + System.Environment.NewLine);
-                return filePath;
+                long managedMb = GC.GetTotalMemory(false) / (1024 * 1024);
+                var rt = Java.Lang.Runtime.GetRuntime();
+                long javaUsedMb = (rt.TotalMemory() - rt.FreeMemory()) / (1024 * 1024);
+                long javaMaxMb = rt.MaxMemory() / (1024 * 1024);
+                sb.AppendLine($"Memory: Managed={managedMb}MB, JavaHeap={javaUsedMb}/{javaMaxMb}MB");
+
+                if (Application.Context?.GetSystemService(Context.ActivityService) is ActivityManager am)
+                {
+                    var memInfo = new ActivityManager.MemoryInfo();
+                    am.GetMemoryInfo(memInfo);
+                    sb.AppendLine($"SystemMem: Avail={memInfo.AvailMem / (1024 * 1024)}MB / Total={memInfo.TotalMem / (1024 * 1024)}MB, LowMemory={memInfo.LowMemory}");
+                }
             }
             catch
             {
-                if (!OperatingSystem.IsAndroidVersionAtLeast(29))
-                {
-                    return "FAILED";
-                }
-
-                var values = new ContentValues();
-                values.Put(MediaStore.IMediaColumns.DisplayName, name);
-                values.Put(MediaStore.IMediaColumns.MimeType, "text/plain");
-                values.Put(MediaStore.IMediaColumns.RelativePath,
-                           Android.OS.Environment.DirectoryDownloads);
-
-                var uri = ctx.ContentResolver!
-                               .Insert(MediaStore.Downloads.ExternalContentUri, values);
-
-                if (uri == null)
-                {
-                    return "FAILED";
-                }
-
-                using var stream = ctx.ContentResolver.OpenOutputStream(uri)!;
-                using var sw = new StreamWriter(stream);
-                sw.Write(text);
-
-                return $"/storage/emulated/0/Download/{name}";
+                // Best-effort diagnostics only.
             }
+
+            try
+            {
+                string gameDiag = Client.Main.MuGame.Instance?.GetDiagnosticSummary();
+                if (!string.IsNullOrEmpty(gameDiag))
+                    sb.AppendLine($"GameState: {gameDiag}");
+            }
+            catch
+            {
+                // Best-effort diagnostics only.
+            }
+
+            if (exception != null)
+            {
+                sb.AppendLine($"Type: {exception.GetType().FullName}");
+                sb.AppendLine($"Message: {exception.Message}");
+                sb.AppendLine("Stack Trace:");
+                sb.AppendLine(exception.ToString());
+            }
+
+            return sb.ToString();
+        }
+
+        private static string SaveCrashLog(string text)
+        {
+            var ctx = Application.Context;
+            if (ctx == null)
+                return "FAILED";
+
+            var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            var name = $"MuAndroid_crash_{stamp}.txt";
+            string savedPath = null;
+
+            // 1. Always save into app-scoped external/internal logs dir first (works reliably inside containers like DroiTong).
+            try
+            {
+                string appRoot = ctx.GetExternalFilesDir(null)?.AbsolutePath ?? ctx.FilesDir?.AbsolutePath;
+                if (!string.IsNullOrEmpty(appRoot))
+                {
+                    string appLogDir = Path.Combine(appRoot, "logs");
+                    Directory.CreateDirectory(appLogDir);
+                    string appLogPath = Path.Combine(appLogDir, name);
+                    File.WriteAllText(appLogPath, text + System.Environment.NewLine);
+                    savedPath = appLogPath;
+                }
+            }
+            catch
+            {
+                // Continue to Downloads fallback.
+            }
+
+            // 2. Also export a copy to public Downloads so players can easily locate and share it.
+            try
+            {
+                var dirPath = Android.OS.Environment
+                                .GetExternalStoragePublicDirectory(
+                                    Android.OS.Environment.DirectoryDownloads)
+                                ?.AbsolutePath;
+                if (!string.IsNullOrEmpty(dirPath))
+                {
+                    var filePath = Path.Combine(dirPath, name);
+                    Directory.CreateDirectory(dirPath);
+                    File.AppendAllText(filePath, text + System.Environment.NewLine);
+                    return filePath;
+                }
+            }
+            catch
+            {
+                if (OperatingSystem.IsAndroidVersionAtLeast(29))
+                {
+                    try
+                    {
+                        var values = new ContentValues();
+                        values.Put(MediaStore.IMediaColumns.DisplayName, name);
+                        values.Put(MediaStore.IMediaColumns.MimeType, "text/plain");
+                        values.Put(MediaStore.IMediaColumns.RelativePath,
+                                   Android.OS.Environment.DirectoryDownloads);
+
+                        var uri = ctx.ContentResolver?
+                                       .Insert(MediaStore.Downloads.ExternalContentUri, values);
+                        if (uri != null)
+                        {
+                            using var stream = ctx.ContentResolver.OpenOutputStream(uri);
+                            if (stream != null)
+                            {
+                                using var sw = new StreamWriter(stream);
+                                sw.Write(text);
+                                return $"/storage/emulated/0/Download/{name}";
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Never let crash logger throw a secondary exception.
+                    }
+                }
+            }
+
+            return savedPath ?? "FAILED";
+        }
+
+        private static void RegisterGlobalExceptionHandlers()
+        {
+            if (Interlocked.Exchange(ref _globalHandlersRegistered, 1) != 0)
+                return;
+
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            {
+                var exception = e.ExceptionObject as Exception
+                    ?? new Exception(e.ExceptionObject?.ToString() ?? "Unknown AppDomain exception");
+                var msg = BuildCrashReport("UNHANDLED APPDOMAIN EXCEPTION", exception);
+                var path = SaveCrashLog(msg);
+                Android.Util.Log.Error("MuAndroidCrash", $"CRASH! Saved to: {path}\n{msg}");
+            };
+
+            AndroidEnvironment.UnhandledExceptionRaiser += (_, e) =>
+            {
+                var msg = BuildCrashReport("UNHANDLED ANDROID/JNI EXCEPTION", e.Exception);
+                var path = SaveCrashLog(msg);
+                Android.Util.Log.Error("MuAndroidCrash", $"ANDROID CRASH! Saved to: {path}\n{msg}");
+            };
+
+            TaskScheduler.UnobservedTaskException += (_, e) =>
+            {
+                var msg = BuildCrashReport("UNOBSERVED TASK EXCEPTION", e.Exception);
+                var path = SaveCrashLog(msg);
+                Android.Util.Log.Warn("MuAndroidCrash", $"UnobservedTaskException (observed to prevent crash). Saved to: {path}\n{msg}");
+                e.SetObserved();
+            };
         }
         private void ApplyAndroidDefaults()
         {
@@ -240,6 +422,7 @@ namespace MuAndroid
             Constants.SETTINGS_PATH = EnsureAndroidConfig();
             string dataRoot = GetExternalFilesDir(null)?.AbsolutePath ?? FilesDir!.AbsolutePath;
             Constants.DataPath = Path.Combine(dataRoot, "Data");
+            ConfigureCrashLogUploader(dataRoot);
             TextFieldControl.ControlType = typeof(AndroidTextFieldControl);
 
             ApplyAndroidDefaults();
@@ -271,24 +454,8 @@ namespace MuAndroid
             // IMPORTANT: Determine screen size BEFORE creating the game
             DetermineScreenSize();
 
-            // Global crash handler
-            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            {
-                var exception = (Exception)e.ExceptionObject;
-                var msg = $"=== UNHANDLED EXCEPTION ===\n" +
-                         $"Time: {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n" +
-                         $"Message: {exception.Message}\n" +
-                         $"Type: {exception.GetType().FullName}\n" +
-                         $"Stack Trace:\n{exception.StackTrace}\n";
-
-                if (exception.InnerException != null)
-                {
-                    msg += $"\nInner Exception:\n{exception.InnerException}\n";
-                }
-
-                var path = SaveCrashLog(msg);
-                Android.Util.Log.Error("MuAndroidCrash", $"CRASH! Saved to: {path}\n{msg}");
-            };
+            // Global crash handlers (AppDomain + Android UI/JNI + Unobserved Tasks)
+            RegisterGlobalExceptionHandlers();
 
             try
             {
@@ -364,11 +531,18 @@ namespace MuAndroid
 
         private void EnableEdgeToEdgeCutout()
         {
-            if (Build.VERSION.SdkInt >= BuildVersionCodes.P && Window?.Attributes != null)
+            try
             {
-                var attrs = Window.Attributes;
-                attrs.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
-                Window.Attributes = attrs;
+                if (Build.VERSION.SdkInt >= BuildVersionCodes.P && Window?.Attributes != null)
+                {
+                    var attrs = Window.Attributes;
+                    attrs.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
+                    Window.Attributes = attrs;
+                }
+            }
+            catch
+            {
+                // Ignore cutout attribute errors on virtualized/custom containers.
             }
         }
 
@@ -434,44 +608,86 @@ namespace MuAndroid
         /// </summary>
         private void HideSystemUI()
         {
-            if (Build.VERSION.SdkInt >= BuildVersionCodes.N && IsInMultiWindowMode)
+            try
             {
+                if (Build.VERSION.SdkInt >= BuildVersionCodes.N && IsInMultiWindowMode)
+                {
+                    if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
+                    {
+                        Window?.SetDecorFitsSystemWindows(true);
+                    }
+                    return;
+                }
+
+                EnableEdgeToEdgeCutout();
+
                 if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
                 {
-                    Window?.SetDecorFitsSystemWindows(true);
+                    Window?.SetDecorFitsSystemWindows(false);
+
+                    // Try to get controller from view first, then window
+                    var controller = _view?.WindowInsetsController ?? Window?.InsetsController;
+
+                    if (controller != null)
+                    {
+                        controller.Hide(WindowInsets.Type.SystemBars());
+                        controller.SystemBarsBehavior =
+                            (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+                    }
                 }
-                return;
-            }
-
-            EnableEdgeToEdgeCutout();
-
-            if (Build.VERSION.SdkInt >= BuildVersionCodes.R)
-            {
-                Window.SetDecorFitsSystemWindows(false);
-
-                // Try to get controller from view first, then window
-                var controller = _view?.WindowInsetsController ?? Window.InsetsController;
-
-                if (controller != null)
+                else if (Window?.DecorView != null)
                 {
-                    controller.Hide(WindowInsets.Type.SystemBars());
-                    controller.SystemBarsBehavior =
-                        (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+#pragma warning disable CS0618 // Obsolete for newer Android versions
+                    Window.DecorView.SystemUiVisibility = (StatusBarVisibility)(
+                        SystemUiFlags.ImmersiveSticky |
+                        SystemUiFlags.Fullscreen |
+                        SystemUiFlags.HideNavigation |
+                        SystemUiFlags.LayoutStable |
+                        SystemUiFlags.LayoutHideNavigation |
+                        SystemUiFlags.LayoutFullscreen);
+#pragma warning restore CS0618
                 }
             }
-            else
+            catch (Exception ex)
             {
-#pragma warning disable CS0618 // Obsolete for newer Android versions
-                Window.DecorView.SystemUiVisibility = (StatusBarVisibility)(
-                    SystemUiFlags.ImmersiveSticky |
-                    SystemUiFlags.Fullscreen |
-                    SystemUiFlags.HideNavigation |
-                    SystemUiFlags.LayoutStable |
-                    SystemUiFlags.LayoutHideNavigation |
-                    SystemUiFlags.LayoutFullscreen);
-#pragma warning restore CS0618
+                Android.Util.Log.Warn("MuAndroid", $"HideSystemUI failed: {ex.Message}");
             }
         }
+
+#pragma warning disable CS0618, CA1422
+        public override void OnTrimMemory(TrimMemory level)
+        {
+            base.OnTrimMemory(level);
+            try
+            {
+                Android.Util.Log.Warn("MuAndroid", $"OnTrimMemory received: {level}");
+                Client.Main.Diagnostics.ClientLogUploader.AddBreadcrumb($"Android OnTrimMemory({level})");
+                bool aggressive = level is TrimMemory.RunningCritical
+                    or TrimMemory.Complete
+                    or TrimMemory.Moderate
+                    or TrimMemory.Background;
+                _game?.HandleMobileMemoryPressure(aggressive);
+            }
+            catch (Exception ex)
+            {
+                Android.Util.Log.Warn("MuAndroid", $"OnTrimMemory cleanup failed: {ex.Message}");
+            }
+        }
+
+        public override void OnLowMemory()
+        {
+            base.OnLowMemory();
+            try
+            {
+                Android.Util.Log.Warn("MuAndroid", "OnLowMemory received.");
+                _game?.HandleMobileMemoryPressure(aggressive: true);
+            }
+            catch (Exception ex)
+            {
+                Android.Util.Log.Warn("MuAndroid", $"OnLowMemory cleanup failed: {ex.Message}");
+            }
+        }
+#pragma warning restore CS0618, CA1422
 
         public override void OnWindowFocusChanged(bool hasFocus)
         {

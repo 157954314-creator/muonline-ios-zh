@@ -52,6 +52,10 @@ namespace Client.Main.Controls.UI.Game.PauseMenu
                         gs.OpenMobileHudLayoutEditor();
                 }));
             }
+            entries.Add(new OrnateMenuEntry(zh ? "上传诊断日志" : "Upload Logs", "settings", () =>
+            {
+                Client.Main.Diagnostics.ClientLogUploader.UploadManualFromUi("pause-menu");
+            }));
             entries.Add(new OrnateMenuEntry(zh ? "返回选人" : "Character Select", "character", () => _ = ReturnToCharacterSelectAsync()));
             entries.Add(new OrnateMenuEntry(zh ? "切换线路" : "Server Select", "server", () =>
             {

@@ -218,7 +218,18 @@ namespace Client.Main.Scenes
                         _logger?.LogWarning(disposeEx, "GameScene.ChangeMap: Error disposing previous world early.");
                     }
                     previousWorld = null;
-                    GC.Collect(1, GCCollectionMode.Optimized, blocking: false);
+                    try
+                    {
+                        Client.Main.Controls.UI.Game.Inventory.BmdPreviewRenderer.ClearCache(releaseGpuResources: true);
+                        Client.Main.Graphics.UiRenderTargetPool.Clear();
+                        SoundController.Instance.TrimInactiveMusicCaches();
+                        Client.Main.Content.TextureLoader.Instance.ReleaseUploadedCpuBuffers();
+                    }
+                    catch (Exception trimEx)
+                    {
+                        _logger?.LogDebug(trimEx, "GameScene.ChangeMap: Mobile memory trim warning.");
+                    }
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
                 }
 
                 _logger?.LogDebug("GameScene.ChangeMap<{World}>: Initializing hidden world...", worldType.Name);

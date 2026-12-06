@@ -158,6 +158,7 @@ namespace Client.Main.Configuration
         public string MobileDataZipUrl { get; set; } = string.Empty;
         public string MobileUpdateManifestUrl { get; set; } = string.Empty;
         public string MobilePatchManifestUrl { get; set; } = string.Empty;
+        public string ClientLogUploadUrl { get; set; } = string.Empty;
         public bool MobilePublicReleaseMode { get; set; } = false;
 
         public UiSettings Ui { get; set; } = new();
