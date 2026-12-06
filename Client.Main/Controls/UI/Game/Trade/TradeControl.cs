@@ -9,6 +9,7 @@ using Client.Main.Core.Utilities;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Game.Inventory;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Networking;
 using Client.Main.Models;
 using Client.Main.Helpers;
@@ -27,19 +28,14 @@ namespace Client.Main.Controls.UI.Game.Trade
     public class TradeControl : UIControl, IKeyboardCapture
     {
         // ═══════════════════════════════════════════════════════════════
-        // WINDOW DIMENSIONS (compact so it never collides with top/bottom HUD bars)
+        // WINDOW DIMENSIONS (Authentic MU Season 6 vertical panel, 304x568)
+        // Matches InventoryControl width (S6ClassicFrame.PanelWidth = 304)
+        // and fits comfortably between top MuHelperBar and bottom HUD even on 720p phones.
         // ═══════════════════════════════════════════════════════════════
-        private const int WINDOW_WIDTH = 356;
-        private const int WINDOW_HEIGHT = 532;
+        private const int WINDOW_WIDTH = S6ClassicFrame.PanelWidth; // 304
+        private const int WINDOW_HEIGHT = 568;
 
-        private const int HEADER_HEIGHT = 40;
-        private const int PARTNER_INFO_HEIGHT = 24;
-        private const int GRID_PADDING = 8;
-        private const int WINDOW_MARGIN = 12;
-        private const int MONEY_INPUT_HEIGHT = 26;
-        private const int TRADE_BUTTON_HEIGHT = 40;
-        private const int DIVIDER_HEIGHT = 22;
-
+        private const int HEADER_HEIGHT = 48;
         private const int TRADE_COLUMNS = 8;
         private const int TRADE_ROWS = 4;
         private const int TRADE_SQUARE_WIDTH = 32;
@@ -49,6 +45,7 @@ namespace Client.Main.Controls.UI.Game.Trade
 
         private static readonly int GRID_WIDTH = TRADE_COLUMNS * TRADE_SQUARE_WIDTH;
         private static readonly int GRID_HEIGHT = TRADE_ROWS * TRADE_SQUARE_HEIGHT;
+        private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         // ═══════════════════════════════════════════════════════════════
         // MODERN DARK THEME
@@ -116,23 +113,25 @@ namespace Client.Main.Controls.UI.Game.Trade
 
         private readonly Dictionary<string, Texture2D> _itemTextureCache = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<(InventoryItem item, int width, int height, bool animated), Texture2D> _bmdPreviewCache = new();
+        private readonly List<(InventoryItem Item, Rectangle Rect)> _jewelEntries = new();
 
         private Rectangle _headerRect;
         private Rectangle _partnerInfoRect;
         private Rectangle _partnerGridFrameRect;
         private Rectangle _partnerGridRect;
         private Rectangle _partnerMoneyRect;
+        private Rectangle _warningRect;
+        private Rectangle _partnerConfirmRect;
         private Rectangle _dividerRect;
         private Rectangle _myInfoRect;
         private Rectangle _myGridFrameRect;
         private Rectangle _myGridRect;
         private Rectangle _myMoneyInputRect;
+        private Rectangle _statusHintRect;
+        private Rectangle _moneyButtonRect;
         private Rectangle _tradeButtonRect;
         private Rectangle _cancelButtonRect;
         private Rectangle _closeButtonRect;
-
-        private RenderTarget2D _staticSurface;
-        private bool _staticSurfaceDirty = true;
 
         private SpriteFont _font;
         private CharacterState _characterState;
@@ -151,15 +150,18 @@ namespace Client.Main.Controls.UI.Game.Trade
         private bool _closeHovered;
         private bool _tradeButtonHovered;
         private bool _cancelButtonHovered;
+        private bool _moneyButtonHovered;
 
         // Money input
         private const uint MaxZen = 2_000_000_000;
         private const int MoneyInputMaxDigits = 10;
         private const double CursorBlinkIntervalMs = 500;
         private bool _isMoneyInputActive;
+        private TextFieldControl _mobileMoneyField;
+        private bool _mobileMoneyPromptActive;
 
         /// <summary>The amount field reads digits itself while it is active.</summary>
-        public bool IsCapturingKeyboard => Visible && _isMoneyInputActive;
+        public bool IsCapturingKeyboard => Visible && (_isMoneyInputActive || _mobileMoneyPromptActive);
         private bool _moneyInputHovered;
         private string _moneyInputText = string.Empty;
         private double _moneyInputBlinkTimer;
@@ -313,69 +315,47 @@ namespace Client.Main.Controls.UI.Game.Trade
         }
 
         // ═══════════════════════════════════════════════════════════════
-        // LAYOUT
+        // LAYOUT (Authentic MU Season 6 NewUITrade.cpp vertical proportions)
         // ═══════════════════════════════════════════════════════════════
         private void BuildLayoutMetrics()
         {
-            int currentY = 0;
+            // Top scrollwork header & built-in golden (X) close icon
+            _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
+            _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
 
-            // Header
-            _headerRect = new Rectangle(0, currentY, WINDOW_WIDTH, HEADER_HEIGHT);
-            currentY += HEADER_HEIGHT;
+            // Partner name plaque (newui_Account_title.tga 170x28 -> 272x28)
+            _partnerInfoRect = new Rectangle(16, 50, WINDOW_WIDTH - 32, 28);
 
-            // Partner info
-            _partnerInfoRect = new Rectangle(WINDOW_MARGIN, currentY, WINDOW_WIDTH - WINDOW_MARGIN * 2, PARTNER_INFO_HEIGHT);
-            currentY += PARTNER_INFO_HEIGHT + 2;
+            // Partner 8x4 grid (256x120 centered inside 304px width)
+            int gridX = (WINDOW_WIDTH - GRID_WIDTH) / 2; // 24
+            _partnerGridRect = new Rectangle(gridX, 86, GRID_WIDTH, GRID_HEIGHT);
+            _partnerGridFrameRect = new Rectangle(gridX - 4, 82, GRID_WIDTH + 8, GRID_HEIGHT + 8);
 
-            // Partner grid frame (centered horizontally)
-            int gridFrameWidth = GRID_WIDTH + GRID_PADDING * 2;
-            int gridFrameHeight = GRID_PADDING * 2 + GRID_HEIGHT;
-            int gridFrameX = (WINDOW_WIDTH - gridFrameWidth) / 2;
-            _partnerGridFrameRect = new Rectangle(gridFrameX, currentY, gridFrameWidth, gridFrameHeight);
+            // Partner Zen bar (newui_item_money.tga 170x26 -> 272x30)
+            _partnerMoneyRect = new Rectangle(16, 214, WINDOW_WIDTH - 32, 30);
 
-            _partnerGridRect = new Rectangle(
-                _partnerGridFrameRect.X + GRID_PADDING,
-                _partnerGridFrameRect.Y + GRID_PADDING,
-                GRID_WIDTH,
-                GRID_HEIGHT);
-            currentY += gridFrameHeight + 3;
+            // S6 warning notice (left) + Partner confirm indicator (right, newui_Bt_accept.tga)
+            _warningRect = new Rectangle(18, 248, 208, 40);
+            _partnerConfirmRect = new Rectangle(232, 248, 54, 40);
 
-            // Partner money display
-            _partnerMoneyRect = new Rectangle(gridFrameX + 46, currentY, gridFrameWidth - 52, 22);
-            currentY += 24;
+            // S6 ornate horizontal divider (newui_myquest_Line.tga 188x21 -> 284x16)
+            _dividerRect = new Rectangle(10, 290, WINDOW_WIDTH - 20, 16);
 
-            // Divider with warning
-            _dividerRect = new Rectangle(0, currentY, WINDOW_WIDTH, DIVIDER_HEIGHT);
-            currentY += DIVIDER_HEIGHT;
+            // My name plaque (newui_Account_title.tga 170x28 -> 272x28)
+            _myInfoRect = new Rectangle(16, 308, WINDOW_WIDTH - 32, 28);
 
-            // My info
-            _myInfoRect = new Rectangle(WINDOW_MARGIN, currentY, WINDOW_WIDTH - WINDOW_MARGIN * 2, 18);
-            currentY += 20;
+            // My 8x4 grid (256x120 centered inside 304px width)
+            _myGridRect = new Rectangle(gridX, 344, GRID_WIDTH, GRID_HEIGHT);
+            _myGridFrameRect = new Rectangle(gridX - 4, 340, GRID_WIDTH + 8, GRID_HEIGHT + 8);
 
-            // My grid frame (centered horizontally)
-            _myGridFrameRect = new Rectangle(gridFrameX, currentY, gridFrameWidth, gridFrameHeight);
+            // My Zen input bar (newui_item_money.tga 170x26 -> 272x30)
+            _myMoneyInputRect = new Rectangle(16, 472, WINDOW_WIDTH - 32, 30);
 
-            _myGridRect = new Rectangle(
-                _myGridFrameRect.X + GRID_PADDING,
-                _myGridFrameRect.Y + GRID_PADDING,
-                GRID_WIDTH,
-                GRID_HEIGHT);
-            currentY += gridFrameHeight + 4;
-
-            // My money input
-            _myMoneyInputRect = new Rectangle(gridFrameX + 46, currentY, gridFrameWidth - 52, MONEY_INPUT_HEIGHT);
-            currentY += MONEY_INPUT_HEIGHT + 8;
-
-            // Bottom dual action buttons: [确认交易] + [取消交易]
-            const int btnGap = 10;
-            int totalBtnW = gridFrameWidth;
-            int cancelW = 104;
-            int tradeW = totalBtnW - cancelW - btnGap;
-            _tradeButtonRect = new Rectangle(gridFrameX, currentY, tradeW, TRADE_BUTTON_HEIGHT);
-            _cancelButtonRect = new Rectangle(gridFrameX + tradeW + btnGap, currentY, cancelW, TRADE_BUTTON_HEIGHT);
-
-            // Large touch-friendly close button inside header
-            _closeButtonRect = new Rectangle(WINDOW_WIDTH - 40, 5, 34, 30);
+            // Bottom S6 action row (matches NewUITrade.cpp: Exit left, Zen middle-right, Accept far-right)
+            _cancelButtonRect = new Rectangle(20, 510, 56, 44);
+            _statusHintRect = new Rectangle(78, 510, 86, 44);
+            _moneyButtonRect = new Rectangle(166, 510, 56, 44);
+            _tradeButtonRect = new Rectangle(228, 510, 56, 44);
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -385,11 +365,12 @@ namespace Client.Main.Controls.UI.Game.Trade
         {
             await base.Load();
             _font = GraphicsManager.Instance.Font;
-            InvalidateStaticSurface();
+            await S6ClassicFrame.EnsureLoadedAsync();
         }
 
         public void Show()
         {
+            _ = S6ClassicFrame.EnsureLoadedAsync();
             InventoryControl.DockLeftOfInventory(this);
             // Keep safely below top MuHelperBarControl / status bar so X button is never covered.
             Point screen = Parent?.DisplaySize ?? UiScaler.VirtualSize;
@@ -397,7 +378,6 @@ namespace Client.Main.Controls.UI.Game.Trade
             Y = Math.Clamp(Y, 54, maxY);
             Visible = true;
             BringToFront();
-            InvalidateStaticSurface();
             SoundController.Instance.PlayBuffer("Sound/iCreateWindow.wav");
         }
 
@@ -421,9 +401,6 @@ namespace Client.Main.Controls.UI.Game.Trade
                 _characterState.TradeButtonStateChanged -= OnTradeButtonStateChanged;
                 _characterState = null;
             }
-
-            Client.Main.Graphics.UiRenderTargetPool.Return(_staticSurface);
-            _staticSurface = null;
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -461,8 +438,32 @@ namespace Client.Main.Controls.UI.Game.Trade
 
             UpdateChromeHover(mousePos);
 
+            // Handle mobile native keyboard Zen input completion
+            if (_mobileMoneyPromptActive && _mobileMoneyField != null && !_mobileMoneyField.IsFocused)
+            {
+                _mobileMoneyPromptActive = false;
+                string raw = _mobileMoneyField.Value ?? string.Empty;
+                var digits = new System.Text.StringBuilder(MoneyInputMaxDigits);
+                for (int i = 0; i < raw.Length && digits.Length < MoneyInputMaxDigits; i++)
+                {
+                    if (char.IsDigit(raw[i]))
+                        digits.Append(raw[i]);
+                }
+
+                if (digits.Length > 0)
+                {
+                    _moneyInputText = digits.ToString();
+                    CommitMoneyInput();
+                }
+                else
+                {
+                    CancelMoneyInput();
+                }
+                _isMoneyInputActive = false;
+            }
+
             // Click outside money input commits it before other interactions (e.g. accept/cancel).
-            if (_isMoneyInputActive && leftJustPressed && !_moneyInputHovered)
+            if (_isMoneyInputActive && !_mobileMoneyPromptActive && leftJustPressed && !_moneyInputHovered && !_moneyButtonHovered)
             {
                 CommitMoneyInput();
                 _isMoneyInputActive = false;
@@ -470,7 +471,7 @@ namespace Client.Main.Controls.UI.Game.Trade
 
             HandleMoneyInputKeyboard();
 
-            // Handle close button (top-right X)
+            // Handle close button (top-right built-in S6 golden X)
             if (leftJustPressed && _closeHovered)
             {
                 Scene?.SetMouseInputConsumed();
@@ -478,7 +479,7 @@ namespace Client.Main.Controls.UI.Game.Trade
                 return;
             }
 
-            // Handle bottom cancel button
+            // Handle bottom S6 Exit/Cancel button
             if (leftJustPressed && _cancelButtonHovered)
             {
                 Scene?.SetMouseInputConsumed();
@@ -486,7 +487,15 @@ namespace Client.Main.Controls.UI.Game.Trade
                 return;
             }
 
-            // Handle trade button
+            // Handle bottom S6 Zen input button
+            if (leftJustPressed && _moneyButtonHovered)
+            {
+                Scene?.SetMouseInputConsumed();
+                BeginMoneyInput();
+                return;
+            }
+
+            // Handle bottom S6 Confirm/Accept button
             if (leftJustPressed && _tradeButtonHovered)
             {
                 Scene?.SetMouseInputConsumed();
@@ -541,7 +550,7 @@ namespace Client.Main.Controls.UI.Game.Trade
         private void UpdateChromeHover(Point mousePos)
         {
             var closeRect = Translate(_closeButtonRect);
-            closeRect.Inflate(6, 6);
+            closeRect.Inflate(8, 8);
             _closeHovered = closeRect.Contains(mousePos);
 
             var tradeButtonRect = Translate(_tradeButtonRect);
@@ -550,18 +559,19 @@ namespace Client.Main.Controls.UI.Game.Trade
             var cancelButtonRect = Translate(_cancelButtonRect);
             _cancelButtonHovered = cancelButtonRect.Contains(mousePos);
 
+            var moneyButtonRect = Translate(_moneyButtonRect);
+            _moneyButtonHovered = moneyButtonRect.Contains(mousePos);
+
             var moneyRect = Translate(_myMoneyInputRect);
             _moneyInputHovered = moneyRect.Contains(mousePos);
         }
 
         // ═══════════════════════════════════════════════════════════════
-        // DRAW
+        // DRAW (Authentic MU Season 6 Trade UI)
         // ═══════════════════════════════════════════════════════════════
         public override void Draw(GameTime gameTime)
         {
             if (!Visible) return;
-
-            EnsureStaticSurface();
 
             var gm = GraphicsManager.Instance;
             var spriteBatch = gm?.Sprite;
@@ -575,35 +585,7 @@ namespace Client.Main.Controls.UI.Game.Trade
 
             try
             {
-                if (_staticSurface != null && !_staticSurface.IsDisposed)
-                {
-                    spriteBatch.Draw(_staticSurface, DisplayRectangle, Color.White * Alpha);
-                }
-
-                var pixel = GraphicsManager.Instance.Pixel;
-
-                // Draw grid overlays
-                if (_hoveredItem != null)
-                {
-                    Rectangle gridRect = _hoverIsPartnerGrid ? _partnerGridRect : _myGridRect;
-                    ItemGridRenderHelper.DrawGridOverlays(spriteBatch, pixel, DisplayRectangle, gridRect, _hoveredItem, _hoveredSlot,
-                                     TRADE_SQUARE_WIDTH, TRADE_SQUARE_HEIGHT, Theme.SlotHover, Theme.Accent, Alpha);
-                }
-
-                DrawPartnerItems(spriteBatch);
-                DrawMyItems(spriteBatch);
-
-                // Draw pending drop overlay when dragging (internal or from inventory)
-                var inventoryDragging = InventoryControl.Instance?._pickedItemRenderer?.Item;
-                if ((_draggedItem != null || inventoryDragging != null) && _pendingDropSlot.X >= 0)
-                {
-                    DrawPendingDropOverlay(spriteBatch, _draggedItem ?? inventoryDragging);
-                }
-
-                DrawTradeLockOverlays(spriteBatch);
-                DrawTradeButton(spriteBatch);
-                DrawCloseButton(spriteBatch);
-                DrawDynamicText(spriteBatch);
+                DrawS6TradeWindow(spriteBatch);
             }
             finally
             {
@@ -635,451 +617,352 @@ namespace Client.Main.Controls.UI.Game.Trade
             }
         }
 
-        protected override void OnScreenSizeChanged()
+        private void DrawS6TradeWindow(SpriteBatch spriteBatch)
         {
-            base.OnScreenSizeChanged();
-            InvalidateStaticSurface();
+            float alpha = Alpha;
+            bool zh = Localization.Loc.IsChinese;
+            Rectangle frame = DisplayRectangle;
+            var pixel = GraphicsManager.Instance.Pixel;
+
+            // 1. Authentic S6 5-piece scrollwork frame + title + built-in golden (X) close hover
+            S6ClassicFrame.DrawWindowFrame(spriteBatch, frame, zh ? "交易" : "TRADE", alpha, titleColor: new Color(255, 224, 140));
+            S6ClassicFrame.DrawBuiltInCloseHover(spriteBatch, frame, _closeHovered, alpha);
+
+            // 2. Partner Name Plaque (newui_Account_title.tga)
+            DrawPartnerNamePlaque(spriteBatch, alpha);
+
+            // 3. Partner 8x4 Grid (newui_item_table01~03 + newui_item_box.tga)
+            DrawS6ItemGrid(spriteBatch, _partnerGridFrameRect, _partnerGridRect, alpha);
+
+            // 4. Partner Zen Bar (newui_item_money.tga)
+            S6ClassicFrame.DrawMoneyBar(spriteBatch, Translate(_partnerMoneyRect), _partnerMoney, alpha);
+
+            // 5. S6 Warning Notice + Partner Confirm Indicator (newui_Bt_accept.tga)
+            DrawWarningAndPartnerConfirm(spriteBatch, alpha, zh);
+
+            // 6. S6 Ornate Horizontal Divider (newui_myquest_Line.tga)
+            S6ClassicFrame.DrawTradeDividerLine(spriteBatch, Translate(_dividerRect), alpha);
+
+            // 7. My Name Plaque (newui_Account_title.tga)
+            DrawMyNamePlaque(spriteBatch, alpha, zh);
+
+            // 8. My 8x4 Grid (newui_item_table01~03 + newui_item_box.tga)
+            DrawS6ItemGrid(spriteBatch, _myGridFrameRect, _myGridRect, alpha);
+
+            // Hover highlight on active grid
+            if (_hoveredItem != null && pixel != null)
+            {
+                Rectangle gridRect = _hoverIsPartnerGrid ? _partnerGridRect : _myGridRect;
+                ItemGridRenderHelper.DrawGridOverlays(spriteBatch, pixel, DisplayRectangle, gridRect, _hoveredItem, _hoveredSlot,
+                                 TRADE_SQUARE_WIDTH, TRADE_SQUARE_HEIGHT, new Color(255, 214, 128, 42), new Color(248, 206, 108), alpha);
+            }
+
+            // 9. Items (Partner + My) with S6 rarity rims + jewel shine
+            _jewelEntries.Clear();
+            DrawTradeItems(spriteBatch, _partnerItems, _partnerGridRect, isPartnerGrid: true, alpha);
+            DrawTradeItems(spriteBatch, _myItems, _myGridRect, isPartnerGrid: false, alpha);
+            if (_jewelEntries.Count > 0)
+            {
+                JewelShineOverlay.DrawBatch(spriteBatch, _jewelEntries, _currentGameTime, alpha, UiScaler.SpriteTransform);
+            }
+
+            // Pending drop overlay when dragging (internal or from inventory)
+            var inventoryDragging = InventoryControl.Instance?._pickedItemRenderer?.Item;
+            if ((_draggedItem != null || inventoryDragging != null) && _pendingDropSlot.X >= 0)
+            {
+                DrawPendingDropOverlay(spriteBatch, _draggedItem ?? inventoryDragging);
+            }
+
+            // Lock overlays on confirmed grids
+            DrawTradeLockOverlays(spriteBatch);
+
+            // 10. My Zen Bar (newui_item_money.tga, editable)
+            DrawMyMoneyBar(spriteBatch, alpha);
+
+            // 11. Bottom S6 Action Row: [Exit] [Status] [Zen] [Accept]
+            DrawBottomActionRow(spriteBatch, alpha, zh);
         }
 
-        // ═══════════════════════════════════════════════════════════════
-        // STATIC SURFACE RENDERING
-        // ═══════════════════════════════════════════════════════════════
-        private void EnsureStaticSurface()
+        private void DrawS6ItemGrid(SpriteBatch spriteBatch, Rectangle frameLocal, Rectangle gridLocal, float alpha)
         {
-            if (!_staticSurfaceDirty && _staticSurface != null && !_staticSurface.IsDisposed)
+            S6ClassicFrame.DrawTableBox(spriteBatch, Translate(frameLocal), alpha, 0.62f);
+
+            Rectangle grid = Translate(gridLocal);
+            for (int row = 0; row < TRADE_ROWS; row++)
+            {
+                for (int col = 0; col < TRADE_COLUMNS; col++)
+                {
+                    var cell = new Rectangle(
+                        grid.X + col * TRADE_SQUARE_WIDTH,
+                        grid.Y + row * TRADE_SQUARE_HEIGHT,
+                        TRADE_SQUARE_WIDTH,
+                        TRADE_SQUARE_HEIGHT);
+                    S6ClassicFrame.DrawItemBoxCell(spriteBatch, cell, alpha);
+                }
+            }
+        }
+
+        private void DrawPartnerNamePlaque(SpriteBatch spriteBatch, float alpha)
+        {
+            Rectangle rect = Translate(_partnerInfoRect);
+            S6ClassicFrame.DrawAccountTitleBar(spriteBatch, rect, alpha);
+
+            if (string.IsNullOrEmpty(_partnerName))
                 return;
 
-            var gd = GraphicsManager.Instance?.GraphicsDevice;
-            if (gd == null) return;
+            string levelText = $"Lv.{_partnerLevel}";
+            Color levelColor = GetLevelColor(_partnerLevel);
+            var levelArea = new Rectangle(rect.Right - 78, rect.Y, 68, rect.Height);
+            OrnateDraw.TextRight(spriteBatch, levelText, levelArea, 12.5f, levelColor, alpha, bold: true);
 
-            Client.Main.Graphics.UiRenderTargetPool.Return(_staticSurface);
-            _staticSurface = Client.Main.Graphics.UiRenderTargetPool.Rent(gd, WINDOW_WIDTH, WINDOW_HEIGHT);
+            string nameText = string.IsNullOrEmpty(_partnerGuild)
+                ? _partnerName
+                : $"{_partnerName} [{_partnerGuild}]";
+            var nameArea = new Rectangle(rect.X + 12, rect.Y, Math.Max(40, rect.Width - 96), rect.Height);
+            float nameSize = OrnateDraw.FitSize(nameText, 13f, nameArea.Width, 10.5f);
+            // Authentic S6 partner name color: crisp ice-blue (210, 230, 255) from NewUITrade.cpp
+            OrnateDraw.TextLeft(spriteBatch, nameText, nameArea, nameSize, new Color(210, 230, 255), alpha, bold: true);
+        }
 
-            var previousTargets = gd.GetRenderTargets();
-            gd.SetRenderTarget(_staticSurface);
-            gd.Clear(Color.Transparent);
+        private void DrawWarningAndPartnerConfirm(SpriteBatch spriteBatch, float alpha, bool zh)
+        {
+            Rectangle warnRect = Translate(_warningRect);
+            double totalMs = _currentGameTime?.TotalGameTime.TotalMilliseconds ?? 0;
+            bool blinkBright = ((int)(totalMs / 550.0) & 1) == 0;
+            Color alertRed = blinkBright ? new Color(255, 86, 72) : new Color(220, 120, 88);
 
-            var spriteBatch = GraphicsManager.Instance.Sprite;
-            using (new SpriteBatchScope(spriteBatch, SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp))
+            var line1 = new Rectangle(warnRect.X, warnRect.Y + 2, warnRect.Width, 18);
+            var line2 = new Rectangle(warnRect.X, warnRect.Y + 20, warnRect.Width, 18);
+
+            if (zh)
             {
-                DrawStaticElements(spriteBatch);
+                string prefix = "注意!";
+                OrnateDraw.TextLeft(spriteBatch, prefix, line1, 12f, alertRed, alpha, bold: true);
+                float prefixW = OrnateDraw.Measure(prefix, 12f).X + 4f;
+                var rest1 = new Rectangle(line1.X + (int)prefixW, line1.Y, Math.Max(10, line1.Width - (int)prefixW), line1.Height);
+                OrnateDraw.TextLeft(spriteBatch, "请仔细核对对方物品", rest1, 11.5f, new Color(240, 212, 148), alpha);
+                OrnateDraw.TextLeft(spriteBatch, "与角色等级后再确认交易", line2, 11.5f, new Color(205, 194, 168), alpha);
+            }
+            else
+            {
+                string prefix = "WARN!";
+                OrnateDraw.TextLeft(spriteBatch, prefix, line1, 12f, alertRed, alpha, bold: true);
+                float prefixW = OrnateDraw.Measure(prefix, 12f).X + 4f;
+                var rest1 = new Rectangle(line1.X + (int)prefixW, line1.Y, Math.Max(10, line1.Width - (int)prefixW), line1.Height);
+                OrnateDraw.TextLeft(spriteBatch, "Check partner level", rest1, 11.5f, new Color(240, 212, 148), alpha);
+                OrnateDraw.TextLeft(spriteBatch, "& items before accepting", line2, 11.5f, new Color(205, 194, 168), alpha);
             }
 
-            gd.SetRenderTargets(previousTargets);
-            _staticSurfaceDirty = false;
+            // Authentic S6 Partner Confirm indicator (newui_Bt_accept.tga frame 0 = unchecked, frame 1 = checked)
+            Rectangle confirmRect = Translate(_partnerConfirmRect);
+            bool partnerRed = _partnerButtonState == TradeButtonStateChanged.TradeButtonState.Red;
+            S6ClassicFrame.DrawTradeAcceptButton(
+                spriteBatch,
+                confirmRect,
+                isChecked: IsPartnerTradeLocked,
+                isRedCooldown: partnerRed,
+                hovered: false,
+                alpha: IsPartnerTradeLocked || partnerRed ? alpha : alpha * 0.85f);
         }
 
-        private void InvalidateStaticSurface() => _staticSurfaceDirty = true;
-
-        private void DrawStaticElements(SpriteBatch spriteBatch)
+        private void DrawMyNamePlaque(SpriteBatch spriteBatch, float alpha, bool zh)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
+            Rectangle rect = Translate(_myInfoRect);
+            S6ClassicFrame.DrawAccountTitleBar(spriteBatch, rect, alpha);
 
-            var fullRect = new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT);
-            DrawWindowBackground(spriteBatch, fullRect);
-            DrawModernHeader(spriteBatch);
-            DrawPartnerSection(spriteBatch);
-            DrawDivider(spriteBatch);
-            DrawMySection(spriteBatch);
-        }
-
-        // ═══════════════════════════════════════════════════════════════
-        // DRAWING PRIMITIVES
-        // ═══════════════════════════════════════════════════════════════
-        private void DrawWindowBackground(SpriteBatch spriteBatch, Rectangle rect)
-        {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            spriteBatch.Draw(pixel, rect, Theme.BorderOuter);
-
-            var innerRect = new Rectangle(rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4);
-            UiDrawHelper.DrawVerticalGradient(spriteBatch, innerRect, Theme.BgDark, Theme.BgDarkest);
-
-            spriteBatch.Draw(pixel, new Rectangle(innerRect.X, innerRect.Y, innerRect.Width, 1), Theme.BorderInner * 0.5f);
-            spriteBatch.Draw(pixel, new Rectangle(innerRect.X, innerRect.Y, 1, innerRect.Height), Theme.BorderInner * 0.3f);
-
-            UiDrawHelper.DrawCornerAccents(spriteBatch, rect, Theme.Secondary * 0.5f);
-        }
-
-        private void DrawPanel(SpriteBatch spriteBatch, Rectangle rect, Color bgColor, bool withBorder = true)
-        {
-            UiDrawHelper.DrawPanel(spriteBatch, rect, bgColor,
-                withBorder ? Theme.BorderInner * 0.8f : (Color?)null,
-                withBorder ? Theme.BorderOuter : (Color?)null,
-                withBorder ? Theme.BorderInner * 0.6f : null);
-        }
-
-        private void DrawSectionHeader(SpriteBatch spriteBatch, string title, int x, int y, int width)
-        {
-            if (_font == null) return;
-
-            float scale = 0.32f;
-            Vector2 size = _font.MeasureString(title) * scale;
-            float textX = x + (width - size.X) / 2;
-
-            spriteBatch.DrawString(_font, title, new Vector2(textX + 1, y + 1), Color.Black * 0.6f,
-                                   0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            spriteBatch.DrawString(_font, title, new Vector2(textX, y), Theme.TextGold,
-                                   0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-        }
-
-        private void DrawModernHeader(SpriteBatch spriteBatch)
-        {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            var headerBg = new Rectangle(8, 6, WINDOW_WIDTH - 16, HEADER_HEIGHT - 8);
-            DrawPanel(spriteBatch, headerBg, Theme.BgMid);
-
-            spriteBatch.Draw(pixel, new Rectangle(20, 8, WINDOW_WIDTH - 40, 2), Theme.Accent * 0.8f);
-            spriteBatch.Draw(pixel, new Rectangle(30, 10, WINDOW_WIDTH - 60, 1), Theme.AccentDim * 0.4f);
-
-            if (_font != null)
+            string myName = _characterState?.Name ?? string.Empty;
+            string statusText;
+            Color statusColor;
+            if (IsMyButtonCoolingDown)
             {
-                string title = Localization.Loc.IsChinese ? "交易" : "TRADE";
-                float scale = 0.50f;
-                Vector2 size = _font.MeasureString(title) * scale;
-                Vector2 pos = new((WINDOW_WIDTH - size.X) / 2, (HEADER_HEIGHT - size.Y) / 2 + 2);
-
-                spriteBatch.Draw(pixel, new Rectangle((int)pos.X - 20, (int)pos.Y - 4, (int)size.X + 40, (int)size.Y + 8),
-                                Theme.AccentGlow * 0.3f);
-
-                spriteBatch.DrawString(_font, title, pos + new Vector2(2, 2), Color.Black * 0.5f,
-                                       0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                spriteBatch.DrawString(_font, title, pos, Theme.TextWhite,
-                                       0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                int sec = Math.Max(1, GetRemainingSeconds(_myLockEndTime));
+                statusText = zh ? $"冷却({sec}s)" : $"Wait({sec}s)";
+                statusColor = new Color(255, 108, 92);
+            }
+            else if (IsMyTradeLocked)
+            {
+                statusText = zh ? "已确认" : "READY";
+                statusColor = new Color(118, 240, 146);
+            }
+            else
+            {
+                statusText = zh ? "我方交易栏" : "YOUR OFFER";
+                statusColor = new Color(206, 188, 148);
             }
 
-            int sepY = HEADER_HEIGHT - 2;
-            UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(20, sepY, (WINDOW_WIDTH - 40) / 2, 1),
-                                  Color.Transparent, Theme.BorderInner);
-            UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(WINDOW_WIDTH / 2, sepY, (WINDOW_WIDTH - 40) / 2, 1),
-                                  Theme.BorderInner, Color.Transparent);
-        }
+            var statusArea = new Rectangle(rect.Right - 96, rect.Y, 86, rect.Height);
+            OrnateDraw.TextRight(spriteBatch, statusText, statusArea, 11.5f, statusColor, alpha, bold: IsMyTradeLocked || IsMyButtonCoolingDown);
 
-        private void DrawPartnerSection(SpriteBatch spriteBatch)
-        {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            // Partner info panel (name will be drawn dynamically)
-            DrawPanel(spriteBatch, _partnerInfoRect, Theme.BgMid);
-
-            // Partner grid frame
-            DrawPanel(spriteBatch, _partnerGridFrameRect, Theme.BgMid);
-            spriteBatch.Draw(pixel, _partnerGridRect, Theme.SlotBg);
-
-            // Grid lines
-            DrawGridLines(spriteBatch, _partnerGridRect);
-
-            // Money label
-            if (_font != null)
+            if (!string.IsNullOrEmpty(myName))
             {
-                string label = "Zen:";
-                float scale = 0.35f;
-                Vector2 size = _font.MeasureString(label) * scale;
-                Vector2 pos = new(_partnerMoneyRect.X - size.X - 8, _partnerMoneyRect.Y + (_partnerMoneyRect.Height - size.Y) / 2);
-                spriteBatch.DrawString(_font, label, pos, Theme.TextGold, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                var nameArea = new Rectangle(rect.X + 12, rect.Y, Math.Max(40, rect.Width - 114), rect.Height);
+                float nameSize = OrnateDraw.FitSize(myName, 13f, nameArea.Width, 10.5f);
+                OrnateDraw.TextLeft(spriteBatch, myName, nameArea, nameSize, new Color(246, 238, 214), alpha, bold: true);
             }
         }
 
-        private void DrawDivider(SpriteBatch spriteBatch)
+        private void DrawMyMoneyBar(SpriteBatch spriteBatch, float alpha)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            int sepY = _dividerRect.Y + 2;
-            UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(30, sepY, (WINDOW_WIDTH - 60) / 2, 1),
-                                  Color.Transparent, Theme.BorderInner);
-            UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(WINDOW_WIDTH / 2, sepY, (WINDOW_WIDTH - 60) / 2, 1),
-                                  Theme.BorderInner, Color.Transparent);
-
-            // Warning text
-            if (_font != null)
+            Rectangle rect = Translate(_myMoneyInputRect);
+            if (_isMoneyInputActive)
             {
-                string warning = Localization.Loc.IsChinese
-                    ? "请仔细核对物品后再确认交易"
-                    : "[!] CHECK ITEMS BEFORE ACCEPTING";
-                float scale = 0.30f;
-                Vector2 size = _font.MeasureString(warning) * scale;
-                Vector2 pos = new((WINDOW_WIDTH - size.X) / 2, _dividerRect.Y + (_dividerRect.Height - size.Y) / 2);
-                spriteBatch.DrawString(_font, warning, pos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                spriteBatch.DrawString(_font, warning, pos, Theme.Warning, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                string display = (_moneyInputText.Length == 0 ? "0" : _moneyInputText) + (_moneyInputShowCursor ? "|" : string.Empty);
+                S6ClassicFrame.DrawMoneyBarText(
+                    spriteBatch, rect, display, new Color(255, 232, 128), alpha, active: true, hovered: _moneyInputHovered);
+            }
+            else
+            {
+                S6ClassicFrame.DrawMoneyBarText(
+                    spriteBatch, rect, _myMoney.ToString("N0"), S6ClassicFrame.GetS6GoldColor(_myMoney), alpha,
+                    active: false, hovered: _moneyInputHovered && !IsMyTradeLocked);
             }
         }
 
-        private void DrawMySection(SpriteBatch spriteBatch)
+        private void DrawBottomActionRow(SpriteBatch spriteBatch, float alpha, bool zh)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
+            // Left: Authentic S6 Exit/Cancel button (newui_exit_00.tga)
+            Rectangle cancelRect = Translate(_cancelButtonRect);
+            S6ClassicFrame.DrawSquareActionButton(
+                spriteBatch, S6ClassicFrame.BtnExit, cancelRect, _cancelButtonHovered, false, alpha: alpha);
 
-            // My info panel (name will be drawn dynamically)
-            DrawPanel(spriteBatch, _myInfoRect, Theme.BgMid);
-
-            // My grid frame
-            DrawPanel(spriteBatch, _myGridFrameRect, Theme.BgMid);
-            spriteBatch.Draw(pixel, _myGridRect, Theme.SlotBg);
-
-            // Grid lines
-            DrawGridLines(spriteBatch, _myGridRect);
-
-            // Money input background
-            DrawPanel(spriteBatch, _myMoneyInputRect, Theme.SlotBg);
-
-            // Money label
-            if (_font != null)
+            // Center-left: concise live trade status hint
+            Rectangle statusRect = Translate(_statusHintRect);
+            string hintTop;
+            string hintBot;
+            Color hintColor;
+            if (IsMyButtonCoolingDown)
             {
-                string label = "Zen:";
-                float scale = 0.35f;
-                Vector2 size = _font.MeasureString(label) * scale;
-                Vector2 pos = new(_myMoneyInputRect.X - size.X - 8, _myMoneyInputRect.Y + (_myMoneyInputRect.Height - size.Y) / 2);
-                spriteBatch.DrawString(_font, label, pos, Theme.TextGold, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                int sec = Math.Max(1, GetRemainingSeconds(_myLockEndTime));
+                hintTop = zh ? "变更冷却" : "COOLDOWN";
+                hintBot = zh ? $"等待 {sec}秒" : $"Wait {sec}s";
+                hintColor = new Color(255, 112, 96);
+            }
+            else if (IsMyTradeLocked && IsPartnerTradeLocked)
+            {
+                hintTop = zh ? "双方已确认" : "BOTH READY";
+                hintBot = zh ? "成交中..." : "Trading...";
+                hintColor = new Color(120, 240, 148);
+            }
+            else if (IsMyTradeLocked)
+            {
+                hintTop = zh ? "我方已确认" : "ACCEPTED";
+                hintBot = zh ? "等待对方" : "Wait partner";
+                hintColor = new Color(120, 240, 148);
+            }
+            else if (IsPartnerTradeLocked)
+            {
+                hintTop = zh ? "对方已确认" : "PARTNER OK";
+                hintBot = zh ? "点右侧✓成交" : "Tap ✓ to trade";
+                hintColor = new Color(255, 224, 128);
+            }
+            else
+            {
+                hintTop = zh ? "左取消/右✓" : "Exit / ✓ OK";
+                hintBot = zh ? "点金币输禅币" : "Tap coin: Zen";
+                hintColor = new Color(204, 192, 166);
+            }
+
+            OrnateDraw.TextCentered(spriteBatch, hintTop, new Rectangle(statusRect.X, statusRect.Y + 4, statusRect.Width, 18), 11f, hintColor, alpha, bold: true);
+            OrnateDraw.TextCentered(spriteBatch, hintBot, new Rectangle(statusRect.X, statusRect.Y + 22, statusRect.Width, 18), 10.5f, new Color(188, 178, 156), alpha);
+
+            // Middle-right: Authentic S6 Zen input button (newui_Bt_money01.tga)
+            Rectangle moneyRect = Translate(_moneyButtonRect);
+            S6ClassicFrame.DrawSquareActionButton(
+                spriteBatch, S6ClassicFrame.BtnTradeMoney, moneyRect,
+                _moneyButtonHovered, false, disabled: IsMyTradeLocked, selected: _isMoneyInputActive, alpha: alpha);
+
+            // Far-right: Authentic S6 Confirm/Accept button (newui_Bt_accept.tga)
+            Rectangle acceptRect = Translate(_tradeButtonRect);
+            bool isRed = _myButtonState == TradeButtonStateChanged.TradeButtonState.Red;
+            S6ClassicFrame.DrawTradeAcceptButton(
+                spriteBatch, acceptRect, isChecked: IsMyTradeLocked, isRedCooldown: isRed, hovered: _tradeButtonHovered, alpha: alpha);
+
+            if (isRed)
+            {
+                int sec = Math.Max(1, GetRemainingSeconds(_myLockEndTime));
+                OrnateDraw.TextCentered(spriteBatch, $"{sec}s", acceptRect, 14f, Color.White, alpha, bold: true);
+            }
+
+            // Subtle S6 hover label above hovered action icon
+            if (_cancelButtonHovered)
+                DrawButtonMiniTooltip(spriteBatch, cancelRect, zh ? "取消交易" : "Cancel Trade", alpha);
+            else if (_moneyButtonHovered)
+                DrawButtonMiniTooltip(spriteBatch, moneyRect, zh ? "输入交易金币" : "Input Zen", alpha);
+            else if (_tradeButtonHovered)
+            {
+                string tip = isRed
+                    ? (zh ? "变更冷却中" : "Locked briefly")
+                    : IsMyTradeLocked
+                        ? (zh ? "取消确认" : "Unaccept")
+                        : (zh ? "确认交易" : "Accept Trade");
+                DrawButtonMiniTooltip(spriteBatch, acceptRect, tip, alpha);
             }
         }
 
-        private void DrawGridLines(SpriteBatch spriteBatch, Rectangle gridRect)
+        private static void DrawButtonMiniTooltip(SpriteBatch spriteBatch, Rectangle anchor, string text, float alpha)
         {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (pixel == null || string.IsNullOrEmpty(text))
+                return;
 
-            spriteBatch.Draw(pixel, new Rectangle(gridRect.X, gridRect.Y, gridRect.Width, 2), Color.Black * 0.4f);
-            spriteBatch.Draw(pixel, new Rectangle(gridRect.X, gridRect.Y, 2, gridRect.Height), Color.Black * 0.3f);
+            Vector2 size = OrnateDraw.Measure(text, 11.5f);
+            int w = (int)MathF.Ceiling(size.X) + 14;
+            int h = 22;
+            int x = anchor.Center.X - w / 2;
+            int y = anchor.Y - h - 4;
+            Rectangle box = new(x, y, w, h);
 
-            Color gridLine = new(40, 48, 60, 100);
-            Color gridLineMajor = new(55, 65, 80, 120);
-
-            for (int x = 1; x < TRADE_COLUMNS; x++)
-            {
-                int lineX = gridRect.X + x * TRADE_SQUARE_WIDTH;
-                bool isMajor = x == TRADE_COLUMNS / 2;
-                spriteBatch.Draw(pixel, new Rectangle(lineX, gridRect.Y, 1, gridRect.Height), isMajor ? gridLineMajor : gridLine);
-            }
-
-            for (int y = 1; y < TRADE_ROWS; y++)
-            {
-                int lineY = gridRect.Y + y * TRADE_SQUARE_HEIGHT;
-                spriteBatch.Draw(pixel, new Rectangle(gridRect.X, lineY, gridRect.Width, 1), gridLine);
-            }
-
-            spriteBatch.Draw(pixel, new Rectangle(gridRect.X, gridRect.Bottom - 1, gridRect.Width, 1), Theme.BorderHighlight * 0.2f);
-            spriteBatch.Draw(pixel, new Rectangle(gridRect.Right - 1, gridRect.Y, 1, gridRect.Height), Theme.BorderHighlight * 0.15f);
-        }
-
-        private void DrawCloseButton(SpriteBatch spriteBatch)
-        {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            var rect = Translate(_closeButtonRect);
-            Color bg = _closeHovered ? new Color(170, 52, 52, 240) : new Color(108, 36, 36, 220);
-            Color border = _closeHovered ? new Color(255, 160, 160) : new Color(200, 105, 105);
-            Color btnColor = Color.White;
-
-            spriteBatch.Draw(pixel, rect, bg);
-            UiDrawHelper.DrawBorder(spriteBatch, rect, border);
-
-            // Draw crisp X symbol
-            int cx = rect.X + rect.Width / 2;
-            int cy = rect.Y + rect.Height / 2;
-            int halfSize = 6;
-            int thickness = 2;
-
-            for (int i = -halfSize; i <= halfSize; i++)
-            {
-                spriteBatch.Draw(pixel, new Rectangle(cx + i - thickness / 2, cy + i - thickness / 2, thickness, thickness), btnColor);
-                spriteBatch.Draw(pixel, new Rectangle(cx + i - thickness / 2, cy - i - thickness / 2, thickness, thickness), btnColor);
-            }
-        }
-
-        private void DrawTradeButton(SpriteBatch spriteBatch)
-        {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null || _font == null) return;
-
-            bool zh = Localization.Loc.IsChinese;
-
-            // Left button: Confirm / Accept Trade
-            var rect = Translate(_tradeButtonRect);
-
-            Color bgColor = _myButtonState switch
-            {
-                TradeButtonStateChanged.TradeButtonState.Red => Theme.Danger,
-                TradeButtonStateChanged.TradeButtonState.Checked => Theme.Success,
-                _ => _tradeButtonHovered ? new Color(36, 112, 74, 245) : new Color(26, 86, 56, 240)
-            };
-
-            Color borderColor = _myButtonState switch
-            {
-                TradeButtonStateChanged.TradeButtonState.Red => Theme.Danger,
-                TradeButtonStateChanged.TradeButtonState.Checked => Theme.Success,
-                _ => _tradeButtonHovered ? new Color(135, 240, 175) : new Color(86, 185, 128)
-            };
-
-            spriteBatch.Draw(pixel, rect, bgColor);
-            UiDrawHelper.DrawBorder(spriteBatch, rect, borderColor, 2);
-
-            string text = _myButtonState switch
-            {
-                TradeButtonStateChanged.TradeButtonState.Red =>
-                    zh ? $"等待 ({Math.Max(1, GetRemainingSeconds(_myLockEndTime))}秒)" : $"CHANGED ({Math.Max(1, GetRemainingSeconds(_myLockEndTime))}s)",
-                TradeButtonStateChanged.TradeButtonState.Checked => zh ? "已确认" : "ACCEPTED",
-                _ => zh ? "确认交易" : "TRADE",
-            };
-            float scale = 0.42f;
-            Vector2 size = _font.MeasureString(text) * scale;
-            Vector2 pos = new(rect.X + (rect.Width - size.X) / 2, rect.Y + (rect.Height - size.Y) / 2);
-
-            spriteBatch.DrawString(_font, text, pos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            spriteBatch.DrawString(_font, text, pos, Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-
-            // Right button: Cancel Trade (always clickable)
-            var cancelRect = Translate(_cancelButtonRect);
-            Color cancelBg = _cancelButtonHovered ? new Color(165, 48, 48, 245) : new Color(118, 36, 36, 240);
-            Color cancelBorder = _cancelButtonHovered ? new Color(255, 150, 150) : new Color(210, 105, 105);
-            spriteBatch.Draw(pixel, cancelRect, cancelBg);
-            UiDrawHelper.DrawBorder(spriteBatch, cancelRect, cancelBorder, 2);
-
-            string cancelText = zh ? "取消交易" : "CANCEL";
-            Vector2 cancelSize = _font.MeasureString(cancelText) * scale;
-            Vector2 cancelPos = new(cancelRect.X + (cancelRect.Width - cancelSize.X) / 2, cancelRect.Y + (cancelRect.Height - cancelSize.Y) / 2);
-            spriteBatch.DrawString(_font, cancelText, cancelPos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            spriteBatch.DrawString(_font, cancelText, cancelPos, Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-        }
-
-        private void DrawDynamicText(SpriteBatch spriteBatch)
-        {
-            if (_font == null) return;
-
-            var pixel = GraphicsManager.Instance.Pixel;
-
-            // Partner name with level-based color
-            if (!string.IsNullOrEmpty(_partnerName))
-            {
-                Color nameColor = GetLevelColor(_partnerLevel);
-                string partnerText = $"{_partnerName} [{_partnerGuild}] Lv.{_partnerLevel}";
-                if (string.IsNullOrEmpty(_partnerGuild))
-                {
-                    partnerText = $"{_partnerName} Lv.{_partnerLevel}";
-                }
-
-                float scale = 0.35f;
-                Vector2 size = _font.MeasureString(partnerText) * scale;
-                Vector2 pos = new(
-                    DisplayRectangle.X + _partnerInfoRect.X + (_partnerInfoRect.Width - size.X) / 2,
-                    DisplayRectangle.Y + _partnerInfoRect.Y + (_partnerInfoRect.Height - size.Y) / 2);
-
-                spriteBatch.DrawString(_font, partnerText, pos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                spriteBatch.DrawString(_font, partnerText, pos, nameColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            }
-
-            if (IsPartnerTradeLocked)
-            {
-                const string status = "PARTNER ACCEPTED";
-
-                float scale = 0.30f;
-                Vector2 size = _font.MeasureString(status) * scale;
-                Vector2 pos = new(
-                    DisplayRectangle.X + _partnerInfoRect.Right - size.X - 8,
-                    DisplayRectangle.Y + _partnerInfoRect.Y + 2);
-
-                spriteBatch.DrawString(_font, status, pos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                spriteBatch.DrawString(_font, status, pos, Theme.Success, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            }
-
-            // Partner money
-            {
-                string moneyText = _partnerMoney.ToString();
-                float scale = 0.35f;
-                Vector2 pos = new(
-                    DisplayRectangle.X + _partnerMoneyRect.X + 8,
-                    DisplayRectangle.Y + _partnerMoneyRect.Y + (_partnerMoneyRect.Height - _font.MeasureString(moneyText).Y * scale) / 2);
-                spriteBatch.DrawString(_font, moneyText, pos, Theme.TextGold * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            }
-
-            // My name
-            if (_characterState != null)
-            {
-                string myText = $"YOU: {_characterState.Name}";
-                float scale = 0.32f;
-                Vector2 size = _font.MeasureString(myText) * scale;
-                Vector2 pos = new(
-                    DisplayRectangle.X + _myInfoRect.X + (_myInfoRect.Width - size.X) / 2,
-                    DisplayRectangle.Y + _myInfoRect.Y + (_myInfoRect.Height - size.Y) / 2);
-
-                spriteBatch.DrawString(_font, myText, pos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                spriteBatch.DrawString(_font, myText, pos, Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            }
-
-            // My money
-            {
-                string moneyText = _isMoneyInputActive
-                    ? (_moneyInputText.Length == 0 ? "0" : _moneyInputText) + (_moneyInputShowCursor ? "|" : string.Empty)
-                    : _myMoney.ToString();
-                float scale = 0.35f;
-
-                var screenRect = Translate(_myMoneyInputRect);
-                if (_isMoneyInputActive && pixel != null)
-                {
-                    var borderColor = Theme.AccentBright * 0.9f;
-                    spriteBatch.Draw(pixel, new Rectangle(screenRect.X, screenRect.Y, screenRect.Width, 2), borderColor);
-                    spriteBatch.Draw(pixel, new Rectangle(screenRect.X, screenRect.Bottom - 2, screenRect.Width, 2), borderColor);
-                    spriteBatch.Draw(pixel, new Rectangle(screenRect.X, screenRect.Y, 2, screenRect.Height), borderColor);
-                    spriteBatch.Draw(pixel, new Rectangle(screenRect.Right - 2, screenRect.Y, 2, screenRect.Height), borderColor);
-                }
-
-                Vector2 pos = new(
-                    screenRect.X + 8,
-                    screenRect.Y + (screenRect.Height - _font.MeasureString(moneyText).Y * scale) / 2);
-                spriteBatch.DrawString(_font, moneyText, pos, Theme.TextGold * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            }
+            spriteBatch.Draw(pixel, box, new Color(12, 14, 20) * (0.92f * alpha));
+            UiDrawHelper.DrawBorder(spriteBatch, box, new Color(196, 164, 96) * (0.85f * alpha), 1);
+            OrnateDraw.TextCentered(spriteBatch, text, box, 11.5f, new Color(255, 236, 178), alpha);
         }
 
         private Color GetLevelColor(ushort level)
         {
-            if (level >= 200) return Theme.LevelWhite;
-            if (level >= 100) return Theme.LevelGreen;
-            if (level >= 50) return Theme.LevelOrange;
-            return Theme.LevelRed;
+            if (level >= 200) return new Color(246, 246, 250); // White
+            if (level >= 100) return new Color(118, 242, 134); // Green
+            if (level >= 50) return new Color(255, 178, 72);   // Orange
+            return new Color(255, 88, 78);                     // Red
         }
 
-        private void DrawPartnerItems(SpriteBatch spriteBatch)
+        private static Color? RarityColor(InventoryItem item) =>
+            item.Details.IsExcellent ? new Color(110, 230, 110) :
+            item.Details.IsAncient ? new Color(90, 190, 255) :
+            item.Details.Level >= 7 ? OrnateStyle.Gold :
+            null;
+
+        private void DrawTradeItems(SpriteBatch spriteBatch, List<InventoryItem> items, Rectangle gridLocal, bool isPartnerGrid, float alpha)
         {
             var font = _font ?? GraphicsManager.Instance.Font;
-            Point gridOrigin = new(DisplayRectangle.X + _partnerGridRect.X, DisplayRectangle.Y + _partnerGridRect.Y);
             var pixel = GraphicsManager.Instance.Pixel;
+            Point gridOrigin = new(DisplayRectangle.X + gridLocal.X, DisplayRectangle.Y + gridLocal.Y);
 
-            foreach (var item in _partnerItems)
+            foreach (var item in items)
             {
+                if (!isPartnerGrid && item == _draggedItem) continue;
+
                 var rect = new Rectangle(
                     gridOrigin.X + item.GridPosition.X * TRADE_SQUARE_WIDTH,
                     gridOrigin.Y + item.GridPosition.Y * TRADE_SQUARE_HEIGHT,
                     item.Definition.Width * TRADE_SQUARE_WIDTH,
                     item.Definition.Height * TRADE_SQUARE_HEIGHT);
 
-                bool isHovered = item == _hoveredItem && _hoverIsPartnerGrid;
+                bool isHovered = item == _hoveredItem && _hoverIsPartnerGrid == isPartnerGrid;
+                OrnateItemUi.ItemBacking(spriteBatch, rect, isHovered ? OrnateStyle.Gold : RarityColor(item), alpha);
+                if (isHovered && pixel != null)
+                {
+                    spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4),
+                        new Color(255, 214, 128) * (0.14f * alpha));
+                }
+
                 Texture2D texture = ResolveItemTexture(item, rect.Width, rect.Height, isHovered);
-
-                // Glow
-                Color glowColor = ItemUiHelper.GetItemGlowColor(item, GlowPalette);
-                if (glowColor.A > 0 || isHovered)
-                {
-                    Color finalGlow = isHovered ? Color.Lerp(glowColor, Theme.Accent, 0.4f) : glowColor;
-                    finalGlow.A = (byte)Math.Min(255, finalGlow.A + (isHovered ? 40 : 0));
-                    ItemUiHelper.DrawItemGlow(spriteBatch, pixel, rect, finalGlow);
-                }
-
-                // Cell background
-                if (pixel != null)
-                {
-                    var bgRect = new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2);
-                    spriteBatch.Draw(pixel, bgRect, isHovered ? Theme.SlotHover : Theme.SlotBg);
-                }
-
                 if (texture != null)
                 {
-                    spriteBatch.Draw(texture, rect, Color.White * Alpha);
+                    spriteBatch.Draw(texture, rect, Color.White * alpha);
+                    if (JewelShineOverlay.ShouldShine(item))
+                    {
+                        _jewelEntries.Add((item, rect));
+                    }
                 }
                 else if (pixel != null)
                 {
@@ -1088,74 +971,13 @@ namespace Client.Main.Controls.UI.Game.Trade
 
                 if (font != null && item.Definition.BaseDurability == 0 && item.Definition.MagicDurability == 0 && item.Durability > 1)
                 {
-                    ItemGridRenderHelper.DrawItemStackCount(spriteBatch, font, rect, item.Durability, Theme.TextGold, Alpha);
+                    ItemGridRenderHelper.DrawItemStackCount(spriteBatch, font, rect, item.Durability, Theme.TextGold, alpha);
                 }
 
                 if (font != null && item.Details.Level > 0)
                 {
                     ItemGridRenderHelper.DrawItemLevelBadge(spriteBatch, pixel, font, rect, item.Details.Level,
-                                       lvl => lvl >= 9 ? Theme.Danger :
-                                              lvl >= 7 ? Theme.Accent :
-                                              lvl >= 4 ? Theme.AccentDim :
-                                              Theme.TextGray,
-                                       new Color(0, 0, 0, 180));
-                }
-            }
-        }
-
-        private void DrawMyItems(SpriteBatch spriteBatch)
-        {
-            var font = _font ?? GraphicsManager.Instance.Font;
-            Point gridOrigin = new(DisplayRectangle.X + _myGridRect.X, DisplayRectangle.Y + _myGridRect.Y);
-            var pixel = GraphicsManager.Instance.Pixel;
-
-            foreach (var item in _myItems)
-            {
-                if (item == _draggedItem) continue; // Don't draw dragged item
-
-                var rect = new Rectangle(
-                    gridOrigin.X + item.GridPosition.X * TRADE_SQUARE_WIDTH,
-                    gridOrigin.Y + item.GridPosition.Y * TRADE_SQUARE_HEIGHT,
-                    item.Definition.Width * TRADE_SQUARE_WIDTH,
-                    item.Definition.Height * TRADE_SQUARE_HEIGHT);
-
-                bool isHovered = item == _hoveredItem && !_hoverIsPartnerGrid;
-                Texture2D texture = ResolveItemTexture(item, rect.Width, rect.Height, isHovered);
-
-                // Glow
-                Color glowColor = ItemUiHelper.GetItemGlowColor(item, GlowPalette);
-                if (glowColor.A > 0 || isHovered)
-                {
-                    Color finalGlow = isHovered ? Color.Lerp(glowColor, Theme.Accent, 0.4f) : glowColor;
-                    finalGlow.A = (byte)Math.Min(255, finalGlow.A + (isHovered ? 40 : 0));
-                    ItemUiHelper.DrawItemGlow(spriteBatch, pixel, rect, finalGlow);
-                }
-
-                // Cell background
-                if (pixel != null)
-                {
-                    var bgRect = new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2);
-                    spriteBatch.Draw(pixel, bgRect, isHovered ? Theme.SlotHover : Theme.SlotBg);
-                }
-
-                if (texture != null)
-                {
-                    spriteBatch.Draw(texture, rect, Color.White * Alpha);
-                }
-                else if (pixel != null)
-                {
-                    ItemGridRenderHelper.DrawItemPlaceholder(spriteBatch, pixel, font, rect, item, Theme.BgLight, Theme.TextGray * 0.8f);
-                }
-
-                if (font != null && item.Definition.BaseDurability == 0 && item.Definition.MagicDurability == 0 && item.Durability > 1)
-                {
-                    ItemGridRenderHelper.DrawItemStackCount(spriteBatch, font, rect, item.Durability, Theme.TextGold, Alpha);
-                }
-
-                if (font != null && item.Details.Level > 0)
-                {
-                    ItemGridRenderHelper.DrawItemLevelBadge(spriteBatch, pixel, font, rect, item.Details.Level,
-                                       lvl => lvl >= 9 ? Theme.Danger :
+                                       lvl => lvl >= 9 ? Theme.AccentBright :
                                               lvl >= 7 ? Theme.Accent :
                                               lvl >= 4 ? Theme.AccentDim :
                                               Theme.TextGray,
@@ -1166,80 +988,25 @@ namespace Client.Main.Controls.UI.Game.Trade
 
         private void DrawTooltip(SpriteBatch spriteBatch)
         {
-            if (_hoveredItem == null || _font == null) return;
+            if (_hoveredItem == null) return;
 
             var lines = ItemUiHelper.BuildTooltipLines(_hoveredItem);
-            const float scale = 0.44f;
-            const int lineSpacing = 4;
-            const int paddingX = 14;
-            const int paddingY = 12;
+            Rectangle gridLocal = _hoverIsPartnerGrid ? _partnerGridRect : _myGridRect;
+            var itemRect = new Rectangle(
+                DisplayRectangle.X + gridLocal.X + _hoveredItem.GridPosition.X * TRADE_SQUARE_WIDTH,
+                DisplayRectangle.Y + gridLocal.Y + _hoveredItem.GridPosition.Y * TRADE_SQUARE_HEIGHT,
+                _hoveredItem.Definition.Width * TRADE_SQUARE_WIDTH,
+                _hoveredItem.Definition.Height * TRADE_SQUARE_HEIGHT);
 
-            int maxWidth = 0;
-            int totalHeight = 0;
-            foreach (var (text, _) in lines)
+            Color rarity = RarityColor(_hoveredItem) ?? OrnateStyle.TextLight;
+            if (IsMobileTouch)
             {
-                Vector2 sz = _font.MeasureString(text) * scale;
-                maxWidth = Math.Max(maxWidth, (int)MathF.Ceiling(sz.X));
-                totalHeight += (int)MathF.Ceiling(sz.Y) + lineSpacing;
+                var anchorWindowRect = new Rectangle(DisplayRectangle.X, itemRect.Y, DisplayRectangle.Width, itemRect.Height);
+                OrnateItemUi.Tooltip(spriteBatch, lines, rarity, anchorWindowRect, near: null);
             }
-            totalHeight += 6;
-
-            int tooltipWidth = maxWidth + paddingX * 2;
-            int tooltipHeight = totalHeight + paddingY * 2;
-
-            Point mouse = MuGame.Instance.UiMouseState.Position;
-            Rectangle tooltipRect = new(mouse.X + 16, mouse.Y + 16, tooltipWidth, tooltipHeight);
-            Rectangle screenBounds = new(0, 0, UiScaler.VirtualSize.X, UiScaler.VirtualSize.Y);
-
-            tooltipRect.X = Math.Clamp(tooltipRect.X, 10, screenBounds.Right - tooltipRect.Width - 10);
-            tooltipRect.Y = Math.Clamp(tooltipRect.Y, 10, screenBounds.Bottom - tooltipRect.Height - 10);
-
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            var shadowRect = new Rectangle(tooltipRect.X + 4, tooltipRect.Y + 4, tooltipRect.Width, tooltipRect.Height);
-            spriteBatch.Draw(pixel, shadowRect, Color.Black * 0.5f);
-
-            UiDrawHelper.DrawVerticalGradient(spriteBatch, tooltipRect, new Color(20, 24, 32, 252), new Color(12, 14, 18, 254));
-
-            bool isExcellent = _hoveredItem.Details.IsExcellent;
-            bool isAncient = _hoveredItem.Details.IsAncient;
-            bool isHighLevel = _hoveredItem.Details.Level >= 7;
-
-            Color borderColor = isExcellent ? Theme.GlowExcellent :
-                                isAncient ? Theme.GlowAncient :
-                                isHighLevel ? Theme.Accent :
-                                Theme.TextWhite;
-
-            const int borderThickness = 2;
-            spriteBatch.Draw(pixel, new Rectangle(tooltipRect.X, tooltipRect.Y, tooltipRect.Width, borderThickness), borderColor);
-            spriteBatch.Draw(pixel, new Rectangle(tooltipRect.X, tooltipRect.Bottom - borderThickness, tooltipRect.Width, borderThickness), borderColor);
-            spriteBatch.Draw(pixel, new Rectangle(tooltipRect.X, tooltipRect.Y, borderThickness, tooltipRect.Height), borderColor);
-            spriteBatch.Draw(pixel, new Rectangle(tooltipRect.Right - borderThickness, tooltipRect.Y, borderThickness, tooltipRect.Height), borderColor);
-
-            int textY = tooltipRect.Y + paddingY;
-            bool firstLine = true;
-            for (int row = 0; row < lines.Count; row++)
+            else
             {
-                var (text, color) = lines[row];
-                Vector2 textSize = _font.MeasureString(text) * scale;
-                int textX = tooltipRect.X + (tooltipRect.Width - (int)textSize.X) / 2;
-
-                spriteBatch.DrawString(_font, text, new Vector2(textX + 1, textY + 1), Color.Black * 0.7f,
-                                       0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                Color lineColor = color;
-                ItemUiHelper.DrawTooltipRow(spriteBatch, _font, lines, row, text, new Vector2(textX, textY), lineColor, scale,
-                    new Rectangle(tooltipRect.X + 4, textY, tooltipRect.Width - 8, (int)MathF.Ceiling(textSize.Y)));
-
-                textY += (int)textSize.Y + lineSpacing;
-
-                if (firstLine)
-                {
-                    textY += 2;
-                    spriteBatch.Draw(pixel, new Rectangle(tooltipRect.X + 8, textY, tooltipRect.Width - 16, 1), borderColor * 0.3f);
-                    textY += 4;
-                    firstLine = false;
-                }
+                OrnateItemUi.Tooltip(spriteBatch, lines, rarity, itemRect, MuGame.Instance.UiMouseState.Position);
             }
         }
 
@@ -1275,7 +1042,7 @@ namespace Client.Main.Controls.UI.Game.Trade
         private void DrawTradeLockOverlays(SpriteBatch spriteBatch)
         {
             var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null || _font == null) return;
+            if (pixel == null) return;
 
             if (IsMyTradeLocked)
             {
@@ -1299,40 +1066,42 @@ namespace Client.Main.Controls.UI.Game.Trade
         private void DrawLockOverlay(SpriteBatch spriteBatch, Rectangle localRect, bool isMine, TradeButtonStateChanged.TradeButtonState state, int remainingSeconds)
         {
             var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null || _font == null) return;
+            if (pixel == null) return;
 
             var rect = Translate(localRect);
-            Color overlayColor = state == TradeButtonStateChanged.TradeButtonState.Red
-                ? Theme.Danger * 0.35f
-                : Theme.Success * 0.22f;
+            bool isRed = state == TradeButtonStateChanged.TradeButtonState.Red;
+            Color overlayColor = isRed
+                ? new Color(180, 36, 36) * (0.28f * Alpha)
+                : new Color(36, 150, 78) * (0.18f * Alpha);
+            Color borderColor = isRed
+                ? new Color(255, 96, 86) * (0.85f * Alpha)
+                : new Color(110, 232, 142) * (0.82f * Alpha);
 
             spriteBatch.Draw(pixel, rect, overlayColor);
+            UiDrawHelper.DrawBorder(spriteBatch, rect, borderColor, 2);
 
             bool zh = Localization.Loc.IsChinese;
             string label = isMine
-                ? (zh ? "我方已锁定" : "YOUR OFFER LOCKED")
+                ? (zh ? "我方已确认" : "YOUR OFFER LOCKED")
                 : (zh ? "对方已确认" : "PARTNER READY");
-            if (state == TradeButtonStateChanged.TradeButtonState.Red)
+            if (isRed)
             {
                 label = isMine
                     ? (zh ? "变更冷却中" : "LOCKING")
                     : (zh ? "对方冷却中" : "PARTNER LOCKING");
             }
-
             if (remainingSeconds > 0)
             {
                 label += $" ({remainingSeconds}s)";
             }
 
-            float scale = 0.35f;
-            Vector2 size = _font.MeasureString(label) * scale;
-            var pos = new Vector2(
-                rect.X + (rect.Width - size.X) / 2f,
-                rect.Y + (rect.Height - size.Y) / 2f);
-
-            spriteBatch.DrawString(_font, label, pos + Vector2.One, Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            Color labelColor = state == TradeButtonStateChanged.TradeButtonState.Red ? Theme.TextWhite : Theme.Success;
-            spriteBatch.DrawString(_font, label, pos, labelColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            Vector2 size = OrnateDraw.Measure(label, 12.5f);
+            int badgeW = Math.Min(rect.Width - 16, (int)MathF.Ceiling(size.X) + 18);
+            int badgeH = 24;
+            Rectangle badge = new(rect.Center.X - badgeW / 2, rect.Center.Y - badgeH / 2, badgeW, badgeH);
+            spriteBatch.Draw(pixel, badge, new Color(10, 12, 16) * (0.78f * Alpha));
+            UiDrawHelper.DrawBorder(spriteBatch, badge, borderColor, 1);
+            OrnateDraw.TextCentered(spriteBatch, label, badge, 12.5f, isRed ? Color.White : new Color(138, 248, 162), Alpha, bold: true);
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -1783,6 +1552,7 @@ namespace Client.Main.Controls.UI.Game.Trade
             _myLockEndTime = DateTime.MinValue;
             _partnerLockEndTime = DateTime.MinValue;
             _isMoneyInputActive = false;
+            _mobileMoneyPromptActive = false;
             _moneyInputText = string.Empty;
             _moneyInputBlinkTimer = 0;
             _moneyInputShowCursor = false;
@@ -1812,11 +1582,26 @@ namespace Client.Main.Controls.UI.Game.Trade
             _moneyInputText = _myMoney == 0 ? string.Empty : _myMoney.ToString();
             _moneyInputBlinkTimer = 0;
             _moneyInputShowCursor = true;
+
+            if (IsMobileTouch)
+            {
+                _mobileMoneyField ??= TextFieldControl.Create();
+                ulong available = (ulong)(_characterState?.InventoryZen ?? 0) + (ulong)_myMoney;
+                bool zh = Localization.Loc.IsChinese;
+                _mobileMoneyField.Label = zh ? "交易金币" : "Trade Zen";
+                _mobileMoneyField.Placeholder = zh
+                    ? $"输入交易金额（最多 {available:N0}）"
+                    : $"Enter Zen (Max {available:N0})";
+                _mobileMoneyField.Value = _myMoney == 0 ? string.Empty : _myMoney.ToString();
+                _mobileMoneyPromptActive = true;
+                _mobileMoneyField.OnFocus();
+            }
         }
 
         private void CancelMoneyInput()
         {
             _isMoneyInputActive = false;
+            _mobileMoneyPromptActive = false;
             _moneyInputText = string.Empty;
             _moneyInputBlinkTimer = 0;
             _moneyInputShowCursor = false;

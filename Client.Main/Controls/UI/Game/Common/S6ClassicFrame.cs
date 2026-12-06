@@ -33,6 +33,8 @@ namespace Client.Main.Controls.UI.Game.Common
         public static readonly Rectangle ItemBoxSrc = new(0, 0, 21, 21);
         public static readonly Rectangle MoneyBarSrc = new(0, 0, 170, 26);
         public static readonly Rectangle InputNumberSrc = new(0, 0, 28, 15);
+        public static readonly Rectangle AccountTitleSrc = new(0, 0, 170, 28);
+        public static readonly Rectangle TradeDividerSrc = new(0, 0, 188, 21);
 
         public const int SquareBtnW = 36;
         public const int SquareBtnH = 29;   // 36x58 (2 frames) inside 64x64 POT
@@ -89,7 +91,11 @@ namespace Client.Main.Controls.UI.Game.Common
             "Interface/newui_guild_tab04.tga",
             "Interface/newui_option_check.tga",
             "Interface/MacroUI/MacroUI_RangeMinus.tga",
-            "Interface/MacroUI/MacroUI_InputNumber.tga"
+            "Interface/MacroUI/MacroUI_InputNumber.tga",
+            "Interface/newui_Account_title.tga",
+            "Interface/newui_myquest_Line.tga",
+            "Interface/newui_Bt_accept.tga",
+            "Interface/newui_Bt_money01.tga"
         };
 
         public static IReadOnlyList<string> PreloadPaths => s_allPaths;
@@ -127,6 +133,10 @@ namespace Client.Main.Controls.UI.Game.Common
 
         public static Texture2D ItemBox { get; private set; }
         public static Texture2D MoneyBar { get; private set; }
+        public static Texture2D AccountTitleBar { get; private set; }
+        public static Texture2D TradeDividerLine { get; private set; }
+        public static Texture2D BtnTradeAccept { get; private set; }
+        public static Texture2D BtnTradeMoney { get; private set; }
 
         private static readonly Texture2D[] s_equipSlotTextures = new Texture2D[12];
         private static Task s_loadTask;
@@ -155,7 +165,7 @@ namespace Client.Main.Controls.UI.Game.Common
 
         public static Task EnsureLoadedAsync()
         {
-            if (IsUsable(Top) && IsUsable(ItemBox) && IsUsable(StatHeaderBox) && IsUsable(BtnSmallPill))
+            if (IsUsable(Top) && IsUsable(ItemBox) && IsUsable(StatHeaderBox) && IsUsable(BtnSmallPill) && IsUsable(BtnTradeAccept))
                 return Task.CompletedTask;
 
             if (s_loadTask != null && !s_loadTask.IsCompleted)
@@ -209,6 +219,10 @@ namespace Client.Main.Controls.UI.Game.Common
 
             ItemBox = await SafeLoad(tl, "Interface/newui_item_box.tga");
             MoneyBar = await SafeLoad(tl, "Interface/newui_item_money.tga");
+            AccountTitleBar = await SafeLoad(tl, "Interface/newui_Account_title.tga");
+            TradeDividerLine = await SafeLoad(tl, "Interface/newui_myquest_Line.tga");
+            BtnTradeAccept = await SafeLoad(tl, "Interface/newui_Bt_accept.tga");
+            BtnTradeMoney = await SafeLoad(tl, "Interface/newui_Bt_money01.tga");
 
             // Match NewUIMyInventory.cpp::LoadImages() exact mapping
             s_equipSlotTextures[0] = await SafeLoad(tl, "Interface/newui_item_weapon(L).tga");
@@ -475,20 +489,121 @@ namespace Client.Main.Controls.UI.Game.Common
         /// </summary>
         public static void DrawMoneyBar(SpriteBatch sb, Rectangle dest, long zenAmount, float alpha)
         {
+            DrawMoneyBarText(sb, dest, zenAmount.ToString("N0"), GetS6GoldColor(zenAmount), alpha);
+        }
+
+        /// <summary>
+        /// Draws the authentic S6 Zen bar (newui_item_money.tga) with custom text and optional active/hover highlight.
+        /// </summary>
+        public static void DrawMoneyBarText(
+            SpriteBatch sb,
+            Rectangle dest,
+            string text,
+            Color textColor,
+            float alpha,
+            bool active = false,
+            bool hovered = false)
+        {
+            var pixel = GraphicsManager.Instance?.Pixel;
             if (IsUsable(MoneyBar))
             {
-                sb.Draw(MoneyBar, dest, ClampSrc(MoneyBar, MoneyBarSrc), Color.White * alpha);
+                Color tint = active
+                    ? new Color(255, 248, 224) * alpha
+                    : hovered
+                        ? new Color(246, 240, 224) * alpha
+                        : Color.White * alpha;
+                sb.Draw(MoneyBar, dest, ClampSrc(MoneyBar, MoneyBarSrc), tint);
             }
-            else if (GraphicsManager.Instance?.Pixel is { } pixel)
+            else if (pixel != null)
             {
                 sb.Draw(pixel, dest, new Color(14, 16, 22) * (0.92f * alpha));
                 UiDrawHelper.DrawBorder(sb, dest, new Color(156, 126, 68) * alpha);
             }
 
+            if (pixel != null && (active || hovered))
+            {
+                Color borderCol = active ? new Color(255, 214, 96) * (0.95f * alpha) : new Color(216, 184, 110) * (0.65f * alpha);
+                UiDrawHelper.DrawBorder(sb, dest, borderCol, active ? 2 : 1);
+            }
+
             // Coin icon occupies left ~46/170 (~27%) of newui_item_money.tga; black number box occupies the remaining ~73%.
             int textLeft = dest.X + (int)MathF.Round(dest.Width * (49f / 170f));
             var zenArea = new Rectangle(textLeft, dest.Y + 1, Math.Max(10, dest.Right - textLeft - 14), dest.Height - 2);
-            OrnateDraw.TextLeft(sb, zenAmount.ToString("N0"), zenArea, 14.5f, GetS6GoldColor(zenAmount), alpha, bold: true);
+            OrnateDraw.TextLeft(sb, text, zenArea, 14.5f, textColor, alpha, bold: true);
+        }
+
+        /// <summary>
+        /// Draws the authentic S6 trade/account name plaque (newui_Account_title.tga cropped cleanly to 170x28).
+        /// </summary>
+        public static void DrawAccountTitleBar(SpriteBatch sb, Rectangle dest, float alpha)
+        {
+            if (IsUsable(AccountTitleBar))
+            {
+                sb.Draw(AccountTitleBar, dest, ClampSrc(AccountTitleBar, AccountTitleSrc), Color.White * alpha);
+            }
+            else if (GraphicsManager.Instance?.Pixel is { } pixel)
+            {
+                sb.Draw(pixel, dest, new Color(22, 19, 16) * (0.92f * alpha));
+                UiDrawHelper.DrawBorder(sb, dest, new Color(148, 118, 66) * alpha);
+            }
+        }
+
+        /// <summary>
+        /// Draws the authentic S6 ornate horizontal divider (newui_myquest_Line.tga cropped cleanly to 188x21).
+        /// </summary>
+        public static void DrawTradeDividerLine(SpriteBatch sb, Rectangle dest, float alpha)
+        {
+            if (IsUsable(TradeDividerLine))
+            {
+                sb.Draw(TradeDividerLine, dest, ClampSrc(TradeDividerLine, TradeDividerSrc), Color.White * alpha);
+            }
+            else if (GraphicsManager.Instance?.Pixel is { } pixel)
+            {
+                int midY = dest.Y + dest.Height / 2;
+                sb.Draw(pixel, new Rectangle(dest.X + 8, midY, Math.Max(0, dest.Width - 16), 2), new Color(168, 134, 72) * (0.85f * alpha));
+            }
+        }
+
+        /// <summary>
+        /// Draws the S6 Trade Accept / Confirm 2-frame indicator or button (newui_Bt_accept.tga, 36x29 x 2 frames)
+        /// with optional crimson tint during the 3-second trade change warning cooldown.
+        /// </summary>
+        public static void DrawTradeAcceptButton(
+            SpriteBatch sb,
+            Rectangle dest,
+            bool isChecked,
+            bool isRedCooldown,
+            bool hovered,
+            float alpha = 1f)
+        {
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (IsUsable(BtnTradeAccept))
+            {
+                int frameIndex = isChecked ? 1 : 0;
+                var src = ClampSrc(BtnTradeAccept, new Rectangle(0, frameIndex * SquareBtnH, SquareBtnW, SquareBtnH));
+                Color tint = isRedCooldown
+                    ? new Color(255, 72, 72) * alpha
+                    : hovered
+                        ? new Color(255, 248, 224) * alpha
+                        : Color.White * alpha;
+                sb.Draw(BtnTradeAccept, dest, src, tint);
+
+                if (pixel != null)
+                {
+                    if (isRedCooldown)
+                        UiDrawHelper.DrawBorder(sb, dest, new Color(255, 92, 92) * (0.9f * alpha), 1);
+                    else if (isChecked)
+                        UiDrawHelper.DrawBorder(sb, dest, new Color(120, 235, 145) * (0.88f * alpha), 1);
+                    else if (hovered)
+                        UiDrawHelper.DrawBorder(sb, dest, new Color(235, 200, 120) * (0.65f * alpha), 1);
+                }
+            }
+            else if (pixel != null)
+            {
+                Color bg = isRedCooldown ? new Color(168, 42, 42) : isChecked ? new Color(36, 128, 72) : new Color(46, 40, 32);
+                sb.Draw(pixel, dest, bg * alpha);
+                UiDrawHelper.DrawBorder(sb, dest, new Color(180, 144, 76) * alpha);
+            }
         }
 
         /// <summary>
