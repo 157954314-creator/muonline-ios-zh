@@ -29,6 +29,8 @@
     <!-- Release packages must contain assemblies and must never use Fast Deployment. -->
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <AcceptAndroidSDKLicenses>true</AcceptAndroidSDKLicenses>
+    <!-- Disable concurrent SGen GC across ALL build modes (Fast + FullAot) to avoid .NET Android ARM64 libmonosgen-2.0.so SIGABRT races. -->
+    <AndroidEnableSGenConcurrent>false</AndroidEnableSGenConcurrent>
   </PropertyGroup>
 
   <!-- Explicit compatibility profile for local troubleshooting and emulator builds. -->
@@ -37,6 +39,7 @@
     <EnableLLVM>false</EnableLLVM>
     <PublishTrimmed>false</PublishTrimmed>
     <UseInterpreter>true</UseInterpreter>
+    <AndroidEnableSGenConcurrent>false</AndroidEnableSGenConcurrent>
   </PropertyGroup>
 
   <!--

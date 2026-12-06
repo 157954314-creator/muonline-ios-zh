@@ -12,6 +12,7 @@ using Client.Main;
 using Client.Main.Content;
 using Client.Main.Controls.UI;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -359,14 +360,18 @@ namespace MuAndroid
                 if (stream == null)
                     return string.Empty;
 
-                const int MaxBytes = 256 * 1024;
-                byte[] buf = new byte[MaxBytes];
-                int total = 0;
+                // Read up to 4 MB so we never truncate Android's protobuf tombstone before log_buffers (field 18) at the end.
+                const int MaxBytes = 4 * 1024 * 1024;
+                using var ms = new MemoryStream(64 * 1024);
+                byte[] chunk = new byte[16 * 1024];
                 int read;
-                while (total < MaxBytes && (read = stream.Read(buf, total, MaxBytes - total)) > 0)
+                while (ms.Length < MaxBytes && (read = stream.Read(chunk, 0, Math.Min(chunk.Length, MaxBytes - (int)ms.Length))) > 0)
                 {
-                    total += read;
+                    ms.Write(chunk, 0, read);
                 }
+
+                byte[] buf = ms.ToArray();
+                int total = buf.Length;
                 if (total <= 0)
                     return string.Empty;
 
@@ -386,102 +391,401 @@ namespace MuAndroid
                     return Encoding.UTF8.GetString(buf, 0, textCap);
                 }
 
-                // Binary native tombstone: prioritize abort/assertion/error messages first, then deduplicated stack symbols.
-                var priorityMsgs = new StringBuilder(4096);
-                var stackTokens = new StringBuilder(4096);
-                var current = new StringBuilder(256);
-                int priorityLines = 0;
-                int stackLines = 0;
-                string lastStackLine = string.Empty;
+                string parsed = ParseAndroidTombstoneProtobuf(buf);
+                if (!string.IsNullOrWhiteSpace(parsed))
+                    return parsed;
 
-                void FlushToken()
-                {
-                    if (current.Length < 6)
-                    {
-                        current.Clear();
-                        return;
-                    }
-
-                    string s = current.ToString().Trim();
-                    current.Clear();
-                    if (s.Length < 6)
-                        return;
-
-                    bool isPriority =
-                        s.Contains("Assertion", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("condition", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("not met", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("Abort at", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("abort_application", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("mono_log_handler", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("sgen", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("tarjan", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("Attempting to JIT", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("OutOfMemory", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("FATAL", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("JNI", StringComparison.Ordinal) ||
-                        s.Contains("Exception", StringComparison.OrdinalIgnoreCase) ||
-                        s.Contains("SIGABRT", StringComparison.Ordinal) ||
-                        s.Contains("SIGSEGV", StringComparison.Ordinal) ||
-                        s.Contains("SIGBUS", StringComparison.Ordinal);
-
-                    if (isPriority && priorityLines < 80 && priorityMsgs.Length < 8192)
-                    {
-                        priorityMsgs.AppendLine(s);
-                        priorityLines++;
-                        return;
-                    }
-
-                    if (stackLines < 140 &&
-                        stackTokens.Length < 10240 &&
-                        !string.Equals(s, lastStackLine, StringComparison.Ordinal) &&
-                        (s.Contains(".so", StringComparison.OrdinalIgnoreCase) ||
-                         s.Contains("SIG", StringComparison.Ordinal) ||
-                         s.Contains("abort", StringComparison.OrdinalIgnoreCase) ||
-                         s.Contains("fault", StringComparison.OrdinalIgnoreCase) ||
-                         s.Contains("gl", StringComparison.OrdinalIgnoreCase) ||
-                         s.Contains("mono", StringComparison.OrdinalIgnoreCase) ||
-                         s.Contains("openal", StringComparison.OrdinalIgnoreCase) ||
-                         s.Contains("MuMono", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        stackTokens.AppendLine(s);
-                        lastStackLine = s;
-                        stackLines++;
-                    }
-                }
-
-                for (int i = 0; i < total; i++)
-                {
-                    byte b = buf[i];
-                    if ((b >= 32 && b <= 126) || b == 9)
-                    {
-                        if (current.Length < 512)
-                            current.Append((char)b);
-                    }
-                    else
-                    {
-                        FlushToken();
-                    }
-                }
-                FlushToken();
-
-                var result = new StringBuilder(8192);
-                result.AppendLine($"[Binary tombstone {total} bytes]");
-                if (priorityMsgs.Length > 0)
-                {
-                    result.AppendLine("--- Abort / Assertion / Runtime Messages ---");
-                    result.Append(priorityMsgs);
-                }
-                if (stackTokens.Length > 0)
-                {
-                    result.AppendLine("--- Native Stack / Library Symbols ---");
-                    result.Append(stackTokens);
-                }
-                return result.ToString();
+                return $"[Binary tombstone {total} bytes (no protobuf fields parsed)]";
             }
-            catch
+            catch (Exception ex)
             {
+                return $"[Failed to read exit trace: {ex.Message}]";
+            }
+        }
+
+        private static string ParseAndroidTombstoneProtobuf(byte[] buf)
+        {
+            // Minimal zero-dependency wire reader for AOSP system/core/debuggerd/proto/tombstone.proto:
+            //   Tombstone: pid=5, tid=6, abort_message=14, causes=15, threads=16(map<uint32,Thread>), log_buffers=18
+            //   Cause: human_readable=1
+            //   Thread: id=1, name=2, current_backtrace=4(BacktraceFrame)
+            //   BacktraceFrame: rel_pc=1, function_name=4, function_offset=5, file_name=6
+            //   LogBuffer: name=1, logs=2(LogMessage)
+            //   LogMessage: timestamp=1, pid=2, tid=3, priority=4, tag=5, message=6
+            uint crashPid = 0;
+            uint crashTid = 0;
+            string abortMessage = string.Empty;
+            var causes = new List<string>(4);
+            var crashThreadFrames = new List<string>(48);
+            string crashThreadName = string.Empty;
+            var fallbackAbortFrames = new List<string>(48);
+            string fallbackAbortThreadName = string.Empty;
+            var logLines = new List<string>(128);
+
+            int pos = 0;
+            int end = buf.Length;
+            while (pos < end)
+            {
+                if (!TryReadProtoVarint(buf, ref pos, end, out ulong tag))
+                    break;
+                int field = (int)(tag >> 3);
+                int wire = (int)(tag & 7);
+
+                if (wire == 0)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong val))
+                        break;
+                    if (field == 5) crashPid = (uint)val;
+                    else if (field == 6) crashTid = (uint)val;
+                }
+                else if (wire == 2)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong lenU) || lenU > (ulong)(end - pos))
+                        break;
+                    int segStart = pos;
+                    int segEnd = pos + (int)lenU;
+                    pos = segEnd;
+
+                    if (field == 14)
+                    {
+                        abortMessage = Encoding.UTF8.GetString(buf, segStart, segEnd - segStart);
+                    }
+                    else if (field == 15)
+                    {
+                        string cause = ParseTombstoneCause(buf, segStart, segEnd);
+                        if (!string.IsNullOrWhiteSpace(cause) && causes.Count < 8)
+                            causes.Add(cause);
+                    }
+                    else if (field == 16)
+                    {
+                        ParseTombstoneThreadMapEntry(
+                            buf, segStart, segEnd, crashTid,
+                            ref crashThreadName, crashThreadFrames,
+                            ref fallbackAbortThreadName, fallbackAbortFrames);
+                    }
+                    else if (field == 18)
+                    {
+                        ParseTombstoneLogBuffer(buf, segStart, segEnd, logLines);
+                    }
+                }
+                else if (!SkipProtoField(buf, ref pos, end, wire))
+                {
+                    break;
+                }
+            }
+
+            var sb = new StringBuilder(8192);
+            sb.AppendLine($"[Tombstone protobuf {buf.Length} bytes, pid={crashPid}, crashTid={crashTid}]");
+            if (!string.IsNullOrWhiteSpace(abortMessage))
+            {
+                sb.AppendLine($"AbortMessage: {abortMessage}");
+            }
+            if (causes.Count > 0)
+            {
+                sb.AppendLine("Causes:");
+                foreach (var c in causes)
+                    sb.AppendLine($"  - {c}");
+            }
+
+            var frames = crashThreadFrames.Count > 0 ? crashThreadFrames : fallbackAbortFrames;
+            string tName = crashThreadFrames.Count > 0 ? crashThreadName : fallbackAbortThreadName;
+            if (frames.Count > 0)
+            {
+                sb.AppendLine($"--- Crashing Thread ({tName}) Backtrace ---");
+                foreach (var f in frames)
+                    sb.AppendLine(f);
+            }
+
+            if (logLines.Count > 0)
+            {
+                sb.AppendLine($"--- Tombstone Logcat Tail (total {logLines.Count}, showing last 60) ---");
+                int startIdx = Math.Max(0, logLines.Count - 60);
+                for (int i = startIdx; i < logLines.Count; i++)
+                    sb.AppendLine(logLines[i]);
+            }
+
+            return sb.ToString();
+        }
+
+        private static string ParseTombstoneCause(byte[] buf, int pos, int end)
+        {
+            while (pos < end)
+            {
+                if (!TryReadProtoVarint(buf, ref pos, end, out ulong tag))
+                    break;
+                int field = (int)(tag >> 3);
+                int wire = (int)(tag & 7);
+                if (wire == 2)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong lenU) || lenU > (ulong)(end - pos))
+                        break;
+                    int segStart = pos;
+                    int segEnd = pos + (int)lenU;
+                    pos = segEnd;
+                    if (field == 1)
+                        return Encoding.UTF8.GetString(buf, segStart, segEnd - segStart);
+                }
+                else if (!SkipProtoField(buf, ref pos, end, wire))
+                {
+                    break;
+                }
+            }
+            return string.Empty;
+        }
+
+        private static void ParseTombstoneThreadMapEntry(
+            byte[] buf, int pos, int end, uint crashTid,
+            ref string crashThreadName, List<string> crashFrames,
+            ref string fallbackThreadName, List<string> fallbackFrames)
+        {
+            uint entryKey = 0;
+            int threadStart = -1;
+            int threadEnd = -1;
+            while (pos < end)
+            {
+                if (!TryReadProtoVarint(buf, ref pos, end, out ulong tag))
+                    break;
+                int field = (int)(tag >> 3);
+                int wire = (int)(tag & 7);
+                if (wire == 0 && field == 1)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong val))
+                        break;
+                    entryKey = (uint)val;
+                }
+                else if (wire == 2 && field == 2)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong lenU) || lenU > (ulong)(end - pos))
+                        break;
+                    threadStart = pos;
+                    threadEnd = pos + (int)lenU;
+                    pos = threadEnd;
+                }
+                else if (!SkipProtoField(buf, ref pos, end, wire))
+                {
+                    break;
+                }
+            }
+
+            if (threadStart < 0)
+                return;
+
+            bool isCrashTid = crashTid != 0 && entryKey == crashTid;
+            if (!isCrashTid && fallbackFrames.Count > 0)
+                return;
+
+            string tName = $"tid={entryKey}";
+            var frames = new List<string>(32);
+            bool looksLikeAbortThread = false;
+
+            int p = threadStart;
+            while (p < threadEnd)
+            {
+                if (!TryReadProtoVarint(buf, ref p, threadEnd, out ulong tag))
+                    break;
+                int field = (int)(tag >> 3);
+                int wire = (int)(tag & 7);
+                if (wire == 2)
+                {
+                    if (!TryReadProtoVarint(buf, ref p, threadEnd, out ulong lenU) || lenU > (ulong)(threadEnd - p))
+                        break;
+                    int segStart = p;
+                    int segEnd = p + (int)lenU;
+                    p = segEnd;
+
+                    if (field == 2)
+                    {
+                        tName = $"{Encoding.UTF8.GetString(buf, segStart, segEnd - segStart)} (tid={entryKey})";
+                    }
+                    else if (field == 4 && frames.Count < 48)
+                    {
+                        string frame = ParseTombstoneFrame(buf, segStart, segEnd);
+                        if (!string.IsNullOrEmpty(frame))
+                        {
+                            if (frame.Contains("abort", StringComparison.OrdinalIgnoreCase) ||
+                                frame.Contains("mono_log_handler", StringComparison.OrdinalIgnoreCase))
+                            {
+                                looksLikeAbortThread = true;
+                            }
+                            frames.Add($"  #{frames.Count:D2} {frame}");
+                        }
+                    }
+                }
+                else if (!SkipProtoField(buf, ref p, threadEnd, wire))
+                {
+                    break;
+                }
+            }
+
+            if (isCrashTid)
+            {
+                crashThreadName = tName;
+                crashFrames.Clear();
+                crashFrames.AddRange(frames);
+            }
+            else if (looksLikeAbortThread && fallbackFrames.Count == 0)
+            {
+                fallbackThreadName = tName;
+                fallbackFrames.AddRange(frames);
+            }
+        }
+
+        private static string ParseTombstoneFrame(byte[] buf, int pos, int end)
+        {
+            ulong relPc = 0;
+            ulong fnOffset = 0;
+            string fnName = string.Empty;
+            string fileName = string.Empty;
+            while (pos < end)
+            {
+                if (!TryReadProtoVarint(buf, ref pos, end, out ulong tag))
+                    break;
+                int field = (int)(tag >> 3);
+                int wire = (int)(tag & 7);
+                if (wire == 0)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong val))
+                        break;
+                    if (field == 1) relPc = val;
+                    else if (field == 5) fnOffset = val;
+                }
+                else if (wire == 2)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong lenU) || lenU > (ulong)(end - pos))
+                        break;
+                    int segStart = pos;
+                    int segEnd = pos + (int)lenU;
+                    pos = segEnd;
+                    if (field == 4) fnName = Encoding.UTF8.GetString(buf, segStart, segEnd - segStart);
+                    else if (field == 6) fileName = Encoding.UTF8.GetString(buf, segStart, segEnd - segStart);
+                }
+                else if (!SkipProtoField(buf, ref pos, end, wire))
+                {
+                    break;
+                }
+            }
+
+            if (string.IsNullOrEmpty(fileName) && string.IsNullOrEmpty(fnName))
                 return string.Empty;
+
+            string fnPart = string.IsNullOrEmpty(fnName) ? string.Empty : $" ({fnName}+{fnOffset})";
+            return $"pc 0x{relPc:x} {fileName}{fnPart}";
+        }
+
+        private static void ParseTombstoneLogBuffer(byte[] buf, int pos, int end, List<string> output)
+        {
+            string bufferName = "log";
+            while (pos < end)
+            {
+                if (!TryReadProtoVarint(buf, ref pos, end, out ulong tag))
+                    break;
+                int field = (int)(tag >> 3);
+                int wire = (int)(tag & 7);
+                if (wire == 2)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong lenU) || lenU > (ulong)(end - pos))
+                        break;
+                    int segStart = pos;
+                    int segEnd = pos + (int)lenU;
+                    pos = segEnd;
+
+                    if (field == 1)
+                    {
+                        bufferName = Encoding.UTF8.GetString(buf, segStart, segEnd - segStart);
+                    }
+                    else if (field == 2 && output.Count < 400)
+                    {
+                        string entry = ParseTombstoneLogMessage(buf, segStart, segEnd, bufferName);
+                        if (!string.IsNullOrEmpty(entry))
+                            output.Add(entry);
+                    }
+                }
+                else if (!SkipProtoField(buf, ref pos, end, wire))
+                {
+                    break;
+                }
+            }
+        }
+
+        private static string ParseTombstoneLogMessage(byte[] buf, int pos, int end, string bufferName)
+        {
+            string ts = string.Empty;
+            uint prio = 0;
+            string logTag = string.Empty;
+            string msg = string.Empty;
+            while (pos < end)
+            {
+                if (!TryReadProtoVarint(buf, ref pos, end, out ulong tag))
+                    break;
+                int field = (int)(tag >> 3);
+                int wire = (int)(tag & 7);
+                if (wire == 0)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong val))
+                        break;
+                    if (field == 4) prio = (uint)val;
+                }
+                else if (wire == 2)
+                {
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong lenU) || lenU > (ulong)(end - pos))
+                        break;
+                    int segStart = pos;
+                    int segEnd = pos + (int)lenU;
+                    pos = segEnd;
+                    if (field == 1) ts = Encoding.UTF8.GetString(buf, segStart, segEnd - segStart);
+                    else if (field == 5) logTag = Encoding.UTF8.GetString(buf, segStart, segEnd - segStart);
+                    else if (field == 6) msg = Encoding.UTF8.GetString(buf, segStart, segEnd - segStart);
+                }
+                else if (!SkipProtoField(buf, ref pos, end, wire))
+                {
+                    break;
+                }
+            }
+
+            if (string.IsNullOrEmpty(msg))
+                return string.Empty;
+            if (msg.Length > 400)
+                msg = msg[..400] + "...";
+            char lvl = prio switch { 2 => 'V', 3 => 'D', 4 => 'I', 5 => 'W', 6 => 'E', 7 => 'F', _ => '?' };
+            return $"[{bufferName}] {ts} {lvl}/{logTag}: {msg}";
+        }
+
+        private static bool TryReadProtoVarint(byte[] buf, ref int pos, int end, out ulong value)
+        {
+            value = 0;
+            int shift = 0;
+            while (pos < end && shift < 64)
+            {
+                byte b = buf[pos++];
+                value |= (ulong)(b & 0x7F) << shift;
+                if ((b & 0x80) == 0)
+                    return true;
+                shift += 7;
+            }
+            return false;
+        }
+
+        private static bool SkipProtoField(byte[] buf, ref int pos, int end, int wire)
+        {
+            switch (wire)
+            {
+                case 0:
+                    return TryReadProtoVarint(buf, ref pos, end, out _);
+                case 1:
+                    if (end - pos < 8) return false;
+                    pos += 8;
+                    return true;
+                case 2:
+                    if (!TryReadProtoVarint(buf, ref pos, end, out ulong len) || len > (ulong)(end - pos))
+                        return false;
+                    pos += (int)len;
+                    return true;
+                case 5:
+                    if (end - pos < 4) return false;
+                    pos += 4;
+                    return true;
+                default:
+                    return false;
             }
         }
 
