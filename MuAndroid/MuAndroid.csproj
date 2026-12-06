@@ -63,6 +63,7 @@
     <!-- AOT requires trimming. SdkOnly protects reflection-driven game assemblies. -->
     <PublishTrimmed>true</PublishTrimmed>
     <AndroidLinkMode>SdkOnly</AndroidLinkMode>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
     <AndroidLinkTool>r8</AndroidLinkTool>
     <AndroidCreateProguardMappingFile>true</AndroidCreateProguardMappingFile>
 

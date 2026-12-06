@@ -134,7 +134,8 @@ namespace Client.Main.Core.Utilities
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error while loading 'items.bmd': {ex}");
+                _logger?.LogError(ex, "Error while loading 'item.bmd' (loaded {Count} items before failure).", data.Count);
+                Console.WriteLine($"Error while loading 'item.bmd': {ex}");
             }
 
             return data;

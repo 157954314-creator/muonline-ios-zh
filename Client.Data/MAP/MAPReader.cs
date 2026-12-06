@@ -16,8 +16,16 @@
             }
 
             using var br = new BinaryReader(new MemoryStream(buffer));
+            const int layerBytes = Constants.TERRAIN_SIZE * Constants.TERRAIN_SIZE;
 
-            var terrainMapping = br.ReadStruct<TerrainMapping>();
+            var terrainMapping = new TerrainMapping
+            {
+                Version = br.ReadByte(),
+                MapNumber = br.ReadByte(),
+                Layer1 = br.ReadBytes(layerBytes),
+                Layer2 = br.ReadBytes(layerBytes),
+                Alpha = br.ReadBytes(layerBytes)
+            };
 
             return terrainMapping;
         }
