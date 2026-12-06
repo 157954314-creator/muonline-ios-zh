@@ -815,6 +815,7 @@ namespace Client.Main
 
         protected override void UnloadContent()
         {
+            ClientLogUploader.MarkCleanExit();
             _interfaceTarget?.Dispose();
             BmdPreviewRenderer.ClearCache(releaseGpuResources: true);
             UiRenderTargetPool.Clear();
@@ -2500,6 +2501,7 @@ namespace Client.Main
                         aggressive,
                         releasedTexBuffers);
                     ClientLogUploader.AddBreadcrumb($"MemoryPressure(aggressive={aggressive}) trimmed={releasedTexBuffers}");
+                    ClientLogUploader.FlushSessionBlackbox(urgent: true);
                 }
                 catch (Exception ex)
                 {

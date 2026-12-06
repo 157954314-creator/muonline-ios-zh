@@ -134,6 +134,8 @@ namespace Client.Main.Scenes
 
             _isChangingWorld = true;
             LastError = null;
+            Client.Main.Diagnostics.ClientLogUploader.AddBreadcrumb($"ChangeMap -> {worldType.Name}");
+            Client.Main.Diagnostics.ClientLogUploader.FlushSessionBlackbox(urgent: true);
             MuGame.BeginFastLoading();
             WorldControl previousWorld = _scene.World;
             WorldControl nextWorld = null;

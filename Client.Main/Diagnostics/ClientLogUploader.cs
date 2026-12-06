@@ -18,7 +18,17 @@ namespace Client.Main.Diagnostics
     public readonly record struct LogUploadResult(bool Ok, string ReportId, string Message);
 
     /// <summary>
-    /// Lightweight runtime log ring-buffer + automatic pending-crash uploader + manual one-tap uploader.
+    /// OS-level previous process exit diagnostic (e.g. Android 11+ ApplicationExitInfo).
+    /// Captures silent OOM kills (SIGKILL/LMK), native GPU/driver crashes (SIGSEGV/SIGABRT), and ANRs.
+    /// </summary>
+    public readonly record struct PreviousExitDiagnostic(
+        bool HasRecords,
+        bool ShouldAutoUpload,
+        long LatestTimestampMs,
+        string Summary);
+
+    /// <summary>
+    /// Lightweight runtime log ring-buffer + session blackbox heartbeat + OS exit-reason & crash auto-uploader + manual uploader.
     /// Uses JsonObject/JsonDocument (no reflection) so it is 100% AOT and trimming safe on Android/iOS.
     /// </summary>
     public static class ClientLogUploader
@@ -26,13 +36,23 @@ namespace Client.Main.Diagnostics
         public const string DefaultUploadUrl = "http://47.107.70.67:5018/api/client-logs";
         private const int MaxRingEntries = 350;
         private const int MaxFileReadBytes = 160 * 1024;
+        private const string ActiveSessionFileName = "session_active.log";
+        private const string LastUncleanSessionFileName = "last_unclean_session.log";
+        private const string ExitInfoMarkerFileName = ".last_exit_info_ts";
 
         private static readonly object RingLock = new();
         private static readonly Queue<string> RingEntries = new(MaxRingEntries);
+        private static readonly object BlackboxWriteLock = new();
         private static readonly HttpClient UploadHttp = new() { Timeout = TimeSpan.FromSeconds(12) };
 
         private static int _pendingCrashChecked;
         private static int _manualUploadInFlight;
+        private static int _blackboxInitialized;
+        private static int _cleanExitMarked;
+        private static int _isForeground = 1;
+        private static long _lastBlackboxWriteMs;
+        private static Timer _heartbeatTimer;
+        private static string _previousUncleanSessionSnapshot = string.Empty;
 
         public static ILoggerProvider LoggerProvider { get; } = new RingBufferLoggerProvider();
 
@@ -45,12 +65,144 @@ namespace Client.Main.Diagnostics
         /// <summary>Platform-specific app version callback (e.g. APK versionName/versionCode).</summary>
         public static Func<string> AppVersionProvider { get; set; }
 
+        /// <summary>
+        /// Platform-specific OS exit history callback (Android 11+ ActivityManager.GetHistoricalProcessExitReasons).
+        /// Receives the last reported exit timestamp (ms since epoch) and returns the latest diagnostic summary.
+        /// </summary>
+        public static Func<long, PreviousExitDiagnostic> PreviousExitInfoProvider { get; set; }
+
         public static void AddBreadcrumb(string message)
         {
             if (string.IsNullOrWhiteSpace(message))
                 return;
 
             AppendRingLine($"[{DateTime.Now:HH:mm:ss.fff}] [INFO] [Breadcrumb] {message}");
+        }
+
+        public static void SetForegroundState(bool isForeground, string reason = null)
+        {
+            Volatile.Write(ref _isForeground, isForeground ? 1 : 0);
+            if (!string.IsNullOrWhiteSpace(reason))
+                AddBreadcrumb(reason);
+            FlushSessionBlackbox(urgent: !isForeground);
+        }
+
+        /// <summary>
+        /// Captures any leftover session_active.log from an unclean previous termination, then starts
+        /// a lightweight 15-second heartbeat snapshot for the current run.
+        /// </summary>
+        public static void InitializeSessionBlackbox()
+        {
+            if (Interlocked.Exchange(ref _blackboxInitialized, 1) != 0)
+                return;
+
+            try
+            {
+                string logDir = ResolveLogDirectory();
+                Directory.CreateDirectory(logDir);
+                string activePath = Path.Combine(logDir, ActiveSessionFileName);
+                string uncleanArchive = Path.Combine(logDir, LastUncleanSessionFileName);
+
+                if (File.Exists(activePath))
+                {
+                    string prev = ReadTailText(activePath, 48 * 1024);
+                    if (!string.IsNullOrWhiteSpace(prev))
+                    {
+                        _previousUncleanSessionSnapshot = prev;
+                        try { File.WriteAllText(uncleanArchive, prev, Encoding.UTF8); } catch { }
+                    }
+                }
+            }
+            catch
+            {
+                // Best-effort only.
+            }
+
+            FlushSessionBlackbox(urgent: true);
+            _heartbeatTimer = new Timer(_ => FlushSessionBlackbox(urgent: false), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+        }
+
+        public static void FlushSessionBlackbox(bool urgent = false)
+        {
+            if (Volatile.Read(ref _cleanExitMarked) != 0)
+                return;
+
+            long nowMs = Environment.TickCount64;
+            long prevMs = Interlocked.Read(ref _lastBlackboxWriteMs);
+            if (!urgent && nowMs - prevMs < 4000)
+                return;
+            if (urgent && nowMs - prevMs < 500)
+                return;
+
+            Interlocked.Exchange(ref _lastBlackboxWriteMs, nowMs);
+
+            _ = Task.Run(() =>
+            {
+                if (Volatile.Read(ref _cleanExitMarked) != 0)
+                    return;
+
+                lock (BlackboxWriteLock)
+                {
+                    if (Volatile.Read(ref _cleanExitMarked) != 0)
+                        return;
+
+                    try
+                    {
+                        string logDir = ResolveLogDirectory();
+                        Directory.CreateDirectory(logDir);
+                        string activePath = Path.Combine(logDir, ActiveSessionFileName);
+                        string tmpPath = activePath + ".tmp";
+
+                        var sb = new StringBuilder(2048);
+                        sb.AppendLine($"UpdatedAt: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+                        sb.AppendLine($"InForeground: {(Volatile.Read(ref _isForeground) != 0)}");
+                        sb.AppendLine($"Platform: {GetPlatformName()}");
+                        sb.AppendLine($"AppVersion: {GetAppVersion()}");
+                        sb.AppendLine($"Account: {GetCurrentAccountName()}");
+                        sb.AppendLine($"Character: {GetCurrentCharacterName()}");
+                        sb.AppendLine($"Device: {GetDeviceSummary()}");
+                        sb.AppendLine($"GameState: {MuGame.Instance?.GetDiagnosticSummary() ?? "unavailable"}");
+                        sb.AppendLine("--- Recent Log Tail (last 40) ---");
+                        lock (RingLock)
+                        {
+                            int skip = Math.Max(0, RingEntries.Count - 40);
+                            int i = 0;
+                            foreach (var line in RingEntries)
+                            {
+                                if (i++ >= skip)
+                                    sb.AppendLine(line);
+                            }
+                        }
+
+                        File.WriteAllText(tmpPath, sb.ToString(), Encoding.UTF8);
+                        File.Move(tmpPath, activePath, overwrite: true);
+                    }
+                    catch
+                    {
+                        // Never affect gameplay.
+                    }
+                }
+            });
+        }
+
+        public static void MarkCleanExit()
+        {
+            if (Interlocked.Exchange(ref _cleanExitMarked, 1) != 0)
+                return;
+
+            try { _heartbeatTimer?.Dispose(); } catch { }
+            _heartbeatTimer = null;
+
+            lock (BlackboxWriteLock)
+            {
+                try
+                {
+                    string activePath = Path.Combine(ResolveLogDirectory(), ActiveSessionFileName);
+                    if (File.Exists(activePath))
+                        File.Delete(activePath);
+                }
+                catch { }
+            }
         }
 
         private static void AppendRingLine(string line)
@@ -117,13 +269,16 @@ namespace Client.Main.Diagnostics
         }
 
         /// <summary>
-        /// Checks for un-uploaded crash files from previous runs and silently uploads them in the background.
+        /// Checks for un-uploaded crash files AND OS-level silent kills (OOM / Native GPU crash / ANR)
+        /// from previous runs, and silently uploads them in the background.
         /// Never blocks startup or throws unhandled exceptions.
         /// </summary>
         public static void TriggerPendingCrashUploadInBackground()
         {
             if (Interlocked.Exchange(ref _pendingCrashChecked, 1) != 0)
                 return;
+
+            InitializeSessionBlackbox();
 
             _ = Task.Run(async () =>
             {
@@ -139,11 +294,45 @@ namespace Client.Main.Diagnostics
             });
         }
 
+        private static long ReadLastReportedExitTimestamp(string logDir)
+        {
+            try
+            {
+                string marker = Path.Combine(logDir, ExitInfoMarkerFileName);
+                if (File.Exists(marker) && long.TryParse(File.ReadAllText(marker).Trim(), out long ts))
+                    return ts;
+            }
+            catch { }
+            return 0;
+        }
+
+        private static void SaveLastReportedExitTimestamp(string logDir, long ts)
+        {
+            if (ts <= 0) return;
+            try
+            {
+                Directory.CreateDirectory(logDir);
+                File.WriteAllText(Path.Combine(logDir, ExitInfoMarkerFileName), ts.ToString());
+            }
+            catch { }
+        }
+
         private static async Task UploadPendingCrashFilesAsync()
         {
             string logDir = ResolveLogDirectory();
             if (string.IsNullOrWhiteSpace(logDir) || !Directory.Exists(logDir))
                 return;
+
+            long lastExitTs = ReadLastReportedExitTimestamp(logDir);
+            PreviousExitDiagnostic exitDiag = default;
+            try
+            {
+                if (PreviousExitInfoProvider != null)
+                    exitDiag = PreviousExitInfoProvider(lastExitTs);
+            }
+            catch { }
+
+            bool uploadedManagedCrash = false;
 
             // 1. Android per-crash files: MuAndroid_crash_*.txt (rename to *.txt.uploaded once sent)
             string[] androidCrashes = Array.Empty<string>();
@@ -164,14 +353,18 @@ namespace Client.Main.Diagnostics
                     if (string.IsNullOrWhiteSpace(content))
                         continue;
 
+                    string combinedCrash = CombineCrashAndContext(content, exitDiag.Summary, _previousUncleanSessionSnapshot);
                     var res = await PostLogAsync(
                         trigger: "auto-crash",
                         note: $"Auto-uploaded previous crash file: {Path.GetFileName(crashFile)}",
-                        crashLog: content,
+                        crashLog: combinedCrash,
                         runtimeLog: GetRuntimeLogSnapshot()).ConfigureAwait(false);
 
                     if (res.Ok)
                     {
+                        uploadedManagedCrash = true;
+                        if (exitDiag.LatestTimestampMs > lastExitTs)
+                            SaveLastReportedExitTimestamp(logDir, exitDiag.LatestTimestampMs);
                         try
                         {
                             string donePath = crashFile + ".uploaded";
@@ -212,14 +405,16 @@ namespace Client.Main.Diagnostics
                             if (File.Exists(prevPath))
                                 prevClientLog = ReadTailText(prevPath, 80 * 1024);
 
+                            string combinedCrash = CombineCrashAndContext(content, exitDiag.Summary, _previousUncleanSessionSnapshot);
                             var res = await PostLogAsync(
                                 trigger: "auto-crash",
                                 note: "Auto-uploaded desktop crash.log",
-                                crashLog: content,
+                                crashLog: combinedCrash,
                                 runtimeLog: prevClientLog).ConfigureAwait(false);
 
                             if (res.Ok)
                             {
+                                uploadedManagedCrash = true;
                                 try { File.WriteAllText(marker, lastWrite.Ticks.ToString()); } catch { }
                             }
                         }
@@ -230,6 +425,78 @@ namespace Client.Main.Diagnostics
             {
                 // Best-effort only.
             }
+
+            // 3. Silent crash / OOM / Native GPU crash / ANR (no C# crash file generated):
+            //    Case A: Android 11+ ApplicationExitInfo reports an abnormal exit (OOM / Native / ANR / Signaled / Foreground kill).
+            //    Case B: Container (e.g. DroiTong) returned NO ApplicationExitInfo records at all, AND our blackbox shows
+            //            the previous run died abruptly while InForeground=True inside GameScene!
+            if (!uploadedManagedCrash)
+            {
+                bool shouldUploadExitReason = exitDiag.ShouldAutoUpload && !string.IsNullOrWhiteSpace(exitDiag.Summary);
+                bool containerFallbackUnclean =
+                    !exitDiag.HasRecords &&
+                    OperatingSystem.IsAndroid() &&
+                    !string.IsNullOrWhiteSpace(_previousUncleanSessionSnapshot) &&
+                    _previousUncleanSessionSnapshot.Contains("InForeground: True", StringComparison.OrdinalIgnoreCase) &&
+                    _previousUncleanSessionSnapshot.Contains("Scene=GameScene", StringComparison.OrdinalIgnoreCase);
+
+                if (shouldUploadExitReason || containerFallbackUnclean)
+                {
+                    try
+                    {
+                        string trigger = shouldUploadExitReason ? "auto-exit-reason" : "auto-unclean-exit";
+                        string note = shouldUploadExitReason
+                            ? "Auto-uploaded OS ApplicationExitInfo (OOM / Native crash / ANR / abnormal kill)"
+                            : "Auto-uploaded blackbox snapshot after unexpected foreground termination (no OS ExitInfo available)";
+                        string combined = CombineCrashAndContext(string.Empty, exitDiag.Summary, _previousUncleanSessionSnapshot);
+
+                        var res = await PostLogAsync(
+                            trigger: trigger,
+                            note: note,
+                            crashLog: combined,
+                            runtimeLog: GetRuntimeLogSnapshot()).ConfigureAwait(false);
+
+                        if (res.Ok && exitDiag.LatestTimestampMs > lastExitTs)
+                        {
+                            SaveLastReportedExitTimestamp(logDir, exitDiag.LatestTimestampMs);
+                        }
+                    }
+                    catch
+                    {
+                        // Retry next launch.
+                    }
+                }
+                else if (exitDiag.HasRecords && exitDiag.LatestTimestampMs > lastExitTs)
+                {
+                    // Normal exit (user closed app): advance marker so we don't re-inspect it.
+                    SaveLastReportedExitTimestamp(logDir, exitDiag.LatestTimestampMs);
+                }
+            }
+        }
+
+        private static string CombineCrashAndContext(string managedCrash, string osExitInfo, string uncleanBlackbox)
+        {
+            var sb = new StringBuilder(4096);
+            if (!string.IsNullOrWhiteSpace(managedCrash))
+            {
+                sb.AppendLine(managedCrash.TrimEnd());
+            }
+
+            if (!string.IsNullOrWhiteSpace(osExitInfo))
+            {
+                if (sb.Length > 0) sb.AppendLine();
+                sb.AppendLine("=== OS PROCESS EXIT REASONS (ApplicationExitInfo) ===");
+                sb.AppendLine(osExitInfo.TrimEnd());
+            }
+
+            if (!string.IsNullOrWhiteSpace(uncleanBlackbox))
+            {
+                if (sb.Length > 0) sb.AppendLine();
+                sb.AppendLine("=== PREVIOUS SESSION BLACKBOX (LAST STATE BEFORE EXIT) ===");
+                sb.AppendLine(uncleanBlackbox.TrimEnd());
+            }
+
+            return sb.ToString();
         }
 
         /// <summary>
@@ -249,11 +516,24 @@ namespace Client.Main.Diagnostics
                 try
                 {
                     string latestCrash = ReadLatestCrashForContext();
+                    string osExitSummary = string.Empty;
+                    try
+                    {
+                        if (PreviousExitInfoProvider != null)
+                            osExitSummary = PreviousExitInfoProvider(0).Summary;
+                    }
+                    catch { }
+
+                    string blackbox = !string.IsNullOrWhiteSpace(_previousUncleanSessionSnapshot)
+                        ? _previousUncleanSessionSnapshot
+                        : ReadArchivedUncleanBlackbox();
+
+                    string combinedCrash = CombineCrashAndContext(latestCrash, osExitSummary, blackbox);
                     string runtimeLog = GetRuntimeLogSnapshot();
                     var res = await PostLogAsync(
                         trigger: "manual",
                         note: $"Manual upload from {sourceTag}",
-                        crashLog: latestCrash,
+                        crashLog: combinedCrash,
                         runtimeLog: runtimeLog).ConfigureAwait(false);
 
                     MuGame.ScheduleOnMainThread(() =>
@@ -318,6 +598,18 @@ namespace Client.Main.Diagnostics
             string reportId = TryReadJsonString(body, "reportId") ?? "OK";
             string msg = TryReadJsonString(body, "message") ?? "上传成功";
             return new LogUploadResult(true, reportId, msg);
+        }
+
+        private static string ReadArchivedUncleanBlackbox()
+        {
+            try
+            {
+                string path = Path.Combine(ResolveLogDirectory(), LastUncleanSessionFileName);
+                if (File.Exists(path))
+                    return ReadTailText(path, 48 * 1024);
+            }
+            catch { }
+            return string.Empty;
         }
 
         private static string ReadLatestCrashForContext()

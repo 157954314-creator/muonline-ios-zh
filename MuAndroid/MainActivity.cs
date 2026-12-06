@@ -196,12 +196,226 @@ namespace MuAndroid
                         return "Android";
                     }
                 };
+                Client.Main.Diagnostics.ClientLogUploader.PreviousExitInfoProvider = CollectPreviousExitInfo;
             }
             catch
             {
                 // Never block startup.
             }
         }
+
+        private Client.Main.Diagnostics.PreviousExitDiagnostic CollectPreviousExitInfo(long lastReportedTs)
+        {
+            if (!OperatingSystem.IsAndroidVersionAtLeast(30))
+                return default;
+
+            try
+            {
+                if (GetSystemService(Context.ActivityService) is not ActivityManager am)
+                    return default;
+
+                var reasons = am.GetHistoricalProcessExitReasons(PackageName, 0, 5);
+                if (reasons == null || reasons.Count == 0)
+                    return default;
+
+                long newestTs = 0;
+                bool shouldAutoUpload = false;
+                var sb = new StringBuilder(2048);
+
+                int count = Math.Min(reasons.Count, 3);
+                for (int i = 0; i < count; i++)
+                {
+                    var exit = reasons[i];
+                    if (exit == null)
+                        continue;
+
+                    long ts = exit.Timestamp;
+                    if (i == 0)
+                        newestTs = ts;
+
+                    int reasonCode = (int)exit.Reason;
+                    int importanceCode = (int)exit.Importance;
+                    int status = exit.Status;
+                    double pssMb = exit.Pss / 1024.0;
+                    double rssMb = exit.Rss / 1024.0;
+                    string timeStr = ts > 0
+                        ? DateTimeOffset.FromUnixTimeMilliseconds(ts).ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd HH:mm:ss zzz")
+                        : "unknown";
+
+                    sb.AppendLine($"[{i + 1}] Time={timeStr}, Reason={FormatExitReason(reasonCode)}({reasonCode}), " +
+                                  $"Status={FormatSignalStatus(reasonCode, status)}, Importance={FormatImportance(importanceCode)}({importanceCode}), " +
+                                  $"PSS={pssMb:F1}MB, RSS={rssMb:F1}MB, Desc={exit.Description ?? ""}");
+
+                    if (i == 0 && ts > lastReportedTs)
+                    {
+                        // Auto-upload abnormal terminations:
+                        // 2=SIGNALED, 3=LOW_MEMORY, 4=CRASH, 5=CRASH_NATIVE, 6=ANR,
+                        // 7=INIT_FAILURE, 9=EXCESSIVE_RESOURCE_USAGE, 12=DEPENDENCY_DIED, 14=FREEZER,
+                        // or UNKNOWN(0)/OTHER(13) while app was Foreground/Visible (Importance <= 200).
+                        shouldAutoUpload = reasonCode is 2 or 3 or 4 or 5 or 6 or 7 or 9 or 12 or 14
+                            || ((reasonCode is 0 or 13) && importanceCode > 0 && importanceCode <= 200);
+
+                        string traceExcerpt = ReadExitTraceExcerpt(exit);
+                        if (!string.IsNullOrWhiteSpace(traceExcerpt))
+                        {
+                            sb.AppendLine("--- System Exit Trace Excerpt ---");
+                            sb.AppendLine(traceExcerpt);
+                        }
+                    }
+                }
+
+                return new Client.Main.Diagnostics.PreviousExitDiagnostic(
+                    HasRecords: true,
+                    ShouldAutoUpload: shouldAutoUpload,
+                    LatestTimestampMs: newestTs,
+                    Summary: sb.ToString());
+            }
+            catch (Exception ex)
+            {
+                Android.Util.Log.Warn("MuAndroid", $"CollectPreviousExitInfo failed: {ex.Message}");
+                return default;
+            }
+        }
+
+        private static string ReadExitTraceExcerpt(ApplicationExitInfo exit)
+        {
+            if (!OperatingSystem.IsAndroidVersionAtLeast(30))
+                return string.Empty;
+
+            try
+            {
+                using var stream = exit.TraceInputStream;
+                if (stream == null)
+                    return string.Empty;
+
+                const int MaxBytes = 48 * 1024;
+                byte[] buf = new byte[MaxBytes];
+                int total = 0;
+                int read;
+                while (total < MaxBytes && (read = stream.Read(buf, total, MaxBytes - total)) > 0)
+                {
+                    total += read;
+                }
+                if (total <= 0)
+                    return string.Empty;
+
+                // Detect plain text (e.g. ANR thread dump) vs binary protobuf tombstone (CRASH_NATIVE on API 31+).
+                int sampleLen = Math.Min(total, 512);
+                int nonPrintable = 0;
+                for (int i = 0; i < sampleLen; i++)
+                {
+                    byte b = buf[i];
+                    if (b == 0 || (b < 32 && b != 9 && b != 10 && b != 13))
+                        nonPrintable++;
+                }
+
+                if (nonPrintable <= sampleLen / 10)
+                {
+                    return Encoding.UTF8.GetString(buf, 0, total);
+                }
+
+                // Binary native tombstone: extract printable ASCII tokens (.so names, signal, abort msg, frames).
+                var tokens = new StringBuilder(4096);
+                var current = new StringBuilder(128);
+                int emittedLines = 0;
+                for (int i = 0; i < total && emittedLines < 180; i++)
+                {
+                    byte b = buf[i];
+                    if (b >= 32 && b <= 126)
+                    {
+                        current.Append((char)b);
+                    }
+                    else
+                    {
+                        if (current.Length >= 6)
+                        {
+                            string s = current.ToString().Trim();
+                            if (s.Length >= 6 &&
+                                (s.Contains(".so", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Contains("SIG", StringComparison.Ordinal) ||
+                                 s.Contains("abort", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Contains("fatal", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Contains("fault", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Contains("gl", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Contains("mono", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Contains("openal", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Contains("lib", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Contains("MuMono", StringComparison.OrdinalIgnoreCase) ||
+                                 s.Contains('/')))
+                            {
+                                tokens.AppendLine(s);
+                                emittedLines++;
+                            }
+                        }
+                        current.Clear();
+                    }
+                }
+                return tokens.Length > 0
+                    ? $"[Binary tombstone {total} bytes, extracted symbols/messages]:\n{tokens}"
+                    : $"[Binary tombstone {total} bytes]";
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        private static string FormatExitReason(int code) => code switch
+        {
+            0 => "UNKNOWN",
+            1 => "EXIT_SELF",
+            2 => "SIGNALED",
+            3 => "LOW_MEMORY(OOM)",
+            4 => "CRASH(Java/Managed)",
+            5 => "CRASH_NATIVE(C++/GPU)",
+            6 => "ANR",
+            7 => "INITIALIZATION_FAILURE",
+            8 => "PERMISSION_CHANGE",
+            9 => "EXCESSIVE_RESOURCE_USAGE",
+            10 => "USER_REQUESTED",
+            11 => "USER_STOPPED",
+            12 => "DEPENDENCY_DIED",
+            13 => "OTHER",
+            14 => "FREEZER",
+            15 => "PACKAGE_STATE_CHANGE",
+            16 => "PACKAGE_UPDATED",
+            _ => $"CODE_{code}"
+        };
+
+        private static string FormatSignalStatus(int reasonCode, int status)
+        {
+            if (reasonCode is 2 or 5)
+            {
+                return status switch
+                {
+                    4 => "SIGILL(4)",
+                    6 => "SIGABRT(6)",
+                    7 => "SIGBUS(7)",
+                    8 => "SIGFPE(8)",
+                    9 => "SIGKILL(9)",
+                    11 => "SIGSEGV(11)",
+                    15 => "SIGTERM(15)",
+                    _ => status.ToString()
+                };
+            }
+            return status.ToString();
+        }
+
+        private static string FormatImportance(int code) => code switch
+        {
+            100 => "FOREGROUND",
+            125 => "FOREGROUND_SERVICE",
+            130 => "PERCEPTIBLE_PRE_26",
+            150 => "TOP_SLEEPING_PRE_28",
+            200 => "VISIBLE",
+            230 => "PERCEPTIBLE",
+            300 => "SERVICE",
+            325 => "TOP_SLEEPING",
+            350 => "CANT_SAVE_STATE",
+            400 => "CACHED",
+            1000 => "GONE",
+            _ => code.ToString()
+        };
 
         private static string EnsureAndroidConfig()
         {
@@ -680,6 +894,8 @@ namespace MuAndroid
             try
             {
                 Android.Util.Log.Warn("MuAndroid", "OnLowMemory received.");
+                Client.Main.Diagnostics.ClientLogUploader.AddBreadcrumb("Android OnLowMemory");
+                Client.Main.Diagnostics.ClientLogUploader.FlushSessionBlackbox(urgent: true);
                 _game?.HandleMobileMemoryPressure(aggressive: true);
             }
             catch (Exception ex)
@@ -688,6 +904,37 @@ namespace MuAndroid
             }
         }
 #pragma warning restore CS0618, CA1422
+
+        protected override void OnPause()
+        {
+            try
+            {
+                Client.Main.Diagnostics.ClientLogUploader.SetForegroundState(false, "Android OnPause");
+            }
+            catch { }
+            base.OnPause();
+        }
+
+        protected override void OnResume()
+        {
+            base.OnResume();
+            try
+            {
+                Client.Main.Diagnostics.ClientLogUploader.SetForegroundState(true, "Android OnResume");
+            }
+            catch { }
+        }
+
+        protected override void OnDestroy()
+        {
+            try
+            {
+                if (IsFinishing)
+                    Client.Main.Diagnostics.ClientLogUploader.MarkCleanExit();
+            }
+            catch { }
+            base.OnDestroy();
+        }
 
         public override void OnWindowFocusChanged(bool hasFocus)
         {
