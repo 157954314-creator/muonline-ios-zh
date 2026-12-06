@@ -50,6 +50,8 @@ namespace Client.Main.Controls.UI.Game.Friends
             Align = ControlAlign.Right | ControlAlign.VerticalCenter;
             Margin = new Margin { Right = 320 };
             _nameField = AddField(Pad, InputY, Width - Pad * 2 - 78, FriendManager.MaxNameLength);
+            _nameField.Label = "添加好友";
+            _nameField.Placeholder = "输入角色名称";
             _nameField.EnterKeyPressed += (_, _) => MuGame.ScheduleOnMainThread(AddFriend);
         }
 

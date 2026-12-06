@@ -61,6 +61,9 @@ namespace Client.Main.Controls.UI.Game
                 _pinField.ViewSize = new Point(W - 48, 28);
                 _pinField.ControlSize = _pinField.ViewSize;
                 _pinField.MaskValue = true;
+                _pinField.NumericOnly = true;
+                _pinField.Label = zh ? "仓库数字密码" : "Vault PIN";
+                _pinField.Placeholder = zh ? "输入 1-4 位数字密码" : "Enter numeric PIN";
                 _pinField.FontSize = 13f;
                 _pinField.EnterKeyPressed += (_, _) => Submit();
                 Controls.Add(_pinField);
@@ -84,6 +87,8 @@ namespace Client.Main.Controls.UI.Game
                 _passwordField.ViewSize = new Point(W - 48, 28);
                 _passwordField.ControlSize = _passwordField.ViewSize;
                 _passwordField.MaskValue = true;
+                _passwordField.Label = zh ? "账号登录密码" : "Account Password";
+                _passwordField.Placeholder = zh ? "输入账号登录密码" : "Enter account password";
                 _passwordField.FontSize = 13f;
                 _passwordField.EnterKeyPressed += (_, _) => Submit();
                 Controls.Add(_passwordField);
@@ -150,8 +155,11 @@ namespace Client.Main.Controls.UI.Game
             var dlg = new VaultPinDialog(mode, service);
             dlg.ShowDialog();
             dlg.BringToFront();
-            if (dlg._pinField != null) dlg._pinField.Focus();
-            else dlg._passwordField?.Focus();
+            if (!TextFieldControl.UsesNativeModalInput)
+            {
+                if (dlg._pinField != null) dlg._pinField.Focus();
+                else dlg._passwordField?.Focus();
+            }
         }
 
         private void Submit()

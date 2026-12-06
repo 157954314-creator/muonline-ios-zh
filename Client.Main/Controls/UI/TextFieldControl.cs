@@ -62,6 +62,11 @@ namespace Client.Main.Controls.UI
         public bool IsFocused { get; private set; }
         public string Label { get; set; }
         public string Placeholder { get; set; }
+        public bool NumericOnly { get; set; }
+        public bool ShowQuickZenButtons { get; set; }
+
+        /// <summary>True on mobile platforms where TextFieldControl opens a native modal input dialog.</summary>
+        public static bool UsesNativeModalInput => ControlType != typeof(TextFieldControl);
 
         public string Value
         {

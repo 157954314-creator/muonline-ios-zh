@@ -143,6 +143,7 @@ namespace Client.Main.Scenes
         // ───────────────────────── Properties ─────────────────────────
         public HeroObject Hero => _hero;
         public ChatLogWindow ChatLog => _chatLog;
+        public ChatInputBoxControl ChatInput => _chatInput;
         public bool IsPkModeEnabled { get; private set; }
         public ushort LockedPvpTargetId { get; private set; }
         public bool IsJoystickActive => _classicJoystick?.IsActive == true;
@@ -1728,8 +1729,16 @@ namespace Client.Main.Scenes
                 int leftInset = UiScaler.SafeInsetLeft + (mobile ? 18 : 12);
                 _chatLog.X = leftInset;
                 _chatLog.Y = mobile ? 78 : 58;
-                _chatInput.X = leftInset;
-                _chatInput.Y = UiScaler.VirtualSize.Y - UiThemeManager.Current.Metrics.ChatInputSize.Y - 8;
+                if (mobile)
+                {
+                    _chatInput.X = Math.Max(leftInset, (UiScaler.VirtualSize.X - _chatInput.ViewSize.X) / 2);
+                    _chatInput.Y = Math.Max(80, UiScaler.VirtualSize.Y - _chatInput.ViewSize.Y - 122);
+                }
+                else
+                {
+                    _chatInput.X = leftInset;
+                    _chatInput.Y = UiScaler.VirtualSize.Y - UiThemeManager.Current.Metrics.ChatInputSize.Y - 8;
+                }
             }
             else
             {

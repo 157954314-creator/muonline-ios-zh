@@ -739,8 +739,17 @@ namespace Client.Main.Controls.UI
 
             int deltaHeight = newHeight - oldHeight;
 
-            // Subtract delta so the bottom edge stays fixed as height grows/shrinks.
-            Y -= deltaHeight;
+            // On mobile the chat log is anchored top-left below the location/helper bar,
+            // so growing lines expands downward instead of climbing off the top of the screen.
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+            {
+                Y = Math.Max(78, Y);
+            }
+            else
+            {
+                // Subtract delta so the bottom edge stays fixed as height grows/shrinks.
+                Y -= deltaHeight;
+            }
             if (_showFrame)
             {
                 int scrollX = DisplayRectangle.X + Width - WND_LEFT_RIGHT_EDGE - SCROLL_BAR_WIDTH;

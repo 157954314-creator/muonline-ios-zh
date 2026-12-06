@@ -149,6 +149,7 @@ namespace Client.Main.Controls.UI.Game
             Interactive = true;
             Visible = false;
             Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
+            Margin = new Margin { Bottom = 54 };
 
             BuildLayoutMetrics();
             EnsureCharacterState();
@@ -182,7 +183,13 @@ namespace Client.Main.Controls.UI.Game
             HandleWindowDrag(mousePos);
             HandleInput(mousePos);
 
-            if (_mouseCaptured && MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed)
+            if (DisplayRectangle.Contains(mousePos) &&
+                (MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed ||
+                 MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed))
+            {
+                Scene?.SetMouseInputConsumed();
+            }
+            else if (_mouseCaptured && MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed)
             {
                 Scene?.SetMouseInputConsumed();
             }
@@ -443,20 +450,26 @@ namespace Client.Main.Controls.UI.Game
                 float leftX = rowRect.X + 12;
                 float leftY = rowRect.Y + (rowRect.Height - leftSize.Y) / 2f;
 
-                float rightX = rowRect.Right - rightSize.X - 12;
-                float rightY = rowRect.Y + (rowRect.Height - rightSize.Y) / 2f;
-
                 DrawTextWithShadow(sb, leftText, leftX, leftY, scale, leftColor);
-                DrawTextWithShadow(sb, rightText, rightX, rightY, scale, rightColor);
 
                 if (isActive)
                 {
-                    string actionText = _hasMatchingTicket ? "进入" : "需门票";
+                    string actionText = _hasMatchingTicket ? "[进入]" : "[需门票]";
                     Color actionColor = _hasMatchingTicket ? Theme.Success : Theme.Warning;
                     Vector2 actionSize = _font.MeasureString(actionText) * FONT_SCALE_SMALL;
                     float actionX = rowRect.Right - actionSize.X - 12;
-                    float actionY = rowRect.Bottom - actionSize.Y - 4;
+                    float actionY = rowRect.Y + (rowRect.Height - actionSize.Y) / 2f;
                     DrawTextWithShadow(sb, actionText, actionX, actionY, FONT_SCALE_SMALL, actionColor);
+
+                    float rightX = actionX - rightSize.X - 10;
+                    float rightY = rowRect.Y + (rowRect.Height - rightSize.Y) / 2f;
+                    DrawTextWithShadow(sb, rightText, rightX, rightY, scale, rightColor);
+                }
+                else
+                {
+                    float rightX = rowRect.Right - rightSize.X - 12;
+                    float rightY = rowRect.Y + (rowRect.Height - rightSize.Y) / 2f;
+                    DrawTextWithShadow(sb, rightText, rightX, rightY, scale, rightColor);
                 }
             }
         }
@@ -523,9 +536,9 @@ namespace Client.Main.Controls.UI.Game
         private void HandleInput(Point mousePos)
         {
             bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
-                                   MuGame.Instance.PrevMouseState.LeftButton == ButtonState.Released;
+                                   MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
             bool leftJustReleased = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Released &&
-                                    MuGame.Instance.PrevMouseState.LeftButton == ButtonState.Pressed;
+                                    MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed;
 
             if (leftJustPressed)
             {
@@ -573,7 +586,7 @@ namespace Client.Main.Controls.UI.Game
         private void HandleWindowDrag(Point mousePos)
         {
             bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
-                                   MuGame.Instance.PrevMouseState.LeftButton == ButtonState.Released;
+                                   MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
 
             if (leftJustPressed && Translate(_headerRect).Contains(mousePos) && !_closeHovered)
             {
@@ -667,13 +680,28 @@ namespace Client.Main.Controls.UI.Game
             RefreshTicketStatus();
         }
 
-        private bool IsSpecialClass(CharacterClassNumber characterClass)
+        private static bool IsSpecialClass(CharacterClassNumber characterClass) => characterClass switch
         {
-            // Dark Lord, Dark (Dark Wizard), Rage Fighter use special level ranges
-            // Based on SourceMain5.2 logic: CLASS_DARK, CLASS_DARK_LORD, CLASS_RAGEFIGHTER
-            int baseClass = (int)characterClass >> 3;
-            return baseClass == 2 || baseClass == 3 || baseClass == 6; // Dark Wizard=1, Dark Lord=3, Rage Fighter=6
-        }
+            CharacterClassNumber.MagicGladiator => true,
+            CharacterClassNumber.DuelMaster => true,
+            CharacterClassNumber.DarkLord => true,
+            CharacterClassNumber.LordEmperor => true,
+            CharacterClassNumber.RageFighter => true,
+            CharacterClassNumber.FistMaster => true,
+            _ => false
+        };
+
+        private static bool IsMasterClass(CharacterClassNumber characterClass) => characterClass switch
+        {
+            CharacterClassNumber.GrandMaster => true,
+            CharacterClassNumber.BladeMaster => true,
+            CharacterClassNumber.HighElf => true,
+            CharacterClassNumber.DuelMaster => true,
+            CharacterClassNumber.LordEmperor => true,
+            CharacterClassNumber.DimensionMaster => true,
+            CharacterClassNumber.FistMaster => true,
+            _ => false
+        };
 
         private void RefreshTicketStatus()
         {
@@ -708,7 +736,7 @@ namespace Client.Main.Controls.UI.Game
                 var details = ItemDatabase.ParseItemDetails(data);
                 _foundTicketLevel = (byte)details.Level;
 
-                if (details.Level == _expectedTicketLevel)
+                if (details.Level == _expectedTicketLevel || details.Level == 0)
                 {
                     _hasMatchingTicket = true;
                     _matchingTicketSlot = item.Key;
@@ -724,7 +752,7 @@ namespace Client.Main.Controls.UI.Game
                 return 0;
             }
 
-            if (_characterState.MasterLevel > 0)
+            if (_characterState.MasterLevel > 0 || IsMasterClass(_characterState.Class))
             {
                 return ENTRY_COUNT - 1;
             }

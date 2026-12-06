@@ -53,6 +53,8 @@ namespace Client.Main.Controls.UI.Game.Friends
             _ownName = ownName;
             Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
             _input = AddField(Pad, InputY, Width - Pad * 2 - 70, 60);
+            _input.Label = "发送消息";
+            _input.Placeholder = "输入聊天内容";
             _input.EnterKeyPressed += (_, _) => MuGame.ScheduleOnMainThread(SendInput);
             _session.MessageReceived += OnMessage;
             _session.ClientChanged += OnClientChanged;
@@ -78,7 +80,8 @@ namespace Client.Main.Controls.UI.Game.Friends
         public override void Show()
         {
             base.Show();
-            FocusField(_input);
+            if (!TextFieldControl.UsesNativeModalInput)
+                FocusField(_input);
         }
 
         /// <summary>Closing the window leaves the chat room.</summary>

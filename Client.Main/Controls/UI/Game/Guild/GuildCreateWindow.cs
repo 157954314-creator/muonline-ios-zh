@@ -70,6 +70,8 @@ namespace Client.Main.Controls.UI.Game.Guild
             _name.BackgroundColor = ModernHudTheme.SlotBg;
             _name.BorderColor = ModernHudTheme.BorderInner;
             _name.BorderThickness = 1;
+            _name.Label = "战盟名称 (2-8位字母或数字)";
+            _name.Placeholder = "点击输入战盟名称";
             _name.ValueChanged += (_, _) => SanitizeName();
             _name.EnterKeyPressed += (_, _) => MuGame.ScheduleOnMainThread(Create);
             Controls.Add(_name);
@@ -92,7 +94,8 @@ namespace Client.Main.Controls.UI.Game.Guild
             _error = null;
             Visible = true;
             BringToFront();
-            FocusName();
+            if (!TextFieldControl.UsesNativeModalInput)
+                FocusName();
         }
 
         /// <summary>Closes the window without notifying the server.</summary>
@@ -181,8 +184,19 @@ namespace Client.Main.Controls.UI.Game.Guild
         {
             if (Visible && _nameFocused)
             {
-                if (!_name.IsFocused) _name.Focus();
-                if (Scene != null && Scene.FocusControl != _name) Scene.FocusControl = _name;
+                if (TextFieldControl.UsesNativeModalInput)
+                {
+                    if (!_name.IsFocused)
+                    {
+                        _nameFocused = false;
+                        if (Scene?.FocusControl == _name) Scene.FocusControl = null;
+                    }
+                }
+                else
+                {
+                    if (!_name.IsFocused) _name.Focus();
+                    if (Scene != null && Scene.FocusControl != _name) Scene.FocusControl = _name;
+                }
             }
 
             base.Update(gameTime);

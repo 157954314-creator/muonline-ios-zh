@@ -103,7 +103,7 @@ namespace Client.Main.Controls.UI.Game.Friends
         {
             if (_focusedField != null && _focusedField != field) BlurField();
             _focusedField = field;
-            EnsureFieldFocus();
+            EnsureFieldFocus(allowOpenNativeDialog: true);
         }
 
         protected void BlurField()
@@ -115,12 +115,21 @@ namespace Client.Main.Controls.UI.Game.Friends
             if (Scene?.FocusControl == field) Scene.FocusControl = null;
         }
 
-        private void EnsureFieldFocus()
+        private void EnsureFieldFocus(bool allowOpenNativeDialog = false)
         {
             if (_focusedField is not { } field) return;
             if (!Visible || !field.Visible)
             {
                 BlurField();
+                return;
+            }
+            if (TextFieldControl.UsesNativeModalInput && !allowOpenNativeDialog)
+            {
+                if (!field.IsFocused)
+                {
+                    _focusedField = null;
+                    if (Scene?.FocusControl == field) Scene.FocusControl = null;
+                }
                 return;
             }
             if (!field.IsFocused) field.Focus();

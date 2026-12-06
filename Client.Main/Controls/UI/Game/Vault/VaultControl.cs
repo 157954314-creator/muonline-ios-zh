@@ -49,7 +49,7 @@ namespace Client.Main.Controls.UI.Game
 
         // Modern: drawn at this fraction of its layout (like the inventory); layout and hit tests stay in layout
         // units around the window's top-left (LayoutRectangle, ToLayout), UiScaler.PushLocalScale scales the drawing.
-        private static float ModernWindowScale => IsMobilePaged ? 1.30f : 0.85f;
+        private static float ModernWindowScale => IsMobilePaged ? 1.10f : 0.85f;
 
         // Modern (ornate) footer: Zen field, vault usage fee row, and 4 square action buttons.
         private const int ORNATE_ZEN_HEIGHT = 28;
@@ -1440,15 +1440,15 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (item == _draggedItem) continue;
                 if (!IsItemOnCurrentPage(item)) continue;
-                if (item.GridPosition.Y < 0 || item.GridPosition.Y >= VisibleRows ||
-                    item.GridPosition.Y + item.Definition.Height > VisibleRows)
-                    continue;
+                int visTop = Math.Max(0, item.GridPosition.Y);
+                int visBot = Math.Min(VisibleRows, item.GridPosition.Y + item.Definition.Height);
+                if (visBot <= visTop) continue;
 
                 var rect = new Rectangle(
                     gridOrigin.X + item.GridPosition.X * VAULT_SQUARE_WIDTH,
-                    gridOrigin.Y + item.GridPosition.Y * VAULT_SQUARE_HEIGHT,
+                    gridOrigin.Y + visTop * VAULT_SQUARE_HEIGHT,
                     item.Definition.Width * VAULT_SQUARE_WIDTH,
-                    item.Definition.Height * VAULT_SQUARE_HEIGHT);
+                    (visBot - visTop) * VAULT_SQUARE_HEIGHT);
 
                 bool isHovered = item == _hoveredItem;
                 Texture2D texture = ResolveItemTexture(item, rect.Width, rect.Height, isHovered, allowGenerate: true);
@@ -2006,12 +2006,15 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (item == _draggedItem) continue;
                 if (!IsItemOnCurrentPage(item)) continue;
+                int visTop = Math.Max(0, item.GridPosition.Y);
+                int visBot = Math.Min(VisibleRows, item.GridPosition.Y + item.Definition.Height);
+                if (visBot <= visTop) continue;
 
                 var rect = new Rectangle(
                     gridOrigin.X + item.GridPosition.X * VAULT_SQUARE_WIDTH,
-                    gridOrigin.Y + item.GridPosition.Y * VAULT_SQUARE_HEIGHT,
+                    gridOrigin.Y + visTop * VAULT_SQUARE_HEIGHT,
                     item.Definition.Width * VAULT_SQUARE_WIDTH,
-                    item.Definition.Height * VAULT_SQUARE_HEIGHT);
+                    (visBot - visTop) * VAULT_SQUARE_HEIGHT);
 
                 if (rect.Contains(mousePos)) return item;
             }
@@ -2061,7 +2064,7 @@ namespace Client.Main.Controls.UI.Game
             _characterState = MuGame.Network?.GetCharacterState();
             if (_characterState != null)
             {
-                _characterState.VaultItemsChanged += RefreshVaultContent;
+                _characterState.VaultItemsChanged += () => MuGame.ScheduleOnMainThread(RefreshVaultContent);
             }
         }
 
@@ -2359,6 +2362,8 @@ namespace Client.Main.Controls.UI.Game
             if (IsMobileTouch)
             {
                 _mobileZenField ??= TextFieldControl.Create();
+                _mobileZenField.NumericOnly = true;
+                _mobileZenField.ShowQuickZenButtons = true;
                 uint invZen = _characterState?.InventoryZen ?? 0;
                 long vaultZen = Math.Max(0, _vaultZen);
                 _mobileZenField.Label = direction == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault
@@ -2440,7 +2445,7 @@ namespace Client.Main.Controls.UI.Game
         private int GetVisualRow(byte serverSlot)
         {
             int sectionRow = (serverSlot % 120) / Columns;
-            return IsPaged ? sectionRow % VisibleRows : sectionRow;
+            return IsPaged ? sectionRow - _season6Page * VisibleRows : sectionRow;
         }
 
         private int GetServerSlotForVisualSlot(Point visualSlot)
@@ -2470,7 +2475,10 @@ namespace Client.Main.Controls.UI.Game
                 return true;
 
             int sectionRow = (serverSlot % 120) / Columns;
-            return sectionRow / VisibleRows == _season6Page;
+            int itemHeight = Math.Max(1, item.Definition?.Height ?? 1);
+            int pageStart = _season6Page * VisibleRows;
+            int pageEnd = pageStart + VisibleRows;
+            return sectionRow < pageEnd && (sectionRow + itemHeight) > pageStart;
         }
 
         private void RebuildVisibleVaultGrid()
@@ -2548,6 +2556,7 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (amount > inventoryZen)
                 {
+                    CancelZenInput();
                     RequestDialog.ShowInfo("背包金币不足。");
                     return;
                 }
@@ -2556,12 +2565,14 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (amount > vaultZen)
                 {
+                    CancelZenInput();
                     RequestDialog.ShowInfo("仓库金币不足。");
                     return;
                 }
 
                 if (inventoryZen >= MaxZen || (ulong)inventoryZen + amount > MaxZen)
                 {
+                    CancelZenInput();
                     RequestDialog.ShowInfo("背包金币已达上限。");
                     return;
                 }

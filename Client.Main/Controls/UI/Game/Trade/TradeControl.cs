@@ -1586,6 +1586,8 @@ namespace Client.Main.Controls.UI.Game.Trade
             if (IsMobileTouch)
             {
                 _mobileMoneyField ??= TextFieldControl.Create();
+                _mobileMoneyField.NumericOnly = true;
+                _mobileMoneyField.ShowQuickZenButtons = true;
                 ulong available = (ulong)(_characterState?.InventoryZen ?? 0) + (ulong)_myMoney;
                 bool zh = Localization.Loc.IsChinese;
                 _mobileMoneyField.Label = zh ? "交易金币" : "Trade Zen";

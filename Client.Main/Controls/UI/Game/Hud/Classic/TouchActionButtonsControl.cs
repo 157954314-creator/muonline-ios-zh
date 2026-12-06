@@ -337,6 +337,37 @@ namespace Client.Main.Controls.UI.Game.Hud
             _holdCastStarted = false;
         }
 
+        private static bool HasBlockingPanelOpen(GameScene gs)
+        {
+            if (gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
+                gs.InventoryControl?.Visible == true || gs.CharacterInfoWindow?.Visible == true ||
+                gs.OwnPlayerShop?.Visible == true || gs.PlayerShop?.Visible == true ||
+                gs.ChatInput?.Visible == true ||
+                VaultControl.Instance?.Visible == true ||
+                NpcShopControl.IsOpen || ChaosMixControl.Instance?.Visible == true ||
+                Trade.TradeControl.Instance?.Visible == true ||
+                BloodCastleEnterControl.Instance?.Visible == true ||
+                DevilSquareEnterControl.Instance?.Visible == true)
+            {
+                return true;
+            }
+
+            var controls = gs.Controls.GetSnapshotArray();
+            for (int i = controls.Length - 1; i >= 0; i--)
+            {
+                if (!controls[i].Visible)
+                    continue;
+                if (controls[i] is DialogControl ||
+                    controls[i] is Client.Main.Controls.UI.Ornate.OrnateWindowControl ||
+                    controls[i] is Friends.MessengerWindowBase ||
+                    controls[i] is MoveCommandWindow ||
+                    controls[i] is Skills.SkillSelectionPanel)
+                    return true;
+            }
+
+            return false;
+        }
+
         public override void Update(GameTime gameTime)
         {
             base.Update(gameTime);
@@ -345,12 +376,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             LayoutButtons();
 
-            if (gs.IsMobileHudLayoutEditorOpen || gs.PauseMenu?.IsSettingsOpen == true ||
-                gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
-                gs.InventoryControl?.Visible == true || gs.CharacterInfoWindow?.Visible == true ||
-                VaultControl.Instance?.Visible == true ||
-                NpcShopControl.IsOpen || ChaosMixControl.Instance?.Visible == true ||
-                Trade.TradeControl.Instance?.Visible == true)
+            if (gs.IsMobileHudLayoutEditorOpen || gs.PauseMenu?.IsSettingsOpen == true || HasBlockingPanelOpen(gs))
             {
                 ResetInputStates();
                 return;
@@ -820,12 +846,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (!Visible || Scene is not GameScene gs) return;
 
             bool layoutPreview = gs.IsMobileHudLayoutEditorOpen || gs.PauseMenu?.IsSettingsOpen == true;
-            if (!layoutPreview && (
-                gs.GuildInfo?.Visible == true || gs.GuildCreate?.Visible == true ||
-                gs.InventoryControl?.Visible == true || gs.CharacterInfoWindow?.Visible == true ||
-                VaultControl.Instance?.Visible == true ||
-                NpcShopControl.IsOpen || ChaosMixControl.Instance?.Visible == true ||
-                Trade.TradeControl.Instance?.Visible == true))
+            if (!layoutPreview && HasBlockingPanelOpen(gs))
             {
                 return;
             }

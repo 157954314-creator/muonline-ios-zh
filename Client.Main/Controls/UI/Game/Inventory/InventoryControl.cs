@@ -582,15 +582,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     : Math.Clamp((Math.Max(invH, screen.Y - bottomHudReserve) - invH) / 2, 10, Math.Max(10, screen.Y - invH - bottomHudReserve));
 
                 control.X = Math.Clamp(invX - winW - gap, 4, Math.Max(4, screen.X - winW - 4));
+                int minTop = IsMobileTouch ? 56 : 4;
+                int bottomPad = IsMobileTouch ? 64 : 4;
                 int targetY = invH > 0
                     ? invY + (invH - winH) / 2
                     : (screen.Y - winH) / 2;
-                control.Y = Math.Clamp(targetY, 4, Math.Max(4, screen.Y - winH - 4));
+                int maxTop = Math.Max(minTop, screen.Y - winH - bottomPad);
+                control.Y = Math.Clamp(targetY, minTop, maxTop);
             }
             else
             {
                 control.X = Math.Max(4, screen.X - winW - rightMargin);
-                control.Y = Math.Clamp((screen.Y - winH) / 2, 4, Math.Max(4, screen.Y - winH - 4));
+                int minTop = IsMobileTouch ? 56 : 4;
+                int bottomPad = IsMobileTouch ? 64 : 4;
+                control.Y = Math.Clamp((screen.Y - winH) / 2, minTop, Math.Max(minTop, screen.Y - winH - bottomPad));
             }
 
             control.Align = ControlAlign.None;
@@ -659,6 +664,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (VaultControl.Instance?.Visible == true)
             {
                 VaultControl.Instance.CloseWindow(alsoCloseInventory: false);
+            }
+            if ((Scene as Scenes.GameScene)?.OwnPlayerShop?.Visible == true)
+            {
+                (Scene as Scenes.GameScene)?.OwnPlayerShop?.Hide();
             }
         }
 
@@ -859,7 +868,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     (VaultControl.Instance is { Visible: true } v && v.DisplayRectangle.Contains(pos)) ||
                     (ChaosMixControl.Instance is { Visible: true } c && c.DisplayRectangle.Contains(pos)) ||
                     (Client.Main.Controls.UI.Game.Trade.TradeControl.Instance is { Visible: true } t && t.DisplayRectangle.Contains(pos)) ||
-                    (OwnPlayerShopEditor is { } ps && ps.DisplayRectangle.Contains(pos));
+                    (OwnPlayerShop is { } ps && ps.DisplayRectangle.Contains(pos));
 
                 if (overPartnerWindow)
                 {
@@ -2382,7 +2391,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
                         if (VaultControl.QuickTransferEnabled)
                         {
-                            if (ChaosMixControl.Instance?.Visible == true && TryQuickMoveItemToChaosMachine(_hoveredItem))
+                            if (ChaosMixControl.Instance?.Visible == true &&
+                                !ChaosMixControl.Instance.IsModeSelectOpen &&
+                                TryQuickMoveItemToChaosMachine(_hoveredItem))
                             {
                                 Scene?.SetMouseInputConsumed();
                                 return;
@@ -2451,7 +2462,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 if (rightJustPressed && _hoveredItem != null && _pickedItemRenderer.Item == null)
                 {
                     // Right-click adds the item to the personal shop while its editor is open.
-                    if (OwnPlayerShopEditor is { } ownShop)
+                    if (OwnPlayerShop is { } ownShop)
                     {
                         byte shopSourceSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
                         ownShop.QuickAdd(_hoveredItem, shopSourceSlot);
@@ -3656,10 +3667,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     showUse = true;
                     useLabel = "放入交易";
                 }
+                else if ((Scene as Scenes.GameScene)?.OwnPlayerShop?.Visible == true)
+                {
+                    showUse = true;
+                    useLabel = "上架";
+                }
                 else if (_mobilePreviewItem.Definition?.IsJewel() == true)
                 {
                     showUse = true;
-                    useLabel = "移动";
+                    useLabel = "强化";
                 }
                 else if (CanMobileConsumeItem(_mobilePreviewItem))
                 {
@@ -3686,6 +3702,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 }
                 else if (ChaosMixControl.Instance?.Visible != true &&
                          Client.Main.Controls.UI.Game.Trade.TradeControl.Instance?.Visible != true &&
+                         (Scene as Scenes.GameScene)?.OwnPlayerShop?.Visible != true &&
                          !IsDropRewardBox(_mobilePreviewItem))
                 {
                     showSecondary = true;
@@ -3780,7 +3797,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     if (TryQuickMoveItemToTrade(target))
                         ClearMobilePreview();
                 }
-                else if (useLabel == "移动" && target != null && _items.Contains(target))
+                else if (useLabel == "上架" && target != null && _items.Contains(target))
+                {
+                    var shopEditor = (Scene as Scenes.GameScene)?.OwnPlayerShop;
+                    if (shopEditor != null)
+                    {
+                        byte fromSlot = (byte)(InventorySlotOffsetConstant + (target.GridPosition.Y * Columns) + target.GridPosition.X);
+                        shopEditor.QuickAdd(target, fromSlot);
+                        ClearMobilePreview();
+                    }
+                }
+                else if ((useLabel == "强化" || useLabel == "移动") && target != null && _items.Contains(target))
                 {
                     BeginMobileJewelMoveMode(target);
                 }
@@ -5221,47 +5248,55 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private void DrawGridOverlays(SpriteBatch spriteBatch)
         {
-            if (IsMobilePagedLayout && _mobilePage != 0)
-                return;
-
             var pixel = GraphicsManager.Instance?.Pixel;
             if (pixel == null)
             {
                 return;
             }
 
+            bool showBagPage = !IsMobilePagedLayout || _mobilePage == 0;
+            bool showEquipPage = !IsMobilePagedLayout || _mobilePage == 1;
             Rectangle gridRect = Translate(_gridRect);
             var dragged = _pickedItem_renderer_item() ?? VaultControl.Instance?.GetDraggedItem() ?? ChaosMixControl.Instance?.GetDraggedItem();
 
             // When holding an upgrade jewel (PC drag or Mobile tap-enhance), softly highlight all
-            // valid upgradeable items (both bag AND equipped slots) so the player sees immediately what can be enhanced.
+            // valid upgradeable items on the currently visible page (Bag on page 0, Equipped on page 1).
             if (dragged != null && IsUpgradeJewel(dragged))
             {
-                foreach (var candidate in _items)
+                if (showBagPage)
                 {
-                    if (candidate == null || !CanJewelTargetItem(dragged, candidate, targetIsEquipped: false, equipSlot: -1, out _))
-                        continue;
+                    foreach (var candidate in _items)
+                    {
+                        if (candidate == null || !CanJewelTargetItem(dragged, candidate, targetIsEquipped: false, equipSlot: -1, out _))
+                            continue;
 
-                    Rectangle itemRect = new(
-                        gridRect.X + candidate.GridPosition.X * GridCellWidth,
-                        gridRect.Y + candidate.GridPosition.Y * GridCellHeight,
-                        candidate.Definition.Width * GridCellWidth,
-                        candidate.Definition.Height * GridCellHeight);
-                    spriteBatch.Draw(pixel, itemRect, new Color(255, 215, 70) * 0.24f);
+                        Rectangle itemRect = new(
+                            gridRect.X + candidate.GridPosition.X * GridCellWidth,
+                            gridRect.Y + candidate.GridPosition.Y * GridCellHeight,
+                            candidate.Definition.Width * GridCellWidth,
+                            candidate.Definition.Height * GridCellHeight);
+                        spriteBatch.Draw(pixel, itemRect, new Color(255, 215, 70) * 0.24f);
+                    }
                 }
 
-                foreach (var kv in _equippedItems)
+                if (showEquipPage)
                 {
-                    if (kv.Value == null || !_equipSlots.TryGetValue(kv.Key, out var eqLayout))
-                        continue;
-                    if (!CanJewelTargetItem(dragged, kv.Value, targetIsEquipped: true, equipSlot: kv.Key, out _))
-                        continue;
+                    foreach (var kv in _equippedItems)
+                    {
+                        if (kv.Value == null || !_equipSlots.TryGetValue(kv.Key, out var eqLayout))
+                            continue;
+                        if (!CanJewelTargetItem(dragged, kv.Value, targetIsEquipped: true, equipSlot: kv.Key, out _))
+                            continue;
 
-                    Rectangle eqRect = Translate(eqLayout.Rect);
-                    bool hoveredEq = _hoveredEquipSlot == kv.Key;
-                    spriteBatch.Draw(pixel, eqRect, hoveredEq ? new Color(110, 245, 130) * 0.42f : new Color(255, 215, 70) * 0.24f);
+                        Rectangle eqRect = Translate(eqLayout.Rect);
+                        bool hoveredEq = _hoveredEquipSlot == kv.Key;
+                        spriteBatch.Draw(pixel, eqRect, hoveredEq ? new Color(110, 245, 130) * 0.42f : new Color(255, 215, 70) * 0.24f);
+                    }
                 }
             }
+
+            if (!showBagPage)
+                return;
 
             bool isOverGrid = IsMouseOverGrid();
             if (!isOverGrid)
@@ -5411,7 +5446,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         }
 
         /// <summary>The personal shop editor when it is open and accepts new items, otherwise null.</summary>
-        private OwnPlayerShopControl OwnPlayerShopEditor =>
+        private OwnPlayerShopControl OwnPlayerShop =>
             Scene is Client.Main.Scenes.GameScene { OwnPlayerShop: { Visible: true } ownShop } &&
             _networkManager?.GetCharacterState()?.IsPlayerShopOpen != true
                 ? ownShop
@@ -5678,7 +5713,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 // Prices and repair costs are part of the original tooltip rows.
             }
-            else if (_hoveredEquipSlot < 0 && OwnPlayerShopEditor != null)
+            else if (_hoveredEquipSlot < 0 && OwnPlayerShop != null)
             {
                 lines.Add(("Right-click or drag: add to personal shop", Theme.TextGold));
             }

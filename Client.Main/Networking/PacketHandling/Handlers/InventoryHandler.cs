@@ -486,9 +486,15 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             gameScene?.ChatLog?.AddMessage("System", Localization.Loc.IsChinese ? "交易物品移动失败，已恢复原位。" : "Moving the trade item failed.", Client.Main.Models.MessageType.Error);
                         });
                     }
-                    // Next, try restore inventory<->inventory failed move
+                    // Next, try restore inventory<->inventory (or inventory->vault/chaos) failed move
                     else if (_characterState.TryConsumePendingInventoryMove(out var fromSlot, out _))
                     {
+                        // Also discard any paired deposit marker so a failed Inventory->Vault/Chaos deposit never leaks.
+                        if (_characterState.TryDiscardPendingVaultDeposit())
+                            _characterState.RaiseVaultItemsChanged();
+                        if (_characterState.TryDiscardPendingChaosMachineDeposit())
+                            _characterState.RaiseChaosMachineItemsChanged();
+
                         // Never conjure a phantom item into an empty slot from a failed-move packet (e.g. OpenMU
                         // ItemMoveFailedAsync(null) leaves PipeWriter bytes uninitialized). Only refresh an existing slot.
                         if (hasValidItemData && _characterState.HasInventoryItem(fromSlot))
@@ -563,7 +569,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     {
                         _logger.LogWarning("ItemMoved (0x24) for store {Store} slot {Slot} contained invalid item data ({Hex}). Ignoring.", targetStore, toSlot, Convert.ToHexString(itemData));
                         _characterState.ClearPendingInventoryMove();
+                        _characterState.ClearPendingVaultMoves();
+                        _characterState.ClearPendingChaosMachineMoves();
+                        _characterState.CancelPendingPlayerShopOperations();
                         _characterState.RaiseInventoryChanged();
+                        _characterState.RaiseVaultItemsChanged();
+                        _characterState.RaiseChaosMachineItemsChanged();
                         return Task.CompletedTask;
                     }
 
@@ -574,6 +585,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                          (_targetVersion != TargetProtocolVersion.Season6 && itemData.Length < 7)))
                     {
                         _logger.LogWarning("Invalid item data in pending player shop move response.");
+                        _characterState.CancelPendingPlayerShopOperations();
+                        _characterState.RaiseInventoryChanged();
                         return Task.CompletedTask;
                     }
                     if ((targetStore == ItemStorageKind.Inventory || targetStore == ItemStorageKind.PlayerShop) &&

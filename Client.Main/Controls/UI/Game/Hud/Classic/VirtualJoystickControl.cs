@@ -170,7 +170,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                 NpcShopControl.IsOpen ||
                 ChaosMixControl.Instance?.Visible == true ||
                 Trade.TradeControl.Instance?.Visible == true ||
-                (Scene as GameScene)?.IsMobileHudLayoutEditorOpen == true)
+                BloodCastleEnterControl.Instance?.Visible == true ||
+                DevilSquareEnterControl.Instance?.Visible == true ||
+                (Scene as GameScene)?.IsMobileHudLayoutEditorOpen == true ||
+                (Scene as GameScene)?.OwnPlayerShop?.Visible == true ||
+                (Scene as GameScene)?.PlayerShop?.Visible == true ||
+                (Scene as GameScene)?.ChatInput?.Visible == true)
             {
                 return true;
             }
@@ -183,7 +188,11 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (controls[i] is DialogControl ||
                     controls[i] is Client.Main.Controls.UI.Ornate.OrnateWindowControl ||
                     controls[i] is Character.CharacterInfoWindowControl ||
-                    controls[i] is Skills.SkillSelectionPanel)
+                    controls[i] is Skills.SkillSelectionPanel ||
+                    controls[i] is MoveCommandWindow ||
+                    controls[i] is Friends.MessengerWindowBase ||
+                    controls[i] is Guild.GuildInfoWindow ||
+                    controls[i] is Guild.GuildCreateWindow)
                     return true;
             }
 

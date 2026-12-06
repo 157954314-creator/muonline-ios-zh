@@ -164,6 +164,7 @@ namespace Client.Main.Controls.UI.Game
 
         private bool _closeRequestSent;
         private bool _mixInProgress;
+        private DateTime _mixStartedUtc = DateTime.MinValue;
 
         private GameTime _currentGameTime;
 
@@ -179,7 +180,7 @@ namespace Client.Main.Controls.UI.Game
             ControlSize = new Point(WINDOW_WIDTH, _mixButtonRect.Bottom + WINDOW_MARGIN);
             ViewSize = ControlSize;
             BuildLayoutMetrics();
-            Scale = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 1.28f : 1f;
+            Scale = 1f;
             Interactive = true;
             Visible = false;
             Align = ControlAlign.VerticalCenter | ControlAlign.Left;
@@ -192,6 +193,7 @@ namespace Client.Main.Controls.UI.Game
         public static ChaosMixControl Instance => _instance ??= new ChaosMixControl();
 
         public static bool IsOpen => _instance?.Visible == true;
+        public bool IsModeSelectOpen => _showModeSelectOverlay;
         public InventoryItem GetDraggedItem() => _draggedItem;
 
         private DateTime _lastChaosItemClickTime = DateTime.MinValue;
@@ -278,6 +280,14 @@ namespace Client.Main.Controls.UI.Game
             {
                 CloseWindow();
                 return;
+            }
+
+            if (_mixInProgress && _mixStartedUtc != DateTime.MinValue &&
+                (DateTime.UtcNow - _mixStartedUtc).TotalSeconds > 10.0)
+            {
+                _mixInProgress = false;
+                _mixStartedUtc = DateTime.MinValue;
+                _warningLine = "合成请求超时，请重试。";
             }
 
             Point screenMousePos = MuGame.Instance.UiMouseState.Position;
@@ -944,15 +954,15 @@ namespace Client.Main.Controls.UI.Game
 
             if (_draggedItem != null || externalDragged != null)
             {
-                var dropSlot = GetSlotAtScreenPosition(mousePos);
+                var dropSlot = GetSlotAtLayoutPosition(mousePos);
                 _pendingDropSlot = dropSlot.X >= 0 ? dropSlot : new Point(-1, -1);
                 _hoveredItem = null;
                 _hoveredSlot = dropSlot;
                 return;
             }
 
-            _hoveredSlot = GetSlotAtScreenPosition(mousePos);
-            _hoveredItem = GetItemAt(mousePos);
+            _hoveredSlot = GetSlotAtLayoutPosition(mousePos);
+            _hoveredItem = GetItemAtLayout(mousePos);
             _pendingDropSlot = new Point(-1, -1);
         }
 
@@ -1146,6 +1156,7 @@ namespace Client.Main.Controls.UI.Game
             }
 
             _mixInProgress = true;
+            _mixStartedUtc = DateTime.UtcNow;
             SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
 
             _ = Task.Run(async () =>
@@ -1157,6 +1168,12 @@ namespace Client.Main.Controls.UI.Game
                 catch (Exception ex)
                 {
                     _logger?.LogError(ex, "Failed to send chaos machine mix request.");
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        _mixInProgress = false;
+                        _mixStartedUtc = DateTime.MinValue;
+                        _warningLine = "发送合成请求失败，请重试。";
+                    });
                 }
             });
         }
@@ -1164,6 +1181,7 @@ namespace Client.Main.Controls.UI.Game
         public void NotifyCraftingResult(ItemCraftingResult.CraftingResult result)
         {
             _mixInProgress = false;
+            _mixStartedUtc = DateTime.MinValue;
             string message = result switch
             {
                 ItemCraftingResult.CraftingResult.Success => "合成成功！",
@@ -1625,15 +1643,18 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
-        private InventoryItem GetItemAt(Point screenPos)
+        private InventoryItem GetItemAtLayout(Point layoutPos)
         {
-            var slot = GetSlotAtScreenPosition(screenPos);
+            var slot = GetSlotAtLayoutPosition(layoutPos);
             if (slot.X < 0) return null;
             return _itemGrid[slot.X, slot.Y];
         }
 
+        private Point GetSlotAtLayoutPosition(Point layoutPos)
+            => ItemGridRenderHelper.GetSlotAtScreenPosition(LayoutRectangle, _gridRect, Columns, Rows, SLOT_WIDTH, SLOT_HEIGHT, layoutPos);
+
         public Point GetSlotAtScreenPosition(Point screenPos)
-            => ItemGridRenderHelper.GetSlotAtScreenPosition(DisplayRectangle, _gridRect, Columns, Rows, SLOT_WIDTH, SLOT_HEIGHT, screenPos);
+            => GetSlotAtLayoutPosition(ToLayout(screenPos));
 
         public bool CanPlaceAt(Point gridSlot, InventoryItem item) => CanPlaceItem(item, gridSlot);
 
@@ -1693,8 +1714,16 @@ namespace Client.Main.Controls.UI.Game
         {
             if (_draggedItem == null) return;
 
-            var dropSlot = GetSlotAtScreenPosition(mousePos);
+            var dropSlot = GetSlotAtLayoutPosition(mousePos);
             var inventory = InventoryControl.Instance;
+            if (_mixInProgress && _mixStartedUtc != DateTime.MinValue &&
+                (DateTime.UtcNow - _mixStartedUtc).TotalSeconds > 10.0)
+            {
+                _mixInProgress = false;
+                _mixStartedUtc = DateTime.MinValue;
+                _warningLine = "合成请求超时，请重试。";
+            }
+
             Point screenMousePos = MuGame.Instance.UiMouseState.Position;
             bool dropped = false;
 
@@ -1837,6 +1866,24 @@ namespace Client.Main.Controls.UI.Game
                     catch (Exception ex)
                     {
                         _logger?.LogError(ex, "Failed to move item from chaos machine to inventory.");
+                        MuGame.ScheduleOnMainThread(() =>
+                        {
+                            state.ClearPendingChaosMachineMoves();
+                            state.RaiseChaosMachineItemsChanged();
+                            state.RaiseInventoryChanged();
+                        });
+                        return;
+                    }
+
+                    await Task.Delay(1200);
+                    if (_networkManager != null && state.IsChaosMachineMovePending(fromSlot, 0xFF))
+                    {
+                        MuGame.ScheduleOnMainThread(() =>
+                        {
+                            state.ClearPendingChaosMachineMoves();
+                            state.RaiseChaosMachineItemsChanged();
+                            state.RaiseInventoryChanged();
+                        });
                     }
                 });
             }
@@ -1949,6 +1996,37 @@ namespace Client.Main.Controls.UI.Game
             if (svc != null)
             {
                 _ = svc.SendCraftingDialogCloseRequestAsync();
+            }
+        }
+
+        public override void DrawAfter(GameTime gameTime)
+        {
+            base.DrawAfter(gameTime);
+            if (!Visible || _showModeSelectOverlay || _hoveredItem == null || _draggedItem != null)
+                return;
+
+            var sb = GraphicsManager.Instance?.Sprite;
+            if (sb == null) return;
+
+            SpriteBatchScope? scope = null;
+            if (!SpriteBatchScope.BatchIsBegun)
+            {
+                scope = new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, transform: UiScaler.SpriteTransform);
+            }
+
+            try
+            {
+                var lines = ItemUiHelper.BuildTooltipLines(_hoveredItem);
+                var avoid = new Rectangle(
+                    DisplayRectangle.X + (int)MathF.Round((_gridRect.X + _hoveredItem.GridPosition.X * SLOT_WIDTH) * Scale),
+                    DisplayRectangle.Y + (int)MathF.Round((_gridRect.Y + _hoveredItem.GridPosition.Y * SLOT_HEIGHT) * Scale),
+                    (int)MathF.Round(_hoveredItem.Definition.Width * SLOT_WIDTH * Scale),
+                    (int)MathF.Round(_hoveredItem.Definition.Height * SLOT_HEIGHT * Scale));
+                OrnateItemUi.Tooltip(sb, lines, OrnateStyle.TextLight, avoid, MuGame.Instance.UiMouseState.Position);
+            }
+            finally
+            {
+                scope?.Dispose();
             }
         }
 

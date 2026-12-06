@@ -22,7 +22,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private const int WindowWidth = PlayerShopUi.GridWidth + Pad * 2;
         private static readonly Rectangle GridLocal = new(Pad, HeaderHeight + 10, PlayerShopUi.GridWidth, PlayerShopUi.GridHeight);
         private static readonly int InfoY = GridLocal.Bottom + 10;
-        private static readonly int WindowHeight = InfoY + 50;
+        private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+        private static readonly Rectangle MobileBuyLocal = new(Pad, InfoY + 46, PlayerShopUi.GridWidth, 32);
+        private static int WindowHeight => IsMobileTouch ? InfoY + 86 : InfoY + 50;
         private static readonly Rectangle CloseLocal = new(WindowWidth - 40, 10, 28, 28);
 
         private string _storeName = string.Empty;
@@ -34,7 +36,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private bool _purchasePending;
         private byte? _pendingPurchaseSlot;
         private ShopItemEntry? _hovered;
+        private ShopItemEntry? _selected;
         private bool _closeHovered;
+        private bool _buyHovered;
         private bool _isDragging;
         private Point _dragOffset;
         private GameTime? _gameTime;
@@ -90,21 +94,44 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         public void PurchaseFinished(ushort ownerId, bool success)
         {
-            if (!Visible || _ownerId != ownerId) return;
+            // Always clear pending state on failure or seller-missing sentinel (0xFFFF) so the UI never locks.
+            if (!Visible || (!success && (ownerId == ushort.MaxValue || _ownerId != ownerId)))
+            {
+                PurchaseFinished();
+                return;
+            }
+            if (_ownerId != ownerId)
+            {
+                PurchaseFinished();
+                return;
+            }
             if (!success)
             {
                 PurchaseFinished();
                 return;
             }
 
-            // The offer is stale after a purchase: close it and ask for a fresh list from the same seller.
-            var bought = _pendingPurchaseSlot is byte slot ? _items.Find(entry => entry.Slot == slot) : null;
-            string ownerName = _ownerName;
-            CloseShop();
-            _requestedOwner = ownerId;
-            _keepPosition = true;
-            _reopenStatus = bought != null ? $"Purchased {PlayerShopUi.GetItemDisplayName(bought.Item)}" : "Purchase completed";
-            RefreshRequested?.Invoke(ownerId, ownerName);
+            var boughtSlot = _pendingPurchaseSlot;
+            var bought = boughtSlot is byte slot ? _items.Find(entry => entry.Slot == slot) : null;
+            PurchaseFinished();
+            if (bought != null)
+            {
+                _items.Remove(bought);
+                if (_selected == bought) _selected = null;
+                if (_hovered == bought) _hovered = null;
+            }
+
+            bool zh = Localization.Loc.IsChinese;
+            if (_items.Count == 0)
+            {
+                CloseShop();
+                return;
+            }
+
+            string msg = bought != null
+                ? (zh ? $"已购买 {PlayerShopUi.GetItemDisplayName(bought.Item)}" : $"Purchased {PlayerShopUi.GetItemDisplayName(bought.Item)}")
+                : (zh ? "购买成功" : "Purchase completed");
+            SetStatus(msg, ModernHudTheme.Success);
         }
 
         public void OpenShop(ushort ownerId, string ownerName, string storeName, IReadOnlyList<(byte Slot, byte[] ItemData, uint Price)> items)
@@ -116,6 +143,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _items.Clear();
             _textures.Clear();
             _hovered = null;
+            _selected = null;
 
             var occupied = new bool[PlayerShopUi.Columns, PlayerShopUi.Rows];
             foreach (var (slot, data, price) in items)
@@ -151,6 +179,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _items.Clear();
             _textures.Clear();
             _hovered = null;
+            _selected = null;
             _isDragging = false;
         }
 
@@ -195,6 +224,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             bool leftPressed = leftDown && previous.LeftButton == ButtonState.Released;
 
             _closeHovered = Translate(CloseLocal).Contains(hit);
+            _buyHovered = IsMobileTouch && _selected != null && Translate(MobileBuyLocal).Contains(hit);
             _hovered = null;
             if (!_isDragging && Grid.Contains(hit))
             {
@@ -224,6 +254,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
             }
 
+            if (_buyHovered && _selected != null && !_purchasePending)
+            {
+                RequestPurchase(_selected);
+                return;
+            }
+
             if (Translate(new Rectangle(0, 0, WindowWidth, HeaderHeight)).Contains(hit))
             {
                 _isDragging = true;
@@ -233,7 +269,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             if (_hovered != null && !_purchasePending)
-                RequestPurchase(_hovered);
+            {
+                if (IsMobileTouch)
+                {
+                    // On mobile: first tap selects & reveals full item tooltip; second tap (or Buy button) purchases.
+                    if (_selected == _hovered)
+                        RequestPurchase(_hovered);
+                    else
+                        _selected = _hovered;
+                }
+                else
+                {
+                    RequestPurchase(_hovered);
+                }
+            }
         }
 
         private void RequestPurchase(ShopItemEntry entry)
@@ -292,7 +341,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     var item = entry.Item;
                     var itemRect = PlayerShopUi.CellRect(grid, item.GridPosition, item.Definition.Width, item.Definition.Height);
                     bool affordable = entry.Price <= zen;
-                    PlayerShopUi.DrawItem(sb, _textures, item, itemRect, entry == _hovered, !affordable, gameTime, Alpha);
+                    bool highlighted = entry == _hovered || entry == _selected;
+                    PlayerShopUi.DrawItem(sb, _textures, item, itemRect, highlighted, !affordable, gameTime, Alpha);
+                    if (entry == _selected)
+                        UiDrawHelper.DrawBorder(sb, itemRect, ModernHudTheme.AccentBright * Alpha, 2);
                     PlayerShopUi.DrawPriceTag(sb, itemRect, entry.Price, affordable ? null : ModernHudTheme.Danger, Alpha);
                 }
 
@@ -332,30 +384,42 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
             else
             {
-                hint = zh ? $"{_items.Count} 件物品  |  点击物品购买" : (_items.Count == 1 ? "1 item  |  Click an item to buy" : $"{_items.Count} items  |  Click an item to buy");
+                hint = IsMobileTouch
+                    ? (zh ? $"{_items.Count} 件物品  |  单击看属性，点下方购买" : $"{_items.Count} items  |  Tap to inspect, then Buy")
+                    : (zh ? $"{_items.Count} 件物品  |  点击物品购买" : (_items.Count == 1 ? "1 item  |  Click an item to buy" : $"{_items.Count} items  |  Click an item to buy"));
                 hintColor = ModernHudTheme.TextGray;
             }
             var line = Translate(new Rectangle(Pad, InfoY + 26, WindowWidth - Pad * 2, 18));
             PlayerShopUi.DrawTextCentered(sb, PlayerShopUi.Ellipsize(hint, 11f, line.Width), line, hintColor, 11f, Alpha);
+
+            if (IsMobileTouch)
+            {
+                bool canBuy = _selected != null && !_purchasePending && _selected.Known && _selected.Price > 0;
+                string buyLabel = _selected != null
+                    ? (zh ? $"购买（{PlayerShopUi.FormatZen(_selected.Price)} 金币）" : $"Buy ({PlayerShopUi.FormatZen(_selected.Price)} Zen)")
+                    : (zh ? "请先点击上方物品查看属性" : "Tap an item to inspect");
+                PlayerShopUi.DrawButton(sb, Translate(MobileBuyLocal), buyLabel, _buyHovered, canBuy, ModernHudTheme.Success, Alpha, 12f);
+            }
         }
 
         public override void DrawAfter(GameTime gameTime)
         {
             base.DrawAfter(gameTime);
-            if (!Visible || _hovered == null || _isDragging) return;
+            var target = _hovered ?? (IsMobileTouch ? _selected : null);
+            if (!Visible || target == null || _isDragging) return;
             var sb = GraphicsManager.Instance.Sprite;
             if (sb == null) return;
 
             // TOOLTIP_TYPE_PURCHASE_SHOP: price (GlobalText 63) and "short of Zen" (423) come from the tooltip.
-            var lines = ItemUiHelper.BuildTooltipLines(_hovered.Item, new Core.Utilities.ItemTooltip.ItemTooltipContext
+            var lines = ItemUiHelper.BuildTooltipLines(target.Item, new Core.Utilities.ItemTooltip.ItemTooltipContext
             {
                 Type = Core.Utilities.ItemTooltip.ItemTooltipType.PurchaseShop,
-                PersonalShopPrice = _hovered.Price,
+                PersonalShopPrice = target.Price,
             });
-            if (!_hovered.Known)
+            if (!target.Known)
                 lines.Add(("Unknown item - cannot be bought", ModernHudTheme.Danger));
 
-            var item = _hovered.Item;
+            var item = target.Item;
             var avoid = PlayerShopUi.CellRect(Grid, item.GridPosition, item.Definition.Width, item.Definition.Height);
             var scope = PlayerShopUi.BeginUiBatch();
             try

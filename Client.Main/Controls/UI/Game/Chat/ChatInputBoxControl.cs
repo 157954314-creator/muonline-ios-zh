@@ -69,6 +69,9 @@ namespace Client.Main.Controls.UI
         private SpriteControl _frameToggleButton;
         private SpriteControl _sizeButton;
         private SpriteControl _transparencyButton;
+        private ButtonControl _mobileSendButton;
+        private ButtonControl _mobileCloseButton;
+        private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         // State
         private InputMessageType _currentInputType = InputMessageType.Chat;
@@ -159,6 +162,8 @@ namespace Client.Main.Controls.UI
             _chatInput.FontSize = 10f;
             _chatInput.BackgroundColor = Color.Black * 0.1f;
             _chatInput.TextColor = new Color(230, 210, 255);
+            _chatInput.Label = Localization.Loc.IsChinese ? "发送聊天消息" : "Chat Message";
+            _chatInput.Placeholder = Localization.Loc.IsChinese ? "点击输入聊天内容..." : "Tap to type message...";
 
             _whisperIdInput = TextFieldControl.Create();
             _whisperIdInput.X = 5;
@@ -167,10 +172,51 @@ namespace Client.Main.Controls.UI
             _whisperIdInput.FontSize = 10f;
             _whisperIdInput.BackgroundColor = Color.Black * 0.1f;
             _whisperIdInput.TextColor = new Color(200, 200, 200, 255);
+            _whisperIdInput.Label = Localization.Loc.IsChinese ? "私聊对象" : "Whisper Target";
+            _whisperIdInput.Placeholder = Localization.Loc.IsChinese ? "输入角色名" : "Player name";
             _whisperIdInput.Visible = false;
 
             Controls.Add(_chatInput);
             Controls.Add(_whisperIdInput);
+
+            if (IsMobileTouch)
+            {
+                _mobileSendButton = new ButtonControl
+                {
+                    Text = Localization.Loc.IsChinese ? "发送" : "Send",
+                    AutoViewSize = false,
+                    FontSize = 13f,
+                    BackgroundColor = new Color(40, 108, 72, 235),
+                    HoverBackgroundColor = new Color(56, 136, 92, 245),
+                    PressedBackgroundColor = new Color(28, 82, 54, 245),
+                    BorderColor = new Color(118, 224, 152, 230),
+                    BorderThickness = 1,
+                    TextColor = Color.White,
+                    Visible = false
+                };
+                _mobileSendButton.Click += (_, _) =>
+                {
+                    _suppressNextEnter = false;
+                    ProcessEnterKey();
+                };
+                Controls.Add(_mobileSendButton);
+
+                _mobileCloseButton = new ButtonControl
+                {
+                    Text = "×",
+                    AutoViewSize = false,
+                    FontSize = 16f,
+                    BackgroundColor = new Color(108, 42, 42, 235),
+                    HoverBackgroundColor = new Color(142, 56, 56, 245),
+                    PressedBackgroundColor = new Color(82, 28, 28, 245),
+                    BorderColor = new Color(224, 132, 132, 220),
+                    BorderThickness = 1,
+                    TextColor = Color.White,
+                    Visible = false
+                };
+                _mobileCloseButton.Click += (_, _) => Hide();
+                Controls.Add(_mobileCloseButton);
+            }
 
             // --- Buttons --------------------------------------------------------------
 
@@ -282,6 +328,81 @@ namespace Client.Main.Controls.UI
 
         private void ApplyThemeLayout()
         {
+            if (IsMobileTouch)
+            {
+                Point mobileSize = new Point(480, 86);
+                ViewSize = mobileSize;
+                ControlSize = mobileSize;
+
+                if (_background == null || _chatInput == null)
+                    return;
+
+                _background.ViewSize = mobileSize;
+                _background.Visible = false;
+
+                int btnH = 30;
+                int btnW = 48;
+                int gap = 4;
+                for (int i = 0; i < _typeButtons.Length; i++)
+                {
+                    _typeButtons[i].X = 8 + i * (btnW + gap);
+                    _typeButtons[i].Y = 6;
+                    _typeButtons[i].ViewSize = new Point(btnW, btnH);
+                    _typeButtons[i].TileWidth = btnW;
+                    _typeButtons[i].TileHeight = btnH;
+                }
+
+                SpriteControl[] mBtns =
+                {
+                    _whisperToggleButton, _systemToggleButton, _chatLogToggleButton,
+                    _frameToggleButton, _sizeButton, _transparencyButton
+                };
+                int extraStartX = 8 + _typeButtons.Length * (btnW + gap) + 4;
+                for (int i = 0; i < mBtns.Length; i++)
+                {
+                    mBtns[i].X = extraStartX + i * (34 + 3);
+                    mBtns[i].Y = 6;
+                    mBtns[i].ViewSize = new Point(34, btnH);
+                    mBtns[i].TileWidth = 34;
+                    mBtns[i].TileHeight = btnH;
+                }
+
+                if (_mobileCloseButton != null)
+                {
+                    _mobileCloseButton.X = mobileSize.X - 42;
+                    _mobileCloseButton.Y = 6;
+                    _mobileCloseButton.ViewSize = new Point(34, btnH);
+                    _mobileCloseButton.ControlSize = _mobileCloseButton.ViewSize;
+                }
+
+                if (_mobileSendButton != null)
+                {
+                    _mobileSendButton.X = mobileSize.X - 76;
+                    _mobileSendButton.Y = 44;
+                    _mobileSendButton.ViewSize = new Point(68, 34);
+                    _mobileSendButton.ControlSize = _mobileSendButton.ViewSize;
+                }
+
+                _whisperIdInput.X = 8;
+                _whisperIdInput.Y = 44;
+                _whisperIdInput.ViewSize = new Point(108, 34);
+                _whisperIdInput.ControlSize = _whisperIdInput.ViewSize;
+                _whisperIdInput.FontSize = 13f;
+                _whisperIdInput.BackgroundColor = new Color(22, 26, 36, 235);
+                _whisperIdInput.TextColor = new Color(255, 224, 144);
+
+                int chatX = _isWhisperSendMode ? 122 : 8;
+                int chatW = (mobileSize.X - 82) - chatX;
+                _chatInput.X = chatX;
+                _chatInput.Y = 44;
+                _chatInput.ViewSize = new Point(Math.Max(120, chatW), 34);
+                _chatInput.ControlSize = _chatInput.ViewSize;
+                _chatInput.FontSize = 13f;
+                _chatInput.BackgroundColor = new Color(22, 26, 36, 235);
+                _chatInput.TextColor = Color.White;
+                return;
+            }
+
             Point size = IsSeason6
                 ? UiThemeManager.Current.Metrics.ChatInputSize
                 : new Point(CHATBOX_WIDTH, CHATBOX_HEIGHT);
@@ -378,15 +499,27 @@ namespace Client.Main.Controls.UI
         public void Show()
         {
             Visible = true;
+            BringToFront();
+            if (IsMobileTouch)
+            {
+                ApplyThemeLayout();
+                X = Math.Max(UiScaler.SafeInsetLeft + 12, (UiScaler.VirtualSize.X - ViewSize.X) / 2);
+                Y = Math.Max(80, UiScaler.VirtualSize.Y - ViewSize.Y - 122);
+            }
             _chatInput.Visible = true;
             _whisperIdInput.Visible = _isWhisperSendMode;
+            if (_mobileSendButton != null) _mobileSendButton.Visible = true;
+            if (_mobileCloseButton != null) _mobileCloseButton.Visible = true;
 
-            _suppressNextEnter = true;
+            _suppressNextEnter = !TextFieldControl.UsesNativeModalInput;
             foreach (var btn in GetAllButtons()) btn.Visible = true;
 
             _chatInput.Value = string.Empty; // Clear text on show.
-            _chatInput.Focus();
-            Scene.FocusControl = _chatInput;
+            if (!TextFieldControl.UsesNativeModalInput)
+            {
+                _chatInput.Focus();
+                Scene.FocusControl = _chatInput;
+            }
             _chatInput.MoveCursorToEnd();
 
             // Reset history navigation.
@@ -417,10 +550,13 @@ namespace Client.Main.Controls.UI
             UpdateVisualStates();
 
             _whisperIdInput.Blur();
-            _chatInput.Focus();
-            if (Scene != null)
+            if (!TextFieldControl.UsesNativeModalInput)
             {
-                Scene.FocusControl = _chatInput;
+                _chatInput.Focus();
+                if (Scene != null)
+                {
+                    Scene.FocusControl = _chatInput;
+                }
             }
             _chatInput.MoveCursorToEnd();
         }
@@ -430,6 +566,8 @@ namespace Client.Main.Controls.UI
             Visible = false;
             _chatInput.Visible = false;
             _whisperIdInput.Visible = false;
+            if (_mobileSendButton != null) _mobileSendButton.Visible = false;
+            if (_mobileCloseButton != null) _mobileCloseButton.Visible = false;
             foreach (var btn in GetAllButtons()) btn.Visible = false;
 
             if (Scene.FocusControl == _chatInput || Scene.FocusControl == _whisperIdInput)
@@ -774,9 +912,14 @@ namespace Client.Main.Controls.UI
             if (!Visible)
                 return;
 
-            if (IsSeason6)
+            if (IsSeason6 || IsMobileTouch)
             {
                 DrawSeason6();
+                if (IsMobileTouch)
+                {
+                    _mobileSendButton?.Draw(gameTime);
+                    _mobileCloseButton?.Draw(gameTime);
+                }
                 return;
             }
 
@@ -827,7 +970,9 @@ namespace Client.Main.Controls.UI
                 _whisperToggleButton, _systemToggleButton, _chatLogToggleButton,
                 _frameToggleButton, _sizeButton, _transparencyButton
             };
-            string[] labels = { "ALL", "PT", "G", "GEN", "W", "SYS", "LOG", "FR", "SZ", "A" };
+            string[] labels = Localization.Loc.IsChinese && IsMobileTouch
+                ? new[] { "综合", "组队", "战盟", "家族", "密", "系", "聊", "框", "高", "透" }
+                : new[] { "ALL", "PT", "G", "GEN", "W", "SYS", "LOG", "FR", "SZ", "A" };
             for (int i = 0; i < buttons.Length; i++)
             {
                 if (!buttons[i].Visible)
@@ -860,11 +1005,14 @@ namespace Client.Main.Controls.UI
             spriteBatch.Draw(GraphicsManager.Instance.Pixel, rect, ModernHudTheme.SlotBg * 0.9f);
             spriteBatch.Draw(GraphicsManager.Instance.Pixel,
                 new Rectangle(rect.X, rect.Y, rect.Width, 1), ModernHudTheme.BorderInner);
-            string value = string.IsNullOrEmpty(text) ? "" : text;
-            if (field.MaskValue)
+            string value = string.IsNullOrEmpty(text) ? (field.Placeholder ?? "") : text;
+            Color drawColor = string.IsNullOrEmpty(text) ? new Color(155, 165, 182) : color;
+            if (!string.IsNullOrEmpty(text) && field.MaskValue)
                 value = new string('•', value.Length);
-            spriteBatch.DrawString(font, value, new Vector2(rect.X + 5, rect.Y + 2),
-                color, 0f, Vector2.Zero, 0.42f, SpriteEffects.None, 0f);
+            float fontScale = IsMobileTouch ? 0.56f : 0.42f;
+            float textY = IsMobileTouch ? rect.Y + (rect.Height - font.LineSpacing * fontScale) * 0.5f : rect.Y + 2;
+            spriteBatch.DrawString(font, value, new Vector2(rect.X + 8, textY),
+                drawColor, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
         }
 
         public override bool OnClick()

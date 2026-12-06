@@ -47,9 +47,15 @@ namespace Client.Main.Controls.UI.Game.Friends
             _friends = friends;
             Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
             _to = AddField(Pad, ToY, Width - Pad * 2, FriendManager.MaxNameLength);
+            _to.Label = "收件人";
+            _to.Placeholder = "输入收件人角色名";
             _subject = AddField(Pad, SubjectY, Width - Pad * 2, FriendManager.MaxSubjectLength);
+            _subject.Label = "信件主题";
+            _subject.Placeholder = "输入主题";
             // The body field only collects keyboard input; the window draws the wrapped text over it.
             _body = AddField(Pad, BodyY, Width - Pad * 2, FriendManager.MaxLetterLength);
+            _body.Label = "信件正文";
+            _body.Placeholder = "输入信件内容";
             _body.ViewSize = new Point(BodyLocal.Width, BodyLocal.Height);
             _body.EnableCaretNavigation = true;
             _body.EnterKeyPressed += (_, _) =>
@@ -78,7 +84,8 @@ namespace Client.Main.Controls.UI.Game.Friends
             _waiting = false;
             _error = null;
             Show();
-            FocusField(string.IsNullOrEmpty(receiver) ? _to : string.IsNullOrEmpty(subject) ? _subject : _body);
+            if (!TextFieldControl.UsesNativeModalInput)
+                FocusField(string.IsNullOrEmpty(receiver) ? _to : string.IsNullOrEmpty(subject) ? _subject : _body);
         }
 
         private void OnSendResult(byte result)

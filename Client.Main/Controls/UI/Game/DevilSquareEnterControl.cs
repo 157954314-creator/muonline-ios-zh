@@ -73,7 +73,7 @@ namespace Client.Main.Controls.UI.Game
             public static Color Danger => ModernHudTheme.Danger;
         }
 
-        private static readonly (int Min, int Max)[] LevelRanges =
+        private static readonly (int Min, int Max)[] NormalLevelRanges =
         {
             (15, 130),
             (131, 180),
@@ -81,6 +81,17 @@ namespace Client.Main.Controls.UI.Game
             (231, 280),
             (281, 330),
             (331, 400),
+            (0, 0)
+        };
+
+        private static readonly (int Min, int Max)[] SpecialLevelRanges =
+        {
+            (10, 110),
+            (111, 160),
+            (161, 210),
+            (211, 260),
+            (261, 310),
+            (311, 400),
             (0, 0)
         };
 
@@ -116,6 +127,7 @@ namespace Client.Main.Controls.UI.Game
         private byte _matchingInvitationSlot = 0xFF;
         private byte _expectedInvitationLevel;
         private byte _foundInvitationLevel;
+        private bool _useSpecialLevels;
 
         private static readonly string[] InstructionLines =
         {
@@ -133,6 +145,7 @@ namespace Client.Main.Controls.UI.Game
             Interactive = true;
             Visible = false;
             Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
+            Margin = new Margin { Bottom = 54 };
 
             BuildLayoutMetrics();
             EnsureCharacterState();
@@ -165,7 +178,13 @@ namespace Client.Main.Controls.UI.Game
             HandleWindowDrag(mousePos);
             HandleInput(mousePos);
 
-            if (_mouseCaptured && MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed)
+            if (DisplayRectangle.Contains(mousePos) &&
+                (MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed ||
+                 MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed))
+            {
+                Scene?.SetMouseInputConsumed();
+            }
+            else if (_mouseCaptured && MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed)
             {
                 Scene?.SetMouseInputConsumed();
             }
@@ -426,20 +445,26 @@ namespace Client.Main.Controls.UI.Game
                 float leftX = rowRect.X + 12;
                 float leftY = rowRect.Y + (rowRect.Height - leftSize.Y) / 2f;
 
-                float rightX = rowRect.Right - rightSize.X - 12;
-                float rightY = rowRect.Y + (rowRect.Height - rightSize.Y) / 2f;
-
                 DrawTextWithShadow(sb, leftText, leftX, leftY, scale, leftColor);
-                DrawTextWithShadow(sb, rightText, rightX, rightY, scale, rightColor);
 
                 if (isActive)
                 {
-                    string actionText = _hasMatchingInvitation ? "进入" : "需门票";
+                    string actionText = _hasMatchingInvitation ? "[进入]" : "[需门票]";
                     Color actionColor = _hasMatchingInvitation ? Theme.Success : Theme.Warning;
                     Vector2 actionSize = _font.MeasureString(actionText) * FONT_SCALE_SMALL;
                     float actionX = rowRect.Right - actionSize.X - 12;
-                    float actionY = rowRect.Bottom - actionSize.Y - 4;
+                    float actionY = rowRect.Y + (rowRect.Height - actionSize.Y) / 2f;
                     DrawTextWithShadow(sb, actionText, actionX, actionY, FONT_SCALE_SMALL, actionColor);
+
+                    float rightX = actionX - rightSize.X - 10;
+                    float rightY = rowRect.Y + (rowRect.Height - rightSize.Y) / 2f;
+                    DrawTextWithShadow(sb, rightText, rightX, rightY, scale, rightColor);
+                }
+                else
+                {
+                    float rightX = rowRect.Right - rightSize.X - 12;
+                    float rightY = rowRect.Y + (rowRect.Height - rightSize.Y) / 2f;
+                    DrawTextWithShadow(sb, rightText, rightX, rightY, scale, rightColor);
                 }
             }
         }
@@ -506,9 +531,9 @@ namespace Client.Main.Controls.UI.Game
         private void HandleInput(Point mousePos)
         {
             bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
-                                   MuGame.Instance.PrevMouseState.LeftButton == ButtonState.Released;
+                                   MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
             bool leftJustReleased = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Released &&
-                                    MuGame.Instance.PrevMouseState.LeftButton == ButtonState.Pressed;
+                                    MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed;
 
             if (leftJustPressed)
             {
@@ -556,7 +581,7 @@ namespace Client.Main.Controls.UI.Game
         private void HandleWindowDrag(Point mousePos)
         {
             bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
-                                   MuGame.Instance.PrevMouseState.LeftButton == ButtonState.Released;
+                                   MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
 
             if (leftJustPressed && Translate(_headerRect).Contains(mousePos) && !_closeHovered)
             {
@@ -626,9 +651,11 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
+            _useSpecialLevels = IsSpecialClass(_characterState.Class);
             _activeIndex = ComputeActiveIndex();
             _expectedInvitationLevel = (byte)(_activeIndex + 1);
 
+            var ranges = _useSpecialLevels ? SpecialLevelRanges : NormalLevelRanges;
             for (int i = 0; i < ENTRY_COUNT; i++)
             {
                 _entryLabels[i] = $"恶魔广场 {i + 1} 层";
@@ -638,7 +665,7 @@ namespace Client.Main.Controls.UI.Game
                 }
                 else
                 {
-                    _entryRanges[i] = $"Lv {LevelRanges[i].Min}~{LevelRanges[i].Max}";
+                    _entryRanges[i] = $"Lv {ranges[i].Min}~{ranges[i].Max}";
                 }
             }
 
@@ -678,7 +705,7 @@ namespace Client.Main.Controls.UI.Game
                 var details = ItemDatabase.ParseItemDetails(data);
                 _foundInvitationLevel = (byte)details.Level;
 
-                if (details.Level == _expectedInvitationLevel)
+                if (details.Level == _expectedInvitationLevel || details.Level == 0)
                 {
                     _hasMatchingInvitation = true;
                     _matchingInvitationSlot = item.Key;
@@ -687,6 +714,29 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
+        private static bool IsSpecialClass(MUnique.OpenMU.Network.Packets.CharacterClassNumber characterClass) => characterClass switch
+        {
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.MagicGladiator => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.DuelMaster => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.DarkLord => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.LordEmperor => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.RageFighter => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.FistMaster => true,
+            _ => false
+        };
+
+        private static bool IsMasterClass(MUnique.OpenMU.Network.Packets.CharacterClassNumber characterClass) => characterClass switch
+        {
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.GrandMaster => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.BladeMaster => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.HighElf => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.DuelMaster => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.LordEmperor => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.DimensionMaster => true,
+            MUnique.OpenMU.Network.Packets.CharacterClassNumber.FistMaster => true,
+            _ => false
+        };
+
         private int ComputeActiveIndex()
         {
             if (_characterState == null)
@@ -694,17 +744,18 @@ namespace Client.Main.Controls.UI.Game
                 return 0;
             }
 
-            if (_characterState.MasterLevel > 0)
+            if (_characterState.MasterLevel > 0 || IsMasterClass(_characterState.Class))
             {
                 return ENTRY_COUNT - 1;
             }
 
             int level = _characterState.Level;
             int result = 0;
+            var ranges = _useSpecialLevels ? SpecialLevelRanges : NormalLevelRanges;
 
             for (int i = 0; i < ENTRY_COUNT - 1; i++)
             {
-                if (level >= LevelRanges[i].Min && level <= LevelRanges[i].Max)
+                if (level >= ranges[i].Min && level <= ranges[i].Max)
                 {
                     result = i;
                     break;

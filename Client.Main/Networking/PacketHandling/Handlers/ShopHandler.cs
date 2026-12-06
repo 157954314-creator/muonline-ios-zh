@@ -164,7 +164,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             if (!PlayerShopBuyResultParser.TryParse(packet.Span, _targetVersion == TargetProtocolVersion.Season6, out var result))
             {
                 _logger.LogWarning("Invalid player shop purchase response ({Length} bytes).", packet.Length);
-                MuGame.ScheduleOnMainThread(() => RequestDialog.ShowInfo("Could not read the purchase response. Check your inventory before trying again."));
+                MuGame.ScheduleOnMainThread(() =>
+                {
+                    (MuGame.Instance?.ActiveScene as GameScene)?.PlayerShop?.PurchaseFinished();
+                    RequestDialog.ShowInfo(Localization.Loc.IsChinese
+                        ? "无法解析购买结果，请检查背包后再试。"
+                        : "Could not read the purchase response. Check your inventory before trying again.");
+                });
                 return Task.CompletedTask;
             }
 
@@ -175,7 +181,22 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             {
                 (MuGame.Instance?.ActiveScene as GameScene)?.PlayerShop?.PurchaseFinished(result.SellerId, result.Success);
                 if (!result.Success)
-                    RequestDialog.ShowInfo($"Purchase failed (server result {result.Result}).");
+                {
+                    string reason = Localization.Loc.IsChinese
+                        ? result.Result switch
+                        {
+                            2 => "购买失败：该摊位暂不可交易。",
+                            3 => "购买失败：商品已被买走或下架。",
+                            4 => "购买失败：摊主当前离线或不在附近。",
+                            5 => "购买失败：金币不足。",
+                            6 => "购买失败：商品信息异常。",
+                            7 => "购买失败：摊主金币已达上限。",
+                            8 => "购买失败：背包空间不足。",
+                            _ => $"购买失败（服务端返回码 {result.Result}）。"
+                        }
+                        : $"Purchase failed (server result {result.Result}).";
+                    RequestDialog.ShowInfo(reason);
+                }
             });
             return Task.CompletedTask;
         }

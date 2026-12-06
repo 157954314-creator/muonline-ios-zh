@@ -24,7 +24,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
     public sealed class OwnPlayerShopControl : UIControl
     {
         private const int FirstSlot = PlayerShopUi.FirstShopSlot;
-        private const int MaxTitleBytes = 36;
+        private const int MaxTitleBytes = 26;
         private const int Pad = 14;
         private const int HeaderHeight = 48;
         private const int WindowWidth = PlayerShopUi.GridWidth + Pad * 2;
@@ -39,6 +39,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private static readonly Rectangle ActionLocal = new(Pad, ActionY, PlayerShopUi.GridWidth, 32);
         private static readonly Rectangle ConfirmLocal = new(Pad + 150, EditorY + 26, 54, 24);
         private static readonly Rectangle CancelLocal = new(Pad + 210, EditorY + 26, 62, 24);
+        private static readonly Rectangle EditConfirmLocal = new(Pad + 126, EditorY + 26, 46, 24);
+        private static readonly Rectangle EditTakeBackLocal = new(Pad + 176, EditorY + 26, 46, 24);
+        private static readonly Rectangle EditCancelLocal = new(Pad + 226, EditorY + 26, 46, 24);
 
         private readonly CharacterState _state;
         private readonly TextFieldControl _title;
@@ -51,15 +54,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private PricingRequest? _pricing;
         private string _lastPrice = string.Empty;
         private TextFieldControl? _focusedField;
+        private DateTime _busyStartedUtc = DateTime.MinValue;
 
         private byte? _hoveredSlot;
-        private bool _closeHovered, _actionHovered, _confirmHovered, _cancelHovered;
+        private bool _closeHovered, _actionHovered, _confirmHovered, _cancelHovered, _takeBackHovered;
         private bool _isDragging;
         private Point _dragOffset;
         private GameTime? _gameTime;
         private string? _status;
         private Color _statusColor;
         private double _statusUntil;
+        private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         public OwnPlayerShopControl(CharacterState state)
         {
@@ -71,9 +76,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
             Visible = false;
 
             _title = CreateField(Pad, TitleFieldY, PlayerShopUi.GridWidth);
+            _title.Label = Localization.Loc.IsChinese ? "个人商店名称" : "Personal Shop Name";
+            _title.Placeholder = Localization.Loc.IsChinese ? "输入商店名称（最多8个汉字）" : "Enter shop title";
             _title.ValueChanged += (_, _) => LimitTitle();
             _price = CreateField(Pad, EditorY + 26, 130);
             _price.Visible = false;
+            _price.NumericOnly = true;
+            _price.ShowQuickZenButtons = true;
+            _price.Label = Localization.Loc.IsChinese ? "设置出售价格 (禅币)" : "Set Item Price (Zen)";
+            _price.Placeholder = Localization.Loc.IsChinese ? "输入出售价格" : "Enter Zen price";
             _price.ValueChanged += (_, _) => SanitizePrice();
             // Deferred one frame: the focused field keeps Enter from also opening the chat this frame.
             _price.EnterKeyPressed += (_, _) => MuGame.ScheduleOnMainThread(ConfirmPricing);
@@ -105,13 +116,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         public void Show()
         {
-            var inventory = FindInventory();
-            if (inventory is { Visible: true })
-            {
-                Align = ControlAlign.None;
-                X = Math.Max(10, inventory.X - WindowWidth - 8);
-                Y = Math.Max(10, inventory.Y);
-            }
+            InventoryControl.DockLeftOfInventory(this, gap: 6);
             Visible = true;
             BringToFront();
         }
@@ -232,12 +237,21 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         // ─────────────────────────────── Pricing editor ───────────────────────────────
 
+        private bool IsEditingListedItem => _pricing is { } req && req.FromSlot == req.ToSlot;
+        private Rectangle ActiveConfirmLocal => IsEditingListedItem ? EditConfirmLocal : ConfirmLocal;
+        private Rectangle ActiveCancelLocal => IsEditingListedItem ? EditCancelLocal : CancelLocal;
+
         private void BeginPricing(PricingRequest request, string initialPrice)
         {
             _pricing = request;
+            _price.ViewSize = new Point(request.FromSlot == request.ToSlot ? 116 : 130, 24);
+            _price.ControlSize = _price.ViewSize;
             _price.Value = initialPrice;
             _price.Visible = true;
-            FocusField(_price);
+            // On mobile, when clicking an already-listed item, don't auto-pop the keyboard so
+            // the player can tap "取回" directly or tap the price box to edit price.
+            if (!TextFieldControl.UsesNativeModalInput || request.FromSlot != request.ToSlot)
+                FocusField(_price);
         }
 
         private void CancelPricing()
@@ -263,15 +277,24 @@ namespace Client.Main.Controls.UI.Game.Inventory
         {
             if (_focusedField != null && _focusedField != field) BlurField(_focusedField);
             _focusedField = field;
-            EnsureFieldFocus();
+            EnsureFieldFocus(allowOpenNativeDialog: true);
         }
 
-        private void EnsureFieldFocus()
+        private void EnsureFieldFocus(bool allowOpenNativeDialog = false)
         {
             if (_focusedField is not { } field) return;
             if (!Visible || !field.Visible || !field.Interactive)
             {
                 BlurField(field);
+                return;
+            }
+            if (TextFieldControl.UsesNativeModalInput && !allowOpenNativeDialog)
+            {
+                if (!field.IsFocused)
+                {
+                    _focusedField = null;
+                    if (Scene?.FocusControl == field) Scene.FocusControl = null;
+                }
                 return;
             }
             if (!field.IsFocused) field.Focus();
@@ -494,6 +517,23 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (!Visible) return;
 
             RefreshShopItems();
+            if (IsBusy)
+            {
+                if (_busyStartedUtc == DateTime.MinValue)
+                    _busyStartedUtc = DateTime.UtcNow;
+                else if ((DateTime.UtcNow - _busyStartedUtc).TotalSeconds > 8.0)
+                {
+                    _busyStartedUtc = DateTime.MinValue;
+                    _pendingItem = null;
+                    _movingPrice = 0;
+                    _state.CancelPendingPlayerShopOperations();
+                    SetStatus(Localization.Loc.IsChinese ? "服务器响应超时，请重试。" : "Shop action timed out.", ModernHudTheme.Warning);
+                }
+            }
+            else
+            {
+                _busyStartedUtc = DateTime.MinValue;
+            }
             bool shopOpen = _state.IsPlayerShopOpen;
             _title.Interactive = !shopOpen;
             if (shopOpen && _title.IsFocused) BlurField(_title);
@@ -527,8 +567,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             _closeHovered = Translate(CloseLocal).Contains(hit);
             _actionHovered = Translate(ActionLocal).Contains(hit);
-            _confirmHovered = _pricing != null && Translate(ConfirmLocal).Contains(hit);
-            _cancelHovered = _pricing != null && Translate(CancelLocal).Contains(hit);
+            _confirmHovered = _pricing != null && Translate(ActiveConfirmLocal).Contains(hit);
+            _cancelHovered = _pricing != null && Translate(ActiveCancelLocal).Contains(hit);
+            _takeBackHovered = IsEditingListedItem && Translate(EditTakeBackLocal).Contains(hit);
             _hoveredSlot = FindShopSlotAt(hit);
 
             if (!DisplayRectangle.Contains(hit) || (!leftPressed && !rightPressed)) return;
@@ -540,6 +581,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 if (_closeHovered) { Hide(); return; }
                 if (_confirmHovered) { ConfirmPricing(); return; }
+                if (_takeBackHovered && _pricing is { } takeReq)
+                {
+                    byte takeSlot = takeReq.FromSlot;
+                    var takeDef = takeReq.Item.Definition;
+                    CancelPricing();
+                    if (CanEditItems(out string? takeReason))
+                        ReturnToInventory(takeSlot, takeDef);
+                    else if (!string.IsNullOrEmpty(takeReason))
+                        SetStatus(takeReason, ModernHudTheme.Warning);
+                    return;
+                }
                 if (_cancelHovered) { CancelPricing(); return; }
                 if (_actionHovered)
                 {
@@ -692,9 +744,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
             bool zh = Localization.Loc.IsChinese;
             if (_shopItems.Count == 0 && _pricing == null)
             {
-                PlayerShopUi.DrawTextCentered(sb, zh ? "从背包拖入物品到此格子" : "Drag items here from your inventory", new Rectangle(grid.X, grid.Y + grid.Height / 2 - 16, grid.Width, 16),
+                string emptyLine1 = IsMobileTouch
+                    ? (zh ? "点击右侧背包物品后点「上架」" : "Tap bag item then tap List")
+                    : (zh ? "从背包拖入物品到此格子" : "Drag items here from your inventory");
+                string emptyLine2 = IsMobileTouch
+                    ? (zh ? "点击已上架物品可改价或取回" : "Tap listed items to edit or remove")
+                    : (zh ? "或右键点击物品上架" : "or right-click them");
+                PlayerShopUi.DrawTextCentered(sb, emptyLine1, new Rectangle(grid.X, grid.Y + grid.Height / 2 - 16, grid.Width, 16),
                     ModernHudTheme.TextGray, 12f, Alpha);
-                PlayerShopUi.DrawTextCentered(sb, zh ? "或右键点击物品上架" : "or right-click them", new Rectangle(grid.X, grid.Y + grid.Height / 2 + 2, grid.Width, 16),
+                PlayerShopUi.DrawTextCentered(sb, emptyLine2, new Rectangle(grid.X, grid.Y + grid.Height / 2 + 2, grid.Width, 16),
                     ModernHudTheme.TextGray * 0.8f, 11f, Alpha);
             }
 
@@ -795,8 +853,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 }
 
                 bool valid = PlayerShopUi.TryParseZen(_price.Value, out _);
-                PlayerShopUi.DrawButton(sb, Translate(ConfirmLocal), zh ? "确定" : "OK", _confirmHovered, valid, ModernHudTheme.Success, Alpha, 12f);
-                PlayerShopUi.DrawButton(sb, Translate(CancelLocal), zh ? "取消" : "Cancel", _cancelHovered, true, ModernHudTheme.Danger, Alpha, 12f);
+                PlayerShopUi.DrawButton(sb, Translate(ActiveConfirmLocal), zh ? "确定" : "OK", _confirmHovered, valid, ModernHudTheme.Success, Alpha, 11.5f);
+                if (IsEditingListedItem)
+                    PlayerShopUi.DrawButton(sb, Translate(EditTakeBackLocal), zh ? "取回" : "Take", _takeBackHovered, true, ModernHudTheme.Accent, Alpha, 11.5f);
+                PlayerShopUi.DrawButton(sb, Translate(ActiveCancelLocal), zh ? "取消" : "Cancel", _cancelHovered, true, ModernHudTheme.Danger, Alpha, 11.5f);
                 return;
             }
 
@@ -806,7 +866,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 line1 = _status!;
                 color1 = _statusColor;
-                line2 = shopOpen ? (zh ? "其他玩家现在可以购买你的物品。" : "Other players can now buy your items.") : (zh ? "左键点击物品可修改价格。" : "Click an item to change its price.");
+                line2 = shopOpen
+                    ? (zh ? "其他玩家现在可以购买你的物品。" : "Other players can now buy your items.")
+                    : (IsMobileTouch ? (zh ? "点击物品可改价或取回。" : "Tap an item to price or take back.") : (zh ? "左键点击物品可修改价格。" : "Click an item to change its price."));
             }
             else if (shopOpen)
             {
@@ -816,8 +878,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
             else
             {
-                line1 = zh ? "拖拽或右键背包物品即可上架。" : "Drag or right-click items to add them.";
-                line2 = zh ? "左键：定价   |   右键：取回" : "Click: price   |   Right-click: take back";
+                line1 = IsMobileTouch
+                    ? (zh ? "点背包物品 → 点底部「上架」定价。" : "Tap bag item -> List to add.")
+                    : (zh ? "拖拽或右键背包物品即可上架。" : "Drag or right-click items to add them.");
+                line2 = IsMobileTouch
+                    ? (zh ? "点击已上架物品：可改价 / 取回" : "Tap item: edit price / take back")
+                    : (zh ? "左键：定价   |   右键：取回" : "Click: price   |   Right-click: take back");
             }
             PlayerShopUi.DrawTextCentered(sb, PlayerShopUi.Ellipsize(line1, 11f, area.Width - 16), new Rectangle(area.X, area.Y + 8, area.Width, 18), color1, 11f, Alpha);
             PlayerShopUi.DrawTextCentered(sb, PlayerShopUi.Ellipsize(line2, 11f, area.Width - 16), new Rectangle(area.X, area.Y + 30, area.Width, 18), ModernHudTheme.TextGray * 0.85f, 11f, Alpha);

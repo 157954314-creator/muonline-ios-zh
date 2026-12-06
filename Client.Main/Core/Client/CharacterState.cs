@@ -194,10 +194,11 @@ namespace Client.Main.Core.Client
         public uint InventoryZen { get; set; } = 0;
         public event Action MoneyChanged;
         private byte? _pendingSellSlot;
-        private byte? _pendingVaultMoveFrom;
-        private byte? _pendingVaultMoveTo;
-        private byte? _pendingChaosMachineMoveFrom;
-        private byte? _pendingChaosMachineMoveTo;
+        private readonly object _storageMoveLock = new();
+        private readonly Queue<(byte From, byte To)> _pendingVaultMoves = new();
+        private readonly Queue<(byte From, byte To)> _pendingChaosMachineMoves = new();
+        private bool HasPendingVaultMove { get { lock (_storageMoveLock) return _pendingVaultMoves.Count > 0; } }
+        private bool HasPendingChaosMachineMove { get { lock (_storageMoveLock) return _pendingChaosMachineMoves.Count > 0; } }
 
         // NPC Shop items
         private readonly ConcurrentDictionary<byte, byte[]> _shopItems = new();
@@ -585,7 +586,7 @@ namespace Client.Main.Core.Client
                 if (IsPlayerShopOpen || price == 0 || price > int.MaxValue || fromSlot < 12 || fromSlot >= 236 ||
                     toSlot < 204 || toSlot >= 236 || _pendingPlayerShopPrice.HasValue ||
                     _pendingPlayerShopMove.HasValue || _pendingMoveFromSlot.HasValue ||
-                    _pendingVaultMoveFrom.HasValue || _pendingChaosMachineMoveFrom.HasValue ||
+                    HasPendingVaultMove || HasPendingChaosMachineMove ||
                     !_inventoryItems.ContainsKey(fromSlot)) return false;
                 _pendingPlayerShopPrice = (fromSlot, toSlot, price);
                 return true;
@@ -615,7 +616,7 @@ namespace Client.Main.Core.Client
             lock (_playerShopMoveLock)
             {
                 if (IsPlayerShopOpen || _pendingPlayerShopMove.HasValue || _pendingPlayerShopPrice.HasValue || _pendingMoveFromSlot.HasValue ||
-                    _pendingVaultMoveFrom.HasValue || _pendingChaosMachineMoveFrom.HasValue) return false;
+                    HasPendingVaultMove || HasPendingChaosMachineMove) return false;
                 _pendingPlayerShopMove = (fromSlot, toSlot);
                 return true;
             }
@@ -637,6 +638,23 @@ namespace Client.Main.Core.Client
             }
         }
 
+        public void CancelPendingPlayerShopOperations()
+        {
+            (byte From, byte To, uint Price)? pricePending;
+            (byte From, byte To)? movePending;
+            lock (_playerShopMoveLock)
+            {
+                pricePending = _pendingPlayerShopPrice;
+                movePending = _pendingPlayerShopMove;
+                _pendingPlayerShopPrice = null;
+                _pendingPlayerShopMove = null;
+            }
+            if (pricePending.HasValue)
+                PlayerShopPriceResult?.Invoke(pricePending.Value.From, pricePending.Value.To, pricePending.Value.Price, false);
+            if (movePending.HasValue)
+                PlayerShopMoveResult?.Invoke(movePending.Value.From, movePending.Value.To, false);
+        }
+
         /// <summary>
         /// Drops state that only makes sense on a live game server connection: pending requests
         /// awaiting a response, the own shop flag and shop titles of the old scope.
@@ -651,10 +669,11 @@ namespace Client.Main.Core.Client
             }
             _pendingMoveFromSlot = null;
             _pendingMoveToSlot = null;
-            _pendingVaultMoveFrom = null;
-            _pendingVaultMoveTo = null;
-            _pendingChaosMachineMoveFrom = null;
-            _pendingChaosMachineMoveTo = null;
+            lock (_storageMoveLock)
+            {
+                _pendingVaultMoves.Clear();
+                _pendingChaosMachineMoves.Clear();
+            }
             PendingPickupRawId = null;
             SetPlayerShopOpen(false);
             PlayerShopTitles.Clear();
@@ -976,54 +995,92 @@ namespace Client.Main.Core.Client
         /// </summary>
         public void StashPendingVaultMove(byte fromSlot, byte toSlot)
         {
-            _pendingVaultMoveFrom = fromSlot;
-            _pendingVaultMoveTo = toSlot;
+            lock (_storageMoveLock)
+            {
+                _pendingVaultMoves.Enqueue((fromSlot, toSlot));
+            }
             _logger.LogTrace("Stashed pending vault move: {From} -> {To}", fromSlot, toSlot);
         }
 
         public bool TryConsumePendingVaultMove(out byte fromSlot, out byte toSlot)
         {
-            if (_pendingVaultMoveFrom.HasValue)
+            lock (_storageMoveLock)
             {
-                fromSlot = _pendingVaultMoveFrom.Value;
-                toSlot = _pendingVaultMoveTo ?? (byte)0xFF;
-                _pendingVaultMoveFrom = null;
-                _pendingVaultMoveTo = null;
-                _logger.LogTrace("Consumed pending vault move: {From} -> {To}", fromSlot, toSlot);
-                return true;
+                if (_pendingVaultMoves.Count > 0)
+                {
+                    var move = _pendingVaultMoves.Dequeue();
+                    fromSlot = move.From;
+                    toSlot = move.To;
+                    _logger.LogTrace("Consumed pending vault move: {From} -> {To}", fromSlot, toSlot);
+                    return true;
+                }
             }
             fromSlot = 0; toSlot = 0xFF;
             return false;
+        }
+
+        public bool TryDiscardPendingVaultDeposit()
+        {
+            lock (_storageMoveLock)
+            {
+                if (_pendingVaultMoves.Count > 0)
+                {
+                    var peek = _pendingVaultMoves.Peek();
+                    if (peek.From == peek.To)
+                    {
+                        _pendingVaultMoves.Dequeue();
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public void ClearPendingVaultMoves()
+        {
+            lock (_storageMoveLock) _pendingVaultMoves.Clear();
         }
 
         /// <summary>
         /// Returns true if a pending vault move matches the provided slots.
         /// </summary>
         public bool IsVaultMovePending(byte fromSlot, byte toSlot)
-            => _pendingVaultMoveFrom.HasValue &&
-               _pendingVaultMoveFrom.Value == fromSlot &&
-               ((_pendingVaultMoveTo.HasValue ? _pendingVaultMoveTo.Value : (byte)0xFF) == toSlot);
+        {
+            lock (_storageMoveLock)
+            {
+                foreach (var move in _pendingVaultMoves)
+                {
+                    if (move.From == fromSlot && move.To == toSlot)
+                        return true;
+                }
+            }
+            return false;
+        }
 
         /// <summary>
         /// Stashes a pending chaos machine move (from-&gt;to). 'to' may be 0xFF when moving out to inventory.
         /// </summary>
         public void StashPendingChaosMachineMove(byte fromSlot, byte toSlot)
         {
-            _pendingChaosMachineMoveFrom = fromSlot;
-            _pendingChaosMachineMoveTo = toSlot;
+            lock (_storageMoveLock)
+            {
+                _pendingChaosMachineMoves.Enqueue((fromSlot, toSlot));
+            }
             _logger.LogTrace("Stashed pending chaos machine move: {From} -> {To}", fromSlot, toSlot);
         }
 
         public bool TryConsumePendingChaosMachineMove(out byte fromSlot, out byte toSlot)
         {
-            if (_pendingChaosMachineMoveFrom.HasValue)
+            lock (_storageMoveLock)
             {
-                fromSlot = _pendingChaosMachineMoveFrom.Value;
-                toSlot = _pendingChaosMachineMoveTo ?? (byte)0xFF;
-                _pendingChaosMachineMoveFrom = null;
-                _pendingChaosMachineMoveTo = null;
-                _logger.LogTrace("Consumed pending chaos machine move: {From} -> {To}", fromSlot, toSlot);
-                return true;
+                if (_pendingChaosMachineMoves.Count > 0)
+                {
+                    var move = _pendingChaosMachineMoves.Dequeue();
+                    fromSlot = move.From;
+                    toSlot = move.To;
+                    _logger.LogTrace("Consumed pending chaos machine move: {From} -> {To}", fromSlot, toSlot);
+                    return true;
+                }
             }
 
             fromSlot = 0;
@@ -1031,10 +1088,40 @@ namespace Client.Main.Core.Client
             return false;
         }
 
+        public bool TryDiscardPendingChaosMachineDeposit()
+        {
+            lock (_storageMoveLock)
+            {
+                if (_pendingChaosMachineMoves.Count > 0)
+                {
+                    var peek = _pendingChaosMachineMoves.Peek();
+                    if (peek.From == peek.To)
+                    {
+                        _pendingChaosMachineMoves.Dequeue();
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        public void ClearPendingChaosMachineMoves()
+        {
+            lock (_storageMoveLock) _pendingChaosMachineMoves.Clear();
+        }
+
         public bool IsChaosMachineMovePending(byte fromSlot, byte toSlot)
-            => _pendingChaosMachineMoveFrom.HasValue &&
-               _pendingChaosMachineMoveFrom.Value == fromSlot &&
-               ((_pendingChaosMachineMoveTo.HasValue ? _pendingChaosMachineMoveTo.Value : (byte)0xFF) == toSlot);
+        {
+            lock (_storageMoveLock)
+            {
+                foreach (var move in _pendingChaosMachineMoves)
+                {
+                    if (move.From == fromSlot && move.To == toSlot)
+                        return true;
+                }
+            }
+            return false;
+        }
 
         /// <summary>
         /// Clears the current NPC shop items and notifies listeners.
