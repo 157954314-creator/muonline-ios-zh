@@ -2524,10 +2524,12 @@ namespace Client.Main
                     : "none";
                 int bbW = GraphicsDevice?.PresentationParameters.BackBufferWidth ?? 0;
                 int bbH = GraphicsDevice?.PresentationParameters.BackBufferHeight ?? 0;
+                int invCount = Network?.GetCharacterState()?.GetInventoryItems()?.Count ?? -1;
                 return $"Scene={sceneName}, World={worldInfo}, Frame={FrameIndex}, DrawPhase={_currentDrawPhase}, " +
                        $"BB={bbW}x{bbH}, View={_mobileViewWidth}x{_mobileViewHeight}, " +
                        $"RenderScale={Constants.RENDER_SCALE:F2}, HQTex={Constants.HIGH_QUALITY_TEXTURES}, " +
-                       $"DynLight={Constants.ENABLE_DYNAMIC_LIGHTS}, FXAA={GraphicsManager.Instance?.IsFXAAEnabled}";
+                       $"DynLight={Constants.ENABLE_DYNAMIC_LIGHTS}, FXAA={GraphicsManager.Instance?.IsFXAAEnabled}, " +
+                       $"Inv={invCount}, ItemDb={Core.Utilities.ItemDatabase.LoadedCount}";
             }
             catch
             {

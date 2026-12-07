@@ -30,6 +30,11 @@ namespace Client.Main.Core.Utilities
         /// </summary>
         public static Task PreloadAsync() => _definitionsTask.Value;
 
+        public static int LoadedCount =>
+            _definitionsTask.IsValueCreated && _definitionsTask.Value.IsCompletedSuccessfully
+                ? _definitionsTask.Value.Result.Count
+                : -1;
+
         /// <summary>
         /// SourceMain5.2 items with no model of their own: ZzzOpenData.cpp loads no MODEL_HELPER + 20, and
         /// ZzzObject.cpp:6214 / ZzzInventory.cpp:10614 draw Wizard's Ring (level 0) as MODEL_EVENT + 15

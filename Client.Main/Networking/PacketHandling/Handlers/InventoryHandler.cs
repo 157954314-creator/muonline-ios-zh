@@ -942,14 +942,16 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             switch (_targetVersion)
             {
                 case TargetProtocolVersion.Season6:
-                    if (span.Length < 6)
+                    bool isWideHeader = span[0] == 0xC2 || span[0] == 0xC4;
+                    int s6HeaderLen = isWideHeader ? 6 : 5;
+                    if (span.Length < s6HeaderLen)
                     {
                         _logger.LogWarning("Inventory packet too short for S6 header: {Length}", span.Length);
                         return;
                     }
 
-                    count = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(span.Slice(4, 2));
-                    offset = 6;
+                    count = span[s6HeaderLen - 1];
+                    offset = s6HeaderLen;
                     _logger.LogInformation("Updating inventory (S6): {Count} items.", count);
                     break;
 
