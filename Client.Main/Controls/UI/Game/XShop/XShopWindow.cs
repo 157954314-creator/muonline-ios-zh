@@ -8,6 +8,7 @@ using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Game.Inventory;
 using Client.Main.Controls.UI.Game.MuHelper;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Core.Utilities;
 using Client.Main.Helpers;
 using Client.Main.Models;
@@ -20,7 +21,8 @@ namespace Client.Main.Controls.UI.Game.XShop
     /// <summary>
     /// Authentic MU Season 6 In-Game X-Shop ("道具商城") using original <c>Interface/InGameShop/*</c>
     /// 640x429 stone-frame assets, 3x3 card grid with 3D BMD item previews, grouped multi-duration
-    /// package selection dialog, and right-hand account/balance/storage panel.
+    /// package selection dialog, and mobile-adapted responsive scaling, crisp <see cref="OrnateDraw"/>
+    /// typography, and expanded touch hit targets.
     /// </summary>
     public sealed class XShopWindow : UIControl
     {
@@ -137,9 +139,9 @@ namespace Client.Main.Controls.UI.Game.XShop
                 new[] { new ShopOption(101, "永久", 90) }),
             new(ShopCategory.Utility, "仓库扩展", "永久开启额外个人仓库扩展页", 14, 28, 0,
                 new[] { new ShopOption(102, "永久", 150) }),
-            new(ShopCategory.Utility, "大瓶治疗药水 (255装配)", "整组255瓶装生命药水，挂机续航必备", 14, 3, 0,
+            new(ShopCategory.Utility, "大瓶治疗药水 (255装)", "整组255瓶装生命药水，挂机续航必备", 14, 3, 0,
                 new[] { new ShopOption(109, "×255", 2) }),
-            new(ShopCategory.Utility, "大瓶魔力药水 (255装配)", "整组255瓶装魔法药水，技能连发必备", 14, 6, 0,
+            new(ShopCategory.Utility, "大瓶魔力药水 (255装)", "整组255瓶装魔法药水，技能连发必备", 14, 6, 0,
                 new[] { new ShopOption(110, "×255", 2) }),
             new(ShopCategory.Utility, "离线挂机卷", "背包右键使用：1小时/张（有挂机卡时不扣卷）", 14, 210, 0,
                 new[] { new ShopOption(117, "1小时", 1) }),
@@ -283,16 +285,15 @@ namespace Client.Main.Controls.UI.Game.XShop
                 new[] { new ShopOption(117, "1小时", 1) }),
         };
 
-        // Native S6 InGameShop canvas (Ingame_Shopback.OZJ = 640x429), scaled to fit cleanly above bottom HUD on 1280x720.
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+
+        // Native S6 InGameShop canvas (Ingame_Shopback.OZJ = 640x429), dynamically scaled to fill mobile/desktop viewports cleanly.
         private const float NativeW = 640f;
         private const float NativeH = 429f;
-        private const float UiScale = 1.44f;
-        private const int WinW = 922; // 640 * 1.44
-        private const int WinH = 618; // 429 * 1.44
         private const int GridCols = 3;
         private const int GridRows = 3;
         private const int ItemsPerPage = GridCols * GridRows;
-        private const int StorageItemsPerPage = 7;
+        private const int StorageItemsPerPage = 6;
 
         // Exact pixel coordinates measured from Interface/InGameShop/Ingame_Shopback.OZJ (640x429)
         private static readonly float[] s_cardColX = { 102f, 224f, 346f };
@@ -346,7 +347,10 @@ namespace Client.Main.Controls.UI.Game.XShop
         private readonly Dictionary<string, InventoryItem> _previewItems = new();
         private readonly List<ShopCardEntry> _filteredCards = new();
         private readonly List<RecentPurchaseRecord> _recentPurchases = new();
-        private SpriteFont _font;
+
+        private Point _lastResponsiveViewport;
+        private int _lastSafeInset;
+        private float _currentScale = 1.48f;
 
         private ShopCategory _activeCategory = ShopCategory.Growth;
         private int _pageIndex;
@@ -400,6 +404,8 @@ namespace Client.Main.Controls.UI.Game.XShop
         private bool _isDragging;
         private Point _dragOffset;
         private DateTime _lastClickTime = DateTime.MinValue;
+        private DateTime _lastCardTapTime = DateTime.MinValue;
+        private int _lastCardTapIdx = -1;
 
         public XShopWindow(MuHelperController muHelper)
         {
@@ -407,21 +413,17 @@ namespace Client.Main.Controls.UI.Game.XShop
             Visible = false;
             Interactive = true;
             AutoViewSize = false;
-            ControlSize = new Point(WinW, WinH);
-            ViewSize = ControlSize;
-            Align = ControlAlign.HorizontalCenter;
-            Y = 14;
             BackgroundColor = Color.Transparent;
             BorderColor = Color.Transparent;
             BorderThickness = 0;
 
+            UpdateResponsiveBounds(force: true);
             RebuildFilteredCards();
         }
 
         public override async Task Load()
         {
             await base.Load();
-            _font = GraphicsManager.Instance.Font;
             await S6ClassicFrame.EnsureLoadedAsync();
             await EnsureShopTexturesLoadedAsync();
         }
@@ -471,6 +473,43 @@ namespace Client.Main.Controls.UI.Game.XShop
             s_texPackCheck = await SafeLoad(tl, "Interface/InGameShop/ingame_pack_check.tga");
         }
 
+        private void UpdateResponsiveBounds(bool force = false)
+        {
+            Point virt = UiScaler.VirtualSize;
+            if (virt.X < 640 || virt.Y < 420)
+                virt = new Point(1280, 720);
+
+            int safeInset = Math.Max(UiScaler.SafeInsetLeft, UiScaler.SafeInsetRight);
+            if (!force && virt == _lastResponsiveViewport && safeInset == _lastSafeInset)
+                return;
+
+            _lastResponsiveViewport = virt;
+            _lastSafeInset = safeInset;
+
+            int sideMargin = IsMobile ? Math.Max(10, safeInset + 8) : 20;
+            int topMargin = IsMobile ? 6 : 12;
+            int bottomReserve = IsMobile ? 54 : 74;
+
+            float availW = Math.Max(640f, virt.X - sideMargin * 2);
+            float availH = Math.Max(429f, virt.Y - topMargin - bottomReserve);
+
+            float maxScale = IsMobile ? 1.62f : 1.50f;
+            float scale = Math.Clamp(Math.Min(availW / NativeW, availH / NativeH), 1.0f, maxScale);
+            _currentScale = scale;
+
+            int w = (int)MathF.Round(NativeW * scale);
+            int h = (int)MathF.Round(NativeH * scale);
+            ControlSize = new Point(w, h);
+            ViewSize = ControlSize;
+
+            if (!_isDragging)
+            {
+                Align = ControlAlign.HorizontalCenter;
+                int freeY = Math.Max(0, virt.Y - bottomReserve - h);
+                Y = Math.Max(topMargin, freeY / 2);
+            }
+        }
+
         public void Toggle()
         {
             if (Visible)
@@ -486,6 +525,7 @@ namespace Client.Main.Controls.UI.Game.XShop
             if (!IsUsable(s_texBack))
                 _ = EnsureShopTexturesLoadedAsync();
 
+            UpdateResponsiveBounds(force: true);
             Visible = true;
             _modalCard = null;
             BringToFront();
@@ -594,17 +634,31 @@ namespace Client.Main.Controls.UI.Game.XShop
                 Math.Max(1, (int)MathF.Round(nh * sy)));
         }
 
+        private static bool HitTest(Rectangle rect, Point pos, int touchPad = 0)
+        {
+            if (touchPad <= 0 || !IsMobile)
+                return rect.Contains(pos);
+            return pos.X >= rect.X - touchPad && pos.X <= rect.Right + touchPad &&
+                   pos.Y >= rect.Y - touchPad && pos.Y <= rect.Bottom + touchPad;
+        }
+
         private void ComputeLayoutRects()
         {
             Rectangle r = DisplayRectangle;
 
             // Left category buttons (成长相关 / 功能道具 / 离线挂机)
+            float leftBtnW = IsMobile ? 78f : LeftBtnW;
+            float leftBtnH = IsMobile ? 29f : LeftBtnH;
+            float leftBtnX = IsMobile ? 12.5f : 15f;
+            float leftStride = IsMobile ? 36f : 33f;
             for (int i = 0; i < s_categories.Length; i++)
             {
-                _leftCatRects[i] = S(r, 15f, 44f + i * 33f, LeftBtnW, LeftBtnH);
+                _leftCatRects[i] = S(r, leftBtnX, 42f + i * leftStride, leftBtnW, leftBtnH);
             }
 
-            // 3x3 item cards & Buy buttons
+            // 3x3 item cards & slightly wider/taller Buy buttons for effortless mobile tapping
+            float buyW = IsMobile ? 62f : 56f;
+            float buyH = IsMobile ? 28f : BuyBtnH;
             for (int row = 0; row < GridRows; row++)
             {
                 for (int col = 0; col < GridCols; col++)
@@ -613,36 +667,38 @@ namespace Client.Main.Controls.UI.Game.XShop
                     float cx = s_cardColX[col];
                     float cy = s_cardRowY[row];
                     _cardRects[idx] = S(r, cx, cy, CardW, CardH);
-                    _buyBtnRects[idx] = S(r, cx + (CardW - BuyBtnW) * 0.5f, cy + CardH + 4f, BuyBtnW, BuyBtnH);
+                    _buyBtnRects[idx] = S(r, cx + (CardW - buyW) * 0.5f, cy + CardH + 3f, buyW, buyH);
                 }
             }
 
             // Main pagination arrows
-            _prevPageRect = S(r, 236f, 398f, PageArrowW, PageArrowH);
-            _nextPageRect = S(r, 300f, 398f, PageArrowW, PageArrowH);
+            _prevPageRect = S(r, 232f, 397f, PageArrowW + 2f, PageArrowH + 2f);
+            _nextPageRect = S(r, 302f, 397f, PageArrowW + 2f, PageArrowH + 2f);
 
             // Right panel 3 icon buttons (below 3 dot rows, above divider)
-            _iconGiftRect = S(r, 514f, 84f, IconBtnSize, IconBtnSize);
-            _iconCashRect = S(r, 545f, 84f, IconBtnSize, IconBtnSize);
-            _iconResetRect = S(r, 576f, 84f, IconBtnSize, IconBtnSize);
+            _iconGiftRect = S(r, 512f, 83f, IconBtnSize + 2f, IconBtnSize + 2f);
+            _iconCashRect = S(r, 544f, 83f, IconBtnSize + 2f, IconBtnSize + 2f);
+            _iconResetRect = S(r, 576f, 83f, IconBtnSize + 2f, IconBtnSize + 2f);
 
             // Storage / Gift Box tabs
-            _storageTabRect = S(r, 486f, 123f, 49f, 20f);
-            _giftTabRect = S(r, 535f, 123f, 49f, 20f);
+            _storageTabRect = S(r, 486f, 122f, 52f, 21f);
+            _giftTabRect = S(r, 538f, 122f, 52f, 21f);
 
             // Storage pager
-            _storagePrevRect = S(r, 499f, 365f, StorageArrowW, StorageArrowH);
-            _storageNextRect = S(r, 601f, 365f, StorageArrowW, StorageArrowH);
+            _storagePrevRect = S(r, 497f, 364f, StorageArrowW + 2f, StorageArrowH + 2f);
+            _storageNextRect = S(r, 601f, 364f, StorageArrowW + 2f, StorageArrowH + 2f);
 
-            // Bottom-right Exit (X) and Use (使用) buttons
-            _closeBtnRect = S(r, 486f, 392f, 36f, 29f);
-            _useBtnRect = S(r, 576f, 394f, BuyBtnW, BuyBtnH);
+            // Bottom-right Exit (X) and Use (使用/挂机) buttons
+            _closeBtnRect = S(r, 486f, 391f, 38f, 30f);
+            _useBtnRect = S(r, 570f, 393f, 58f, 27f);
 
-            // Package selector modal layout (centered over the X-Shop window)
+            // Package selector modal layout (generous mobile-adapted sizing)
             if (_modalCard != null)
             {
-                int mw = 310;
-                int mh = 430;
+                int mw = IsMobile ? 396 : 348;
+                int mh = IsMobile ? 496 : 454;
+                mw = Math.Min(mw, r.Width - 24);
+                mh = Math.Min(mh, r.Height - 16);
                 _modalRect = new Rectangle(
                     r.X + (r.Width - mw) / 2,
                     r.Y + (r.Height - mh) / 2,
@@ -650,19 +706,19 @@ namespace Client.Main.Controls.UI.Game.XShop
                     mh);
 
                 _modalOptionRects.Clear();
-                int optStartY = _modalRect.Y + 188;
-                int optH = 38;
-                int optGap = 6;
+                int optStartY = _modalRect.Y + (IsMobile ? 204 : 192);
+                int optH = IsMobile ? 50 : 42;
+                int optGap = IsMobile ? 8 : 6;
                 for (int i = 0; i < _modalCard.Options.Length; i++)
                 {
                     _modalOptionRects.Add(new Rectangle(_modalRect.X + 24, optStartY + i * (optH + optGap), mw - 48, optH));
                 }
 
-                int btnW = 92;
-                int btnH = 36;
-                int btnY = _modalRect.Bottom - 54;
-                _modalConfirmRect = new Rectangle(_modalRect.X + 46, btnY, btnW, btnH);
-                _modalCancelRect = new Rectangle(_modalRect.Right - 46 - btnW, btnY, btnW, btnH);
+                int btnW = IsMobile ? 128 : 108;
+                int btnH = IsMobile ? 44 : 38;
+                int btnY = _modalRect.Bottom - btnH - 20;
+                _modalConfirmRect = new Rectangle(_modalRect.X + 42, btnY, btnW, btnH);
+                _modalCancelRect = new Rectangle(_modalRect.Right - 42 - btnW, btnY, btnW, btnH);
             }
         }
 
@@ -671,6 +727,7 @@ namespace Client.Main.Controls.UI.Game.XShop
             if (!Visible)
                 return;
 
+            UpdateResponsiveBounds();
             base.Update(gameTime);
 
             if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Escape) &&
@@ -678,13 +735,9 @@ namespace Client.Main.Controls.UI.Game.XShop
                 Scene?.IsKeyboardEscapeConsumedThisFrame != true)
             {
                 if (_modalCard != null)
-                {
                     _modalCard = null;
-                }
                 else
-                {
                     Hide();
-                }
                 Scene?.SetMouseInputConsumed();
                 return;
             }
@@ -698,7 +751,6 @@ namespace Client.Main.Controls.UI.Game.XShop
             bool leftPressed = leftDown && prev.LeftButton == ButtonState.Released;
             bool leftReleased = !leftDown && prev.LeftButton == ButtonState.Pressed;
 
-            // Handle modal popup first if open
             if (_modalCard != null)
             {
                 UpdateModalInput(pos, leftDown, leftPressed, leftReleased);
@@ -714,23 +766,23 @@ namespace Client.Main.Controls.UI.Game.XShop
             _hoverLeftCat = -1;
             _hoverCard = -1;
             _hoverBuy = -1;
-            _hoverPrevPage = overWin && _pageIndex > 0 && _prevPageRect.Contains(pos);
-            _hoverNextPage = overWin && _pageIndex < totalPages - 1 && _nextPageRect.Contains(pos);
-            _hoverIconGift = overWin && _iconGiftRect.Contains(pos);
-            _hoverIconCash = overWin && _iconCashRect.Contains(pos);
-            _hoverIconReset = overWin && _iconResetRect.Contains(pos);
-            _hoverStorageTab = overWin && _storageTabRect.Contains(pos);
-            _hoverGiftTab = overWin && _giftTabRect.Contains(pos);
-            _hoverStoragePrev = overWin && _storagePageIndex > 0 && _storagePrevRect.Contains(pos);
-            _hoverStorageNext = overWin && _storagePageIndex < totalStoragePages - 1 && _storageNextRect.Contains(pos);
-            _hoverClose = overWin && _closeBtnRect.Contains(pos);
-            _hoverUse = overWin && _useBtnRect.Contains(pos);
+            _hoverPrevPage = overWin && _pageIndex > 0 && HitTest(_prevPageRect, pos, touchPad: 10);
+            _hoverNextPage = overWin && _pageIndex < totalPages - 1 && HitTest(_nextPageRect, pos, touchPad: 10);
+            _hoverIconGift = overWin && HitTest(_iconGiftRect, pos, touchPad: 5);
+            _hoverIconCash = overWin && HitTest(_iconCashRect, pos, touchPad: 5);
+            _hoverIconReset = overWin && HitTest(_iconResetRect, pos, touchPad: 5);
+            _hoverStorageTab = overWin && HitTest(_storageTabRect, pos, touchPad: 4);
+            _hoverGiftTab = overWin && HitTest(_giftTabRect, pos, touchPad: 4);
+            _hoverStoragePrev = overWin && _storagePageIndex > 0 && HitTest(_storagePrevRect, pos, touchPad: 8);
+            _hoverStorageNext = overWin && _storagePageIndex < totalStoragePages - 1 && HitTest(_storageNextRect, pos, touchPad: 8);
+            _hoverClose = overWin && HitTest(_closeBtnRect, pos, touchPad: 8);
+            _hoverUse = overWin && HitTest(_useBtnRect, pos, touchPad: 6);
 
             if (overWin)
             {
                 for (int i = 0; i < _leftCatRects.Length; i++)
                 {
-                    if (_leftCatRects[i].Contains(pos))
+                    if (HitTest(_leftCatRects[i], pos, touchPad: 4))
                     {
                         _hoverLeftCat = i;
                         break;
@@ -741,7 +793,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 int visibleCount = Math.Min(ItemsPerPage, Math.Max(0, _filteredCards.Count - startIdx));
                 for (int i = 0; i < visibleCount; i++)
                 {
-                    if (_buyBtnRects[i].Contains(pos))
+                    if (HitTest(_buyBtnRects[i], pos, touchPad: 4))
                     {
                         _hoverBuy = i;
                         break;
@@ -754,16 +806,15 @@ namespace Client.Main.Controls.UI.Game.XShop
                 }
             }
 
-            // Desktop drag on top bar (above cards)
+            // Desktop drag on top bar
             Rectangle dragBar = S(DisplayRectangle, 0f, 0f, NativeW, 30f);
-            if (leftPressed && dragBar.Contains(pos) &&
-                !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
+            if (!IsMobile && leftPressed && dragBar.Contains(pos))
             {
                 DateTime now = DateTime.Now;
                 if ((now - _lastClickTime).TotalMilliseconds < 500)
                 {
-                    Align = ControlAlign.HorizontalCenter;
-                    Y = 14;
+                    _isDragging = false;
+                    UpdateResponsiveBounds(force: true);
                     _lastClickTime = DateTime.MinValue;
                 }
                 else
@@ -780,8 +831,8 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
             else if (_isDragging && leftDown)
             {
-                X = Math.Clamp(pos.X - _dragOffset.X, 4, Math.Max(4, UiScaler.VirtualSize.X - WinW - 4));
-                Y = Math.Clamp(pos.Y - _dragOffset.Y, 4, Math.Max(4, UiScaler.VirtualSize.Y - WinH - 4));
+                X = Math.Clamp(pos.X - _dragOffset.X, 4, Math.Max(4, UiScaler.VirtualSize.X - ControlSize.X - 4));
+                Y = Math.Clamp(pos.Y - _dragOffset.Y, 4, Math.Max(4, UiScaler.VirtualSize.Y - ControlSize.Y - 4));
             }
 
             if (leftPressed && overWin)
@@ -850,17 +901,11 @@ namespace Client.Main.Controls.UI.Game.XShop
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     if (_rightTabIndex == 1 || _activeCategory == ShopCategory.OffLevel)
-                    {
                         PromptStartOfflineLeveling();
-                    }
                     else if (_selectedCardIndex >= 0 && _selectedCardIndex < _filteredCards.Count)
-                    {
                         OpenBuyModal(_filteredCards[_selectedCardIndex]);
-                    }
                     else
-                    {
                         PromptStartOfflineLeveling();
-                    }
                     return;
                 }
 
@@ -907,10 +952,23 @@ namespace Client.Main.Controls.UI.Game.XShop
                     if (idx >= 0 && idx < _filteredCards.Count)
                     {
                         SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                        DateTime now = DateTime.UtcNow;
+                        bool doubleTap = idx == _lastCardTapIdx && (now - _lastCardTapTime).TotalMilliseconds <= 420;
                         _selectedCardIndex = idx;
+                        _lastCardTapIdx = idx;
+                        _lastCardTapTime = now;
+                        if (doubleTap)
+                        {
+                            OpenBuyModal(_filteredCards[idx]);
+                        }
                     }
                     return;
                 }
+            }
+            else if (IsMobile && (leftPressed || leftDown || leftReleased))
+            {
+                // On mobile, prevent taps outside the X-Shop border from walking the hero behind the modal.
+                Scene?.SetMouseInputConsumed();
             }
             else if (overWin && (leftDown || leftReleased))
             {
@@ -926,8 +984,8 @@ namespace Client.Main.Controls.UI.Game.XShop
 
         private void UpdateModalInput(Point pos, bool leftDown, bool leftPressed, bool leftReleased)
         {
-            _hoverModalConfirm = _modalConfirmRect.Contains(pos);
-            _hoverModalCancel = _modalCancelRect.Contains(pos);
+            _hoverModalConfirm = HitTest(_modalConfirmRect, pos, touchPad: 4);
+            _hoverModalCancel = HitTest(_modalCancelRect, pos, touchPad: 4);
             _hoverModalOption = -1;
             for (int i = 0; i < _modalOptionRects.Count; i++)
             {
@@ -986,7 +1044,7 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             string displayName = card.HasMultipleOptions ? $"{card.Title} ({opt.DurationLabel})" : card.Title;
             _recentPurchases.Insert(0, new RecentPurchaseRecord(displayName, DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)));
-            if (_recentPurchases.Count > 28)
+            if (_recentPurchases.Count > 24)
                 _recentPurchases.RemoveAt(_recentPurchases.Count - 1);
 
             string devId = DeviceIdentity.GetDeviceId();
@@ -1010,16 +1068,22 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             var sb = GraphicsManager.Instance?.Sprite;
             var pixel = GraphicsManager.Instance?.Pixel;
-            _font ??= GraphicsManager.Instance?.Font;
-            if (sb == null || pixel == null || _font == null)
+            if (sb == null || pixel == null)
                 return;
 
+            UpdateResponsiveBounds();
             ComputeLayoutRects();
             Rectangle r = DisplayRectangle;
 
             using var scope = new SpriteBatchScope(
                 sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
                 DepthStencilState.None, transform: UiScaler.SpriteTransform);
+
+            // Subtle backdrop dim on mobile so the X-Shop stands out cleanly above the world
+            if (IsMobile)
+            {
+                sb.Draw(pixel, new Rectangle(0, 0, UiScaler.VirtualSize.X, Math.Max(0, UiScaler.VirtualSize.Y - 52)), Color.Black * (0.42f * Alpha));
+            }
 
             // 1. Main S6 stone background (Ingame_Shopback.OZJ 640x429)
             if (IsUsable(s_texBack))
@@ -1033,16 +1097,18 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
 
             // 2. Top main category tab ("道具商城")
-            Rectangle topTabRect = S(r, 102f, 8f, TabUpW, TabUpH);
+            Rectangle topTabRect = S(r, 102f, 8f, TabUpW + 8f, TabUpH + 1f);
             DrawVerticalFrameTexture(sb, pixel, s_texTabUp, topTabRect, TabUpW, TabUpH, frameIndex: 1, fallbackBg: new Color(46, 38, 24));
-            DrawCenteredText(sb, "道具商城", topTabRect, 0.36f, new Color(255, 224, 144));
+            OrnateDraw.TextCentered(sb, "道具商城", topTabRect, 14f, new Color(255, 224, 144), Alpha, bold: true);
 
             // 3. Left sidebar sub-category buttons (成长相关 / 功能道具 / 离线挂机)
             for (int i = 0; i < s_categories.Length; i++)
             {
                 if (i > 0 && IsUsable(s_texDecoCenter))
                 {
-                    Rectangle decoRect = S(r, 48.5f, 44f + i * 33f - 6f, 6f, 6f);
+                    int decoW = (int)MathF.Round(6f * _currentScale);
+                    int decoH = (int)MathF.Round(7f * _currentScale);
+                    Rectangle decoRect = new(_leftCatRects[i].Center.X - decoW / 2, _leftCatRects[i].Y - decoH - 1, decoW, decoH);
                     sb.Draw(s_texDecoCenter, decoRect, ClampSrc(s_texDecoCenter, SrcDecoCenter), Color.White * Alpha);
                 }
 
@@ -1051,19 +1117,20 @@ namespace Client.Main.Controls.UI.Game.XShop
                 int frame = selected ? 2 : (hovered ? 1 : 0);
                 DrawVerticalFrameTexture(sb, pixel, s_texLeftBtn, _leftCatRects[i], LeftBtnW, LeftBtnH, frame,
                     selected ? new Color(72, 62, 46) : new Color(36, 36, 40));
-                Color textCol = selected ? new Color(255, 232, 165) : (hovered ? Color.White : new Color(214, 210, 200));
-                DrawCenteredText(sb, s_categories[i].Label, _leftCatRects[i], 0.35f, textCol);
+                Color textCol = selected ? new Color(255, 234, 165) : (hovered ? Color.White : new Color(224, 220, 210));
+                float catFontSize = OrnateDraw.FitSize(s_categories[i].Label, 14.5f, _leftCatRects[i].Width - 10, 11.5f);
+                OrnateDraw.TextCentered(sb, s_categories[i].Label, _leftCatRects[i], catFontSize, textCol, Alpha, bold: selected);
             }
 
             // 4. 3x3 Item Cards Grid
             int startIdx = _pageIndex * ItemsPerPage;
+            int iconSize = Math.Clamp((int)MathF.Round(52f * _currentScale), 64, 84);
             for (int slot = 0; slot < ItemsPerPage; slot++)
             {
                 Rectangle cardRect = _cardRects[slot];
                 int catalogIdx = startIdx + slot;
                 if (catalogIdx >= _filteredCards.Count)
                 {
-                    // Empty card: draw authentic dark MU emblem watermark centered in the slot
                     if (IsUsable(s_texBoxLogo))
                     {
                         Rectangle logoRect = S(r,
@@ -1083,38 +1150,46 @@ namespace Client.Main.Controls.UI.Game.XShop
                 {
                     Rectangle innerHi = new(cardRect.X + 2, cardRect.Y + 2, cardRect.Width - 4, cardRect.Height - 4);
                     UiDrawHelper.DrawBorder(sb, innerHi,
-                        (isSelected ? new Color(255, 214, 110) : new Color(180, 175, 160)) * (0.75f * Alpha), 1);
+                        (isSelected ? new Color(255, 214, 110) : new Color(188, 182, 166)) * (0.82f * Alpha), isSelected ? 2 : 1);
                 }
 
-                // Title strip at top of card (native y+1 .. y+16)
-                Rectangle titleRect = new(cardRect.X + 4, cardRect.Y + 2, cardRect.Width - 8, (int)(16f * UiScale));
-                DrawCenteredFittedText(sb, card.Title, titleRect, 0.32f, 0.24f, new Color(238, 236, 228));
+                // Title strip at top of card
+                int titleH = Math.Max(22, (int)MathF.Round(16.5f * _currentScale));
+                Rectangle titleRect = new(cardRect.X + 5, cardRect.Y + 2, cardRect.Width - 10, titleH);
+                float titleSize = OrnateDraw.FitSize(card.Title, 13.5f, titleRect.Width, 10.5f);
+                OrnateDraw.TextCentered(sb, card.Title, titleRect, titleSize, new Color(244, 242, 234), Alpha);
 
-                // Center 3D BMD item preview (native y+17 .. y+70)
+                // Center 3D BMD item preview
+                int priceH = Math.Max(20, (int)MathF.Round(15.5f * _currentScale));
+                int midTop = titleRect.Bottom + 1;
+                int midH = Math.Max(24, cardRect.Bottom - priceH - 2 - midTop);
+                int drawIconSize = Math.Min(iconSize, Math.Min(cardRect.Width - 18, midH + 2));
                 Rectangle iconArea = new(
-                    cardRect.X + (cardRect.Width - 74) / 2,
-                    cardRect.Y + (int)(17f * UiScale) + 2,
-                    74,
-                    74);
+                    cardRect.X + (cardRect.Width - drawIconSize) / 2,
+                    midTop + (midH - drawIconSize) / 2,
+                    drawIconSize,
+                    drawIconSize);
                 DrawCardItemPreview(sb, pixel, card, iconArea);
 
-                // Bottom price bar inside card (native y+71 .. y+86)
-                Rectangle priceRect = new(cardRect.X + 4, cardRect.Bottom - (int)(16f * UiScale) - 1, cardRect.Width - 8, (int)(15f * UiScale));
+                // Bottom price bar inside card
+                Rectangle priceRect = new(cardRect.X + 5, cardRect.Bottom - priceH - 1, cardRect.Width - 10, priceH);
                 string priceText = card.HasMultipleOptions
                     ? $"{card.MinPrice:N0} 积分起"
                     : $"{card.MinPrice:N0} 积分";
                 bool canAffordMin = !XShopState.HasSynced || XShopState.Points >= card.MinPrice;
-                DrawCenteredText(sb, priceText, priceRect, 0.31f,
-                    canAffordMin ? new Color(246, 214, 118) : new Color(228, 128, 118));
+                float priceSize = OrnateDraw.FitSize(priceText, 13f, priceRect.Width, 10.5f);
+                OrnateDraw.TextCentered(sb, priceText, priceRect, priceSize,
+                    canAffordMin ? new Color(252, 218, 118) : new Color(238, 132, 120), Alpha, bold: true);
 
                 // Buy button directly below card
                 bool buyHover = _hoverBuy == slot;
                 int buyFrame = buyHover ? 1 : 0;
                 DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _buyBtnRects[slot], BuyBtnW, BuyBtnH, buyFrame, new Color(46, 44, 48));
-                DrawCenteredText(sb, "购买", _buyBtnRects[slot], 0.33f, buyHover ? new Color(255, 236, 170) : new Color(230, 226, 216));
+                OrnateDraw.TextCentered(sb, "购买", _buyBtnRects[slot], 14f,
+                    buyHover ? new Color(255, 238, 174) : new Color(238, 234, 224), Alpha, bold: buyHover);
             }
 
-            // 5. Main Pagination (<  1 / 5  >)
+            // 5. Main Pagination (<  1 / 4  >)
             int totalPages = Math.Max(1, (_filteredCards.Count + ItemsPerPage - 1) / ItemsPerPage);
             DrawVerticalFrameTexture(sb, pixel, s_texPageL, _prevPageRect, PageArrowW, PageArrowH,
                 _pageIndex <= 0 ? 0 : (_hoverPrevPage ? 1 : 0), new Color(42, 40, 44),
@@ -1124,12 +1199,12 @@ namespace Client.Main.Controls.UI.Game.XShop
                 tint: _pageIndex >= totalPages - 1 ? new Color(130, 130, 130) : Color.White);
 
             Rectangle pageTextRect = new(_prevPageRect.Right, _prevPageRect.Y, _nextPageRect.X - _prevPageRect.Right, _prevPageRect.Height);
-            DrawCenteredText(sb, $"{_pageIndex + 1}  /  {totalPages}", pageTextRect, 0.34f, new Color(238, 234, 222));
+            OrnateDraw.TextCentered(sb, $"{_pageIndex + 1} / {totalPages}", pageTextRect, 14.5f, new Color(244, 240, 228), Alpha, bold: true);
 
-            // 6. Right Panel (Character Name, Points, 3 Icon Buttons, Storage/Gift Box, Close & Use)
+            // 6. Right Panel
             DrawRightPanel(sb, pixel, r);
 
-            // 7. Hover tooltip for 3 icon buttons or hovered card description (when modal is not open)
+            // 7. Quick icon tooltip (desktop or hover)
             if (_modalCard == null)
             {
                 DrawQuickTooltip(sb, pixel, r);
@@ -1149,31 +1224,28 @@ namespace Client.Main.Controls.UI.Game.XShop
             string charName = MuGame.Network?.GetCharacterState()?.Name;
             if (string.IsNullOrWhiteSpace(charName))
                 charName = "角色商城";
-            DrawCenteredFittedText(sb, charName, nameBox, 0.36f, 0.26f, new Color(245, 240, 226));
+            float nameSize = OrnateDraw.FitSize(charName, 14.5f, nameBox.Width - 8, 11f);
+            OrnateDraw.TextCentered(sb, charName, nameBox, nameSize, new Color(248, 244, 232), Alpha, bold: true);
 
             // 3 Golden-dot status rows
-            float labelX = r.X + 498f * UiScale;
-            float valueRightX = r.X + 625f * UiScale;
+            Rectangle row1 = S(r, 497f, 37f, 130f, 14f);
+            Rectangle row2 = S(r, 497f, 51.5f, 130f, 14f);
+            Rectangle row3 = S(r, 497f, 66.5f, 130f, 14f);
 
-            // Row 1: Points (不绑定 / 积分)
-            float row1Y = r.Y + 39f * UiScale;
-            DrawTextShadow(sb, "积分:", new Vector2(labelX, row1Y), 0.30f, new Color(224, 210, 170));
+            OrnateDraw.TextLeft(sb, "积分:", row1, 12f, new Color(228, 214, 174), Alpha);
             string ptsStr = XShopState.HasSynced ? XShopState.Points.ToString("N0", CultureInfo.InvariantCulture) : "同步中...";
-            DrawRightAlignedText(sb, ptsStr, valueRightX, row1Y, 0.31f, new Color(255, 224, 120));
+            OrnateDraw.TextRight(sb, ptsStr, row1, 12.5f, new Color(255, 224, 118), Alpha, bold: true);
 
-            // Row 2: Offline leveling card remaining time
-            float row2Y = r.Y + 53.5f * UiScale;
-            DrawTextShadow(sb, "离线卡:", new Vector2(labelX, row2Y), 0.30f, new Color(224, 210, 170));
+            OrnateDraw.TextLeft(sb, "离线卡:", row2, 12f, new Color(228, 214, 174), Alpha);
             string cardStr = XShopState.FormatRemainingDuration();
-            DrawRightAlignedText(sb, cardStr, valueRightX, row2Y, 0.29f,
-                XShopState.IsOffLevelActive ? new Color(115, 242, 156) : new Color(195, 198, 206));
+            float cardSz = OrnateDraw.FitSize(cardStr, 12f, row2.Width - 62, 10f);
+            OrnateDraw.TextRight(sb, cardStr, row2, cardSz,
+                XShopState.IsOffLevelActive ? new Color(118, 245, 158) : new Color(202, 206, 214), Alpha);
 
-            // Row 3: Offline device count
-            float row3Y = r.Y + 68.5f * UiScale;
-            DrawTextShadow(sb, "挂机:", new Vector2(labelX, row3Y), 0.30f, new Color(224, 210, 170));
+            OrnateDraw.TextLeft(sb, "挂机:", row3, 12f, new Color(228, 214, 174), Alpha);
             string devStr = $"{XShopState.DeviceUsed} / {XShopState.DeviceLimit}";
-            DrawRightAlignedText(sb, devStr, valueRightX, row3Y, 0.30f,
-                XShopState.DeviceUsed >= XShopState.DeviceLimit ? new Color(255, 132, 118) : new Color(152, 218, 255));
+            OrnateDraw.TextRight(sb, devStr, row3, 12f,
+                XShopState.DeviceUsed >= XShopState.DeviceLimit ? new Color(255, 132, 118) : new Color(156, 220, 255), Alpha);
 
             // 3 Square Icon Buttons (Gift = 离线挂机卡, Cash = 开启离线挂机, Reset = 刷新)
             DrawVerticalFrameTexture(sb, pixel, s_texIconGift, _iconGiftRect, IconBtnSize, IconBtnSize, _hoverIconGift ? 1 : 0, new Color(56, 48, 36));
@@ -1188,27 +1260,23 @@ namespace Client.Main.Controls.UI.Game.XShop
                 sb.Draw(s_texTabGift, _giftTabRect, ClampSrc(s_texTabGift, SrcTabStorage),
                     (_rightTabIndex == 1 ? Color.White : new Color(150, 150, 150)) * Alpha);
 
-            DrawCenteredText(sb, "仓库", _storageTabRect, 0.29f,
-                _rightTabIndex == 0 ? new Color(255, 232, 165) : new Color(172, 172, 172));
-            DrawCenteredText(sb, "礼物盒", _giftTabRect, 0.29f,
-                _rightTabIndex == 1 ? new Color(255, 232, 165) : new Color(172, 172, 172));
+            OrnateDraw.TextCentered(sb, "仓库", _storageTabRect, 12f,
+                _rightTabIndex == 0 ? new Color(255, 232, 165) : new Color(180, 180, 184), Alpha, bold: _rightTabIndex == 0);
+            OrnateDraw.TextCentered(sb, "礼物盒", _giftTabRect, 12f,
+                _rightTabIndex == 1 ? new Color(255, 232, 165) : new Color(180, 180, 184), Alpha, bold: _rightTabIndex == 1);
 
             // Column Header ("物品名" | "时间")
             Rectangle colNameRect = S(r, 486f, 144f, 102f, 14f);
             Rectangle colTimeRect = S(r, 588f, 144f, 42f, 14f);
-            DrawCenteredText(sb, _rightTabIndex == 0 ? "物品名" : "状态", colNameRect, 0.28f, new Color(224, 220, 210));
-            DrawCenteredText(sb, _rightTabIndex == 0 ? "时间" : "说明", colTimeRect, 0.28f, new Color(224, 220, 210));
+            OrnateDraw.TextCentered(sb, _rightTabIndex == 0 ? "物品名" : "状态", colNameRect, 11.5f, new Color(228, 224, 214), Alpha);
+            OrnateDraw.TextCentered(sb, _rightTabIndex == 0 ? "时间" : "说明", colTimeRect, 11.5f, new Color(228, 224, 214), Alpha);
 
             // Storage / Gift Box List Content Area
             Rectangle listBody = S(r, 488f, 160f, 140f, 194f);
             if (_rightTabIndex == 0)
-            {
                 DrawStorageListContent(sb, listBody);
-            }
             else
-            {
                 DrawGiftAndOffLevelInfo(sb, listBody);
-            }
 
             // Storage Pager (< 0 / 0 >)
             int totalStoragePages = _recentPurchases.Count == 0
@@ -1226,11 +1294,11 @@ namespace Client.Main.Controls.UI.Game.XShop
                 tint: _storagePageIndex >= totalStoragePages - 1 ? new Color(140, 140, 140) : Color.White);
 
             string storagePageLabel = totalStoragePages == 0
-                ? "0  /  0"
-                : $"{_storagePageIndex + 1}  /  {totalStoragePages}";
-            DrawCenteredText(sb, storagePageLabel, storagePageBg, 0.30f, new Color(235, 232, 222));
+                ? "0 / 0"
+                : $"{_storagePageIndex + 1} / {totalStoragePages}";
+            OrnateDraw.TextCentered(sb, storagePageLabel, storagePageBg, 12.5f, new Color(238, 234, 224), Alpha);
 
-            // Bottom Exit (X) button & Use (使用) button
+            // Bottom Exit (X) button & Use (使用/挂机) button
             if (IsUsable(S6ClassicFrame.BtnExit))
             {
                 Rectangle exitSrc = new(0, _hoverClose ? S6ClassicFrame.SquareBtnH : 0, S6ClassicFrame.SquareBtnW, S6ClassicFrame.SquareBtnH);
@@ -1239,81 +1307,87 @@ namespace Client.Main.Controls.UI.Game.XShop
             else
             {
                 sb.Draw(pixel, _closeBtnRect, new Color(80, 38, 34) * Alpha);
-                DrawCenteredText(sb, "×", _closeBtnRect, 0.42f, Color.White);
+                OrnateDraw.TextCentered(sb, "×", _closeBtnRect, 17f, Color.White, Alpha, bold: true);
             }
 
             DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _useBtnRect, BuyBtnW, BuyBtnH, _hoverUse ? 1 : 0, new Color(46, 44, 48));
             string useLabel = _rightTabIndex == 1 || _activeCategory == ShopCategory.OffLevel ? "挂机" : "使用";
-            DrawCenteredText(sb, useLabel, _useBtnRect, 0.33f, _hoverUse ? new Color(255, 236, 170) : new Color(230, 226, 216));
+            OrnateDraw.TextCentered(sb, useLabel, _useBtnRect, 14f,
+                _hoverUse ? new Color(255, 238, 174) : new Color(238, 234, 224), Alpha, bold: _hoverUse);
         }
 
         private void DrawStorageListContent(SpriteBatch sb, Rectangle body)
         {
             var (noticeText, noticeOk, recentNotice) = XShopState.GetRecentNotice();
-            int y = body.Y + 4;
+            int y = body.Y + 6;
 
             if (_recentPurchases.Count > 0)
             {
                 int start = _storagePageIndex * StorageItemsPerPage;
                 int count = Math.Min(StorageItemsPerPage, Math.Max(0, _recentPurchases.Count - start));
-                int rowH = 26;
+                int rowH = 30;
                 for (int i = 0; i < count; i++)
                 {
                     var rec = _recentPurchases[start + i];
-                    DrawClippedText(sb, rec.ItemName, new Vector2(body.X + 4, y + 4), body.Width - 52, 0.27f, new Color(232, 228, 214));
-                    DrawRightAlignedText(sb, rec.TimeText, body.Right - 4, y + 4, 0.26f, new Color(176, 198, 218));
+                    Rectangle rowRect = new(body.X + 4, y, body.Width - 8, rowH);
+                    string clipped = ClipToWidth(rec.ItemName, 11.5f, body.Width - 54);
+                    OrnateDraw.TextLeft(sb, clipped, rowRect, 11.5f, new Color(238, 234, 222), Alpha);
+                    OrnateDraw.TextRight(sb, rec.TimeText, rowRect, 11f, new Color(176, 200, 220), Alpha);
                     y += rowH;
                 }
             }
             else
             {
-                // Show currently hovered/selected item description or delivery hint
                 ShopCardEntry previewCard = GetFocusedCard();
                 if (previewCard != null)
                 {
-                    DrawTextShadow(sb, previewCard.Title, new Vector2(body.X + 6, y + 4), 0.30f, new Color(255, 224, 132));
-                    y += 26;
-                    y = DrawWrappedText(sb, previewCard.Description, body.X + 6, y, body.Width - 12, 0.27f, new Color(214, 218, 224), 19);
-                    y += 10;
+                    float tSz = OrnateDraw.FitSize(previewCard.Title, 13f, body.Width - 12, 10.5f);
+                    OrnateDraw.Text(sb, previewCard.Title, new Vector2(body.X + 6, y), tSz, new Color(255, 226, 134), Alpha, bold: true);
+                    y += 24;
+                    y = DrawWrappedOrnate(sb, previewCard.Description, body.X + 6, y, body.Width - 12, 11.5f, new Color(220, 224, 232), 18);
+                    y += 8;
                     for (int i = 0; i < previewCard.Options.Length; i++)
                     {
                         var o = previewCard.Options[i];
-                        DrawTextShadow(sb, $"· {o.DurationLabel}", new Vector2(body.X + 6, y), 0.27f, new Color(190, 212, 230));
-                        DrawRightAlignedText(sb, $"{o.Price:N0} 积分", body.Right - 6, y, 0.27f, new Color(250, 214, 114));
-                        y += 20;
+                        Rectangle optRow = new(body.X + 6, y, body.Width - 12, 20);
+                        OrnateDraw.TextLeft(sb, $"· {o.DurationLabel}", optRow, 11.5f, new Color(194, 218, 236), Alpha);
+                        OrnateDraw.TextRight(sb, $"{o.Price:N0} 积分", optRow, 11.5f, new Color(252, 218, 114), Alpha, bold: true);
+                        y += 22;
                     }
                 }
                 else
                 {
-                    y = DrawWrappedText(sb, "购买道具后将直接发放至角色背包，无需手动提取。", body.X + 6, y + 8, body.Width - 12, 0.27f, new Color(172, 174, 182), 20);
-                    y += 8;
-                    DrawWrappedText(sb, "点击任意商品可查看属性说明或直接点击「购买」。", body.X + 6, y, body.Width - 12, 0.27f, new Color(148, 152, 162), 20);
+                    y = DrawWrappedOrnate(sb, "购买道具后将直接发放至角色背包，无需手动提取。", body.X + 6, y + 6, body.Width - 12, 12f, new Color(188, 192, 200), 20);
+                    y += 10;
+                    DrawWrappedOrnate(sb, "轻点商品查看说明，双击或点「购买」即可选购时长。", body.X + 6, y, body.Width - 12, 11.5f, new Color(156, 160, 170), 19);
                 }
             }
 
             if (recentNotice)
             {
-                DrawWrappedText(sb, noticeText, body.X + 4, body.Bottom - 44, body.Width - 8, 0.26f,
+                DrawWrappedOrnate(sb, noticeText, body.X + 6, body.Bottom - 48, body.Width - 12, 11.5f,
                     noticeOk ? new Color(120, 245, 165) : new Color(255, 142, 122), 18);
             }
         }
 
         private void DrawGiftAndOffLevelInfo(SpriteBatch sb, Rectangle body)
         {
-            int y = body.Y + 6;
-            DrawTextShadow(sb, "离线挂机状态", new Vector2(body.X + 6, y), 0.30f, new Color(255, 224, 136));
-            y += 24;
-            DrawTextShadow(sb, $"挂机卡：{XShopState.FormatRemainingDuration()}", new Vector2(body.X + 6, y), 0.27f,
-                XShopState.IsOffLevelActive ? new Color(118, 242, 158) : new Color(204, 206, 212));
-            y += 22;
-            DrawTextShadow(sb, $"本机挂机：{XShopState.DeviceUsed} / {XShopState.DeviceLimit} 账号", new Vector2(body.X + 6, y), 0.27f, new Color(156, 216, 255));
+            int y = body.Y + 8;
+            OrnateDraw.Text(sb, "离线挂机状态", new Vector2(body.X + 6, y), 13f, new Color(255, 224, 136), Alpha, bold: true);
             y += 26;
-            y = DrawWrappedText(sb, "开启游戏内挂后，点右下角「挂机」或上方钱币图标即可启动服务端离线挂机。", body.X + 6, y, body.Width - 12, 0.26f, new Color(188, 192, 200), 19);
+            OrnateDraw.Text(sb, $"挂机卡：{XShopState.FormatRemainingDuration()}", new Vector2(body.X + 6, y), 12f,
+                XShopState.IsOffLevelActive ? new Color(118, 245, 158) : new Color(208, 210, 218), Alpha);
+            y += 24;
+            OrnateDraw.Text(sb, $"本机挂机：{XShopState.DeviceUsed} / {XShopState.DeviceLimit} 账号", new Vector2(body.X + 6, y), 12f,
+                new Color(158, 220, 255), Alpha);
+            y += 28;
+            y = DrawWrappedOrnate(sb, "开启游戏内挂后，点右下角「挂机」或上方钱币图标即可启动服务端离线挂机。",
+                body.X + 6, y, body.Width - 12, 11.5f, new Color(196, 200, 210), 19);
 
             var (noticeText, noticeOk, recentNotice) = XShopState.GetRecentNotice();
             if (recentNotice)
             {
-                DrawWrappedText(sb, noticeText, body.X + 4, Math.Max(y + 8, body.Bottom - 44), body.Width - 8, 0.26f,
+                DrawWrappedOrnate(sb, noticeText, body.X + 6, Math.Max(y + 8, body.Bottom - 48), body.Width - 12, 11.5f,
                     noticeOk ? new Color(120, 245, 165) : new Color(255, 142, 122), 18);
             }
         }
@@ -1329,21 +1403,20 @@ namespace Client.Main.Controls.UI.Game.XShop
             if (string.IsNullOrEmpty(tip))
                 return;
 
-            Vector2 sz = _font.MeasureString(tip) * 0.29f;
-            int w = (int)sz.X + 16;
+            Vector2 sz = OrnateDraw.Measure(tip, 12.5f);
+            int w = (int)sz.X + 18;
             int h = (int)sz.Y + 10;
             int tx = Math.Clamp(anchor.Center.X - w / 2, r.X + 6, r.Right - w - 6);
-            int ty = anchor.Y - h - 4;
+            int ty = anchor.Y - h - 5;
             Rectangle tipRect = new(tx, ty, w, h);
-            sb.Draw(pixel, tipRect, new Color(14, 14, 18) * (0.92f * Alpha));
+            sb.Draw(pixel, tipRect, new Color(14, 14, 18) * (0.94f * Alpha));
             UiDrawHelper.DrawBorder(sb, tipRect, new Color(196, 168, 108) * Alpha);
-            DrawCenteredText(sb, tip, tipRect, 0.29f, new Color(255, 236, 178));
+            OrnateDraw.TextCentered(sb, tip, tipRect, 12.5f, new Color(255, 236, 178), Alpha);
         }
 
         private void DrawBuyModal(SpriteBatch sb, Texture2D pixel, Rectangle r)
         {
-            // Dim X-Shop window behind modal
-            sb.Draw(pixel, r, Color.Black * (0.58f * Alpha));
+            sb.Draw(pixel, r, Color.Black * (0.62f * Alpha));
 
             if (IsUsable(s_texPackBack))
             {
@@ -1356,25 +1429,27 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
 
             // Header title
-            Rectangle headerRect = new(_modalRect.X + 16, _modalRect.Y + 10, _modalRect.Width - 32, 28);
-            DrawCenteredText(sb, "道具购买", headerRect, 0.37f, new Color(255, 224, 142));
+            Rectangle headerRect = new(_modalRect.X + 16, _modalRect.Y + 12, _modalRect.Width - 32, 32);
+            OrnateDraw.TextCentered(sb, "道具购买", headerRect, 16.5f, new Color(255, 224, 142), Alpha, bold: true);
 
             // Item icon + name + description
-            Rectangle iconBox = new(_modalRect.X + 24, _modalRect.Y + 52, 74, 74);
+            int boxSize = IsMobile ? 84 : 76;
+            Rectangle iconBox = new(_modalRect.X + 24, _modalRect.Y + 56, boxSize, boxSize);
             sb.Draw(pixel, iconBox, new Color(10, 10, 14) * (0.85f * Alpha));
-            UiDrawHelper.DrawBorder(sb, iconBox, new Color(128, 118, 96) * Alpha);
+            UiDrawHelper.DrawBorder(sb, iconBox, new Color(138, 128, 104) * Alpha);
             DrawCardItemPreview(sb, pixel, _modalCard, new Rectangle(iconBox.X + 4, iconBox.Y + 4, iconBox.Width - 8, iconBox.Height - 8));
 
-            int infoX = iconBox.Right + 12;
+            int infoX = iconBox.Right + 14;
             int infoW = _modalRect.Right - 22 - infoX;
-            DrawClippedText(sb, _modalCard.Title, new Vector2(infoX, iconBox.Y + 2), infoW, 0.35f, new Color(255, 238, 188));
-            DrawWrappedText(sb, _modalCard.Description, infoX, iconBox.Y + 28, infoW, 0.27f, new Color(208, 212, 222), 18);
+            float modalTitleSz = OrnateDraw.FitSize(_modalCard.Title, 15.5f, infoW, 12f);
+            OrnateDraw.Text(sb, _modalCard.Title, new Vector2(infoX, iconBox.Y + 2), modalTitleSz, new Color(255, 238, 188), Alpha, bold: true);
+            DrawWrappedOrnate(sb, _modalCard.Description, infoX, iconBox.Y + 30, infoW, 13f, new Color(218, 222, 232), 20);
 
             // Section divider + label
-            int secY = _modalRect.Y + 158;
-            sb.Draw(pixel, new Rectangle(_modalRect.X + 22, secY, _modalRect.Width - 44, 1), new Color(120, 110, 90) * (0.6f * Alpha));
-            DrawTextShadow(sb, _modalCard.HasMultipleOptions ? "请选择购买规格：" : "商品规格：",
-                new Vector2(_modalRect.X + 24, secY + 8), 0.29f, new Color(224, 214, 186));
+            int secY = _modalRect.Y + (IsMobile ? 164 : 156);
+            sb.Draw(pixel, new Rectangle(_modalRect.X + 22, secY, _modalRect.Width - 44, 1), new Color(128, 118, 96) * (0.65f * Alpha));
+            OrnateDraw.Text(sb, _modalCard.HasMultipleOptions ? "请选择购买规格：" : "商品规格：",
+                new Vector2(_modalRect.X + 24, secY + 10), 13.5f, new Color(230, 220, 192), Alpha);
 
             // Option rows with S6 ingame_pack_check.OZT radio indicator
             for (int i = 0; i < _modalCard.Options.Length && i < _modalOptionRects.Count; i++)
@@ -1385,14 +1460,14 @@ namespace Client.Main.Controls.UI.Game.XShop
                 bool hovered = i == _hoverModalOption;
 
                 Color bg = selected
-                    ? new Color(56, 46, 26)
-                    : (hovered ? new Color(40, 38, 44) : new Color(20, 20, 24));
-                sb.Draw(pixel, optRect, bg * (0.90f * Alpha));
+                    ? new Color(58, 48, 26)
+                    : (hovered ? new Color(42, 40, 46) : new Color(20, 20, 24));
+                sb.Draw(pixel, optRect, bg * (0.92f * Alpha));
                 UiDrawHelper.DrawBorder(sb, optRect,
-                    (selected ? new Color(235, 198, 108) : new Color(92, 88, 82)) * Alpha);
+                    (selected ? new Color(242, 202, 110) : new Color(96, 92, 86)) * Alpha, selected ? 2 : 1);
 
-                // Radio check icon
-                Rectangle chkRect = new(optRect.X + 10, optRect.Y + (optRect.Height - 18) / 2, 18, 18);
+                int chkSize = IsMobile ? 22 : 18;
+                Rectangle chkRect = new(optRect.X + 12, optRect.Y + (optRect.Height - chkSize) / 2, chkSize, chkSize);
                 if (IsUsable(s_texPackCheck))
                 {
                     int chkFrame = selected ? 2 : (hovered ? 1 : 0);
@@ -1406,38 +1481,41 @@ namespace Client.Main.Controls.UI.Game.XShop
                         sb.Draw(pixel, new Rectangle(chkRect.X + 4, chkRect.Y + 4, chkRect.Width - 8, chkRect.Height - 8), new Color(255, 214, 102) * Alpha);
                 }
 
-                DrawTextShadow(sb, opt.DurationLabel, new Vector2(chkRect.Right + 10, optRect.Y + 9), 0.32f,
-                    selected ? new Color(255, 240, 192) : new Color(216, 216, 222));
+                Rectangle textArea = new(chkRect.Right + 12, optRect.Y, optRect.Right - chkRect.Right - 24, optRect.Height);
+                float optFontSize = IsMobile ? 15f : 14f;
+                OrnateDraw.TextLeft(sb, opt.DurationLabel, textArea, optFontSize,
+                    selected ? new Color(255, 242, 196) : new Color(224, 224, 230), Alpha, bold: selected);
 
                 bool canAffordOpt = !XShopState.HasSynced || XShopState.Points >= opt.Price;
-                DrawRightAlignedText(sb, $"{opt.Price:N0} 积分", optRect.Right - 12, optRect.Y + 9, 0.32f,
-                    canAffordOpt ? new Color(255, 218, 106) : new Color(240, 126, 116));
+                OrnateDraw.TextRight(sb, $"{opt.Price:N0} 积分", textArea, optFontSize,
+                    canAffordOpt ? new Color(255, 220, 108) : new Color(245, 130, 118), Alpha, bold: true);
             }
 
             // Balance & delivery info above buttons
             ShopOption activeOpt = _modalCard.Options[Math.Clamp(_modalOptionIndex, 0, _modalCard.Options.Length - 1)];
             bool affordable = !XShopState.HasSynced || XShopState.Points >= activeOpt.Price;
-            int footerY = _modalConfirmRect.Y - 46;
+            int footerY = _modalConfirmRect.Y - 52;
             string balText = XShopState.HasSynced
                 ? $"当前积分：{XShopState.Points:N0}   需消耗：{activeOpt.Price:N0}"
                 : $"需消耗：{activeOpt.Price:N0} 积分";
-            DrawCenteredText(sb, balText, new Rectangle(_modalRect.X + 16, footerY, _modalRect.Width - 32, 20), 0.29f,
-                affordable ? new Color(240, 220, 152) : new Color(255, 132, 118));
+            OrnateDraw.TextCentered(sb, balText, new Rectangle(_modalRect.X + 16, footerY, _modalRect.Width - 32, 24), 13.5f,
+                affordable ? new Color(246, 224, 156) : new Color(255, 136, 122), Alpha, bold: true);
 
             string deliverHint = activeOpt.IsOffLevelCard ? "购买后自动生效，已开通时叠加时长" : "购买后将直接发放至角色背包";
-            DrawCenteredText(sb, deliverHint, new Rectangle(_modalRect.X + 16, footerY + 20, _modalRect.Width - 32, 18), 0.26f, new Color(172, 176, 186));
+            OrnateDraw.TextCentered(sb, deliverHint, new Rectangle(_modalRect.X + 16, footerY + 24, _modalRect.Width - 32, 20), 12f,
+                new Color(182, 186, 196), Alpha);
 
             // Confirm & Cancel buttons
             DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _modalConfirmRect, BuyBtnW, BuyBtnH,
                 !affordable ? 0 : (_hoverModalConfirm ? 1 : 0), new Color(56, 48, 36),
                 tint: affordable ? Color.White : new Color(145, 145, 145));
-            DrawCenteredText(sb, "购买", _modalConfirmRect, 0.34f,
-                affordable ? (_hoverModalConfirm ? new Color(255, 240, 175) : Color.White) : new Color(170, 145, 145));
+            OrnateDraw.TextCentered(sb, "购买", _modalConfirmRect, 15.5f,
+                affordable ? (_hoverModalConfirm ? new Color(255, 242, 178) : Color.White) : new Color(175, 150, 150), Alpha, bold: true);
 
             DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _modalCancelRect, BuyBtnW, BuyBtnH,
                 _hoverModalCancel ? 1 : 0, new Color(46, 44, 48));
-            DrawCenteredText(sb, "取消", _modalCancelRect, 0.34f,
-                _hoverModalCancel ? new Color(255, 236, 175) : new Color(224, 220, 212));
+            OrnateDraw.TextCentered(sb, "取消", _modalCancelRect, 15.5f,
+                _hoverModalCancel ? new Color(255, 238, 178) : new Color(230, 226, 218), Alpha);
         }
 
         private ShopCardEntry GetFocusedCard()
@@ -1463,18 +1541,17 @@ namespace Client.Main.Controls.UI.Game.XShop
         {
             if (card.Group == 0)
             {
-                // Styled golden badge icon for timed Offline-Leveling Card
-                Rectangle badge = new(area.X + 10, area.Y + 14, area.Width - 20, area.Height - 28);
+                Rectangle badge = new(area.X + 8, area.Y + 12, area.Width - 16, area.Height - 24);
                 UiDrawHelper.DrawVerticalGradient(sb, badge, new Color(192, 142, 46), new Color(96, 62, 14));
                 UiDrawHelper.DrawBorder(sb, badge, new Color(255, 228, 138));
-                DrawCenteredText(sb, "挂机卡", badge, 0.33f, Color.White);
+                OrnateDraw.TextCentered(sb, "挂机卡", badge, 13.5f, Color.White, Alpha, bold: true);
                 return;
             }
 
             string cacheKey = $"{card.Group}:{card.Number}:{card.Level}";
             if (!_previewItems.TryGetValue(cacheKey, out var invItem))
             {
-                var def = ItemDatabase.GetItemDefinition(card.Group, card.Number);
+                var def = ItemDatabase.GetItemDefinition(card.Group, card.Number, card.Level);
                 if (def != null)
                 {
                     invItem = new InventoryItem(def, Point.Zero, durability: 255, level: card.Level);
@@ -1495,7 +1572,7 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
             else
             {
-                tex = BmdPreviewRenderer.GetPreview(invItem, 76, 76);
+                tex = BmdPreviewRenderer.GetPreview(invItem, 80, 80);
             }
 
             if (tex != null && !tex.IsDisposed)
@@ -1537,61 +1614,19 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
         }
 
-        private void DrawTextShadow(SpriteBatch sb, string text, Vector2 pos, float scale, Color color)
+        private static string ClipToWidth(string text, float fontSize, float maxWidth)
         {
             if (string.IsNullOrEmpty(text))
-                return;
-            sb.DrawString(_font, text, pos + Vector2.One, Color.Black * (0.90f * Alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            sb.DrawString(_font, text, pos, color * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-        }
-
-        private void DrawCenteredText(SpriteBatch sb, string text, Rectangle rect, float scale, Color color)
-        {
-            if (string.IsNullOrEmpty(text))
-                return;
-            Vector2 sz = _font.MeasureString(text) * scale;
-            Vector2 pos = new(rect.X + (rect.Width - sz.X) * 0.5f, rect.Y + (rect.Height - sz.Y) * 0.5f);
-            DrawTextShadow(sb, text, pos, scale, color);
-        }
-
-        private void DrawCenteredFittedText(SpriteBatch sb, string text, Rectangle rect, float maxScale, float minScale, Color color)
-        {
-            if (string.IsNullOrEmpty(text))
-                return;
-            Vector2 baseSz = _font.MeasureString(text);
-            float scale = maxScale;
-            if (baseSz.X * scale > rect.Width && baseSz.X > 1f)
-            {
-                scale = Math.Clamp(rect.Width / baseSz.X, minScale, maxScale);
-            }
-            Vector2 sz = baseSz * scale;
-            Vector2 pos = new(rect.X + (rect.Width - sz.X) * 0.5f, rect.Y + (rect.Height - sz.Y) * 0.5f);
-            DrawTextShadow(sb, text, pos, scale, color);
-        }
-
-        private void DrawRightAlignedText(SpriteBatch sb, string text, float rightX, float y, float scale, Color color)
-        {
-            if (string.IsNullOrEmpty(text))
-                return;
-            Vector2 sz = _font.MeasureString(text) * scale;
-            DrawTextShadow(sb, text, new Vector2(rightX - sz.X, y), scale, color);
-        }
-
-        private void DrawClippedText(SpriteBatch sb, string text, Vector2 pos, float maxWidth, float scale, Color color)
-        {
-            if (string.IsNullOrEmpty(text))
-                return;
+                return string.Empty;
+            if (OrnateDraw.Measure(text, fontSize).X <= maxWidth)
+                return text;
             string s = text;
-            if (_font.MeasureString(s).X * scale > maxWidth)
-            {
-                while (s.Length > 1 && _font.MeasureString(s + "…").X * scale > maxWidth)
-                    s = s[..^1];
-                s += "…";
-            }
-            DrawTextShadow(sb, s, pos, scale, color);
+            while (s.Length > 1 && OrnateDraw.Measure(s + "…", fontSize).X > maxWidth)
+                s = s[..^1];
+            return s + "…";
         }
 
-        private int DrawWrappedText(SpriteBatch sb, string text, int x, int y, int maxWidth, float scale, Color color, int lineHeight)
+        private int DrawWrappedOrnate(SpriteBatch sb, string text, int x, int y, int maxWidth, float fontSize, Color color, int lineHeight)
         {
             if (string.IsNullOrEmpty(text))
                 return y;
@@ -1603,16 +1638,16 @@ namespace Client.Main.Controls.UI.Game.XShop
                 char ch = text[i];
                 if (ch == '\n')
                 {
-                    DrawTextShadow(sb, line, new Vector2(x, curY), scale, color);
+                    OrnateDraw.Text(sb, line, new Vector2(x, curY), fontSize, color, Alpha);
                     curY += lineHeight;
                     line = string.Empty;
                     continue;
                 }
 
                 string next = line + ch;
-                if (line.Length > 0 && _font.MeasureString(next).X * scale > maxWidth)
+                if (line.Length > 0 && OrnateDraw.Measure(next, fontSize).X > maxWidth)
                 {
-                    DrawTextShadow(sb, line, new Vector2(x, curY), scale, color);
+                    OrnateDraw.Text(sb, line, new Vector2(x, curY), fontSize, color, Alpha);
                     curY += lineHeight;
                     line = ch.ToString();
                 }
@@ -1624,7 +1659,7 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             if (line.Length > 0)
             {
-                DrawTextShadow(sb, line, new Vector2(x, curY), scale, color);
+                OrnateDraw.Text(sb, line, new Vector2(x, curY), fontSize, color, Alpha);
                 curY += lineHeight;
             }
             return curY;

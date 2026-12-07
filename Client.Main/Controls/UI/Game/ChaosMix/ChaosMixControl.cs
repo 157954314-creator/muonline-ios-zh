@@ -397,10 +397,10 @@ namespace Client.Main.Controls.UI.Game
                 GRID_HEIGHT);
 
             _infoRect = new Rectangle(frameX, _gridFrameRect.Bottom + SECTION_SPACING, frameW, INFO_PANEL_HEIGHT);
-            _mixButtonRect = new Rectangle((WINDOW_WIDTH - 188) / 2, _infoRect.Bottom + SECTION_SPACING, 188, BUTTON_AREA_HEIGHT - 6);
+            _mixButtonRect = new Rectangle((WINDOW_WIDTH - 188) / 2, _infoRect.Bottom + SECTION_SPACING + 2, 188, 40);
             _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, Math.Max(300, ControlSize.Y)));
-            _switchModeButtonRect = new Rectangle(frameX + frameW - 64, HEADER_HEIGHT + 8, 56, 26);
-            _quickTransferButtonRect = new Rectangle(frameX + frameW - 134, HEADER_HEIGHT + 8, 66, 26);
+            _switchModeButtonRect = new Rectangle(frameX + frameW - 62, HEADER_HEIGHT + 8, 56, 26);
+            _quickTransferButtonRect = new Rectangle(frameX + frameW - 136, HEADER_HEIGHT + 8, 70, 26);
 
             // Authentic S6 Chaos Goblin mode selection layout ("选择合成方式") directly inside the stone frame
             int modalW = frameW;
@@ -409,13 +409,13 @@ namespace Client.Main.Controls.UI.Game
             int modalY = HEADER_HEIGHT + 2;
             _modeModalRect = new Rectangle(modalX, modalY, modalW, modalH);
 
-            int btnW = Math.Min(256, modalW - 44);
-            int btnH = 46;
+            int btnW = Math.Min(236, modalW - 56);
+            int btnH = 40;
             int btnX = modalX + (modalW - btnW) / 2;
-            _modeNormalBtnRect = new Rectangle(btnX, modalY + 118, btnW, btnH);
-            _modeChaosBtnRect = new Rectangle(btnX, modalY + 264, btnW, btnH);
-            _mode380BtnRect = new Rectangle(btnX, modalY + 388, btnW, btnH);
-            _modeCloseBtnRect = new Rectangle(modalX + (modalW - 124) / 2, modalY + 470, 124, 44);
+            _modeNormalBtnRect = new Rectangle(btnX, modalY + 114, btnW, btnH);
+            _modeChaosBtnRect = new Rectangle(btnX, modalY + 252, btnW, btnH);
+            _mode380BtnRect = new Rectangle(btnX, modalY + 372, btnW, btnH);
+            _modeCloseBtnRect = new Rectangle(modalX + (modalW - 116) / 2, modalY + 458, 116, 38);
         }
 
         private void DockNextToInventory()
@@ -630,7 +630,7 @@ namespace Client.Main.Controls.UI.Game
                     sb, frame, GetModeTitle(), Alpha,
                     subtitle: null,
                     titleColor: new Color(255, 168, 62),
-                    titleFontSize: 18f);
+                    titleFontSize: 16f);
                 return;
             }
 
@@ -639,7 +639,7 @@ namespace Client.Main.Controls.UI.Game
                 sb, frame, GetModeTitle(), Alpha,
                 subtitle: taxText,
                 titleColor: new Color(255, 186, 86),
-                titleFontSize: 17f);
+                titleFontSize: 15.5f);
 
             S6ClassicFrame.DrawTableBox(sb, Translate(_statusRect), Alpha, 0.55f);
 
@@ -689,32 +689,13 @@ namespace Client.Main.Controls.UI.Game
             S6ClassicFrame.DrawBuiltInCloseHover(sb, LayoutRectangle, _closeHovered, Alpha);
         }
 
-        private void DrawS6StoneButton(SpriteBatch sb, Rectangle rect, string label, bool hovered, bool disabled = false, float textScale = 0.32f)
-        {
-            var pixel = GraphicsManager.Instance?.Pixel;
-            if (pixel == null) return;
-
-            Color top = disabled ? new Color(24, 26, 30) : hovered ? new Color(62, 64, 72) : new Color(40, 42, 48);
-            Color bot = disabled ? new Color(16, 18, 22) : hovered ? new Color(36, 38, 44) : new Color(22, 24, 28);
-            UiDrawHelper.DrawVerticalGradient(sb, rect, top * Alpha, bot * Alpha, 10);
-            Color rim = hovered && !disabled ? new Color(196, 178, 130) : new Color(134, 130, 124);
-            UiDrawHelper.DrawBorder(sb, rect, rim * Alpha, 1);
-
-            if (_font == null || string.IsNullOrEmpty(label)) return;
-            Vector2 sz = _font.MeasureString(label) * textScale;
-            Vector2 pos = new(rect.X + (rect.Width - sz.X) / 2f, rect.Y + (rect.Height - sz.Y) / 2f);
-            Color textColor = disabled ? new Color(120, 120, 125) : hovered ? Color.White : new Color(235, 228, 210);
-            sb.DrawString(_font, label, pos + Vector2.One, Color.Black * (0.75f * Alpha), 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
-            sb.DrawString(_font, label, pos, textColor * Alpha, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
-        }
-
         private void DrawSwitchModeButton(SpriteBatch sb)
         {
             var rect = Translate(_switchModeButtonRect);
             string label = Localization.Loc.IsChinese ? "模式" : "Mode";
             S6ClassicFrame.DrawThreeFramePillButton(
                 sb, rect, label, _switchModeHovered, pressed: false,
-                fontSize: 13.5f, alpha: Alpha, useSmall: true);
+                fontSize: 12f, alpha: Alpha, useSmall: true);
         }
 
         private void DrawQuickTransferButton(SpriteBatch sb)
@@ -726,17 +707,15 @@ namespace Client.Main.Controls.UI.Game
                 : (active ? "1-Tap" : "Drag");
             S6ClassicFrame.DrawThreeFramePillButton(
                 sb, rect, label, _quickTransferHovered, pressed: false,
-                selected: active, fontSize: 12.5f, alpha: Alpha, useSmall: true);
+                selected: active, fontSize: 11.5f, alpha: Alpha, useSmall: true);
         }
 
         private void DrawStatusText(SpriteBatch sb)
         {
-            if (_font == null) return;
-
-            float scale = 0.38f;
-            int x = DisplayRectangle.X + _statusRect.X + 10;
-            int y = DisplayRectangle.Y + _statusRect.Y + 8;
-            int step = (int)(_font.LineSpacing * scale) + 3;
+            Rectangle status = Translate(_statusRect);
+            int x = status.X + 10;
+            int y = status.Y + 8;
+            int step = 24;
 
             bool hasRecipe = _evaluation?.CurrentRecipe != null;
             string statusLine = hasRecipe
@@ -749,26 +728,25 @@ namespace Client.Main.Controls.UI.Game
             string rateLine = $"合成时成功率: {rate}%";
             string zenLine = $"必要的金: {FormatZen(zen)}({FormatZen(zen)})";
 
-            sb.DrawString(_font, statusLine, new Vector2(x + 1, y + 1), Color.Black * 0.75f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            sb.DrawString(_font, statusLine, new Vector2(x, y), statusColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            int maxRow1W = Math.Max(80, Translate(_quickTransferButtonRect).X - x - 6);
+            float row1Size = OrnateDraw.FitSize(statusLine, 13f, maxRow1W, 10.5f);
+            OrnateDraw.Text(sb, statusLine, new Vector2(x, y), row1Size, statusColor, Alpha, bold: true);
 
             y += step;
-            sb.DrawString(_font, rateLine, new Vector2(x + 1, y + 1), Color.Black * 0.75f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            sb.DrawString(_font, rateLine, new Vector2(x, y), Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            OrnateDraw.Text(sb, rateLine, new Vector2(x, y), 13f, Theme.TextWhite, Alpha);
 
             y += step;
-            sb.DrawString(_font, zenLine, new Vector2(x + 1, y + 1), Color.Black * 0.75f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            sb.DrawString(_font, zenLine, new Vector2(x, y), Theme.TextWhite, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            float zenSize = OrnateDraw.FitSize(zenLine, 13f, status.Width - 20, 10.5f);
+            OrnateDraw.Text(sb, zenLine, new Vector2(x, y), zenSize, Theme.TextWhite, Alpha);
         }
 
         private void DrawInfoText(SpriteBatch sb)
         {
-            if (_font == null) return;
-
-            float scale = 0.36f;
-            int x = DisplayRectangle.X + _infoRect.X + 10;
-            int y = DisplayRectangle.Y + _infoRect.Y + 8;
-            int lineHeight = (int)(_font.LineSpacing * scale) + 3;
+            Rectangle info = Translate(_infoRect);
+            int x = info.X + 10;
+            int y = info.Y + 8;
+            int maxW = info.Width - 20;
+            int lineHeight = 20;
 
             foreach (var line in _styledInfoLines)
             {
@@ -778,80 +756,71 @@ namespace Client.Main.Controls.UI.Game
                     continue;
                 }
 
-                float drawX = x;
+                float sz = OrnateDraw.FitSize(line.Text, 12.5f, maxW, 10f);
                 if (line.Centered)
                 {
-                    Vector2 sz = _font.MeasureString(line.Text) * scale;
-                    drawX = DisplayRectangle.X + _infoRect.X + (_infoRect.Width - sz.X) / 2f;
+                    OrnateDraw.TextCentered(sb, line.Text, new Rectangle(x, y, maxW, lineHeight), sz, line.Color, Alpha);
+                }
+                else
+                {
+                    OrnateDraw.Text(sb, line.Text, new Vector2(x, y), sz, line.Color, Alpha);
                 }
 
-                sb.DrawString(_font, line.Text, new Vector2(drawX + 1, y + 1), Color.Black * 0.75f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                sb.DrawString(_font, line.Text, new Vector2(drawX, y), line.Color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
                 y += lineHeight;
-                if (y > DisplayRectangle.Y + _infoRect.Bottom - 30) break;
+                if (y > info.Bottom - 30) break;
             }
 
             string warn = _warningLine ?? string.Empty;
             if (!string.IsNullOrWhiteSpace(warn))
             {
-                float warnScale = 0.35f;
-                Vector2 warnSize = _font.MeasureString(warn) * warnScale;
-                Vector2 warnPos = new(
-                    DisplayRectangle.X + _infoRect.X + (_infoRect.Width - warnSize.X) / 2f,
-                    DisplayRectangle.Y + _infoRect.Bottom - warnSize.Y - 7);
-
-                sb.DrawString(_font, warn, warnPos + Vector2.One, Color.Black * 0.8f, 0f, Vector2.Zero, warnScale, SpriteEffects.None, 0f);
-                sb.DrawString(_font, warn, warnPos, Theme.Danger, 0f, Vector2.Zero, warnScale, SpriteEffects.None, 0f);
+                float warnSz = OrnateDraw.FitSize(warn, 12.5f, maxW, 10f);
+                OrnateDraw.TextCentered(sb, warn, new Rectangle(x, info.Bottom - 26, maxW, 22), warnSz, Theme.Danger, Alpha, bold: true);
             }
         }
 
         private void DrawModeSelectionOverlay(SpriteBatch sb)
         {
-            if (_font == null) return;
-
             var modal = Translate(_modeModalRect);
             bool mouseDown = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed;
+            int textW = modal.Width - 16;
 
-            void DrawCenteredText(string text, int yPos, float textScale, Color color)
+            void DrawCenteredLine(string text, int yPos, Color color)
             {
-                Vector2 sz = _font.MeasureString(text) * textScale;
-                Vector2 pos = new(modal.X + (modal.Width - sz.X) / 2f, yPos);
-                sb.DrawString(_font, text, pos + Vector2.One, Color.Black * 0.85f, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
-                sb.DrawString(_font, text, pos, color, 0f, Vector2.Zero, textScale, SpriteEffects.None, 0f);
+                float sz = OrnateDraw.FitSize(text, 13.5f, textW, 11f);
+                OrnateDraw.TextCentered(sb, text, new Rectangle(modal.X + 8, yPos, textW, 24), sz, color, Alpha);
             }
 
-            float descScale = 0.38f;
-            Color descCol = new Color(242, 240, 236);
+            Color descCol = new Color(244, 242, 236);
 
             // Section 1: 一般合成
-            DrawCenteredText("翅膀，果实，恶魔广场入场券", modal.Y + 22, descScale, descCol);
-            DrawCenteredText("彩云兽，+10 ~ +15装备，透明披风", modal.Y + 52, descScale, descCol);
-            DrawCenteredText("炎狼兽之角，血的卷纸，神鹰之羽", modal.Y + 82, descScale, descCol);
+            DrawCenteredLine("翅膀，果实，恶魔广场入场券", modal.Y + 20, descCol);
+            DrawCenteredLine("彩云兽，+10 ~ +15装备，透明披风", modal.Y + 46, descCol);
+            DrawCenteredLine("炎狼兽之角，血的卷纸，神鹰之羽", modal.Y + 72, descCol);
             S6ClassicFrame.DrawBigPillButton(
                 sb, Translate(_modeNormalBtnRect), "一般合成",
                 hovered: _modeHoveredIndex == 0, pressed: _modeHoveredIndex == 0 && mouseDown,
-                fontSize: 17.5f, alpha: Alpha);
+                fontSize: 14.5f, alpha: Alpha);
 
             // Section 2: 玛雅物品合成
-            DrawCenteredText("玛雅龙斧，玛雅雷杖", modal.Y + 198, descScale, descCol);
-            DrawCenteredText("玛雅神弓", modal.Y + 228, descScale, descCol);
+            DrawCenteredLine("玛雅龙斧，玛雅雷杖", modal.Y + 186, descCol);
+            DrawCenteredLine("玛雅神弓", modal.Y + 212, descCol);
             S6ClassicFrame.DrawBigPillButton(
                 sb, Translate(_modeChaosBtnRect), "玛雅物品合成",
                 hovered: _modeHoveredIndex == 1, pressed: _modeHoveredIndex == 1 && mouseDown,
-                fontSize: 17.5f, alpha: Alpha);
+                fontSize: 14.5f, alpha: Alpha);
 
             // Section 3: 380 物品属性增加合成
-            DrawCenteredText("380 物品属性增加", modal.Y + 352, descScale, descCol);
+            DrawCenteredLine("380 物品属性增加", modal.Y + 334, descCol);
             S6ClassicFrame.DrawBigPillButton(
                 sb, Translate(_mode380BtnRect), "物品属性增加合成",
                 hovered: _modeHoveredIndex == 2, pressed: _modeHoveredIndex == 2 && mouseDown,
-                fontSize: 17.5f, alpha: Alpha);
+                fontSize: 14.5f, alpha: Alpha);
 
             // Bottom close button (authentic S6 small stone pill)
             S6ClassicFrame.DrawThreeFramePillButton(
                 sb, Translate(_modeCloseBtnRect), "关闭",
                 hovered: _modeHoveredIndex == 3, pressed: _modeHoveredIndex == 3 && mouseDown,
-                fontSize: 17.5f, alpha: Alpha, useSmall: true);
+                fontSize: 14.5f, alpha: Alpha, useSmall: true);
         }
 
         private void DrawMixButton(SpriteBatch sb)
@@ -862,7 +831,7 @@ namespace Client.Main.Controls.UI.Game
             S6ClassicFrame.DrawBigPillButton(
                 sb, rect, text,
                 hovered: _mixHovered, pressed: _mixHovered && mouseDown,
-                disabled: _mixInProgress, fontSize: 18f, alpha: Alpha);
+                disabled: _mixInProgress, fontSize: 15f, alpha: Alpha);
         }
 
         private void DrawGridOverlays(SpriteBatch sb)
