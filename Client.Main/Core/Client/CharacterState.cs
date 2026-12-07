@@ -1790,6 +1790,26 @@ namespace Client.Main.Core.Client
         }
 
         /// <summary>
+        /// Calculates the cumulative Season 6 experience required to reach <paramref name="level"/>.
+        /// Matches OpenMU's DefaultExperienceFormula (including the level >= 256 secondary term).
+        /// </summary>
+        public static ulong CalculateExperienceForLevel(int level)
+        {
+            if (level <= 1)
+                return 0UL;
+
+            ulong l = (ulong)level;
+            ulong exp = 10UL * (l + 8UL) * (l - 1UL) * (l - 1UL);
+            if (level >= 256)
+            {
+                ulong over = (ulong)(level - 256);
+                exp += 1000UL * (ulong)(level - 247) * over * over;
+            }
+
+            return exp;
+        }
+
+        /// <summary>
         /// Updates the character's level, experience, and level up points.
         /// </summary>
         public void UpdateLevelAndExperience(ushort level, ulong currentExperience, ulong nextLevelExperience, ushort levelUpPoints)

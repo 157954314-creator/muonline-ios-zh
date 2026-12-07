@@ -49,16 +49,19 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private void UpdateExpLabel()
         {
-            // Calculate experience requirement for previous level
+            // Calculate experience requirement for current level (Season 6 formula incl. level >= 256)
             ushort currentLevel = _characterState.Level;
-            ulong prevLevelExp = currentLevel > 1 ? (ulong)((currentLevel - 1 + 9) * (currentLevel - 1) * (currentLevel - 1) * 10) : 0;
+            ulong prevLevelExp = CharacterState.CalculateExperienceForLevel(currentLevel);
+            ulong nextLevelExp = _characterState.ExperienceForNextLevel > prevLevelExp
+                ? _characterState.ExperienceForNextLevel
+                : CharacterState.CalculateExperienceForLevel(currentLevel + 1);
 
             // Calculate experience range for current level
-            ulong expInCurrentLevel = _characterState.Experience - prevLevelExp;
-            ulong expNeededForLevel = _characterState.ExperienceForNextLevel - prevLevelExp;
+            ulong expInCurrentLevel = _characterState.Experience >= prevLevelExp ? _characterState.Experience - prevLevelExp : 0UL;
+            ulong expNeededForLevel = nextLevelExp > prevLevelExp ? nextLevelExp - prevLevelExp : 0UL;
 
             // Calculate percentage (0-100%)
-            double expPercent = expNeededForLevel > 0 ? (expInCurrentLevel / (double)expNeededForLevel) * 100.0 : 0.0;
+            double expPercent = expNeededForLevel > 0 ? Math.Clamp((expInCurrentLevel / (double)expNeededForLevel) * 100.0, 0.0, 100.0) : 0.0;
 
             _expLabel.Text = $"EXP: {expPercent:F1}%";
         }

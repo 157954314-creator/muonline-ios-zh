@@ -87,13 +87,16 @@ namespace Client.Main.Controls.UI.Game.Character
                 ? (zh ? $"等级: {s.Level}  大师: {s.MasterLevel}" : $"Lv.{s.Level}  M.{s.MasterLevel}")
                 : (zh ? $"等级: {s.Level}" : $"Level: {s.Level}");
 
-            ulong previous = s.Level > 1 ? (ulong)((s.Level - 1 + 9) * (s.Level - 1) * (s.Level - 1) * 10) : 0;
+            ulong previous = Client.Main.Core.Client.CharacterState.CalculateExperienceForLevel(s.Level);
+            ulong next = s.ExperienceForNextLevel > previous
+                ? s.ExperienceForNextLevel
+                : Client.Main.Core.Client.CharacterState.CalculateExperienceForLevel(s.Level + 1);
             ulong inLevel = s.Experience >= previous ? s.Experience - previous : 0;
-            ulong needed = s.ExperienceForNextLevel > previous ? s.ExperienceForNextLevel - previous : 0;
+            ulong needed = next > previous ? next - previous : 0;
             _ornateExpPct = needed > 0 ? MathHelper.Clamp((float)(inLevel / (double)needed), 0f, 1f) : 0f;
             _ornateExp = zh
-                ? $"经验值: {s.Experience} / {s.ExperienceForNextLevel}"
-                : $"EXP: {s.Experience} / {s.ExperienceForNextLevel}";
+                ? $"经验值: {s.Experience} / {next}"
+                : $"EXP: {s.Experience} / {next}";
 
             _ornateHasLevelUpPoints = s.LevelUpPoints > 0;
             ushort points = s.MasterLevel > 0 && s.LevelUpPoints == 0 ? s.MasterLevelUpPoints : s.LevelUpPoints;
