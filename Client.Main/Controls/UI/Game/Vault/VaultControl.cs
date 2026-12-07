@@ -414,6 +414,7 @@ namespace Client.Main.Controls.UI.Game
                 if (leftJustPressed && _closeHovered)
                 {
                     CloseWindow();
+                    Scene?.SetMouseInputConsumed();
                     return;
                 }
 
@@ -593,7 +594,11 @@ namespace Client.Main.Controls.UI.Game
 
             if (_characterState != null)
             {
-                _characterState.VaultItemsChanged -= RefreshVaultContent;
+                if (_onVaultItemsChanged != null)
+                {
+                    _characterState.VaultItemsChanged -= _onVaultItemsChanged;
+                    _onVaultItemsChanged = null;
+                }
                 _characterState = null;
             }
 
@@ -2022,11 +2027,13 @@ namespace Client.Main.Controls.UI.Game
             return null;
         }
 
+        private Action _onVaultItemsChanged;
+
         private void HandleVisibilityLost()
         {
             CancelZenInput();
             SendCloseNpcRequest();
-            _characterState?.ClearVaultItems();
+            _vaultZen = 0;
             _items.Clear();
             _serverSlots.Clear();
             ClearGrid();
@@ -2039,6 +2046,7 @@ namespace Client.Main.Controls.UI.Game
             _pendingShow = false;
             _warmupComplete = false;
             _season6Page = 0;
+            _characterState?.ClearVaultItems();
         }
 
         public void SetVaultZen(uint amount)
@@ -2064,7 +2072,8 @@ namespace Client.Main.Controls.UI.Game
             _characterState = MuGame.Network?.GetCharacterState();
             if (_characterState != null)
             {
-                _characterState.VaultItemsChanged += () => MuGame.ScheduleOnMainThread(RefreshVaultContent);
+                _onVaultItemsChanged = () => MuGame.ScheduleOnMainThread(RefreshVaultContent);
+                _characterState.VaultItemsChanged += _onVaultItemsChanged;
             }
         }
 
@@ -2107,7 +2116,9 @@ namespace Client.Main.Controls.UI.Game
                 }
             }
 
-            if (_items.Count > 0 || _vaultZen > 0)
+            // Only auto-show from an item refresh when actual vault items are present.
+            // Never auto-reopen on stale _vaultZen when ClearVaultItems() fires during CloseWindow().
+            if (_items.Count > 0)
             {
                 // Dock tightly to the left of InventoryControl before showing, then freeze position
                 if (!wasVisible)
