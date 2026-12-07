@@ -1,5 +1,6 @@
 // <file path="Client.Main/Core/Utilities/ItemDatabase.cs">
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -44,6 +45,19 @@ namespace Client.Main.Core.Utilities
         {
             [(13, 20)] = "Item/MagicRing00.bmd",
         };
+
+        /// <summary>
+        /// Season 6 quest/material items that share a single (Group, Id) in item.bmd and are
+        /// distinguished strictly by item level (+0 vs +1). Mirrors SourceMain5.2 ZzzInventory/ZzzObject.
+        /// </summary>
+        private static readonly Dictionary<(byte Group, short Id, int Level), (string NameZh, string NameEn, string TexturePath)> LevelVariantOverrides = new()
+        {
+            [(14, 23, 1)] = ("荣誉戒指", "Ring of Honor", "Item/QuestItem3rd00.bmd"),
+            [(14, 24, 1)] = ("暗黑之石", "Dark Stone", "Item/QuestItem3rd01.bmd"),
+            [(13, 14, 1)] = ("国王卷轴", "Crest of Monarch", "Item/Quest05.bmd"),
+        };
+
+        private static readonly ConcurrentDictionary<(byte Group, short Id, int Level), ItemDefinition> _levelVariantCache = new();
 
         /// <summary>
         /// Loads items.bmd from an embedded resource and builds the definition table.
@@ -153,6 +167,62 @@ namespace Client.Main.Core.Utilities
             Definitions.TryGetValue((group, id), out var def);
 
             return def;
+        }
+
+        public static ItemDefinition GetItemDefinition(byte group, short id, int level)
+        {
+            var baseDef = GetItemDefinition(group, id);
+            if (baseDef == null || level <= 0)
+            {
+                return baseDef;
+            }
+
+            if (!LevelVariantOverrides.TryGetValue((group, id, level), out var variant))
+            {
+                return baseDef;
+            }
+
+            return _levelVariantCache.GetOrAdd((group, id, level), _ =>
+            {
+                string localizedName = Localization.Loc.IsChinese ? variant.NameZh : variant.NameEn;
+                return new ItemDefinition(
+                    id: baseDef.Id,
+                    name: localizedName,
+                    width: baseDef.Width,
+                    height: baseDef.Height,
+                    texturePath: variant.TexturePath)
+                {
+                    DamageMin = baseDef.DamageMin,
+                    DamageMax = baseDef.DamageMax,
+                    MagicPower = baseDef.MagicPower,
+                    AttackSpeed = baseDef.AttackSpeed,
+                    Defense = baseDef.Defense,
+                    DefenseRate = baseDef.DefenseRate,
+                    BaseDurability = baseDef.BaseDurability,
+                    MagicDurability = baseDef.MagicDurability,
+                    WalkSpeed = baseDef.WalkSpeed,
+                    DropLevel = baseDef.DropLevel,
+                    RequiredStrength = baseDef.RequiredStrength,
+                    RequiredDexterity = baseDef.RequiredDexterity,
+                    RequiredEnergy = baseDef.RequiredEnergy,
+                    RequiredLevel = baseDef.RequiredLevel,
+                    TwoHanded = baseDef.TwoHanded,
+                    Group = baseDef.Group,
+                    AllowedClasses = baseDef.AllowedClasses,
+                    IsExpensive = baseDef.IsExpensive,
+                    CanSellToNpc = baseDef.CanSellToNpc,
+                    Money = baseDef.Money,
+                    ItemValue = baseDef.ItemValue,
+                    EquipSlot = baseDef.EquipSlot,
+                    SkillIndex = baseDef.SkillIndex,
+                    MagicDefense = baseDef.MagicDefense,
+                    RequiredVitality = baseDef.RequiredVitality,
+                    RequiredCommand = baseDef.RequiredCommand,
+                    SetAttribute = baseDef.SetAttribute,
+                    RequireClass = baseDef.RequireClass,
+                    Resistance = baseDef.Resistance
+                };
+            });
         }
 
         public static bool TryGetItemDefinitionByName(string name, out ItemDefinition definition)
@@ -278,7 +348,7 @@ namespace Client.Main.Core.Utilities
 
             if (ItemDataParser.TryParseExactExtendedItemData(itemData, out var ext))
             {
-                var def = GetItemDefinition(ext.Group, ext.Number);
+                var def = GetItemDefinition(ext.Group, ext.Number, ext.Level);
                 if (def != null)
                 {
                     return def;
@@ -287,8 +357,9 @@ namespace Client.Main.Core.Utilities
 
             if (itemData.Length < 6) return null;
             short id = itemData[0];
+            int level = (itemData[1] & 0x78) >> 3;
             byte group = (byte)(itemData[5] >> 4);
-            return GetItemDefinition(group, id);
+            return GetItemDefinition(group, id, level);
         }
 
         public static byte GetItemGroup(ReadOnlySpan<byte> itemData)

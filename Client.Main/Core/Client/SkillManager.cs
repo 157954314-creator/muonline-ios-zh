@@ -91,6 +91,63 @@ namespace Client.Main.Core.Client
             return (true, null);
         }
 
+        private static readonly int[] s_ammoExtraManaByLevel = { 5, 7, 10, 15 };
+
+        /// <summary>
+        /// Computes the actual server-side mana cost for a skill, matching OpenMU
+        /// <c>AttackableExtensions.GetRequiredValue</c> (base BMD mana + Master skill level
+        /// mana scaling + Infinity Arrow equipped-ammunition extra mana cost).
+        /// </summary>
+        public static ushort GetEffectiveManaCost(CharacterState? state, SkillEntryState? skill)
+        {
+            if (skill == null)
+                return 0;
+
+            int baseMana = SkillDatabase.GetSkillManaCost(skill.SkillId);
+            if (baseMana <= 0)
+                return 0;
+
+            int extraCost = 0;
+
+            // OpenMU MasterSkillExtensions.CalculateManaRateValue(level):
+            // ((2 + (((level - 30)^3 + 25000) / 499 / 6)) * 1.5) / 100
+            if (skill.SkillLevel > 0)
+            {
+                int lvl = Math.Clamp((int)skill.SkillLevel, 1, 20);
+                double ratePct = (2.0 + ((Math.Pow(lvl - 30.0, 3.0) + 25000.0) / 499.0 / 6.0)) * 1.5;
+                if (ratePct > 0.0)
+                {
+                    extraCost += (int)(baseMana * (ratePct / 100.0));
+                }
+            }
+
+            // OpenMU SkillsInitializer / Weapons.cs: Infinity Arrow adds SkillExtraManaCost
+            // for equipped Arrows (4:15) / Bolts (4:7) of level 0..3 when casting arrow skills.
+            if (state != null &&
+                state.HasActiveBuff(6, state.Id) &&
+                skill.SkillId is 24 or 51 or 52 or 235 or 418 or 424 or 428)
+            {
+                var inv = state.GetInventoryItems();
+                for (byte slot = 0; slot <= 1; slot++)
+                {
+                    if (!inv.TryGetValue(slot, out var raw) || raw == null || raw.Length == 0)
+                        continue;
+                    if (ItemDatabase.TryGetItemGroupAndNumber(raw, out byte group, out short number) &&
+                        group == 4 && (number == 7 || number == 15))
+                    {
+                        int ammoLevel = ItemDatabase.ParseItemDetails(raw).Level;
+                        if (ammoLevel >= 0 && ammoLevel < s_ammoExtraManaByLevel.Length)
+                        {
+                            extraCost += s_ammoExtraManaByLevel[ammoLevel];
+                        }
+                        break;
+                    }
+                }
+            }
+
+            return (ushort)Math.Clamp(baseMana + extraCost, 0, ushort.MaxValue);
+        }
+
         /// <summary>Stat demand a skill fails (DemendConditionCheckSkill); <see cref="SkillDemand.None"/> when usable.</summary>
         public enum SkillDemand
         {

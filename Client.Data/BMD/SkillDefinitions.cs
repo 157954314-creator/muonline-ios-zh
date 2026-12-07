@@ -96,6 +96,7 @@ namespace Client.Data.BMD
             { 74, SkillType.Target },  // Fire Blast
             { 76, SkillType.Area },    // Plasma Storm
             { 77, SkillType.Self },    // Infinity Arrow
+            { 441, SkillType.Self },   // Infinity Arrow Strengthener (Master)
             { 78, SkillType.Area },    // Fire Scream
             { 79, SkillType.Target },  // Explosion (OpenMU SkillType=0 DirectHit)
 
@@ -363,6 +364,7 @@ namespace Client.Data.BMD
             map[26] = "Sound/sKnightDefense.wav";        // Healing (ID 26)
             map[24] = "Sound/eRaidShoot.wav";            // Triple Shot (ID 24)
             map[77] = "Sound/infinityArrow.wav";          // Infinity Arrow (ID 77)
+            map[441] = map[77];                           // Infinity Arrow Strengthener (ID 441)
 
             // WIZARD SKILLS
             // Fireball (ID 4): SOUND_METEORITE01 is played at release by FireBallEffect

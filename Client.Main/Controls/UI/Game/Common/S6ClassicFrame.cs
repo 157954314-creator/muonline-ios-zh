@@ -44,6 +44,10 @@ namespace Client.Main.Controls.UI.Game.Common
         public const int VerySmallPillH = 23; // 54x69 (3 frames) inside 64x128 POT
         public const int SmallPillW = 64;
         public const int SmallPillH = 29;     // 64x87 (3 frames) inside 64x128 POT
+        public const int MediumPillW = 108;
+        public const int MediumPillH = 29;    // 108x87 (3 frames) inside 128x128 POT
+        public const int BigPillW = 180;
+        public const int BigPillH = 29;       // 180x87 (3 frames) inside 256x128 POT
         public const int TabW = 56;
         public const int TabH = 22;           // 56x44 (2 frames) inside 64x64 POT
         public const int CheckBoxW = 15;
@@ -75,6 +79,8 @@ namespace Client.Main.Controls.UI.Game.Common
             "Interface/newui_Bt_closeshop.tga",
             "Interface/newui_btn_empty_very_small.tga",
             "Interface/newui_btn_empty_small.tga",
+            "Interface/newui_btn_empty.tga",
+            "Interface/newui_btn_empty_big.tga",
             "Interface/newui_item_box.tga",
             "Interface/newui_item_money.tga",
             "Interface/newui_item_weapon(L).tga",
@@ -127,6 +133,8 @@ namespace Client.Main.Controls.UI.Game.Common
         public static Texture2D BtnCloseShop { get; private set; }
         public static Texture2D BtnPill { get; private set; }
         public static Texture2D BtnSmallPill { get; private set; }
+        public static Texture2D BtnMediumPill { get; private set; }
+        public static Texture2D BtnBigPill { get; private set; }
         public static Texture2D TabBg { get; private set; }
         public static Texture2D CheckBox { get; private set; }
         public static Texture2D InputNumberBox { get; private set; }
@@ -165,7 +173,7 @@ namespace Client.Main.Controls.UI.Game.Common
 
         public static Task EnsureLoadedAsync()
         {
-            if (IsUsable(Top) && IsUsable(ItemBox) && IsUsable(StatHeaderBox) && IsUsable(BtnSmallPill) && IsUsable(BtnTradeAccept))
+            if (IsUsable(Top) && IsUsable(ItemBox) && IsUsable(StatHeaderBox) && IsUsable(BtnSmallPill) && IsUsable(BtnBigPill) && IsUsable(BtnTradeAccept))
                 return Task.CompletedTask;
 
             if (s_loadTask != null && !s_loadTask.IsCompleted)
@@ -213,6 +221,8 @@ namespace Client.Main.Controls.UI.Game.Common
             BtnCloseShop = await SafeLoad(tl, "Interface/newui_Bt_closeshop.tga");
             BtnPill = await SafeLoad(tl, "Interface/newui_btn_empty_very_small.tga");
             BtnSmallPill = await SafeLoad(tl, "Interface/newui_btn_empty_small.tga");
+            BtnMediumPill = await SafeLoad(tl, "Interface/newui_btn_empty.tga");
+            BtnBigPill = await SafeLoad(tl, "Interface/newui_btn_empty_big.tga");
             TabBg = await SafeLoad(tl, "Interface/newui_guild_tab04.tga");
             CheckBox = await SafeLoad(tl, "Interface/newui_option_check.tga");
             InputNumberBox = await SafeLoad(tl, "Interface/MacroUI/MacroUI_InputNumber.tga");
@@ -284,7 +294,8 @@ namespace Client.Main.Controls.UI.Game.Common
             string title,
             float alpha,
             string subtitle = null,
-            Color? titleColor = null)
+            Color? titleColor = null,
+            float titleFontSize = 14.5f)
         {
             var pixel = GraphicsManager.Instance?.Pixel;
             Color tint = Color.White * alpha;
@@ -370,15 +381,15 @@ namespace Client.Main.Controls.UI.Game.Common
                 Color mainTitleCol = titleColor ?? new Color(246, 246, 248);
                 if (string.IsNullOrEmpty(subtitle))
                 {
-                    var titleRect = new Rectangle(rect.X + headerInset, rect.Y + 12, Math.Max(10, rect.Width - headerInset * 2), 24);
-                    OrnateDraw.TextCentered(sb, title, titleRect, 14.5f, mainTitleCol, alpha, bold: true);
+                    var titleRect = new Rectangle(rect.X + headerInset, rect.Y + 12, Math.Max(10, rect.Width - headerInset * 2), 26);
+                    OrnateDraw.TextCentered(sb, title, titleRect, titleFontSize, mainTitleCol, alpha, bold: true);
                 }
                 else
                 {
-                    var titleRect = new Rectangle(rect.X + headerInset, rect.Y + 11, Math.Max(10, rect.Width - headerInset * 2), 22);
-                    var subRect = new Rectangle(rect.X + 24, rect.Y + 37, Math.Max(10, rect.Width - 48), 18);
-                    OrnateDraw.TextCentered(sb, title, titleRect, 14.5f, mainTitleCol, alpha, bold: true);
-                    OrnateDraw.TextCentered(sb, subtitle, subRect, 12f, new Color(230, 234, 240), alpha);
+                    var titleRect = new Rectangle(rect.X + headerInset, rect.Y + 10, Math.Max(10, rect.Width - headerInset * 2), 24);
+                    var subRect = new Rectangle(rect.X + 24, rect.Y + 38, Math.Max(10, rect.Width - 48), 20);
+                    OrnateDraw.TextCentered(sb, title, titleRect, titleFontSize, mainTitleCol, alpha, bold: true);
+                    OrnateDraw.TextCentered(sb, subtitle, subRect, Math.Max(12f, titleFontSize - 2.5f), new Color(230, 234, 240), alpha);
                 }
             }
         }
@@ -724,6 +735,57 @@ namespace Client.Main.Controls.UI.Game.Common
                         : new Color(238, 232, 216);
                 Rectangle textRect = pressed ? new Rectangle(dest.X, dest.Y + 1, dest.Width, dest.Height) : dest;
                 OrnateDraw.TextCentered(sb, text, textRect, fontSize, textCol, alpha, bold: selected || hovered);
+            }
+        }
+
+        /// <summary>
+        /// Draws an authentic S6 wide 3-frame beveled stone button (newui_btn_empty_big.tga 180x29,
+        /// or newui_btn_empty.tga 108x29 when <paramref name="useMedium"/> is true), matching the
+        /// Chaos Goblin mix selection and primary action buttons in Season 6.
+        /// </summary>
+        public static void DrawBigPillButton(
+            SpriteBatch sb,
+            Rectangle dest,
+            string text,
+            bool hovered,
+            bool pressed,
+            bool disabled = false,
+            float fontSize = 16.5f,
+            float alpha = 1f,
+            bool useMedium = false)
+        {
+            var pixel = GraphicsManager.Instance?.Pixel;
+            Texture2D tex = useMedium
+                ? (IsUsable(BtnMediumPill) ? BtnMediumPill : BtnBigPill)
+                : (IsUsable(BtnBigPill) ? BtnBigPill : BtnMediumPill);
+            int fw = ReferenceEquals(tex, BtnMediumPill) ? MediumPillW : BigPillW;
+            int fh = ReferenceEquals(tex, BtnMediumPill) ? MediumPillH : BigPillH;
+
+            if (IsUsable(tex))
+            {
+                int frame = disabled ? 0 : pressed ? 2 : hovered ? 1 : 0;
+                var src = ClampSrc(tex, new Rectangle(0, frame * fh, fw, fh));
+                Color tint = disabled
+                    ? new Color(130, 130, 136) * (0.75f * alpha)
+                    : Color.White * alpha;
+                sb.Draw(tex, dest, src, tint);
+            }
+            else if (pixel != null)
+            {
+                Color bg = hovered ? new Color(64, 64, 68) : new Color(36, 36, 40);
+                sb.Draw(pixel, dest, bg * alpha);
+                UiDrawHelper.DrawBorder(sb, dest, new Color(160, 154, 142) * alpha, 2);
+            }
+
+            if (!string.IsNullOrEmpty(text))
+            {
+                Color textCol = disabled
+                    ? new Color(145, 145, 155)
+                    : hovered
+                        ? new Color(255, 246, 206)
+                        : new Color(242, 238, 228);
+                Rectangle textRect = pressed ? new Rectangle(dest.X, dest.Y + 1, dest.Width, dest.Height) : dest;
+                OrnateDraw.TextCentered(sb, text, textRect, fontSize, textCol, alpha, bold: hovered);
             }
         }
 

@@ -1562,18 +1562,19 @@ namespace Client.Main.Scenes
                 return false;
             }
 
-            // Check player resources and stat requirements (mirrors SourceMain CSkillManager checks)
+            // Check player resources and stat requirements (mirrors SourceMain CSkillManager + OpenMU server checks)
+            ushort effectiveManaCost = 0;
             if (characterState != null)
             {
-                ushort manaCost = SkillDatabase.GetSkillManaCost(skill.SkillId);
+                effectiveManaCost = Core.Client.SkillManager.GetEffectiveManaCost(characterState, skill);
                 ushort agCost = SkillDatabase.GetSkillAGCost(skill.SkillId);
 
-                if (characterState.CurrentMana < manaCost)
+                if (characterState.EffectiveCurrentMana < effectiveManaCost)
                 {
-                    _logger?.LogDebug("Not enough mana to use skill {SkillId}. Required: {Required}, Current: {Current}",
-                        skill.SkillId, manaCost, characterState.CurrentMana);
+                    _logger?.LogDebug("Not enough mana to use skill {SkillId}. Required: {Required}, EffectiveCurrent: {Current} (Raw: {Raw})",
+                        skill.SkillId, effectiveManaCost, characterState.EffectiveCurrentMana, characterState.CurrentMana);
                     if (IsElfSummonSkill(skill.SkillId))
-                        NotifySummonRequirement($"魔法值不足（需要 {manaCost} MP），无法召唤宠物。");
+                        NotifySummonRequirement($"魔法值不足（需要 {effectiveManaCost} MP），无法召唤宠物。");
                     return false;
                 }
 
@@ -1602,6 +1603,11 @@ namespace Client.Main.Scenes
             {
                 var flags = walkableWorld.Terrain.RequestTerrainFlag((int)hero.Location.X, (int)hero.Location.Y);
                 isInSafeZone = flags.HasFlag(TWFlags.SafeZone);
+            }
+
+            if (effectiveManaCost > 0)
+            {
+                characterState?.NoteLocalManaSpend(effectiveManaCost);
             }
 
             var action = hero.GetSkillAction(skill.SkillId, isInSafeZone);

@@ -266,7 +266,7 @@ namespace Client.Main.Objects.Effects.Skills
             Register(new ManaRaysSkillEffect(), 73);
             Register(new FireBlastSkillEffect(), 74);
             Register(new PlasmaStormSkillEffect(), 76);
-            Register(new InfinityArrowSkillEffect(), 77);
+            Register(new InfinityArrowSkillEffect(), 77, 441);
             Register(new FireScreamSkillEffect(), 78, 518);
             Register(new DarkLordExplosionSkillEffect(), 79);
             Register(new ChaoticDiseierSkillEffect(), 238);

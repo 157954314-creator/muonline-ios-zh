@@ -16,7 +16,7 @@ namespace Client.Main.Core.Client
         ElfSoldier = 3,
         SwellLife = 8,
         CriticalDamage = 5,
-        HealOverTime = 6,
+        InfiniteArrow = 6,
 
         Poison = 55,
         Ice = 56,

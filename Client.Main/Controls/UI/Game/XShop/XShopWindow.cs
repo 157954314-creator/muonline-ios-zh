@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 using Client.Main.Content;
 using Client.Main.Controllers;
@@ -7,7 +8,6 @@ using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Game.Inventory;
 using Client.Main.Controls.UI.Game.MuHelper;
-using Client.Main.Controls.UI.Ornate;
 using Client.Main.Core.Utilities;
 using Client.Main.Helpers;
 using Client.Main.Models;
@@ -18,163 +18,384 @@ using Microsoft.Xna.Framework.Input;
 namespace Client.Main.Controls.UI.Game.XShop
 {
     /// <summary>
-    /// In-game X-Shop ("X店 · 积分商城") window using authentic MU Season 6 classic frame styling,
-    /// offering timed Offline Leveling Cards plus the full S6 Cash-Shop item catalog.
+    /// Authentic MU Season 6 In-Game X-Shop ("道具商城") using original <c>Interface/InGameShop/*</c>
+    /// 640x429 stone-frame assets, 3x3 card grid with 3D BMD item previews, grouped multi-duration
+    /// package selection dialog, and right-hand account/balance/storage panel.
     /// </summary>
     public sealed class XShopWindow : UIControl
     {
         private enum ShopCategory
         {
-            OffLevel = 0,
-            Pets = 1,
-            Scrolls = 2,
-            Potions = 3,
-            Utility = 4,
-            Charms = 5,
+            Growth = 0,
+            Utility = 1,
+            OffLevel = 2,
         }
 
-        private sealed record ShopCatalogItem(
-            ShopCategory Category,
+        private sealed record ShopOption(
             int PackageId,
-            string Title,
-            string Subtitle,
+            string DurationLabel,
             int Price,
-            string Badge,
-            byte Group = 0,
-            short Number = 0,
-            byte Level = 0);
+            bool IsOffLevelCard = false);
+
+        private sealed record ShopCardEntry(
+            ShopCategory Category,
+            string Title,
+            string Description,
+            byte Group,
+            short Number,
+            byte Level,
+            ShopOption[] Options)
+        {
+            public int MinPrice
+            {
+                get
+                {
+                    int min = int.MaxValue;
+                    for (int i = 0; i < Options.Length; i++)
+                    {
+                        if (Options[i].Price < min)
+                            min = Options[i].Price;
+                    }
+                    return min == int.MaxValue ? 0 : min;
+                }
+            }
+
+            public bool HasMultipleOptions => Options.Length > 1;
+        }
+
+        private sealed record RecentPurchaseRecord(string ItemName, string TimeText);
 
         private static readonly (ShopCategory Cat, string Label)[] s_categories =
         {
+            (ShopCategory.Growth, "成长相关"),
+            (ShopCategory.Utility, "功能道具"),
             (ShopCategory.OffLevel, "离线挂机"),
-            (ShopCategory.Pets, "宠物守护"),
-            (ShopCategory.Scrolls, "卷轴Buff"),
-            (ShopCategory.Potions, "药水消耗"),
-            (ShopCategory.Utility, "功能扩展"),
-            (ShopCategory.Charms, "护符饰品"),
         };
 
-        private static readonly ShopCatalogItem[] s_catalog =
+        // Grouped 3x3 card catalog matching S6 PC X-Shop layout while keeping 100% live server package ID parity.
+        private static readonly ShopCardEntry[] s_catalog =
         {
-            // 1. 离线挂机
-            new(ShopCategory.OffLevel, 117, "离线挂机卷（1小时）", "背包右键使用：1小时/张（有挂机卡时不扣卷）", 1, "入口", 14, 210),
-            new(ShopCategory.OffLevel, 1, "离线挂机卡（1天）", "24小时内无限次服务端离线内挂打怪拾取", 10, "体验"),
-            new(ShopCategory.OffLevel, 2, "离线挂机卡（7天）", "168小时超值周卡 · 可叠加续费", 50, "推荐"),
-            new(ShopCategory.OffLevel, 3, "离线挂机卡（30天）", "720小时畅玩月卡 · 折合每天仅6积分", 180, "超值"),
+            // === 成长相关 (6 cards, 1 page) ===
+            new(ShopCategory.Growth, "恶魔", "攻击/魔法攻击 +40%，攻击速度 +10", 13, 64, 0,
+                new[]
+                {
+                    new ShopOption(105, "1天", 10),
+                    new ShopOption(106, "7天", 50),
+                    new ShopOption(103, "30天", 210),
+                }),
+            new(ShopCategory.Growth, "守护之魂", "吸收伤害 +30%，最大生命 +50", 13, 65, 0,
+                new[]
+                {
+                    new ShopOption(107, "1天", 10),
+                    new ShopOption(108, "7天", 50),
+                    new ShopOption(104, "30天", 210),
+                }),
+            new(ShopCategory.Growth, "熊猫", "经验获取 +50%，防御力 +50，自动拾取金币", 13, 80, 0,
+                new[]
+                {
+                    new ShopOption(111, "1天", 15),
+                    new ShopOption(112, "7天", 70),
+                }),
+            new(ShopCategory.Growth, "独角兽", "金币掉落 +50%，防御力 +50", 13, 106, 0,
+                new[]
+                {
+                    new ShopOption(116, "1天", 15),
+                    new ShopOption(115, "7天", 70),
+                }),
+            new(ShopCategory.Growth, "鲁道夫 (7天)", "自动拾取周边掉落金币", 13, 67, 0,
+                new[]
+                {
+                    new ShopOption(119, "7天", 20),
+                }),
+            new(ShopCategory.Growth, "幼龙骨架", "经验获取 +30%，攻击/魔攻 +20%", 13, 123, 0,
+                new[]
+                {
+                    new ShopOption(121, "1天", 15),
+                    new ShopOption(122, "7天", 70),
+                }),
 
-            // 2. 宠物守护
-            new(ShopCategory.Pets, 105, "强化恶魔（1天）", "攻击/魔法攻击 +40%，攻击速度 +10", 10, "1天", 13, 64),
-            new(ShopCategory.Pets, 106, "强化恶魔（7天）", "攻击/魔法攻击 +40%，攻击速度 +10", 50, "7天", 13, 64),
-            new(ShopCategory.Pets, 103, "强化恶魔（30天）", "攻击/魔法攻击 +40%，攻击速度 +10", 210, "30天", 13, 64),
-            new(ShopCategory.Pets, 107, "守护之魂（1天）", "吸收伤害 +30%，最大生命 +50", 10, "1天", 13, 65),
-            new(ShopCategory.Pets, 108, "守护之魂（7天）", "吸收伤害 +30%，最大生命 +50", 50, "7天", 13, 65),
-            new(ShopCategory.Pets, 104, "守护之魂（30天）", "吸收伤害 +30%，最大生命 +50", 210, "30天", 13, 65),
-            new(ShopCategory.Pets, 111, "熊猫（1天）", "经验获取 +50%，防御力 +50，自动拾取金币", 15, "1天", 13, 80),
-            new(ShopCategory.Pets, 112, "熊猫（7天）", "经验获取 +50%，防御力 +50，自动拾取金币", 70, "7天", 13, 80),
-            new(ShopCategory.Pets, 116, "独角兽（1天）", "金币掉落 +50%，防御力 +50", 15, "1天", 13, 106),
-            new(ShopCategory.Pets, 115, "独角兽（7天）", "金币掉落 +50%，防御力 +50", 70, "7天", 13, 106),
-            new(ShopCategory.Pets, 119, "鲁道夫（7天）", "自动拾取周边掉落金币", 20, "7天", 13, 67),
-            new(ShopCategory.Pets, 121, "幼龙骨架（1天）", "经验获取 +30%，攻击/魔攻 +20%", 15, "1天", 13, 123),
-            new(ShopCategory.Pets, 122, "幼龙骨架（7天）", "经验获取 +30%，攻击/魔攻 +20%", 70, "7天", 13, 123),
+            // === 功能道具 Page 1 (9 cards) ===
+            new(ShopCategory.Utility, "战旗指环 (永久)", "永久巫师戒指 +3，全属性强力加成", 13, 20, 3,
+                new[] { new ShopOption(174, "永久", 1200) }),
+            new(ShopCategory.Utility, "无限箭筒", "弓箭手无限箭矢（+9箭矢外观）", 4, 15, 9,
+                new[]
+                {
+                    new ShopOption(171, "1天", 8),
+                    new ShopOption(172, "7天", 40),
+                    new ShopOption(173, "30天", 100),
+                }),
+            new(ShopCategory.Utility, "无限弩箭筒", "弓箭手无限弩矢（+9弩矢外观）", 4, 7, 9,
+                new[]
+                {
+                    new ShopOption(177, "1天", 8),
+                    new ShopOption(178, "7天", 40),
+                    new ShopOption(179, "30天", 100),
+                }),
+            new(ShopCategory.Utility, "洗点卷轴", "重置角色已分配属性点，重新自由加点", 13, 49, 0,
+                new[] { new ShopOption(100, "永久", 90) }),
+            new(ShopCategory.Utility, "魔法背包", "永久开启额外背包扩展栏位", 13, 46, 0,
+                new[] { new ShopOption(101, "永久", 90) }),
+            new(ShopCategory.Utility, "仓库扩展", "永久开启额外个人仓库扩展页", 14, 28, 0,
+                new[] { new ShopOption(102, "永久", 150) }),
+            new(ShopCategory.Utility, "大瓶治疗药水 (255装配)", "整组255瓶装生命药水，挂机续航必备", 14, 3, 0,
+                new[] { new ShopOption(109, "×255", 2) }),
+            new(ShopCategory.Utility, "大瓶魔力药水 (255装配)", "整组255瓶装魔法药水，技能连发必备", 14, 6, 0,
+                new[] { new ShopOption(110, "×255", 2) }),
+            new(ShopCategory.Utility, "离线挂机卷", "背包右键使用：1小时/张（有挂机卡时不扣卷）", 14, 210, 0,
+                new[] { new ShopOption(117, "1小时", 1) }),
 
-            // 3. 卷轴 Buff
-            new(ShopCategory.Scrolls, 156, "敏捷卷轴", "右键使用，攻击速度提升（持续1天）", 15, "Buff", 14, 72),
-            new(ShopCategory.Scrolls, 157, "防护卷轴", "右键使用，防御力提升（持续1天）", 10, "Buff", 14, 73),
-            new(ShopCategory.Scrolls, 158, "愤怒卷轴", "右键使用，物理攻击力提升（持续1天）", 15, "Buff", 14, 74),
-            new(ShopCategory.Scrolls, 159, "魔力卷轴", "右键使用，魔法攻击力提升（持续1天）", 15, "Buff", 14, 75),
-            new(ShopCategory.Scrolls, 160, "生命卷轴", "右键使用，最大生命值上限提升（持续1天）", 10, "Buff", 14, 76),
-            new(ShopCategory.Scrolls, 161, "魔法卷轴", "右键使用，最大魔法值上限提升（持续1天）", 10, "Buff", 14, 77),
-            new(ShopCategory.Scrolls, 162, "战斗卷轴", "右键使用，卓越一击率提升（持续1天）", 15, "Buff", 14, 97),
-            new(ShopCategory.Scrolls, 163, "强化卷轴", "右键使用，致命一击率提升（持续1天）", 15, "Buff", 14, 98),
+            // === 功能道具 Page 2 (9 cards) ===
+            new(ShopCategory.Utility, "蓝宝石戒指", "最大魔法 +50，魔法攻击提升", 13, 110, 0,
+                new[]
+                {
+                    new ShopOption(132, "1天", 8),
+                    new ShopOption(133, "7天", 40),
+                }),
+            new(ShopCategory.Utility, "红宝石戒指", "最大生命 +50，攻击速度 +5", 13, 109, 0,
+                new[]
+                {
+                    new ShopOption(130, "1天", 8),
+                    new ShopOption(131, "7天", 40),
+                }),
+            new(ShopCategory.Utility, "黄玉戒指", "物理攻击力与体力提升", 13, 111, 0,
+                new[]
+                {
+                    new ShopOption(134, "1天", 8),
+                    new ShopOption(135, "7天", 40),
+                }),
+            new(ShopCategory.Utility, "紫水晶戒指", "魔法攻击与智力提升", 13, 112, 0,
+                new[]
+                {
+                    new ShopOption(136, "1天", 8),
+                    new ShopOption(137, "7天", 40),
+                }),
+            new(ShopCategory.Utility, "骷髅变身戒", "变身骷髅战士，经验获取 +30%", 13, 122, 0,
+                new[]
+                {
+                    new ShopOption(175, "1天", 10),
+                    new ShopOption(176, "7天", 50),
+                }),
+            new(ShopCategory.Utility, "红宝石项链", "卓越一击与攻速加成", 13, 113, 0,
+                new[]
+                {
+                    new ShopOption(138, "1天", 15),
+                    new ShopOption(139, "7天", 70),
+                }),
+            new(ShopCategory.Utility, "绿宝石项链", "防御成功率与敏捷提升", 13, 114, 0,
+                new[]
+                {
+                    new ShopOption(140, "1天", 9),
+                    new ShopOption(141, "7天", 45),
+                }),
+            new(ShopCategory.Utility, "蓝宝石项链", "魔力回复与最大魔法提升", 13, 115, 0,
+                new[]
+                {
+                    new ShopOption(142, "1天", 9),
+                    new ShopOption(143, "7天", 45),
+                }),
+            new(ShopCategory.Utility, "AG光环", "背包内生效：AG 自动回复提升", 13, 104, 0,
+                new[]
+                {
+                    new ShopOption(144, "1天", 12),
+                    new ShopOption(145, "7天", 60),
+                    new ShopOption(180, "30天", 180),
+                }),
 
-            // 4. 药水消耗
-            new(ShopCategory.Potions, 109, "大瓶治疗药水 ×255", "整组255瓶装生命药水，挂机续航必备", 2, "255装", 14, 3),
-            new(ShopCategory.Potions, 110, "大瓶魔力药水 ×255", "整组255瓶装魔法药水，技能连发必备", 2, "255装", 14, 6),
-            new(ShopCategory.Potions, 164, "精英治疗药水 ×20", "高回复精英红药（20瓶装）", 2, "20装", 14, 70),
-            new(ShopCategory.Potions, 165, "精英魔力药水 ×20", "高回复精英蓝药（20瓶装）", 2, "20装", 14, 71),
-            new(ShopCategory.Potions, 166, "精英防护药水 ×10", "高回复防护盾 SD 药水（10瓶装）", 4, "10装", 14, 133),
+            // === 功能道具 Page 3 (9 cards) ===
+            new(ShopCategory.Utility, "SD光环", "背包内生效：SD 护盾自动回复", 13, 105, 0,
+                new[]
+                {
+                    new ShopOption(146, "1天", 12),
+                    new ShopOption(147, "7天", 60),
+                    new ShopOption(181, "30天", 180),
+                }),
+            new(ShopCategory.Utility, "橡树护符", "背包内生效：防御力提升", 13, 130, 0,
+                new[]
+                {
+                    new ShopOption(148, "1天", 3),
+                    new ShopOption(149, "7天", 15),
+                    new ShopOption(182, "30天", 45),
+                }),
+            new(ShopCategory.Utility, "金橡树护符", "背包内生效：高额防御与减伤", 13, 132, 0,
+                new[]
+                {
+                    new ShopOption(150, "1天", 12),
+                    new ShopOption(151, "7天", 60),
+                    new ShopOption(183, "30天", 180),
+                }),
+            new(ShopCategory.Utility, "鹰雕像", "背包内生效：攻击力提升", 13, 128, 0,
+                new[]
+                {
+                    new ShopOption(152, "1天", 8),
+                    new ShopOption(153, "7天", 40),
+                    new ShopOption(184, "30天", 120),
+                }),
+            new(ShopCategory.Utility, "珊瑚雕像", "背包内生效：魔法攻击力提升", 13, 129, 0,
+                new[]
+                {
+                    new ShopOption(154, "1天", 8),
+                    new ShopOption(155, "7天", 40),
+                    new ShopOption(185, "30天", 120),
+                }),
+            new(ShopCategory.Utility, "加速卷轴 (1天)", "右键使用，攻击速度提升（持续1天）", 14, 72, 0,
+                new[] { new ShopOption(156, "1天", 15) }),
+            new(ShopCategory.Utility, "防御卷轴 (1天)", "右键使用，防御力提升（持续1天）", 14, 73, 0,
+                new[] { new ShopOption(157, "1天", 10) }),
+            new(ShopCategory.Utility, "愤怒卷轴 (1天)", "右键使用，物理攻击力提升（持续1天）", 14, 74, 0,
+                new[] { new ShopOption(158, "1天", 15) }),
+            new(ShopCategory.Utility, "魔力卷轴 (1天)", "右键使用，魔法攻击力提升（持续1天）", 14, 75, 0,
+                new[] { new ShopOption(159, "1天", 15) }),
 
-            // 5. 功能扩展
-            new(ShopCategory.Utility, 100, "洗点卷轴", "重置角色已分配属性点，重新自由加点", 90, "功能", 13, 49),
-            new(ShopCategory.Utility, 101, "魔法背包", "永久开启额外背包扩展栏位", 90, "永久", 13, 46),
-            new(ShopCategory.Utility, 102, "仓库扩展", "永久开启额外个人仓库扩展页", 150, "永久", 14, 28),
-            new(ShopCategory.Utility, 186, "幸运宝石", "为装备追加幸运属性（+4% 致命一击）", 50, "宝石", 12, 138),
+            // === 功能道具 Page 4 (9 cards) ===
+            new(ShopCategory.Utility, "体力卷轴 (1天)", "右键使用，最大生命值上限提升（持续1天）", 14, 76, 0,
+                new[] { new ShopOption(160, "1天", 10) }),
+            new(ShopCategory.Utility, "魔法卷轴 (1天)", "右键使用，最大魔法值上限提升（持续1天）", 14, 77, 0,
+                new[] { new ShopOption(161, "1天", 10) }),
+            new(ShopCategory.Utility, "战斗卷轴 (1天)", "右键使用，卓越一击率提升（持续1天）", 14, 97, 0,
+                new[] { new ShopOption(162, "1天", 15) }),
+            new(ShopCategory.Utility, "强化卷轴 (1天)", "右键使用，致命一击率提升（持续1天）", 14, 98, 0,
+                new[] { new ShopOption(163, "1天", 15) }),
+            new(ShopCategory.Utility, "精英治疗药水×20", "高回复精英红药（20瓶装）", 14, 70, 0,
+                new[] { new ShopOption(164, "×20", 2) }),
+            new(ShopCategory.Utility, "精英魔力药水×20", "高回复精英蓝药（20瓶装）", 14, 71, 0,
+                new[] { new ShopOption(165, "×20", 2) }),
+            new(ShopCategory.Utility, "精英防护药水×10", "高回复防护盾 SD 药水（10瓶装）", 14, 133, 0,
+                new[] { new ShopOption(166, "×10", 4) }),
+            new(ShopCategory.Utility, "破旧马蹄铁", "背包内生效：移动速度与攻速提升", 13, 134, 0,
+                new[]
+                {
+                    new ShopOption(167, "1天", 8),
+                    new ShopOption(168, "7天", 40),
+                    new ShopOption(169, "30天", 120),
+                }),
+            new(ShopCategory.Utility, "幸运宝石", "为装备追加幸运属性（+4% 致命一击）", 12, 138, 0,
+                new[] { new ShopOption(186, "1颗", 50) }),
 
-            // 6. 护符饰品 & 箭筒
-            new(ShopCategory.Charms, 130, "红宝石戒指（1天）", "最大生命 +50，攻击速度 +5", 8, "1天", 13, 109),
-            new(ShopCategory.Charms, 131, "红宝石戒指（7天）", "最大生命 +50，攻击速度 +5", 40, "7天", 13, 109),
-            new(ShopCategory.Charms, 132, "蓝宝石戒指（1天）", "最大魔法 +50，魔法攻击提升", 8, "1天", 13, 110),
-            new(ShopCategory.Charms, 133, "蓝宝石戒指（7天）", "最大魔法 +50，魔法攻击提升", 40, "7天", 13, 110),
-            new(ShopCategory.Charms, 134, "黄宝石戒指（1天）", "物理攻击力与体力提升", 8, "1天", 13, 111),
-            new(ShopCategory.Charms, 135, "黄宝石戒指（7天）", "物理攻击力与体力提升", 40, "7天", 13, 111),
-            new(ShopCategory.Charms, 136, "紫水晶戒指（1天）", "魔法攻击与智力提升", 8, "1天", 13, 112),
-            new(ShopCategory.Charms, 137, "紫水晶戒指（7天）", "魔法攻击与智力提升", 40, "7天", 13, 112),
-            new(ShopCategory.Charms, 138, "红宝石项链（1天）", "卓越一击与攻速加成", 15, "1天", 13, 113),
-            new(ShopCategory.Charms, 139, "红宝石项链（7天）", "卓越一击与攻速加成", 70, "7天", 13, 113),
-            new(ShopCategory.Charms, 140, "祖母绿项链（1天）", "防御成功率与敏捷提升", 9, "1天", 13, 114),
-            new(ShopCategory.Charms, 141, "祖母绿项链（7天）", "防御成功率与敏捷提升", 45, "7天", 13, 114),
-            new(ShopCategory.Charms, 142, "蓝宝石项链（1天）", "魔力回复与最大魔法提升", 9, "1天", 13, 115),
-            new(ShopCategory.Charms, 143, "蓝宝石项链（7天）", "魔力回复与最大魔法提升", 45, "7天", 13, 115),
-            new(ShopCategory.Charms, 144, "AG光环（1天）", "背包内生效：AG 自动回复提升", 12, "1天", 13, 104),
-            new(ShopCategory.Charms, 145, "AG光环（7天）", "背包内生效：AG 自动回复提升", 60, "7天", 13, 104),
-            new(ShopCategory.Charms, 180, "AG光环（30天）", "背包内生效：AG 自动回复提升", 180, "30天", 13, 104),
-            new(ShopCategory.Charms, 146, "SD光环（1天）", "背包内生效：SD 护盾自动回复", 12, "1天", 13, 105),
-            new(ShopCategory.Charms, 147, "SD光环（7天）", "背包内生效：SD 护盾自动回复", 60, "7天", 13, 105),
-            new(ShopCategory.Charms, 181, "SD光环（30天）", "背包内生效：SD 护盾自动回复", 180, "30天", 13, 105),
-            new(ShopCategory.Charms, 148, "橡树护符（1天）", "背包内生效：防御力提升", 3, "1天", 13, 130),
-            new(ShopCategory.Charms, 149, "橡树护符（7天）", "背包内生效：防御力提升", 15, "7天", 13, 130),
-            new(ShopCategory.Charms, 182, "橡树护符（30天）", "背包内生效：防御力提升", 45, "30天", 13, 130),
-            new(ShopCategory.Charms, 150, "金橡树护符（1天）", "背包内生效：高额防御与减伤", 12, "1天", 13, 132),
-            new(ShopCategory.Charms, 151, "金橡树护符（7天）", "背包内生效：高额防御与减伤", 60, "7天", 13, 132),
-            new(ShopCategory.Charms, 183, "金橡树护符（30天）", "背包内生效：高额防御与减伤", 180, "30天", 13, 132),
-            new(ShopCategory.Charms, 152, "鹰雕像（1天）", "背包内生效：攻击力提升", 8, "1天", 13, 128),
-            new(ShopCategory.Charms, 153, "鹰雕像（7天）", "背包内生效：攻击力提升", 40, "7天", 13, 128),
-            new(ShopCategory.Charms, 184, "鹰雕像（30天）", "背包内生效：攻击力提升", 120, "30天", 13, 128),
-            new(ShopCategory.Charms, 154, "珊瑚雕像（1天）", "背包内生效：魔法攻击力提升", 8, "1天", 13, 129),
-            new(ShopCategory.Charms, 155, "珊瑚雕像（7天）", "背包内生效：魔法攻击力提升", 40, "7天", 13, 129),
-            new(ShopCategory.Charms, 185, "珊瑚雕像（30天）", "背包内生效：魔法攻击力提升", 120, "30天", 13, 129),
-            new(ShopCategory.Charms, 167, "破旧马蹄铁（1天）", "背包内生效：移动速度与攻速提升", 8, "1天", 13, 134),
-            new(ShopCategory.Charms, 168, "破旧马蹄铁（7天）", "背包内生效：移动速度与攻速提升", 40, "7天", 13, 134),
-            new(ShopCategory.Charms, 169, "破旧马蹄铁（30天）", "背包内生效：移动速度与攻速提升", 120, "30天", 13, 134),
-            new(ShopCategory.Charms, 171, "无限箭筒（1天）", "弓箭手无限箭矢（+9箭矢外观）", 8, "1天", 4, 15, 9),
-            new(ShopCategory.Charms, 172, "无限箭筒（7天）", "弓箭手无限箭矢（+9箭矢外观）", 40, "7天", 4, 15, 9),
-            new(ShopCategory.Charms, 173, "无限箭筒（30天）", "弓箭手无限箭矢（+9箭矢外观）", 100, "30天", 4, 15, 9),
-            new(ShopCategory.Charms, 177, "无限弩箭筒（1天）", "弓箭手无限弩矢（+9弩矢外观）", 8, "1天", 4, 7, 9),
-            new(ShopCategory.Charms, 178, "无限弩箭筒（7天）", "弓箭手无限弩矢（+9弩矢外观）", 40, "7天", 4, 7, 9),
-            new(ShopCategory.Charms, 179, "无限弩箭筒（30天）", "弓箭手无限弩矢（+9弩矢外观）", 100, "30天", 4, 7, 9),
-            new(ShopCategory.Charms, 175, "骷髅变身戒（1天）", "变身骷髅战士，经验获取 +30%", 10, "1天", 13, 122),
-            new(ShopCategory.Charms, 176, "骷髅变身戒（7天）", "变身骷髅战士，经验获取 +30%", 50, "7天", 13, 122),
-            new(ShopCategory.Charms, 174, "战旗指环（永久）", "永久巫师戒指 +3，全属性强力加成", 1200, "永久", 13, 20, 3),
+            // === 离线挂机 (mobile timed cards + ticket) ===
+            new(ShopCategory.OffLevel, "离线挂机卡", "服务端离线内挂打怪拾取，可叠加续费", 0, 0, 0,
+                new[]
+                {
+                    new ShopOption(1, "1天 (24小时)", 10, IsOffLevelCard: true),
+                    new ShopOption(2, "7天 (168小时)", 50, IsOffLevelCard: true),
+                    new ShopOption(3, "30天 (720小时)", 180, IsOffLevelCard: true),
+                }),
+            new(ShopCategory.OffLevel, "离线挂机卷", "背包右键使用：1小时/张（有挂机卡时不扣卷）", 14, 210, 0,
+                new[] { new ShopOption(117, "1小时", 1) }),
         };
+
+        // Native S6 InGameShop canvas (Ingame_Shopback.OZJ = 640x429), scaled to fit cleanly above bottom HUD on 1280x720.
+        private const float NativeW = 640f;
+        private const float NativeH = 429f;
+        private const float UiScale = 1.44f;
+        private const int WinW = 922; // 640 * 1.44
+        private const int WinH = 618; // 429 * 1.44
+        private const int GridCols = 3;
+        private const int GridRows = 3;
+        private const int ItemsPerPage = GridCols * GridRows;
+        private const int StorageItemsPerPage = 7;
+
+        // Exact pixel coordinates measured from Interface/InGameShop/Ingame_Shopback.OZJ (640x429)
+        private static readonly float[] s_cardColX = { 102f, 224f, 346f };
+        private static readonly float[] s_cardRowY = { 35f, 156f, 277f };
+        private const float CardW = 108f;
+        private const float CardH = 87f;
+
+        // Exact logical source rects of OZT textures (guards against OZTReader POT padding)
+        private static readonly Rectangle SrcShopBack = new(0, 0, 640, 429);
+        private static readonly Rectangle SrcItemBoxLogo = new(0, 0, 57, 57);
+        private static readonly Rectangle SrcDecoCenter = new(0, 0, 6, 8);
+        private static readonly Rectangle SrcTabStorage = new(0, 0, 49, 20);
+        private static readonly Rectangle SrcStoragePage = new(0, 0, 80, 25);
+        private static readonly Rectangle SrcPackBack = new(0, 0, 198, 291);
+
+        private const int TabUpW = 76;
+        private const int TabUpH = 23;       // 76x46 (2 frames)
+        private const int LeftBtnW = 73;
+        private const int LeftBtnH = 27;     // 73x81 (3 frames)
+        private const int BuyBtnW = 52;
+        private const int BuyBtnH = 26;      // 52x78 (3 frames)
+        private const int PageArrowW = 20;
+        private const int PageArrowH = 23;   // 20x69 (3 frames)
+        private const int IconBtnSize = 25;  // 25x75 (3 frames)
+        private const int StorageArrowW = 18;
+        private const int StorageArrowH = 20; // 18x60 (3 frames)
+        private const int CheckBoxSize = 15; // 15x45 (3 frames)
+
+        // Shared S6 InGameShop texture cache
+        private static Texture2D s_texBack;
+        private static Texture2D s_texTabUp;
+        private static Texture2D s_texLeftBtn;
+        private static Texture2D s_texBuyBtn;
+        private static Texture2D s_texPageL;
+        private static Texture2D s_texPageR;
+        private static Texture2D s_texIconGift;
+        private static Texture2D s_texIconCash;
+        private static Texture2D s_texIconReset;
+        private static Texture2D s_texBoxLogo;
+        private static Texture2D s_texDecoCenter;
+        private static Texture2D s_texTabStorage;
+        private static Texture2D s_texTabGift;
+        private static Texture2D s_texStoragePage;
+        private static Texture2D s_texStorageLeft;
+        private static Texture2D s_texStorageRight;
+        private static Texture2D s_texPackBack;
+        private static Texture2D s_texPackCheck;
+        private static Task s_texLoadTask;
 
         private readonly MuHelperController _muHelper;
-        private readonly Dictionary<int, InventoryItem> _previewItems = new();
-        private readonly List<ShopCatalogItem> _filteredItems = new();
+        private readonly Dictionary<string, InventoryItem> _previewItems = new();
+        private readonly List<ShopCardEntry> _filteredCards = new();
+        private readonly List<RecentPurchaseRecord> _recentPurchases = new();
         private SpriteFont _font;
 
-        private const int WinW = 450;
-        private const int WinH = 496;
-        private const int HeaderH = 58;
-        private const int ItemsPerPage = 4;
-
-        private ShopCategory _activeCategory = ShopCategory.OffLevel;
+        private ShopCategory _activeCategory = ShopCategory.Growth;
         private int _pageIndex;
+        private int _selectedCardIndex = -1;
+        private int _rightTabIndex; // 0 = 仓库, 1 = 礼物盒/挂机
+        private int _storagePageIndex;
 
-        private Rectangle _closeBtnRect;
-        private Rectangle _refreshBtnRect;
-        private Rectangle _startOffLevelBtnRect;
-        private Rectangle _prevPageBtnRect;
-        private Rectangle _nextPageBtnRect;
-        private readonly Rectangle[] _tabRects = new Rectangle[s_categories.Length];
+        // Package selection / buy confirmation modal state
+        private ShopCardEntry _modalCard;
+        private int _modalOptionIndex;
+        private Rectangle _modalRect;
+        private Rectangle _modalConfirmRect;
+        private Rectangle _modalCancelRect;
+        private readonly List<Rectangle> _modalOptionRects = new();
+        private bool _hoverModalConfirm;
+        private bool _hoverModalCancel;
+        private int _hoverModalOption = -1;
+
+        // Layout hit rectangles (virtual coordinates)
+        private readonly Rectangle[] _leftCatRects = new Rectangle[s_categories.Length];
+        private readonly Rectangle[] _cardRects = new Rectangle[ItemsPerPage];
         private readonly Rectangle[] _buyBtnRects = new Rectangle[ItemsPerPage];
+        private Rectangle _prevPageRect;
+        private Rectangle _nextPageRect;
+        private Rectangle _iconGiftRect;
+        private Rectangle _iconCashRect;
+        private Rectangle _iconResetRect;
+        private Rectangle _storageTabRect;
+        private Rectangle _giftTabRect;
+        private Rectangle _storagePrevRect;
+        private Rectangle _storageNextRect;
+        private Rectangle _closeBtnRect;
+        private Rectangle _useBtnRect;
 
-        private bool _hoverClose;
-        private bool _hoverRefresh;
-        private bool _hoverStartOffLevel;
+        // Hover states
+        private int _hoverLeftCat = -1;
+        private int _hoverCard = -1;
+        private int _hoverBuy = -1;
         private bool _hoverPrevPage;
         private bool _hoverNextPage;
-        private int _hoverTabIndex = -1;
-        private int _hoverBuyIndex = -1;
+        private bool _hoverIconGift;
+        private bool _hoverIconCash;
+        private bool _hoverIconReset;
+        private bool _hoverStorageTab;
+        private bool _hoverGiftTab;
+        private bool _hoverStoragePrev;
+        private bool _hoverStorageNext;
+        private bool _hoverClose;
+        private bool _hoverUse;
 
         private bool _isDragging;
         private Point _dragOffset;
@@ -188,12 +409,13 @@ namespace Client.Main.Controls.UI.Game.XShop
             AutoViewSize = false;
             ControlSize = new Point(WinW, WinH);
             ViewSize = ControlSize;
-            Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
+            Align = ControlAlign.HorizontalCenter;
+            Y = 14;
             BackgroundColor = Color.Transparent;
             BorderColor = Color.Transparent;
             BorderThickness = 0;
 
-            RebuildFilteredItems();
+            RebuildFilteredCards();
         }
 
         public override async Task Load()
@@ -201,6 +423,52 @@ namespace Client.Main.Controls.UI.Game.XShop
             await base.Load();
             _font = GraphicsManager.Instance.Font;
             await S6ClassicFrame.EnsureLoadedAsync();
+            await EnsureShopTexturesLoadedAsync();
+        }
+
+        private static bool IsUsable(Texture2D t) => t != null && !t.IsDisposed;
+
+        private static Task EnsureShopTexturesLoadedAsync()
+        {
+            if (IsUsable(s_texBack) && IsUsable(s_texLeftBtn) && IsUsable(s_texBuyBtn) && IsUsable(s_texPackBack))
+                return Task.CompletedTask;
+
+            if (s_texLoadTask != null && !s_texLoadTask.IsCompleted)
+                return s_texLoadTask;
+
+            return s_texLoadTask = LoadShopTexturesCoreAsync();
+        }
+
+        private static async Task LoadShopTexturesCoreAsync()
+        {
+            var tl = TextureLoader.Instance;
+            if (tl == null)
+                return;
+
+            static async Task<Texture2D> SafeLoad(TextureLoader loader, string path)
+            {
+                try { return await loader.PrepareAndGetTexture(path); }
+                catch { return null; }
+            }
+
+            s_texBack = await SafeLoad(tl, "Interface/InGameShop/Ingame_Shopback.jpg");
+            s_texTabUp = await SafeLoad(tl, "Interface/InGameShop/ingame_Tab_Up.tga");
+            s_texLeftBtn = await SafeLoad(tl, "Interface/InGameShop/ingame_Bt01.tga");
+            s_texBuyBtn = await SafeLoad(tl, "Interface/InGameShop/ingame_Bt03.tga");
+            s_texPageL = await SafeLoad(tl, "Interface/InGameShop/ingame_Bt_page_L.tga");
+            s_texPageR = await SafeLoad(tl, "Interface/InGameShop/ingame_Bt_page_R.tga");
+            s_texIconGift = await SafeLoad(tl, "Interface/InGameShop/ingame_Bt_Gift.tga");
+            s_texIconCash = await SafeLoad(tl, "Interface/InGameShop/ingame_Bt_Cash.tga");
+            s_texIconReset = await SafeLoad(tl, "Interface/InGameShop/ingame_Bt_Reset.tga");
+            s_texBoxLogo = await SafeLoad(tl, "Interface/InGameShop/ingame_itembox_logo.tga");
+            s_texDecoCenter = await SafeLoad(tl, "Interface/InGameShop/ingame_Deco_Center.tga");
+            s_texTabStorage = await SafeLoad(tl, "Interface/InGameShop/ingame_Tab01.tga");
+            s_texTabGift = await SafeLoad(tl, "Interface/InGameShop/ingame_Tab02.tga");
+            s_texStoragePage = await SafeLoad(tl, "Interface/InGameShop/IGS_Storage_Page.tga");
+            s_texStorageLeft = await SafeLoad(tl, "Interface/InGameShop/IGS_Storage_Page_Left.tga");
+            s_texStorageRight = await SafeLoad(tl, "Interface/InGameShop/IGS_Storage_Page_Right.tga");
+            s_texPackBack = await SafeLoad(tl, "Interface/InGameShop/ingame_pack_back01.tga");
+            s_texPackCheck = await SafeLoad(tl, "Interface/InGameShop/ingame_pack_check.tga");
         }
 
         public void Toggle()
@@ -213,12 +481,13 @@ namespace Client.Main.Controls.UI.Game.XShop
 
         public void Show()
         {
-            if (S6ClassicFrame.Back == null)
-            {
+            if (!IsUsable(S6ClassicFrame.BtnExit))
                 _ = S6ClassicFrame.EnsureLoadedAsync();
-            }
+            if (!IsUsable(s_texBack))
+                _ = EnsureShopTexturesLoadedAsync();
 
             Visible = true;
+            _modalCard = null;
             BringToFront();
             RequestSyncFromServer();
         }
@@ -226,19 +495,22 @@ namespace Client.Main.Controls.UI.Game.XShop
         public void Hide()
         {
             Visible = false;
+            _modalCard = null;
             _isDragging = false;
         }
 
-        private void RebuildFilteredItems()
+        private void RebuildFilteredCards()
         {
-            _filteredItems.Clear();
-            foreach (var item in s_catalog)
+            _filteredCards.Clear();
+            for (int i = 0; i < s_catalog.Length; i++)
             {
-                if (item.Category == _activeCategory)
-                    _filteredItems.Add(item);
+                if (s_catalog[i].Category == _activeCategory)
+                    _filteredCards.Add(s_catalog[i]);
             }
-            int maxPage = Math.Max(0, (_filteredItems.Count - 1) / ItemsPerPage);
+
+            int maxPage = Math.Max(0, (_filteredCards.Count - 1) / ItemsPerPage);
             _pageIndex = Math.Clamp(_pageIndex, 0, maxPage);
+            _selectedCardIndex = -1;
         }
 
         public static void RequestSyncFromServer()
@@ -272,7 +544,10 @@ namespace Client.Main.Controls.UI.Game.XShop
             {
                 if (!Visible)
                     Show();
-                RequestDialog.ShowInfo("尚未开通离线挂机卡或已到期，请先在 X店 购买离线挂机卡。");
+                _activeCategory = ShopCategory.OffLevel;
+                _pageIndex = 0;
+                RebuildFilteredCards();
+                RequestDialog.ShowInfo("尚未开通离线挂机卡或已到期，请先在 X店「离线挂机」栏购买离线挂机卡。");
                 return;
             }
 
@@ -308,43 +583,87 @@ namespace Client.Main.Controls.UI.Game.XShop
                 rejectText: "取消");
         }
 
+        private Rectangle S(Rectangle r, float nx, float ny, float nw, float nh)
+        {
+            float sx = r.Width / NativeW;
+            float sy = r.Height / NativeH;
+            return new Rectangle(
+                r.X + (int)MathF.Round(nx * sx),
+                r.Y + (int)MathF.Round(ny * sy),
+                Math.Max(1, (int)MathF.Round(nw * sx)),
+                Math.Max(1, (int)MathF.Round(nh * sy)));
+        }
+
         private void ComputeLayoutRects()
         {
             Rectangle r = DisplayRectangle;
-            _closeBtnRect = S6ClassicFrame.GetBuiltInCloseRect(r);
 
-            int padX = 16;
-            int statusY = r.Y + HeaderH + 6;
-            int statusH = 44;
-            _refreshBtnRect = new Rectangle(r.Right - padX - 54, statusY + 8, 50, 28);
-            _startOffLevelBtnRect = new Rectangle(_refreshBtnRect.X - 102, statusY + 8, 96, 28);
-
-            // Category tabs row
-            int tabY = statusY + statusH + 8;
-            int tabH = 24;
-            int totalTabW = r.Width - padX * 2;
-            int tabGap = 3;
-            int tabW = (totalTabW - tabGap * (s_categories.Length - 1)) / s_categories.Length;
+            // Left category buttons (成长相关 / 功能道具 / 离线挂机)
             for (int i = 0; i < s_categories.Length; i++)
             {
-                _tabRects[i] = new Rectangle(r.X + padX + i * (tabW + tabGap), tabY, tabW, tabH);
+                _leftCatRects[i] = S(r, 15f, 44f + i * 33f, LeftBtnW, LeftBtnH);
             }
 
-            // Item rows
-            int listTop = tabY + tabH + 8;
-            const int rowH = 66;
-            const int rowGap = 6;
-            int listW = r.Width - padX * 2;
-            for (int i = 0; i < ItemsPerPage; i++)
+            // 3x3 item cards & Buy buttons
+            for (int row = 0; row < GridRows; row++)
             {
-                int rowY = listTop + i * (rowH + rowGap);
-                _buyBtnRects[i] = new Rectangle(r.X + padX + listW - 72, rowY + 18, 64, 30);
+                for (int col = 0; col < GridCols; col++)
+                {
+                    int idx = row * GridCols + col;
+                    float cx = s_cardColX[col];
+                    float cy = s_cardRowY[row];
+                    _cardRects[idx] = S(r, cx, cy, CardW, CardH);
+                    _buyBtnRects[idx] = S(r, cx + (CardW - BuyBtnW) * 0.5f, cy + CardH + 4f, BuyBtnW, BuyBtnH);
+                }
             }
 
-            // Pagination footer
-            int pageY = r.Bottom - 54;
-            _prevPageBtnRect = new Rectangle(r.X + padX + 40, pageY, 72, 26);
-            _nextPageBtnRect = new Rectangle(r.Right - padX - 112, pageY, 72, 26);
+            // Main pagination arrows
+            _prevPageRect = S(r, 236f, 398f, PageArrowW, PageArrowH);
+            _nextPageRect = S(r, 300f, 398f, PageArrowW, PageArrowH);
+
+            // Right panel 3 icon buttons (below 3 dot rows, above divider)
+            _iconGiftRect = S(r, 514f, 84f, IconBtnSize, IconBtnSize);
+            _iconCashRect = S(r, 545f, 84f, IconBtnSize, IconBtnSize);
+            _iconResetRect = S(r, 576f, 84f, IconBtnSize, IconBtnSize);
+
+            // Storage / Gift Box tabs
+            _storageTabRect = S(r, 486f, 123f, 49f, 20f);
+            _giftTabRect = S(r, 535f, 123f, 49f, 20f);
+
+            // Storage pager
+            _storagePrevRect = S(r, 499f, 365f, StorageArrowW, StorageArrowH);
+            _storageNextRect = S(r, 601f, 365f, StorageArrowW, StorageArrowH);
+
+            // Bottom-right Exit (X) and Use (使用) buttons
+            _closeBtnRect = S(r, 486f, 392f, 36f, 29f);
+            _useBtnRect = S(r, 576f, 394f, BuyBtnW, BuyBtnH);
+
+            // Package selector modal layout (centered over the X-Shop window)
+            if (_modalCard != null)
+            {
+                int mw = 310;
+                int mh = 430;
+                _modalRect = new Rectangle(
+                    r.X + (r.Width - mw) / 2,
+                    r.Y + (r.Height - mh) / 2,
+                    mw,
+                    mh);
+
+                _modalOptionRects.Clear();
+                int optStartY = _modalRect.Y + 188;
+                int optH = 38;
+                int optGap = 6;
+                for (int i = 0; i < _modalCard.Options.Length; i++)
+                {
+                    _modalOptionRects.Add(new Rectangle(_modalRect.X + 24, optStartY + i * (optH + optGap), mw - 48, optH));
+                }
+
+                int btnW = 92;
+                int btnH = 36;
+                int btnY = _modalRect.Bottom - 54;
+                _modalConfirmRect = new Rectangle(_modalRect.X + 46, btnY, btnW, btnH);
+                _modalCancelRect = new Rectangle(_modalRect.Right - 46 - btnW, btnY, btnW, btnH);
+            }
         }
 
         public override void Update(GameTime gameTime)
@@ -358,7 +677,14 @@ namespace Client.Main.Controls.UI.Game.XShop
                 MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Escape) &&
                 Scene?.IsKeyboardEscapeConsumedThisFrame != true)
             {
-                Hide();
+                if (_modalCard != null)
+                {
+                    _modalCard = null;
+                }
+                else
+                {
+                    Hide();
+                }
                 Scene?.SetMouseInputConsumed();
                 return;
             }
@@ -372,48 +698,72 @@ namespace Client.Main.Controls.UI.Game.XShop
             bool leftPressed = leftDown && prev.LeftButton == ButtonState.Released;
             bool leftReleased = !leftDown && prev.LeftButton == ButtonState.Pressed;
 
+            // Handle modal popup first if open
+            if (_modalCard != null)
+            {
+                UpdateModalInput(pos, leftDown, leftPressed, leftReleased);
+                return;
+            }
+
             bool overWin = DisplayRectangle.Contains(pos);
+            int totalPages = Math.Max(1, (_filteredCards.Count + ItemsPerPage - 1) / ItemsPerPage);
+            int totalStoragePages = _recentPurchases.Count == 0
+                ? 0
+                : (_recentPurchases.Count + StorageItemsPerPage - 1) / StorageItemsPerPage;
+
+            _hoverLeftCat = -1;
+            _hoverCard = -1;
+            _hoverBuy = -1;
+            _hoverPrevPage = overWin && _pageIndex > 0 && _prevPageRect.Contains(pos);
+            _hoverNextPage = overWin && _pageIndex < totalPages - 1 && _nextPageRect.Contains(pos);
+            _hoverIconGift = overWin && _iconGiftRect.Contains(pos);
+            _hoverIconCash = overWin && _iconCashRect.Contains(pos);
+            _hoverIconReset = overWin && _iconResetRect.Contains(pos);
+            _hoverStorageTab = overWin && _storageTabRect.Contains(pos);
+            _hoverGiftTab = overWin && _giftTabRect.Contains(pos);
+            _hoverStoragePrev = overWin && _storagePageIndex > 0 && _storagePrevRect.Contains(pos);
+            _hoverStorageNext = overWin && _storagePageIndex < totalStoragePages - 1 && _storageNextRect.Contains(pos);
             _hoverClose = overWin && _closeBtnRect.Contains(pos);
-            _hoverRefresh = overWin && _refreshBtnRect.Contains(pos);
-            _hoverStartOffLevel = overWin && _startOffLevelBtnRect.Contains(pos);
+            _hoverUse = overWin && _useBtnRect.Contains(pos);
 
-            int totalPages = Math.Max(1, (_filteredItems.Count + ItemsPerPage - 1) / ItemsPerPage);
-            _hoverPrevPage = overWin && _pageIndex > 0 && _prevPageBtnRect.Contains(pos);
-            _hoverNextPage = overWin && _pageIndex < totalPages - 1 && _nextPageBtnRect.Contains(pos);
-
-            _hoverTabIndex = -1;
-            _hoverBuyIndex = -1;
             if (overWin)
             {
-                for (int i = 0; i < _tabRects.Length; i++)
+                for (int i = 0; i < _leftCatRects.Length; i++)
                 {
-                    if (_tabRects[i].Contains(pos))
+                    if (_leftCatRects[i].Contains(pos))
                     {
-                        _hoverTabIndex = i;
+                        _hoverLeftCat = i;
                         break;
                     }
                 }
 
                 int startIdx = _pageIndex * ItemsPerPage;
-                int visibleCount = Math.Min(ItemsPerPage, Math.Max(0, _filteredItems.Count - startIdx));
+                int visibleCount = Math.Min(ItemsPerPage, Math.Max(0, _filteredCards.Count - startIdx));
                 for (int i = 0; i < visibleCount; i++)
                 {
                     if (_buyBtnRects[i].Contains(pos))
                     {
-                        _hoverBuyIndex = i;
+                        _hoverBuy = i;
+                        break;
+                    }
+                    if (_cardRects[i].Contains(pos))
+                    {
+                        _hoverCard = i;
                         break;
                     }
                 }
             }
 
-            Rectangle headerRect = new(DisplayRectangle.X, DisplayRectangle.Y, DisplayRectangle.Width, HeaderH);
-            if (leftPressed && headerRect.Contains(pos) && !_closeBtnRect.Contains(pos) &&
+            // Desktop drag on top bar (above cards)
+            Rectangle dragBar = S(DisplayRectangle, 0f, 0f, NativeW, 30f);
+            if (leftPressed && dragBar.Contains(pos) &&
                 !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
             {
                 DateTime now = DateTime.Now;
                 if ((now - _lastClickTime).TotalMilliseconds < 500)
                 {
-                    Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
+                    Align = ControlAlign.HorizontalCenter;
+                    Y = 14;
                     _lastClickTime = DateTime.MinValue;
                 }
                 else
@@ -437,51 +787,127 @@ namespace Client.Main.Controls.UI.Game.XShop
             if (leftPressed && overWin)
             {
                 Scene?.SetMouseInputConsumed();
+
                 if (_hoverClose)
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     Hide();
                     return;
                 }
-                if (_hoverRefresh)
+
+                if (_hoverIconReset)
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     RequestSyncFromServer();
                     return;
                 }
-                if (_hoverStartOffLevel)
+
+                if (_hoverIconCash)
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     PromptStartOfflineLeveling();
                     return;
                 }
-                if (_hoverTabIndex >= 0)
+
+                if (_hoverIconGift)
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                    _activeCategory = s_categories[_hoverTabIndex].Cat;
+                    _activeCategory = ShopCategory.OffLevel;
                     _pageIndex = 0;
-                    RebuildFilteredItems();
+                    RebuildFilteredCards();
                     return;
                 }
+
+                if (_hoverStorageTab)
+                {
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    _rightTabIndex = 0;
+                    return;
+                }
+
+                if (_hoverGiftTab)
+                {
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    _rightTabIndex = 1;
+                    return;
+                }
+
+                if (_hoverStoragePrev && _storagePageIndex > 0)
+                {
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    _storagePageIndex--;
+                    return;
+                }
+
+                if (_hoverStorageNext && _storagePageIndex < totalStoragePages - 1)
+                {
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    _storagePageIndex++;
+                    return;
+                }
+
+                if (_hoverUse)
+                {
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    if (_rightTabIndex == 1 || _activeCategory == ShopCategory.OffLevel)
+                    {
+                        PromptStartOfflineLeveling();
+                    }
+                    else if (_selectedCardIndex >= 0 && _selectedCardIndex < _filteredCards.Count)
+                    {
+                        OpenBuyModal(_filteredCards[_selectedCardIndex]);
+                    }
+                    else
+                    {
+                        PromptStartOfflineLeveling();
+                    }
+                    return;
+                }
+
+                if (_hoverLeftCat >= 0)
+                {
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    _activeCategory = s_categories[_hoverLeftCat].Cat;
+                    _pageIndex = 0;
+                    RebuildFilteredCards();
+                    return;
+                }
+
                 if (_hoverPrevPage && _pageIndex > 0)
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     _pageIndex--;
+                    _selectedCardIndex = -1;
                     return;
                 }
+
                 if (_hoverNextPage && _pageIndex < totalPages - 1)
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     _pageIndex++;
+                    _selectedCardIndex = -1;
                     return;
                 }
-                if (_hoverBuyIndex >= 0)
+
+                if (_hoverBuy >= 0)
                 {
-                    int idx = _pageIndex * ItemsPerPage + _hoverBuyIndex;
-                    if (idx >= 0 && idx < _filteredItems.Count)
+                    int idx = _pageIndex * ItemsPerPage + _hoverBuy;
+                    if (idx >= 0 && idx < _filteredCards.Count)
                     {
                         SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                        PromptBuyPackage(_filteredItems[idx]);
+                        _selectedCardIndex = idx;
+                        OpenBuyModal(_filteredCards[idx]);
+                    }
+                    return;
+                }
+
+                if (_hoverCard >= 0)
+                {
+                    int idx = _pageIndex * ItemsPerPage + _hoverCard;
+                    if (idx >= 0 && idx < _filteredCards.Count)
+                    {
+                        SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                        _selectedCardIndex = idx;
                     }
                     return;
                 }
@@ -492,33 +918,89 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
         }
 
-        private void PromptBuyPackage(ShopCatalogItem item)
+        private void OpenBuyModal(ShopCardEntry card)
         {
-            string extra = item.Category == ShopCategory.OffLevel
-                ? "已开通时将自动叠加时长"
-                : "购买后将直接放入角色背包";
-            RequestDialog.Show(
-                $"确认消耗 {item.Price} 积分购买「{item.Title}」？\n（当前积分：{XShopState.Points}，{extra}）",
-                onAccept: () =>
+            _modalCard = card;
+            _modalOptionIndex = 0;
+        }
+
+        private void UpdateModalInput(Point pos, bool leftDown, bool leftPressed, bool leftReleased)
+        {
+            _hoverModalConfirm = _modalConfirmRect.Contains(pos);
+            _hoverModalCancel = _modalCancelRect.Contains(pos);
+            _hoverModalOption = -1;
+            for (int i = 0; i < _modalOptionRects.Count; i++)
+            {
+                if (_modalOptionRects[i].Contains(pos))
                 {
-                    var net = MuGame.Network;
-                    if (net == null)
-                        return;
-                    string devId = DeviceIdentity.GetDeviceId();
-                    _ = Task.Run(async () =>
+                    _hoverModalOption = i;
+                    break;
+                }
+            }
+
+            if (leftPressed)
+            {
+                Scene?.SetMouseInputConsumed();
+
+                if (_hoverModalOption >= 0 && _hoverModalOption < _modalCard.Options.Length)
+                {
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    _modalOptionIndex = _hoverModalOption;
+                    return;
+                }
+
+                if (_hoverModalCancel || !_modalRect.Contains(pos))
+                {
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    _modalCard = null;
+                    return;
+                }
+
+                if (_hoverModalConfirm)
+                {
+                    ShopOption opt = _modalCard.Options[Math.Clamp(_modalOptionIndex, 0, _modalCard.Options.Length - 1)];
+                    if (XShopState.HasSynced && XShopState.Points < opt.Price)
                     {
-                        try
-                        {
-                            await net.SendPublicChatMessageAsync($"/xshop buy {item.PackageId} {devId}");
-                        }
-                        catch
-                        {
-                            // Ignore transient send errors.
-                        }
-                    });
-                },
-                acceptText: $"确认支付 {item.Price} 积分",
-                rejectText: "取消");
+                        SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                        RequestDialog.ShowInfo($"积分不足：购买「{_modalCard.Title}（{opt.DurationLabel}）」需要 {opt.Price:N0} 积分，当前积分 {XShopState.Points:N0}。");
+                        return;
+                    }
+
+                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                    SendBuyRequest(_modalCard, opt);
+                    _modalCard = null;
+                    return;
+                }
+            }
+            else if (leftDown || leftReleased)
+            {
+                Scene?.SetMouseInputConsumed();
+            }
+        }
+
+        private void SendBuyRequest(ShopCardEntry card, ShopOption opt)
+        {
+            var net = MuGame.Network;
+            if (net == null)
+                return;
+
+            string displayName = card.HasMultipleOptions ? $"{card.Title} ({opt.DurationLabel})" : card.Title;
+            _recentPurchases.Insert(0, new RecentPurchaseRecord(displayName, DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)));
+            if (_recentPurchases.Count > 28)
+                _recentPurchases.RemoveAt(_recentPurchases.Count - 1);
+
+            string devId = DeviceIdentity.GetDeviceId();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await net.SendPublicChatMessageAsync($"/xshop buy {opt.PackageId} {devId}");
+                }
+                catch
+                {
+                    // Ignore transient send errors.
+                }
+            });
         }
 
         public override void Draw(GameTime gameTime)
@@ -539,138 +1021,465 @@ namespace Client.Main.Controls.UI.Game.XShop
                 sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
                 DepthStencilState.None, transform: UiScaler.SpriteTransform);
 
-            // Authentic S6 window frame + close hover
-            S6ClassicFrame.DrawWindowFrame(
-                sb, r,
-                "X店 · 积分商城",
-                Alpha,
-                subtitle: "Season 6 官方道具与离线挂机",
-                titleColor: new Color(255, 224, 140));
-            S6ClassicFrame.DrawBuiltInCloseHover(sb, r, _hoverClose, Alpha);
-
-            // Account status bar
-            int padX = 16;
-            Rectangle statusBar = new(r.X + padX, r.Y + HeaderH + 6, r.Width - padX * 2, 44);
-            S6ClassicFrame.DrawTableBox(sb, statusBar, Alpha, 0.62f);
-
-            string ptsText = XShopState.HasSynced ? $"积分：{XShopState.Points}" : "积分：同步中...";
-            string cardText = $"离线卡：{XShopState.FormatRemainingDuration()}";
-            string devText = $"挂机：{XShopState.DeviceUsed}/{XShopState.DeviceLimit}";
-
-            DrawTextShadow(sb, ptsText, new Vector2(statusBar.X + 8, statusBar.Y + 6), 0.37f, new Color(255, 216, 102));
-            DrawTextShadow(sb, cardText, new Vector2(statusBar.X + 8, statusBar.Y + 24), 0.33f,
-                XShopState.IsOffLevelActive ? new Color(110, 242, 154) : new Color(195, 200, 212));
-            DrawTextShadow(sb, devText, new Vector2(statusBar.X + 150, statusBar.Y + 24), 0.33f,
-                XShopState.DeviceUsed >= XShopState.DeviceLimit ? new Color(255, 130, 115) : new Color(150, 215, 255));
-
-            S6ClassicFrame.DrawThreeFramePillButton(
-                sb, _startOffLevelBtnRect, "开启离线挂机", _hoverStartOffLevel, false,
-                selected: XShopState.IsOffLevelActive, fontSize: 11.5f, alpha: Alpha, useSmall: true);
-            S6ClassicFrame.DrawThreeFramePillButton(
-                sb, _refreshBtnRect, "刷新", _hoverRefresh, false,
-                fontSize: 11.5f, alpha: Alpha, useSmall: true);
-
-            // Category tabs
-            for (int i = 0; i < s_categories.Length; i++)
+            // 1. Main S6 stone background (Ingame_Shopback.OZJ 640x429)
+            if (IsUsable(s_texBack))
             {
-                bool active = s_categories[i].Cat == _activeCategory;
-                S6ClassicFrame.DrawTabButton(sb, _tabRects[i], s_categories[i].Label, active, _hoverTabIndex == i, Alpha);
-            }
-
-            // Item rows
-            int listTop = _tabRects[0].Bottom + 8;
-            const int rowH = 66;
-            const int rowGap = 6;
-            int listW = r.Width - padX * 2;
-            int startIdx = _pageIndex * ItemsPerPage;
-            int visibleCount = Math.Min(ItemsPerPage, Math.Max(0, _filteredItems.Count - startIdx));
-
-            for (int i = 0; i < visibleCount; i++)
-            {
-                ShopCatalogItem item = _filteredItems[startIdx + i];
-                Rectangle cRect = new(r.X + padX, listTop + i * (rowH + rowGap), listW, rowH);
-                bool affordable = XShopState.Points >= item.Price;
-
-                S6ClassicFrame.DrawTableBox(sb, cRect, Alpha, 0.56f);
-
-                // Item icon slot
-                Rectangle slotRect = new(cRect.X + 8, cRect.Y + 11, 44, 44);
-                S6ClassicFrame.DrawItemBoxCell(sb, slotRect, Alpha);
-                DrawCatalogItemIcon(sb, pixel, item, slotRect);
-
-                // Badge
-                Rectangle badgeRect = new(slotRect.Right + 8, cRect.Y + 10, 38, 17);
-                Color badgeBg = item.Badge is "30天" or "超值" or "永久"
-                    ? new Color(156, 62, 32)
-                    : item.Badge is "7天" or "推荐"
-                        ? new Color(142, 102, 24)
-                        : new Color(42, 88, 134);
-                sb.Draw(pixel, badgeRect, badgeBg * Alpha);
-                UiDrawHelper.DrawBorder(sb, badgeRect, new Color(210, 180, 110) * (0.7f * Alpha));
-                DrawCenteredText(sb, item.Badge, badgeRect, 0.30f, Color.White);
-
-                DrawTextShadow(sb, item.Title, new Vector2(badgeRect.Right + 6, cRect.Y + 9), 0.38f, new Color(255, 238, 194));
-                DrawTextShadow(sb, item.Subtitle, new Vector2(slotRect.Right + 8, cRect.Y + 37), 0.30f, new Color(196, 200, 212));
-
-                // Price & Buy button
-                string priceLabel = $"{item.Price} 积分";
-                Vector2 priceSz = _font.MeasureString(priceLabel) * 0.37f;
-                DrawTextShadow(sb, priceLabel,
-                    new Vector2(_buyBtnRects[i].X - priceSz.X - 8, cRect.Y + (rowH - priceSz.Y) * 0.5f),
-                    0.37f, affordable ? new Color(255, 216, 96) : new Color(235, 128, 118));
-
-                S6ClassicFrame.DrawThreeFramePillButton(
-                    sb, _buyBtnRects[i], "购买", _hoverBuyIndex == i, false,
-                    selected: false, disabled: !affordable, fontSize: 12f, alpha: Alpha, useSmall: true);
-            }
-
-            // Pagination
-            int totalPages = Math.Max(1, (_filteredItems.Count + ItemsPerPage - 1) / ItemsPerPage);
-            S6ClassicFrame.DrawThreeFramePillButton(
-                sb, _prevPageBtnRect, "上一页", _hoverPrevPage, false,
-                disabled: _pageIndex <= 0, fontSize: 12f, alpha: Alpha, useSmall: true);
-            S6ClassicFrame.DrawThreeFramePillButton(
-                sb, _nextPageBtnRect, "下一页", _hoverNextPage, false,
-                disabled: _pageIndex >= totalPages - 1, fontSize: 12f, alpha: Alpha, useSmall: true);
-
-            string pageText = $"第 {_pageIndex + 1} / {totalPages} 页";
-            Rectangle pageCenter = new(_prevPageBtnRect.Right, _prevPageBtnRect.Y, _nextPageBtnRect.X - _prevPageBtnRect.Right, _prevPageBtnRect.Height);
-            DrawCenteredText(sb, pageText, pageCenter, 0.38f, new Color(235, 224, 192));
-
-            // Recent notice or footer rule
-            var (noticeText, noticeOk, recent) = XShopState.GetRecentNotice();
-            if (recent)
-            {
-                DrawTextShadow(sb, noticeText, new Vector2(r.X + padX, r.Bottom - 24), 0.35f,
-                    noticeOk ? new Color(120, 245, 165) : new Color(255, 145, 125));
+                sb.Draw(s_texBack, r, ClampSrc(s_texBack, SrcShopBack), Color.White * Alpha);
             }
             else
             {
-                DrawTextShadow(sb, "提示：道具购买后直接发放至背包 · 离线挂机卡可叠加续费",
-                    new Vector2(r.X + padX, r.Bottom - 24), 0.33f, new Color(180, 174, 158));
+                sb.Draw(pixel, r, new Color(26, 25, 28) * (0.96f * Alpha));
+                UiDrawHelper.DrawBorder(sb, r, new Color(150, 140, 118) * Alpha, 2);
+            }
+
+            // 2. Top main category tab ("道具商城")
+            Rectangle topTabRect = S(r, 102f, 8f, TabUpW, TabUpH);
+            DrawVerticalFrameTexture(sb, pixel, s_texTabUp, topTabRect, TabUpW, TabUpH, frameIndex: 1, fallbackBg: new Color(46, 38, 24));
+            DrawCenteredText(sb, "道具商城", topTabRect, 0.36f, new Color(255, 224, 144));
+
+            // 3. Left sidebar sub-category buttons (成长相关 / 功能道具 / 离线挂机)
+            for (int i = 0; i < s_categories.Length; i++)
+            {
+                if (i > 0 && IsUsable(s_texDecoCenter))
+                {
+                    Rectangle decoRect = S(r, 48.5f, 44f + i * 33f - 6f, 6f, 6f);
+                    sb.Draw(s_texDecoCenter, decoRect, ClampSrc(s_texDecoCenter, SrcDecoCenter), Color.White * Alpha);
+                }
+
+                bool selected = s_categories[i].Cat == _activeCategory;
+                bool hovered = _hoverLeftCat == i;
+                int frame = selected ? 2 : (hovered ? 1 : 0);
+                DrawVerticalFrameTexture(sb, pixel, s_texLeftBtn, _leftCatRects[i], LeftBtnW, LeftBtnH, frame,
+                    selected ? new Color(72, 62, 46) : new Color(36, 36, 40));
+                Color textCol = selected ? new Color(255, 232, 165) : (hovered ? Color.White : new Color(214, 210, 200));
+                DrawCenteredText(sb, s_categories[i].Label, _leftCatRects[i], 0.35f, textCol);
+            }
+
+            // 4. 3x3 Item Cards Grid
+            int startIdx = _pageIndex * ItemsPerPage;
+            for (int slot = 0; slot < ItemsPerPage; slot++)
+            {
+                Rectangle cardRect = _cardRects[slot];
+                int catalogIdx = startIdx + slot;
+                if (catalogIdx >= _filteredCards.Count)
+                {
+                    // Empty card: draw authentic dark MU emblem watermark centered in the slot
+                    if (IsUsable(s_texBoxLogo))
+                    {
+                        Rectangle logoRect = S(r,
+                            s_cardColX[slot % GridCols] + (CardW - 57f) * 0.5f,
+                            s_cardRowY[slot / GridCols] + (CardH - 57f) * 0.5f,
+                            57f, 57f);
+                        sb.Draw(s_texBoxLogo, logoRect, ClampSrc(s_texBoxLogo, SrcItemBoxLogo), Color.White * (0.85f * Alpha));
+                    }
+                    continue;
+                }
+
+                ShopCardEntry card = _filteredCards[catalogIdx];
+                bool isSelected = catalogIdx == _selectedCardIndex;
+                bool isHovered = slot == _hoverCard;
+
+                if (isSelected || isHovered)
+                {
+                    Rectangle innerHi = new(cardRect.X + 2, cardRect.Y + 2, cardRect.Width - 4, cardRect.Height - 4);
+                    UiDrawHelper.DrawBorder(sb, innerHi,
+                        (isSelected ? new Color(255, 214, 110) : new Color(180, 175, 160)) * (0.75f * Alpha), 1);
+                }
+
+                // Title strip at top of card (native y+1 .. y+16)
+                Rectangle titleRect = new(cardRect.X + 4, cardRect.Y + 2, cardRect.Width - 8, (int)(16f * UiScale));
+                DrawCenteredFittedText(sb, card.Title, titleRect, 0.32f, 0.24f, new Color(238, 236, 228));
+
+                // Center 3D BMD item preview (native y+17 .. y+70)
+                Rectangle iconArea = new(
+                    cardRect.X + (cardRect.Width - 74) / 2,
+                    cardRect.Y + (int)(17f * UiScale) + 2,
+                    74,
+                    74);
+                DrawCardItemPreview(sb, pixel, card, iconArea);
+
+                // Bottom price bar inside card (native y+71 .. y+86)
+                Rectangle priceRect = new(cardRect.X + 4, cardRect.Bottom - (int)(16f * UiScale) - 1, cardRect.Width - 8, (int)(15f * UiScale));
+                string priceText = card.HasMultipleOptions
+                    ? $"{card.MinPrice:N0} 积分起"
+                    : $"{card.MinPrice:N0} 积分";
+                bool canAffordMin = !XShopState.HasSynced || XShopState.Points >= card.MinPrice;
+                DrawCenteredText(sb, priceText, priceRect, 0.31f,
+                    canAffordMin ? new Color(246, 214, 118) : new Color(228, 128, 118));
+
+                // Buy button directly below card
+                bool buyHover = _hoverBuy == slot;
+                int buyFrame = buyHover ? 1 : 0;
+                DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _buyBtnRects[slot], BuyBtnW, BuyBtnH, buyFrame, new Color(46, 44, 48));
+                DrawCenteredText(sb, "购买", _buyBtnRects[slot], 0.33f, buyHover ? new Color(255, 236, 170) : new Color(230, 226, 216));
+            }
+
+            // 5. Main Pagination (<  1 / 5  >)
+            int totalPages = Math.Max(1, (_filteredCards.Count + ItemsPerPage - 1) / ItemsPerPage);
+            DrawVerticalFrameTexture(sb, pixel, s_texPageL, _prevPageRect, PageArrowW, PageArrowH,
+                _pageIndex <= 0 ? 0 : (_hoverPrevPage ? 1 : 0), new Color(42, 40, 44),
+                tint: _pageIndex <= 0 ? new Color(130, 130, 130) : Color.White);
+            DrawVerticalFrameTexture(sb, pixel, s_texPageR, _nextPageRect, PageArrowW, PageArrowH,
+                _pageIndex >= totalPages - 1 ? 0 : (_hoverNextPage ? 1 : 0), new Color(42, 40, 44),
+                tint: _pageIndex >= totalPages - 1 ? new Color(130, 130, 130) : Color.White);
+
+            Rectangle pageTextRect = new(_prevPageRect.Right, _prevPageRect.Y, _nextPageRect.X - _prevPageRect.Right, _prevPageRect.Height);
+            DrawCenteredText(sb, $"{_pageIndex + 1}  /  {totalPages}", pageTextRect, 0.34f, new Color(238, 234, 222));
+
+            // 6. Right Panel (Character Name, Points, 3 Icon Buttons, Storage/Gift Box, Close & Use)
+            DrawRightPanel(sb, pixel, r);
+
+            // 7. Hover tooltip for 3 icon buttons or hovered card description (when modal is not open)
+            if (_modalCard == null)
+            {
+                DrawQuickTooltip(sb, pixel, r);
+            }
+
+            // 8. Package Selection / Purchase Confirmation Modal
+            if (_modalCard != null)
+            {
+                DrawBuyModal(sb, pixel, r);
             }
         }
 
-        private void DrawCatalogItemIcon(SpriteBatch sb, Texture2D pixel, ShopCatalogItem entry, Rectangle slotRect)
+        private void DrawRightPanel(SpriteBatch sb, Texture2D pixel, Rectangle r)
         {
-            if (entry.Group == 0)
+            // Character name box
+            Rectangle nameBox = S(r, 492f, 12f, 130f, 20f);
+            string charName = MuGame.Network?.GetCharacterState()?.Name;
+            if (string.IsNullOrWhiteSpace(charName))
+                charName = "角色商城";
+            DrawCenteredFittedText(sb, charName, nameBox, 0.36f, 0.26f, new Color(245, 240, 226));
+
+            // 3 Golden-dot status rows
+            float labelX = r.X + 498f * UiScale;
+            float valueRightX = r.X + 625f * UiScale;
+
+            // Row 1: Points (不绑定 / 积分)
+            float row1Y = r.Y + 39f * UiScale;
+            DrawTextShadow(sb, "积分:", new Vector2(labelX, row1Y), 0.30f, new Color(224, 210, 170));
+            string ptsStr = XShopState.HasSynced ? XShopState.Points.ToString("N0", CultureInfo.InvariantCulture) : "同步中...";
+            DrawRightAlignedText(sb, ptsStr, valueRightX, row1Y, 0.31f, new Color(255, 224, 120));
+
+            // Row 2: Offline leveling card remaining time
+            float row2Y = r.Y + 53.5f * UiScale;
+            DrawTextShadow(sb, "离线卡:", new Vector2(labelX, row2Y), 0.30f, new Color(224, 210, 170));
+            string cardStr = XShopState.FormatRemainingDuration();
+            DrawRightAlignedText(sb, cardStr, valueRightX, row2Y, 0.29f,
+                XShopState.IsOffLevelActive ? new Color(115, 242, 156) : new Color(195, 198, 206));
+
+            // Row 3: Offline device count
+            float row3Y = r.Y + 68.5f * UiScale;
+            DrawTextShadow(sb, "挂机:", new Vector2(labelX, row3Y), 0.30f, new Color(224, 210, 170));
+            string devStr = $"{XShopState.DeviceUsed} / {XShopState.DeviceLimit}";
+            DrawRightAlignedText(sb, devStr, valueRightX, row3Y, 0.30f,
+                XShopState.DeviceUsed >= XShopState.DeviceLimit ? new Color(255, 132, 118) : new Color(152, 218, 255));
+
+            // 3 Square Icon Buttons (Gift = 离线挂机卡, Cash = 开启离线挂机, Reset = 刷新)
+            DrawVerticalFrameTexture(sb, pixel, s_texIconGift, _iconGiftRect, IconBtnSize, IconBtnSize, _hoverIconGift ? 1 : 0, new Color(56, 48, 36));
+            DrawVerticalFrameTexture(sb, pixel, s_texIconCash, _iconCashRect, IconBtnSize, IconBtnSize, _hoverIconCash ? 1 : 0, new Color(56, 48, 36));
+            DrawVerticalFrameTexture(sb, pixel, s_texIconReset, _iconResetRect, IconBtnSize, IconBtnSize, _hoverIconReset ? 1 : 0, new Color(56, 48, 36));
+
+            // Storage / Gift Box Tabs
+            if (IsUsable(s_texTabStorage))
+                sb.Draw(s_texTabStorage, _storageTabRect, ClampSrc(s_texTabStorage, SrcTabStorage),
+                    (_rightTabIndex == 0 ? Color.White : new Color(150, 150, 150)) * Alpha);
+            if (IsUsable(s_texTabGift))
+                sb.Draw(s_texTabGift, _giftTabRect, ClampSrc(s_texTabGift, SrcTabStorage),
+                    (_rightTabIndex == 1 ? Color.White : new Color(150, 150, 150)) * Alpha);
+
+            DrawCenteredText(sb, "仓库", _storageTabRect, 0.29f,
+                _rightTabIndex == 0 ? new Color(255, 232, 165) : new Color(172, 172, 172));
+            DrawCenteredText(sb, "礼物盒", _giftTabRect, 0.29f,
+                _rightTabIndex == 1 ? new Color(255, 232, 165) : new Color(172, 172, 172));
+
+            // Column Header ("物品名" | "时间")
+            Rectangle colNameRect = S(r, 486f, 144f, 102f, 14f);
+            Rectangle colTimeRect = S(r, 588f, 144f, 42f, 14f);
+            DrawCenteredText(sb, _rightTabIndex == 0 ? "物品名" : "状态", colNameRect, 0.28f, new Color(224, 220, 210));
+            DrawCenteredText(sb, _rightTabIndex == 0 ? "时间" : "说明", colTimeRect, 0.28f, new Color(224, 220, 210));
+
+            // Storage / Gift Box List Content Area
+            Rectangle listBody = S(r, 488f, 160f, 140f, 194f);
+            if (_rightTabIndex == 0)
             {
-                // Offline leveling card icon
-                Rectangle inner = new(slotRect.X + 7, slotRect.Y + 9, slotRect.Width - 14, slotRect.Height - 18);
-                UiDrawHelper.DrawVerticalGradient(sb, inner, new Color(184, 134, 42), new Color(102, 68, 16));
-                UiDrawHelper.DrawBorder(sb, inner, new Color(255, 226, 136));
-                DrawCenteredText(sb, "挂机", inner, 0.32f, Color.White);
+                DrawStorageListContent(sb, listBody);
+            }
+            else
+            {
+                DrawGiftAndOffLevelInfo(sb, listBody);
+            }
+
+            // Storage Pager (< 0 / 0 >)
+            int totalStoragePages = _recentPurchases.Count == 0
+                ? 0
+                : (_recentPurchases.Count + StorageItemsPerPage - 1) / StorageItemsPerPage;
+            Rectangle storagePageBg = S(r, 519f, 362f, 80f, 25f);
+            if (IsUsable(s_texStoragePage))
+                sb.Draw(s_texStoragePage, storagePageBg, ClampSrc(s_texStoragePage, SrcStoragePage), Color.White * Alpha);
+
+            DrawVerticalFrameTexture(sb, pixel, s_texStorageLeft, _storagePrevRect, StorageArrowW, StorageArrowH,
+                _storagePageIndex > 0 && _hoverStoragePrev ? 1 : 0, new Color(46, 42, 38),
+                tint: _storagePageIndex <= 0 ? new Color(140, 140, 140) : Color.White);
+            DrawVerticalFrameTexture(sb, pixel, s_texStorageRight, _storageNextRect, StorageArrowW, StorageArrowH,
+                _storagePageIndex < totalStoragePages - 1 && _hoverStorageNext ? 1 : 0, new Color(46, 42, 38),
+                tint: _storagePageIndex >= totalStoragePages - 1 ? new Color(140, 140, 140) : Color.White);
+
+            string storagePageLabel = totalStoragePages == 0
+                ? "0  /  0"
+                : $"{_storagePageIndex + 1}  /  {totalStoragePages}";
+            DrawCenteredText(sb, storagePageLabel, storagePageBg, 0.30f, new Color(235, 232, 222));
+
+            // Bottom Exit (X) button & Use (使用) button
+            if (IsUsable(S6ClassicFrame.BtnExit))
+            {
+                Rectangle exitSrc = new(0, _hoverClose ? S6ClassicFrame.SquareBtnH : 0, S6ClassicFrame.SquareBtnW, S6ClassicFrame.SquareBtnH);
+                sb.Draw(S6ClassicFrame.BtnExit, _closeBtnRect, ClampSrc(S6ClassicFrame.BtnExit, exitSrc), Color.White * Alpha);
+            }
+            else
+            {
+                sb.Draw(pixel, _closeBtnRect, new Color(80, 38, 34) * Alpha);
+                DrawCenteredText(sb, "×", _closeBtnRect, 0.42f, Color.White);
+            }
+
+            DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _useBtnRect, BuyBtnW, BuyBtnH, _hoverUse ? 1 : 0, new Color(46, 44, 48));
+            string useLabel = _rightTabIndex == 1 || _activeCategory == ShopCategory.OffLevel ? "挂机" : "使用";
+            DrawCenteredText(sb, useLabel, _useBtnRect, 0.33f, _hoverUse ? new Color(255, 236, 170) : new Color(230, 226, 216));
+        }
+
+        private void DrawStorageListContent(SpriteBatch sb, Rectangle body)
+        {
+            var (noticeText, noticeOk, recentNotice) = XShopState.GetRecentNotice();
+            int y = body.Y + 4;
+
+            if (_recentPurchases.Count > 0)
+            {
+                int start = _storagePageIndex * StorageItemsPerPage;
+                int count = Math.Min(StorageItemsPerPage, Math.Max(0, _recentPurchases.Count - start));
+                int rowH = 26;
+                for (int i = 0; i < count; i++)
+                {
+                    var rec = _recentPurchases[start + i];
+                    DrawClippedText(sb, rec.ItemName, new Vector2(body.X + 4, y + 4), body.Width - 52, 0.27f, new Color(232, 228, 214));
+                    DrawRightAlignedText(sb, rec.TimeText, body.Right - 4, y + 4, 0.26f, new Color(176, 198, 218));
+                    y += rowH;
+                }
+            }
+            else
+            {
+                // Show currently hovered/selected item description or delivery hint
+                ShopCardEntry previewCard = GetFocusedCard();
+                if (previewCard != null)
+                {
+                    DrawTextShadow(sb, previewCard.Title, new Vector2(body.X + 6, y + 4), 0.30f, new Color(255, 224, 132));
+                    y += 26;
+                    y = DrawWrappedText(sb, previewCard.Description, body.X + 6, y, body.Width - 12, 0.27f, new Color(214, 218, 224), 19);
+                    y += 10;
+                    for (int i = 0; i < previewCard.Options.Length; i++)
+                    {
+                        var o = previewCard.Options[i];
+                        DrawTextShadow(sb, $"· {o.DurationLabel}", new Vector2(body.X + 6, y), 0.27f, new Color(190, 212, 230));
+                        DrawRightAlignedText(sb, $"{o.Price:N0} 积分", body.Right - 6, y, 0.27f, new Color(250, 214, 114));
+                        y += 20;
+                    }
+                }
+                else
+                {
+                    y = DrawWrappedText(sb, "购买道具后将直接发放至角色背包，无需手动提取。", body.X + 6, y + 8, body.Width - 12, 0.27f, new Color(172, 174, 182), 20);
+                    y += 8;
+                    DrawWrappedText(sb, "点击任意商品可查看属性说明或直接点击「购买」。", body.X + 6, y, body.Width - 12, 0.27f, new Color(148, 152, 162), 20);
+                }
+            }
+
+            if (recentNotice)
+            {
+                DrawWrappedText(sb, noticeText, body.X + 4, body.Bottom - 44, body.Width - 8, 0.26f,
+                    noticeOk ? new Color(120, 245, 165) : new Color(255, 142, 122), 18);
+            }
+        }
+
+        private void DrawGiftAndOffLevelInfo(SpriteBatch sb, Rectangle body)
+        {
+            int y = body.Y + 6;
+            DrawTextShadow(sb, "离线挂机状态", new Vector2(body.X + 6, y), 0.30f, new Color(255, 224, 136));
+            y += 24;
+            DrawTextShadow(sb, $"挂机卡：{XShopState.FormatRemainingDuration()}", new Vector2(body.X + 6, y), 0.27f,
+                XShopState.IsOffLevelActive ? new Color(118, 242, 158) : new Color(204, 206, 212));
+            y += 22;
+            DrawTextShadow(sb, $"本机挂机：{XShopState.DeviceUsed} / {XShopState.DeviceLimit} 账号", new Vector2(body.X + 6, y), 0.27f, new Color(156, 216, 255));
+            y += 26;
+            y = DrawWrappedText(sb, "开启游戏内挂后，点右下角「挂机」或上方钱币图标即可启动服务端离线挂机。", body.X + 6, y, body.Width - 12, 0.26f, new Color(188, 192, 200), 19);
+
+            var (noticeText, noticeOk, recentNotice) = XShopState.GetRecentNotice();
+            if (recentNotice)
+            {
+                DrawWrappedText(sb, noticeText, body.X + 4, Math.Max(y + 8, body.Bottom - 44), body.Width - 8, 0.26f,
+                    noticeOk ? new Color(120, 245, 165) : new Color(255, 142, 122), 18);
+            }
+        }
+
+        private void DrawQuickTooltip(SpriteBatch sb, Texture2D pixel, Rectangle r)
+        {
+            string tip = null;
+            Rectangle anchor = Rectangle.Empty;
+            if (_hoverIconGift) { tip = "离线挂机卡"; anchor = _iconGiftRect; }
+            else if (_hoverIconCash) { tip = "开启离线挂机"; anchor = _iconCashRect; }
+            else if (_hoverIconReset) { tip = "刷新积分与状态"; anchor = _iconResetRect; }
+
+            if (string.IsNullOrEmpty(tip))
+                return;
+
+            Vector2 sz = _font.MeasureString(tip) * 0.29f;
+            int w = (int)sz.X + 16;
+            int h = (int)sz.Y + 10;
+            int tx = Math.Clamp(anchor.Center.X - w / 2, r.X + 6, r.Right - w - 6);
+            int ty = anchor.Y - h - 4;
+            Rectangle tipRect = new(tx, ty, w, h);
+            sb.Draw(pixel, tipRect, new Color(14, 14, 18) * (0.92f * Alpha));
+            UiDrawHelper.DrawBorder(sb, tipRect, new Color(196, 168, 108) * Alpha);
+            DrawCenteredText(sb, tip, tipRect, 0.29f, new Color(255, 236, 178));
+        }
+
+        private void DrawBuyModal(SpriteBatch sb, Texture2D pixel, Rectangle r)
+        {
+            // Dim X-Shop window behind modal
+            sb.Draw(pixel, r, Color.Black * (0.58f * Alpha));
+
+            if (IsUsable(s_texPackBack))
+            {
+                sb.Draw(s_texPackBack, _modalRect, ClampSrc(s_texPackBack, SrcPackBack), Color.White * Alpha);
+            }
+            else
+            {
+                sb.Draw(pixel, _modalRect, new Color(24, 24, 28) * (0.98f * Alpha));
+                UiDrawHelper.DrawBorder(sb, _modalRect, new Color(188, 162, 108) * Alpha, 2);
+            }
+
+            // Header title
+            Rectangle headerRect = new(_modalRect.X + 16, _modalRect.Y + 10, _modalRect.Width - 32, 28);
+            DrawCenteredText(sb, "道具购买", headerRect, 0.37f, new Color(255, 224, 142));
+
+            // Item icon + name + description
+            Rectangle iconBox = new(_modalRect.X + 24, _modalRect.Y + 52, 74, 74);
+            sb.Draw(pixel, iconBox, new Color(10, 10, 14) * (0.85f * Alpha));
+            UiDrawHelper.DrawBorder(sb, iconBox, new Color(128, 118, 96) * Alpha);
+            DrawCardItemPreview(sb, pixel, _modalCard, new Rectangle(iconBox.X + 4, iconBox.Y + 4, iconBox.Width - 8, iconBox.Height - 8));
+
+            int infoX = iconBox.Right + 12;
+            int infoW = _modalRect.Right - 22 - infoX;
+            DrawClippedText(sb, _modalCard.Title, new Vector2(infoX, iconBox.Y + 2), infoW, 0.35f, new Color(255, 238, 188));
+            DrawWrappedText(sb, _modalCard.Description, infoX, iconBox.Y + 28, infoW, 0.27f, new Color(208, 212, 222), 18);
+
+            // Section divider + label
+            int secY = _modalRect.Y + 158;
+            sb.Draw(pixel, new Rectangle(_modalRect.X + 22, secY, _modalRect.Width - 44, 1), new Color(120, 110, 90) * (0.6f * Alpha));
+            DrawTextShadow(sb, _modalCard.HasMultipleOptions ? "请选择购买规格：" : "商品规格：",
+                new Vector2(_modalRect.X + 24, secY + 8), 0.29f, new Color(224, 214, 186));
+
+            // Option rows with S6 ingame_pack_check.OZT radio indicator
+            for (int i = 0; i < _modalCard.Options.Length && i < _modalOptionRects.Count; i++)
+            {
+                ShopOption opt = _modalCard.Options[i];
+                Rectangle optRect = _modalOptionRects[i];
+                bool selected = i == _modalOptionIndex;
+                bool hovered = i == _hoverModalOption;
+
+                Color bg = selected
+                    ? new Color(56, 46, 26)
+                    : (hovered ? new Color(40, 38, 44) : new Color(20, 20, 24));
+                sb.Draw(pixel, optRect, bg * (0.90f * Alpha));
+                UiDrawHelper.DrawBorder(sb, optRect,
+                    (selected ? new Color(235, 198, 108) : new Color(92, 88, 82)) * Alpha);
+
+                // Radio check icon
+                Rectangle chkRect = new(optRect.X + 10, optRect.Y + (optRect.Height - 18) / 2, 18, 18);
+                if (IsUsable(s_texPackCheck))
+                {
+                    int chkFrame = selected ? 2 : (hovered ? 1 : 0);
+                    Rectangle chkSrc = new(0, chkFrame * CheckBoxSize, CheckBoxSize, CheckBoxSize);
+                    sb.Draw(s_texPackCheck, chkRect, ClampSrc(s_texPackCheck, chkSrc), Color.White * Alpha);
+                }
+                else
+                {
+                    UiDrawHelper.DrawBorder(sb, chkRect, new Color(220, 196, 128) * Alpha);
+                    if (selected)
+                        sb.Draw(pixel, new Rectangle(chkRect.X + 4, chkRect.Y + 4, chkRect.Width - 8, chkRect.Height - 8), new Color(255, 214, 102) * Alpha);
+                }
+
+                DrawTextShadow(sb, opt.DurationLabel, new Vector2(chkRect.Right + 10, optRect.Y + 9), 0.32f,
+                    selected ? new Color(255, 240, 192) : new Color(216, 216, 222));
+
+                bool canAffordOpt = !XShopState.HasSynced || XShopState.Points >= opt.Price;
+                DrawRightAlignedText(sb, $"{opt.Price:N0} 积分", optRect.Right - 12, optRect.Y + 9, 0.32f,
+                    canAffordOpt ? new Color(255, 218, 106) : new Color(240, 126, 116));
+            }
+
+            // Balance & delivery info above buttons
+            ShopOption activeOpt = _modalCard.Options[Math.Clamp(_modalOptionIndex, 0, _modalCard.Options.Length - 1)];
+            bool affordable = !XShopState.HasSynced || XShopState.Points >= activeOpt.Price;
+            int footerY = _modalConfirmRect.Y - 46;
+            string balText = XShopState.HasSynced
+                ? $"当前积分：{XShopState.Points:N0}   需消耗：{activeOpt.Price:N0}"
+                : $"需消耗：{activeOpt.Price:N0} 积分";
+            DrawCenteredText(sb, balText, new Rectangle(_modalRect.X + 16, footerY, _modalRect.Width - 32, 20), 0.29f,
+                affordable ? new Color(240, 220, 152) : new Color(255, 132, 118));
+
+            string deliverHint = activeOpt.IsOffLevelCard ? "购买后自动生效，已开通时叠加时长" : "购买后将直接发放至角色背包";
+            DrawCenteredText(sb, deliverHint, new Rectangle(_modalRect.X + 16, footerY + 20, _modalRect.Width - 32, 18), 0.26f, new Color(172, 176, 186));
+
+            // Confirm & Cancel buttons
+            DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _modalConfirmRect, BuyBtnW, BuyBtnH,
+                !affordable ? 0 : (_hoverModalConfirm ? 1 : 0), new Color(56, 48, 36),
+                tint: affordable ? Color.White : new Color(145, 145, 145));
+            DrawCenteredText(sb, "购买", _modalConfirmRect, 0.34f,
+                affordable ? (_hoverModalConfirm ? new Color(255, 240, 175) : Color.White) : new Color(170, 145, 145));
+
+            DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _modalCancelRect, BuyBtnW, BuyBtnH,
+                _hoverModalCancel ? 1 : 0, new Color(46, 44, 48));
+            DrawCenteredText(sb, "取消", _modalCancelRect, 0.34f,
+                _hoverModalCancel ? new Color(255, 236, 175) : new Color(224, 220, 212));
+        }
+
+        private ShopCardEntry GetFocusedCard()
+        {
+            if (_hoverCard >= 0)
+            {
+                int idx = _pageIndex * ItemsPerPage + _hoverCard;
+                if (idx >= 0 && idx < _filteredCards.Count)
+                    return _filteredCards[idx];
+            }
+            if (_hoverBuy >= 0)
+            {
+                int idx = _pageIndex * ItemsPerPage + _hoverBuy;
+                if (idx >= 0 && idx < _filteredCards.Count)
+                    return _filteredCards[idx];
+            }
+            if (_selectedCardIndex >= 0 && _selectedCardIndex < _filteredCards.Count)
+                return _filteredCards[_selectedCardIndex];
+            return null;
+        }
+
+        private void DrawCardItemPreview(SpriteBatch sb, Texture2D pixel, ShopCardEntry card, Rectangle area)
+        {
+            if (card.Group == 0)
+            {
+                // Styled golden badge icon for timed Offline-Leveling Card
+                Rectangle badge = new(area.X + 10, area.Y + 14, area.Width - 20, area.Height - 28);
+                UiDrawHelper.DrawVerticalGradient(sb, badge, new Color(192, 142, 46), new Color(96, 62, 14));
+                UiDrawHelper.DrawBorder(sb, badge, new Color(255, 228, 138));
+                DrawCenteredText(sb, "挂机卡", badge, 0.33f, Color.White);
                 return;
             }
 
-            if (!_previewItems.TryGetValue(entry.PackageId, out var invItem))
+            string cacheKey = $"{card.Group}:{card.Number}:{card.Level}";
+            if (!_previewItems.TryGetValue(cacheKey, out var invItem))
             {
-                var def = ItemDatabase.GetItemDefinition(entry.Group, entry.Number);
+                var def = ItemDatabase.GetItemDefinition(card.Group, card.Number);
                 if (def != null)
                 {
-                    invItem = new InventoryItem(def, Point.Zero);
+                    invItem = new InventoryItem(def, Point.Zero, durability: 255, level: card.Level);
                 }
-                _previewItems[entry.PackageId] = invItem;
+                _previewItems[cacheKey] = invItem;
             }
 
             if (invItem?.Definition == null)
@@ -686,27 +1495,139 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
             else
             {
-                tex = BmdPreviewRenderer.GetPreview(invItem, 38, 38);
+                tex = BmdPreviewRenderer.GetPreview(invItem, 76, 76);
             }
 
             if (tex != null && !tex.IsDisposed)
             {
-                Rectangle dest = new(slotRect.X + 4, slotRect.Y + 4, slotRect.Width - 8, slotRect.Height - 8);
-                sb.Draw(tex, dest, Color.White * Alpha);
+                sb.Draw(tex, area, Color.White * Alpha);
+            }
+        }
+
+        private static Rectangle ClampSrc(Texture2D tex, Rectangle src)
+        {
+            int x = Math.Clamp(src.X, 0, Math.Max(0, tex.Width - 1));
+            int y = Math.Clamp(src.Y, 0, Math.Max(0, tex.Height - 1));
+            int w = Math.Clamp(src.Width, 1, Math.Max(1, tex.Width - x));
+            int h = Math.Clamp(src.Height, 1, Math.Max(1, tex.Height - y));
+            return new Rectangle(x, y, w, h);
+        }
+
+        private void DrawVerticalFrameTexture(
+            SpriteBatch sb,
+            Texture2D pixel,
+            Texture2D tex,
+            Rectangle dest,
+            int frameW,
+            int frameH,
+            int frameIndex,
+            Color fallbackBg,
+            Color? tint = null)
+        {
+            Color drawColor = (tint ?? Color.White) * Alpha;
+            if (IsUsable(tex))
+            {
+                Rectangle src = new(0, frameIndex * frameH, frameW, frameH);
+                sb.Draw(tex, dest, ClampSrc(tex, src), drawColor);
+            }
+            else
+            {
+                sb.Draw(pixel, dest, fallbackBg * (0.92f * Alpha));
+                UiDrawHelper.DrawBorder(sb, dest, new Color(152, 144, 126) * Alpha);
             }
         }
 
         private void DrawTextShadow(SpriteBatch sb, string text, Vector2 pos, float scale, Color color)
         {
-            sb.DrawString(_font, text, pos + Vector2.One, Color.Black * 0.85f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            sb.DrawString(_font, text, pos, color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            if (string.IsNullOrEmpty(text))
+                return;
+            sb.DrawString(_font, text, pos + Vector2.One, Color.Black * (0.90f * Alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(_font, text, pos, color * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
         private void DrawCenteredText(SpriteBatch sb, string text, Rectangle rect, float scale, Color color)
         {
+            if (string.IsNullOrEmpty(text))
+                return;
             Vector2 sz = _font.MeasureString(text) * scale;
             Vector2 pos = new(rect.X + (rect.Width - sz.X) * 0.5f, rect.Y + (rect.Height - sz.Y) * 0.5f);
             DrawTextShadow(sb, text, pos, scale, color);
+        }
+
+        private void DrawCenteredFittedText(SpriteBatch sb, string text, Rectangle rect, float maxScale, float minScale, Color color)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
+            Vector2 baseSz = _font.MeasureString(text);
+            float scale = maxScale;
+            if (baseSz.X * scale > rect.Width && baseSz.X > 1f)
+            {
+                scale = Math.Clamp(rect.Width / baseSz.X, minScale, maxScale);
+            }
+            Vector2 sz = baseSz * scale;
+            Vector2 pos = new(rect.X + (rect.Width - sz.X) * 0.5f, rect.Y + (rect.Height - sz.Y) * 0.5f);
+            DrawTextShadow(sb, text, pos, scale, color);
+        }
+
+        private void DrawRightAlignedText(SpriteBatch sb, string text, float rightX, float y, float scale, Color color)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
+            Vector2 sz = _font.MeasureString(text) * scale;
+            DrawTextShadow(sb, text, new Vector2(rightX - sz.X, y), scale, color);
+        }
+
+        private void DrawClippedText(SpriteBatch sb, string text, Vector2 pos, float maxWidth, float scale, Color color)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
+            string s = text;
+            if (_font.MeasureString(s).X * scale > maxWidth)
+            {
+                while (s.Length > 1 && _font.MeasureString(s + "…").X * scale > maxWidth)
+                    s = s[..^1];
+                s += "…";
+            }
+            DrawTextShadow(sb, s, pos, scale, color);
+        }
+
+        private int DrawWrappedText(SpriteBatch sb, string text, int x, int y, int maxWidth, float scale, Color color, int lineHeight)
+        {
+            if (string.IsNullOrEmpty(text))
+                return y;
+
+            int curY = y;
+            string line = string.Empty;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch == '\n')
+                {
+                    DrawTextShadow(sb, line, new Vector2(x, curY), scale, color);
+                    curY += lineHeight;
+                    line = string.Empty;
+                    continue;
+                }
+
+                string next = line + ch;
+                if (line.Length > 0 && _font.MeasureString(next).X * scale > maxWidth)
+                {
+                    DrawTextShadow(sb, line, new Vector2(x, curY), scale, color);
+                    curY += lineHeight;
+                    line = ch.ToString();
+                }
+                else
+                {
+                    line = next;
+                }
+            }
+
+            if (line.Length > 0)
+            {
+                DrawTextShadow(sb, line, new Vector2(x, curY), scale, color);
+                curY += lineHeight;
+            }
+            return curY;
         }
     }
 }

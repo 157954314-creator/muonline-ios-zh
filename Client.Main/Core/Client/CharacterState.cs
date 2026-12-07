@@ -170,6 +170,39 @@ namespace Client.Main.Core.Client
         public uint CurrentAbility { get; set; } = 0;
         public uint MaximumAbility { get; set; } = 0;
 
+        private uint _optimisticManaSpent;
+        private long _optimisticManaSpentAtTickMs;
+        private const long OptimisticManaWindowMs = 450;
+
+        /// <summary>
+        /// Current mana minus recently sent local skill costs that are still in flight to the server,
+        /// preventing rapid empty local cast animations before the authoritative 0x27 Mana update arrives.
+        /// </summary>
+        public uint EffectiveCurrentMana
+        {
+            get
+            {
+                if (_optimisticManaSpent == 0)
+                    return CurrentMana;
+                long elapsed = Environment.TickCount64 - _optimisticManaSpentAtTickMs;
+                if (elapsed < 0 || elapsed > OptimisticManaWindowMs)
+                    return CurrentMana;
+                return CurrentMana > _optimisticManaSpent ? CurrentMana - _optimisticManaSpent : 0u;
+            }
+        }
+
+        public void NoteLocalManaSpend(uint manaCost)
+        {
+            if (manaCost == 0)
+                return;
+            long now = Environment.TickCount64;
+            if (_optimisticManaSpent == 0 || now - _optimisticManaSpentAtTickMs > OptimisticManaWindowMs)
+                _optimisticManaSpent = manaCost;
+            else
+                _optimisticManaSpent = unchecked(_optimisticManaSpent + manaCost);
+            _optimisticManaSpentAtTickMs = now;
+        }
+
         // Base Stats (Strength, Agility, Vitality, Energy, Leadership)
         public ushort Strength { get; set; } = 0;
         public ushort Agility { get; set; } = 0;
@@ -1731,6 +1764,8 @@ namespace Client.Main.Core.Client
         {
             CurrentMana = currentMana;
             CurrentAbility = currentAbility;
+            _optimisticManaSpent = 0;
+            _optimisticManaSpentAtTickMs = 0;
             RaiseMana();
             _logger.LogInformation("💧 Mana: {Current}/{Max} | ✨ AG: {Ability}/{MaxAbility}",
                                    CurrentMana, MaximumMana, CurrentAbility, MaximumAbility);
@@ -2440,6 +2475,12 @@ namespace Client.Main.Core.Client
         {
             ushort maskedId = (ushort)(playerId & 0x7FFF);
             return _activeBuffs.ContainsKey((effectId, maskedId));
+        }
+
+        public ActiveBuffState? GetActiveBuff(byte effectId, ushort playerId)
+        {
+            ushort maskedId = (ushort)(playerId & 0x7FFF);
+            return _activeBuffs.TryGetValue((effectId, maskedId), out var state) ? state : null;
         }
 
         /// <summary>

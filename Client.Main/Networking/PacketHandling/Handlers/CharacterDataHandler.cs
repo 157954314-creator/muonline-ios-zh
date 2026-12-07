@@ -117,10 +117,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 _logger.LogDebug("MagicEffectCancelled received: Skill ID: {SkillId}, Target ID: {TargetId}",
                     skillId, targetId);
 
-                // Map skill ID to effect ID and deactivate
-                // For now, we'll use the lower byte of skill ID as effect ID
-                // This mapping may need to be adjusted based on actual game data
-                byte effectId = (byte)(skillId & 0xFF);
+                // Map cancellable skill IDs to their corresponding MagicEffect ID.
+                byte effectId = skillId switch
+                {
+                    77 or 441 => (byte)BuffEffectId.InfiniteArrow,
+                    233 or 380 or 383 => 82, // Expansion of Wizardry (WizEnhance)
+                    _ => (byte)(skillId & 0xFF),
+                };
                 _characterState.DeactivateBuff(effectId, targetId);
                 _buffManager.ProcessMagicEffectStatus(targetId, effectId, false);
                 HandleElfBuffVisual(effectId, targetId, false);
@@ -1426,6 +1429,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 {
                     RemoveBuffEffect.ClearTargetBuffs(_characterState, _buffManager, rawTargetId);
                 }
+                else if (skillId is 77 or 441 && (rawTargetId & 0x8000) != 0 &&
+                         targetId == (_characterState.Id & 0x7FFF))
+                {
+                    // OpenMU updates an already-active MagicEffect's timer in place without resending
+                    // 0x07 MagicEffectStatus; refresh the client countdown when Infinity Arrow is recast.
+                    _characterState.ActivateBuff((byte)BuffEffectId.InfiniteArrow, targetId);
+                }
 
                 MuGame.ScheduleOnMainThread(() =>
                 {
@@ -1536,7 +1546,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     }
                     else
                     {
-                        if (skillId is 59 or 77 &&
+                        if (skillId is 59 or 77 or 441 &&
                             activeScene.World is WalkableWorldControl skillWorld &&
                             skillWorld.TryGetWalkerById((ushort)(playerId & 0x7FFF), out var skillCaster) &&
                             skillCaster is Objects.Player.PlayerObject)
@@ -1844,9 +1854,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             if (animationId > 0)
                 remotePlayer.PlayAction((ushort)animationId, fromServer: true);
 
-            // ReceiveMagic plays the cast sound for every caster. Skills 1/3/4/7/59/77 are
+            // ReceiveMagic plays the cast sound for every caster. Skills 1/3/4/7/59/77/441 are
             // already voiced by the caller once their caster/target checks pass.
-            if (!isDragonLowerHit && skillId is not (1 or 3 or 4 or 7 or 59 or 77))
+            if (!isDragonLowerHit && skillId is not (1 or 3 or 4 or 7 or 59 or 77 or 441))
             {
                 string soundPath = Client.Data.BMD.SkillDefinitions.GetSkillSound(skillId);
                 if (!string.IsNullOrEmpty(soundPath))

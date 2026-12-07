@@ -54,6 +54,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private double _lastRepairCheckTime;
         private double _lastAmmoEquipTime;
         private double _lastAmmoWarnTime;
+        private double _lastInfinityArrowCastTime;
         private double _awayFromOriginSince;
         private int _comboStep;
         private double _comboLastStepTime;
@@ -149,6 +150,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _lastSecondarySkillTime = -999;
             _lastTertiarySkillTime = -999;
             _lastAmmoWarnTime = 0;
+            _lastInfinityArrowCastTime = -999;
             _comboStep = 0;
             _comboLastStepTime = 0;
             _appliedDarkRavenMode = -1;
@@ -486,9 +488,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (_scene.SkillController == null)
                 return false;
 
-            if (_buffCycleIndex == 0 && now - _lastBuffCycleTime < Config.BuffIntervalSec)
-                return false;
-
             var hero = _scene.Hero;
             if (hero == null || hero.IsAttackOrSkillAnimationPlaying())
                 return false;
@@ -514,6 +513,23 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return false;
             }
 
+            // If Infinity Arrow (77/441) is configured and currently NOT active, cast it immediately
+            // without waiting for BuffIntervalSec so the Elf never stalls on missing arrows.
+            if (_buffCycleIndex == 0 && now - _lastBuffCycleTime < Config.BuffIntervalSec)
+            {
+                if (!HasInfinityArrowActive(hero) && now - _lastInfinityArrowCastTime >= 2.5)
+                {
+                    foreach (ushort id in orderedBuffs)
+                    {
+                        if (!IsInfinityArrowSkill(id))
+                            continue;
+                        if (TryCastInfinityArrowSkill(now, id))
+                            return true;
+                    }
+                }
+                return false;
+            }
+
             bool canPartyBuff = (ClassFamily == MuHelperClassFamily.FairyElf || ClassFamily == MuHelperClassFamily.DarkWizard)
                                 && Config.PartySupportEnabled && Config.PartyBuffEnabled;
             var partyMembers = canPartyBuff ? MuGame.Network?.GetPartyManager()?.GetPartyMembers() : null;
@@ -524,6 +540,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             {
                 ushort skillId = orderedBuffs[_buffCycleIndex];
                 _buffCycleIndex++;
+
+                // Infinity Arrow lasts 600s; avoid wasting 50 MP + 10 AG recasting it every short cycle
+                // when it still has plenty of duration left.
+                if (IsInfinityArrowSkill(skillId))
+                {
+                    if (!NeedsInfinityArrowRefresh(hero) || now - _lastInfinityArrowCastTime < 2.5)
+                        continue;
+                }
 
                 var skill = FindLearnedSkill(skillId);
                 if (skill == null || !SkillManager.MeetsDemandConditions(skill.SkillId))
@@ -536,11 +560,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 if (_scene.SkillController.CastSkillFromHotbar(skill, target: null))
                 {
                     castedThisStep = true;
+                    if (IsInfinityArrowSkill(skill.SkillId))
+                        _lastInfinityArrowCastTime = now;
                     StatusSummary = $"施放增益：{SkillDatabase.GetSkillName(skill.SkillId)}";
                 }
 
-                // Party buff cast on nearby same-map teammates (Elf / Dark Wizard)
-                if (canPartyBuff && partyMembers != null && svc != null && hero != null)
+                // Party buff cast on nearby same-map teammates (only targeted party-capable buffs;
+                // never send self-only skills such as Infinity Arrow 77/441 to teammates).
+                if (canPartyBuff && CanCastBuffOnPartyMember(skill.SkillId) && partyMembers != null && svc != null && hero != null)
                 {
                     foreach (var m in partyMembers)
                     {
@@ -906,6 +933,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     TryAutoEquipAmmoFromBag(now, neededAmmoId, ammoEquipSlot);
                     // Re-check synchronously in case an earlier async equip just completed
                     missingArrowAmmo = !HasEquippedAmmoForWeapon(out _, out _);
+
+                    // If still out of arrows and the Elf knows Infinity Arrow (441 / 77), auto-cast it immediately.
+                    if (missingArrowAmmo && now - _lastInfinityArrowCastTime >= 2.5)
+                    {
+                        var infSkill = FindLearnedInfinityArrowSkill();
+                        if (infSkill != null && TryCastInfinityArrowSkill(now, infSkill.SkillId))
+                            return;
+                    }
                 }
 
                 if (!missingArrowAmmo)
@@ -936,7 +971,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             // 3. Fallback: basic attack (uses equipped weapon range: ~1.75 melee, ~2.3 spear, ~6.2 bow)
             if (!Config.FallbackBasicAttack && Config.UseActiveSkill)
+            {
+                var primaryForStatus = GetPreferredActiveSkill();
+                if (primaryForStatus != null && !CanAffordSkill(primaryForStatus))
+                {
+                    StatusSummary = "魔法值不足";
+                }
                 return;
+            }
 
             float basicRange = Math.Clamp(hero.GetAttackRangeTiles() - 0.1f, 1.75f, 6.2f);
             if (dist > basicRange)
@@ -991,7 +1033,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             var skillDef = SkillDatabase.GetSkillDefinition(skill.SkillId);
             float skillRange = ResolveHelperSkillRange(skill.SkillId, skillDef);
-            bool enoughMana = skillDef == null || _state.CurrentMana >= skillDef.ManaCost;
+            ushort effectiveManaCost = SkillManager.GetEffectiveManaCost(_state, skill);
+            bool enoughMana = _state.EffectiveCurrentMana >= effectiveManaCost;
             bool enoughAg = skillDef == null || _state.CurrentAbility >= skillDef.AbilityGaugeCost;
             if (!enoughMana || !enoughAg)
                 return false;
@@ -1062,11 +1105,56 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             skillId is 6 or 15 or 30 or 31 or 32 or 33 or 34 or 35 or 36 or 58 or 120 or 121 or 122 or 123 ||
             IsCastleSiegeOnlySkill(skillId);
 
+        private static bool IsInfinityArrowSkill(ushort skillId) =>
+            skillId is 77 or 441;
+
+        private static bool CanCastBuffOnPartyMember(ushort skillId) =>
+            skillId is 16 or 26 or 27 or 28 or 234 or 403 or 406 or 417 or 420 or 422 or 423;
+
         private static bool IsElfArrowSkill(ushort skillId) =>
             skillId is 24 or 51 or 52 or 235 or 414 or 416 or 418;
 
         private bool HasInfinityArrowActive(Objects.Player.PlayerObject hero) =>
-            _state.HasActiveBuff(6, _state.Id) || (hero != null && hero.NetworkId != 0 && _state.HasActiveBuff(6, hero.NetworkId));
+            _state.HasActiveBuff((byte)BuffEffectId.InfiniteArrow, _state.Id) ||
+            (hero != null && hero.NetworkId != 0 && _state.HasActiveBuff((byte)BuffEffectId.InfiniteArrow, hero.NetworkId));
+
+        private bool NeedsInfinityArrowRefresh(Objects.Player.PlayerObject hero)
+        {
+            var buff = _state.GetActiveBuff((byte)BuffEffectId.InfiniteArrow, _state.Id);
+            if (buff == null && hero != null && hero.NetworkId != 0)
+                buff = _state.GetActiveBuff((byte)BuffEffectId.InfiniteArrow, hero.NetworkId);
+            if (buff == null)
+                return true;
+
+            var remaining = buff.GetRemainingTime(DateTime.UtcNow);
+            return !remaining.HasValue || remaining.Value <= TimeSpan.FromSeconds(60);
+        }
+
+        private SkillEntryState? FindLearnedInfinityArrowSkill() =>
+            FindLearnedSkill(441) ?? FindLearnedSkill(77);
+
+        private bool TryCastInfinityArrowSkill(double now, ushort skillId)
+        {
+            if (_scene.SkillController == null)
+                return false;
+
+            var skill = FindLearnedSkill(skillId);
+            if (skill == null || !SkillManager.MeetsDemandConditions(skill.SkillId))
+                return false;
+
+            var def = SkillDatabase.GetSkillDefinition(skill.SkillId);
+            if (def != null && (_state.CurrentMana < def.ManaCost || _state.CurrentAbility < def.AbilityGaugeCost))
+                return false;
+
+            if (_scene.SkillController.CastSkillFromHotbar(skill, target: null))
+            {
+                _lastInfinityArrowCastTime = now;
+                StatusSummary = $"施放增益：{SkillDatabase.GetSkillName(skill.SkillId)}";
+                return true;
+            }
+
+            return false;
+        }
 
         private bool HasEquippedAmmoForWeapon(out int neededAmmoId, out byte targetEquipSlot)
         {
@@ -1154,12 +1242,30 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
         }
 
-        private bool CanAffordSkill(ushort skillId)
+        private bool CanAffordSkill(SkillEntryState skill)
         {
+            if (skill == null)
+                return false;
+            var def = SkillDatabase.GetSkillDefinition(skill.SkillId);
+            ushort effectiveManaCost = SkillManager.GetEffectiveManaCost(_state, skill);
+            if (_state.EffectiveCurrentMana < effectiveManaCost)
+                return false;
+            if (def != null && _state.CurrentAbility < def.AbilityGaugeCost)
+                return false;
+            return true;
+        }
+
+        private static bool IsPassiveMasterSkill(ushort skillId)
+        {
+            if (skillId < 300)
+                return false;
             var def = SkillDatabase.GetSkillDefinition(skillId);
-            if (def == null)
-                return true;
-            return _state.CurrentMana >= def.ManaCost && _state.CurrentAbility >= def.AbilityGaugeCost;
+            return def != null &&
+                   def.ManaCost == 0 &&
+                   def.AbilityGaugeCost == 0 &&
+                   def.Distance == 0 &&
+                   !SkillDatabase.IsAreaSkill(skillId) &&
+                   !SkillDatabase.IsTargetSkill(skillId);
         }
 
         private SkillEntryState? GetPreferredActiveSkill()
@@ -1194,9 +1300,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     !IsNonAttackUtilitySkill(s.SkillId) &&
                     SkillManager.MeetsDemandConditions(s.SkillId))
                 {
-                    if (CanAffordSkill(s.SkillId))
+                    if (!IsPassiveMasterSkill(s.SkillId) && CanAffordSkill(s))
                         return s;
-                    firstUsable ??= s;
+                    if (!IsPassiveMasterSkill(s.SkillId))
+                        firstUsable ??= s;
                 }
             }
             return firstUsable;
@@ -1214,8 +1321,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     s.SkillId != excludeSkillId &&
                     !IsBuffOrSupportSkill(s.SkillId) &&
                     !IsNonAttackUtilitySkill(s.SkillId) &&
+                    !IsPassiveMasterSkill(s.SkillId) &&
                     SkillManager.MeetsDemandConditions(s.SkillId) &&
-                    CanAffordSkill(s.SkillId))
+                    CanAffordSkill(s))
                 {
                     return s;
                 }

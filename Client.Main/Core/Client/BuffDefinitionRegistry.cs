@@ -42,7 +42,7 @@ namespace Client.Main.Core.Client
             Add(3, zh ? "幻影导师祝福" : "Elf Soldier", zh ? "攻击力与防御力大幅提升" : "Attack and defense increased", 21600);     // eBuff_HelpNpc (6h)
             Add(4, zh ? "守护之魂" : "Soul Barrier", zh ? "消耗魔法值吸收伤害" : "Damage absorbed by mana", 60, 40f, 16);           // SoulBarrier
             Add(5, zh ? "致命圣印" : "Critical Damage", zh ? "幸运一击伤害提升" : "Critical damage increased", 60, 10f, 64);        // CriticalDamageIncrease
-            Add(6, zh ? "无影箭" : "Infinity Arrow", zh ? "不消耗箭矢" : "Arrows are not consumed", 600, 0f, 77);                  // InfiniteArrow
+            Add(6, zh ? "无影箭" : "Infinity Arrow", zh ? "不消耗箭矢" : "Arrows are not consumed", 600, 0f, 77, 441);             // InfiniteArrow
             Add(7, zh ? "AG恢复提升" : "AG Recovery", zh ? "AG恢复速度提升" : "AG recovery increased", null);                      // eBuff_AddAG
             Add(8, zh ? "生命之光" : "Swell Life", zh ? "最大生命值提升" : "Maximum HP increased", 60, 5f, 48);                    // GreaterFortitude
             Add(9, zh ? "魔法值提升" : "Mana Increase", zh ? "最大魔法值提升" : "Maximum mana increased", null);                    // eBuff_AddMana
@@ -120,8 +120,7 @@ namespace Client.Main.Core.Client
             string? valueText,
             int? seconds,
             float energyPerSecond = 0f,
-            ushort casterSkillId = 0,
-            bool isDebuff = false)
+            params ushort[] casterSkillIds)
         {
             var id = (BuffEffectId)effectId;
             Definitions[id] = new BuffDefinition
@@ -131,12 +130,24 @@ namespace Client.Main.Core.Client
                 ValueText = valueText,
                 Duration = seconds.HasValue ? TimeSpan.FromSeconds(seconds.Value) : null,
                 EnergyPerSecond = energyPerSecond,
-                CasterSkillIds = casterSkillId != 0 ? new[] { casterSkillId } : Array.Empty<ushort>(),
-                IsDebuff = isDebuff,
+                CasterSkillIds = casterSkillIds is { Length: > 0 } ? casterSkillIds : Array.Empty<ushort>(),
+                IsDebuff = false,
             };
         }
 
-        private static void Add(byte effectId, string name, string? valueText, int? seconds, bool isDebuff) =>
-            Add(effectId, name, valueText, seconds, 0f, 0, isDebuff);
+        private static void Add(byte effectId, string name, string? valueText, int? seconds, bool isDebuff)
+        {
+            var id = (BuffEffectId)effectId;
+            Definitions[id] = new BuffDefinition
+            {
+                EffectId = id,
+                Name = name,
+                ValueText = valueText,
+                Duration = seconds.HasValue ? TimeSpan.FromSeconds(seconds.Value) : null,
+                EnergyPerSecond = 0f,
+                CasterSkillIds = Array.Empty<ushort>(),
+                IsDebuff = isDebuff,
+            };
+        }
     }
 }

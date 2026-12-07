@@ -987,7 +987,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
             bool isRotating,
             bool smoothAnimation)
         {
-            if (definition == null || string.IsNullOrWhiteSpace(definition.TexturePath))
+            if (definition == null)
+                return null;
+
+            if (props.Level > 0)
+            {
+                definition = Core.Utilities.ItemDatabase.GetItemDefinition((byte)definition.Group, (short)definition.Id, props.Level) ?? definition;
+            }
+
+            if (string.IsNullOrWhiteSpace(definition.TexturePath))
                 return null;
 
             // A cache hit must also observe device changes (Android may recreate its
