@@ -110,4 +110,12 @@ namespace Client.Main.Objects.Monsters
             SoundController.Instance.PlayBufferWithAttenuation("Sound/mBone2.wav", Position, listenerPosition);
         }
     }
+
+    /// <summary>
+    /// Season 6 Skeleton Transformation Ring (13:122) player skin (OpenMU CharacterTransformationSkin.Skeleton = 548).
+    /// </summary>
+    [NpcInfo(548, "Skeleton")]
+    public sealed class SkeletonTransformation : SkeletonWarrior
+    {
+    }
 }

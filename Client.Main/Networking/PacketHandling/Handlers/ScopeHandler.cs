@@ -165,7 +165,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             byte direction,
             ushort type,
             string name,
-            ushort mapId)
+            ushort mapId,
+            byte? targetX = null,
+            byte? targetY = null)
         {
             int spawnGeneration;
             lock (_npcSpawnScheduleLock)
@@ -188,6 +190,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     rawId,
                     x,
                     y,
+                    targetX ?? x,
+                    targetY ?? y,
                     direction,
                     type,
                     name,
@@ -1036,7 +1040,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
         private void ParseAndQueueNpcSpawns(Memory<byte> packet)
         {
             int npcCount = 0, firstOffset = 0, dataSize = 0;
-            Func<Memory<byte>, (ushort id, ushort type, byte x, byte y, byte direction)> readNpc = null!;
+            Func<Memory<byte>, (ushort id, ushort type, byte x, byte y, byte tx, byte ty, byte direction)> readNpc = null!;
 
             switch (_targetVersion)
             {
@@ -1045,21 +1049,21 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     npcCount = s6.NpcCount;
                     firstOffset = 5;
                     dataSize = AddNpcsToScope.NpcData.Length;
-                    readNpc = m => { var d = new AddNpcsToScope.NpcData(m); return (d.Id, (ushort)(d.TypeNumber & 0x03FF), d.CurrentPositionX, d.CurrentPositionY, d.Rotation); };
+                    readNpc = m => { var d = new AddNpcsToScope.NpcData(m); return (d.Id, (ushort)(d.TypeNumber & 0x03FF), d.CurrentPositionX, d.CurrentPositionY, d.TargetPositionX, d.TargetPositionY, d.Rotation); };
                     break;
                 case TargetProtocolVersion.Version097:
                     var v97 = new AddNpcsToScope095(packet);
                     npcCount = v97.NpcCount;
                     firstOffset = 5;
                     dataSize = AddNpcsToScope095.NpcData.Length;
-                    readNpc = m => { var d = new AddNpcsToScope095.NpcData(m); return (d.Id, d.TypeNumber, d.CurrentPositionX, d.CurrentPositionY, d.Rotation); };
+                    readNpc = m => { var d = new AddNpcsToScope095.NpcData(m); return (d.Id, d.TypeNumber, d.CurrentPositionX, d.CurrentPositionY, d.TargetPositionX, d.TargetPositionY, d.Rotation); };
                     break;
                 case TargetProtocolVersion.Version075:
                     var v75 = new AddNpcsToScope075(packet);
                     npcCount = v75.NpcCount;
                     firstOffset = 5;
                     dataSize = AddNpcsToScope075.NpcData.Length;
-                    readNpc = m => { var d = new AddNpcsToScope075.NpcData(m); return (d.Id, d.TypeNumber, d.CurrentPositionX, d.CurrentPositionY, d.Rotation); };
+                    readNpc = m => { var d = new AddNpcsToScope075.NpcData(m); return (d.Id, d.TypeNumber, d.CurrentPositionX, d.CurrentPositionY, d.TargetPositionX, d.TargetPositionY, d.Rotation); };
                     break;
                 default:
                     _logger.LogWarning("Unsupported protocol version {Version} for AddNpcToScope.", _targetVersion);
@@ -1090,7 +1094,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     break;
                 }
 
-                var (rawId, type, x, y, direction) = readNpc(packet.Slice(currentPacketOffset));
+                var (rawId, type, x, y, tx, ty, direction) = readNpc(packet.Slice(currentPacketOffset));
                 currentPacketOffset += dataSize + extraEffects;
 
                 ushort maskedId = (ushort)(rawId & 0x7FFF);
@@ -1098,7 +1102,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                 _monsterNameOverrides.TryRemove(maskedId, out _);
                 _scopeManager.AddOrUpdateNpcInScope(maskedId, rawId, x, y, type, name);
-                QueueNpcSpawn(maskedId, rawId, x, y, direction, type, name, currentMapId);
+                QueueNpcSpawn(maskedId, rawId, x, y, direction, type, name, currentMapId, tx, ty);
             }
         }
 
@@ -1300,6 +1304,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 request.RawId,
                 request.X,
                 request.Y,
+                request.TargetX,
+                request.TargetY,
                 request.Direction,
                 request.Type,
                 request.Name,
@@ -1313,6 +1319,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             ushort rawId,
             byte x,
             byte y,
+            byte targetX,
+            byte targetY,
             byte direction,
             ushort type,
             string name,
@@ -1471,17 +1479,32 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                     worldRef.Objects.Add(obj);
 
-                    if ((rawId & 0x8000) != 0 && obj is MonsterObject monster && obj is ModelObject modelObj &&
-                        modelObj.Model?.Actions != null &&
-                        (int)MonsterActionType.Appear < modelObj.Model.Actions.Length &&
-                        modelObj.Model.Actions[(int)MonsterActionType.Appear] != null)
+                    if ((rawId & 0x8000) != 0 && obj is MonsterObject monster)
                     {
-                        monster.PlayAction((ushort)MonsterActionType.Appear);
-                        monster.OnAppearAnimationStart();
+                        if (obj is ModelObject modelObj &&
+                            modelObj.Model?.Actions != null &&
+                            (int)MonsterActionType.Appear < modelObj.Model.Actions.Length &&
+                            modelObj.Model.Actions[(int)MonsterActionType.Appear] != null)
+                        {
+                            monster.PlayAction((ushort)MonsterActionType.Appear);
+                            monster.OnAppearAnimationStart();
+                        }
+
+                        // Smooth fade-in eliminates jarring 100%-opacity pop-in when monsters spawn/respawn.
+                        monster.StartSpawnFadeIn();
                     }
                     else if (obj is Nightmare nightmare && IsNightmareTeleportSpawn(rawId, type, mapId))
                     {
                         nightmare.PlayTeleport(arriving: true);
+                    }
+
+                    // If the monster entered scope mid-walk and no newer walk superseded it, continue walking smoothly.
+                    if ((targetX != x || targetY != y) &&
+                        obj is MonsterObject walkingMonster &&
+                        !walkingMonster.IsDead &&
+                        (int)obj.Location.X == x && (int)obj.Location.Y == y)
+                    {
+                        walkingMonster.MoveFromServerWalk(new Vector2(targetX, targetY));
                     }
 
                     insertionCompletion.TrySetResult(true);
@@ -1518,12 +1541,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
         private readonly struct NpcSpawnRequest
         {
-            public NpcSpawnRequest(ushort maskedId, ushort rawId, byte x, byte y, byte direction, ushort type, string name, ushort mapId, int spawnGeneration)
+            public NpcSpawnRequest(ushort maskedId, ushort rawId, byte x, byte y, byte targetX, byte targetY, byte direction, ushort type, string name, ushort mapId, int spawnGeneration)
             {
                 MaskedId = maskedId;
                 RawId = rawId;
                 X = x;
                 Y = y;
+                TargetX = targetX;
+                TargetY = targetY;
                 Direction = direction;
                 Type = type;
                 Name = name;
@@ -1535,6 +1560,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             public ushort RawId { get; }
             public byte X { get; }
             public byte Y { get; }
+            public byte TargetX { get; }
+            public byte TargetY { get; }
             public byte Direction { get; }
             public ushort Type { get; }
             public string Name { get; }

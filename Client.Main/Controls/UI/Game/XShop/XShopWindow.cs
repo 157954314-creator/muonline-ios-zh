@@ -109,7 +109,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 {
                     new ShopOption(119, "7天", 20),
                 }),
-            new(ShopCategory.Growth, "幼龙骨架", "经验获取 +30%，攻击/魔攻 +20%", 13, 123, 0,
+            new(ShopCategory.Growth, "幼龙骨架", "经验 +30%，攻/魔 +20%，攻速 +10，自动拾取金币", 13, 123, 0,
                 new[]
                 {
                     new ShopOption(121, "1天", 15),
@@ -171,7 +171,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                     new ShopOption(136, "1天", 8),
                     new ShopOption(137, "7天", 40),
                 }),
-            new(ShopCategory.Utility, "骷髅变身戒", "变身骷髅战士，经验获取 +30%", 13, 122, 0,
+            new(ShopCategory.Utility, "骷髅变身戒", "变身骷髅战士，攻击/诅咒 +40（配幼龙骨架经验+30%）", 13, 122, 0,
                 new[]
                 {
                     new ShopOption(175, "1天", 10),
@@ -253,9 +253,9 @@ namespace Client.Main.Controls.UI.Game.XShop
                 new[] { new ShopOption(160, "1天", 10) }),
             new(ShopCategory.Utility, "魔法卷轴 (1天)", "右键使用，最大魔法值上限提升（持续1天）", 14, 77, 0,
                 new[] { new ShopOption(161, "1天", 10) }),
-            new(ShopCategory.Utility, "战斗卷轴 (1天)", "右键使用，卓越一击率提升（持续1天）", 14, 97, 0,
+            new(ShopCategory.Utility, "战斗卷轴 (1天)", "右键使用，致命一击几率 +20%（持续1天）", 14, 97, 0,
                 new[] { new ShopOption(162, "1天", 15) }),
-            new(ShopCategory.Utility, "强化卷轴 (1天)", "右键使用，致命一击率提升（持续1天）", 14, 98, 0,
+            new(ShopCategory.Utility, "强化卷轴 (1天)", "右键使用，卓越一击几率 +20%（持续1天）", 14, 98, 0,
                 new[] { new ShopOption(163, "1天", 15) }),
             new(ShopCategory.Utility, "精英治疗药水×20", "高回复精英红药（20瓶装）", 14, 70, 0,
                 new[] { new ShopOption(164, "×20", 2) }),
@@ -263,7 +263,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 new[] { new ShopOption(165, "×20", 2) }),
             new(ShopCategory.Utility, "精英防护药水×10", "高回复防护盾 SD 药水（10瓶装）", 14, 133, 0,
                 new[] { new ShopOption(166, "×10", 4) }),
-            new(ShopCategory.Utility, "破旧马蹄铁", "背包内生效：移动速度与攻速提升", 13, 134, 0,
+            new(ShopCategory.Utility, "破旧马蹄铁", "背包内生效：攻速 +5、防御 +20、金币掉率 +20%", 13, 134, 0,
                 new[]
                 {
                     new ShopOption(167, "1天", 8),

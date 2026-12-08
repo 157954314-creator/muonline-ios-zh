@@ -4655,6 +4655,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             bool isBless = jDef.Group == 14 && jDef.Id == 13;
             bool isSoul = jDef.Group == 14 && jDef.Id == 14;
             bool isLife = jDef.Group == 14 && jDef.Id == 16;
+            bool isLuckJewel = jDef.Group == 14 && jDef.Id == 53;
             bool isFenrir = tDef.Group == 13 && tDef.Id == 37;
             int itemEquipSlot = targetIsEquipped && equipSlot >= 0 ? equipSlot : tDef.EquipSlot;
 
@@ -4662,6 +4663,23 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 rejectReason = "该物品无法使用宝石强化。";
                 return false;
+            }
+
+            if (isLuckJewel)
+            {
+                if (itemEquipSlot > 7)
+                {
+                    rejectReason = "幸运宝石仅可用于武器、盾牌、防具或翅膀。";
+                    return false;
+                }
+
+                if (target.Details.HasLuck)
+                {
+                    rejectReason = "该装备已拥有幸运属性，无需重复使用幸运宝石。";
+                    return false;
+                }
+
+                return true;
             }
 
             // OpenMU ItemExtensions.CanLevelBeUpgraded: Bless/Soul only upgrade wearable slots 0..7

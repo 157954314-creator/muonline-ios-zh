@@ -21,6 +21,9 @@ namespace Client.Main.Objects
         private bool _isFading = false;
         private float _fadeTimer = 0f;
         private float _fadeDuration = 3.5f; // longer fade for smoother disappearance
+        private bool _isSpawnFadingIn = false;
+        private float _spawnFadeInTimer = 0f;
+        private float _spawnFadeInDuration = 0.35f;
         private float _startZ;
         private float _fadeGroundZ;
         private const float SinkBelowGround = 30f; // how deep to sink below terrain surface
@@ -120,9 +123,23 @@ namespace Client.Main.Objects
             Scale = 0.9f;
         }
 
+        public void StartSpawnFadeIn(float duration = 0.35f)
+        {
+            if (_isFading || _pendingDeath)
+                return;
+
+            _isSpawnFadingIn = true;
+            _spawnFadeInTimer = 0f;
+            _spawnFadeInDuration = Math.Max(0.12f, duration);
+            Alpha = 0.05f;
+            InvalidateBuffers(MeshDirtyFlags.Material);
+        }
+
         public void StartDeathFade(float duration = 3.5f)
         {
             if (_isFading) return;
+
+            _isSpawnFadingIn = false;
 
             // Ensure the monster stops moving while the death animation plays
             StopMovement();
@@ -182,6 +199,20 @@ namespace Client.Main.Objects
         public override void Update(GameTime gameTime)
         {
             bool wasMoving = IsMoving;
+
+            // Smooth spawn fade-in (0.35s) prevents newly spawned/respawned monsters from harshly popping in at 100% opacity.
+            if (_isSpawnFadingIn && !_isFading)
+            {
+                _spawnFadeInTimer += (float)gameTime.ElapsedGameTime.TotalSeconds;
+                float p = MathHelper.Clamp(_spawnFadeInTimer / _spawnFadeInDuration, 0f, 1f);
+                Alpha = MathHelper.Lerp(0.05f, 1f, p);
+                InvalidateBuffers(MeshDirtyFlags.Material);
+                if (p >= 1f)
+                {
+                    Alpha = 1f;
+                    _isSpawnFadingIn = false;
+                }
+            }
 
             // Apply fading BEFORE base.Update so buffers/shaders see updated alpha/color this frame
             if (_isFading)
