@@ -618,6 +618,10 @@ namespace Client.Main.Controls.UI.Game.XShop
                     {
                         try
                         {
+                            if (_muHelper != null)
+                            {
+                                await _muHelper.SyncForOfflineStartAsync();
+                            }
                             await net.SendPublicChatMessageAsync($"/offlevel {devId}");
                         }
                         catch

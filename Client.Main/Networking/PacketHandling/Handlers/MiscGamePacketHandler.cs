@@ -112,6 +112,31 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             return Task.CompletedTask;
         }
 
+        [PacketHandler(0xBF, 0x51)] // MuHelperStatusUpdate (S2C)
+        public Task HandleMuHelperStatusUpdateAsync(Memory<byte> packet)
+        {
+            try
+            {
+                var update = new MUnique.OpenMU.Network.Packets.ServerToClient.MuHelperStatusUpdate(packet);
+                if (!update.ConsumeMoney)
+                {
+                    bool running = !update.PauseStatus;
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        if (MuGame.Instance?.ActiveScene is GameScene gs && gs.MuHelper != null)
+                        {
+                            gs.MuHelper.OnServerStatusUpdate(running);
+                        }
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Error handling MU Helper status update packet (0xBF/0x51).");
+            }
+            return Task.CompletedTask;
+        }
+
         [PacketHandler(0x50, PacketRouter.NoSubCode)] // GuildJoinRequest (S2C)
         public Task HandleGuildJoinRequestAsync(Memory<byte> packet)
         {

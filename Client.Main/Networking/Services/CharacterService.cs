@@ -2249,5 +2249,40 @@ namespace Client.Main.Networking.Services
                 return false;
             }
         }
+
+        /// <summary>
+        /// Notifies the server to start (pause=false) or stop (pause=true) MU Helper (C1 05 BF 51).
+        /// Required so the server marks Stats.IsMuHelperActive before /offlevel or offline hang scroll use.
+        /// </summary>
+        public async Task<bool> SendMuHelperStatusChangeRequestAsync(bool pause)
+        {
+            if (!_connectionManager.IsConnected)
+            {
+                return false;
+            }
+
+            const int totalLength = 5;
+            try
+            {
+                await _connectionManager.Connection.SendAsync(() =>
+                {
+                    var mem = _connectionManager.Connection.Output.GetMemory(totalLength).Slice(0, totalLength);
+                    var span = mem.Span;
+                    span[0] = 0xC1;
+                    span[1] = totalLength;
+                    span[2] = 0xBF;
+                    span[3] = 0x51;
+                    span[4] = pause ? (byte)1 : (byte)0;
+                    return totalLength;
+                });
+                _logger.LogInformation("MU Helper status change sent to server (pause={Pause}).", pause);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error sending MU Helper status change (0xBF/0x51).");
+                return false;
+            }
+        }
     }
 }

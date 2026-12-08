@@ -35,6 +35,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         public MuHelperConfig Config { get; private set; }
         public MuHelperClassFamily ClassFamily => MuHelperConfig.GetClassFamily(_state.Class);
         public bool IsRunning { get; private set; }
+        private bool _serverHelperActive;
         public Vector2 OriginTile { get; private set; }
         public ushort OriginMapId { get; private set; }
         public string StatusSummary { get; private set; } = "未开启";
@@ -157,6 +158,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             IsRunning = true;
             StatusSummary = "挂机中";
             ApplyDarkRavenModeIfNeeded();
+            SyncServerHelperStartFireAndForget();
             Notify($"游戏助手已开启（{MuHelperConfig.GetClassFamilyDisplayName(ClassFamily)} | 原点：{(int)OriginTile.X}, {(int)OriginTile.Y}，范围：{Config.HuntingRange} 格）。");
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -166,9 +168,91 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (!IsRunning) return;
             IsRunning = false;
             StatusSummary = "未开启";
+            SyncServerHelperStopFireAndForget();
             if (!string.IsNullOrEmpty(reason))
                 Notify(reason);
             StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// Ensures the server has the latest MU Helper configuration (0xAE) and active state (0xBF/0x51)
+        /// before sending /offlevel so OfflineLevelingChatCommandPlugIn sees IsMuHelperActive == 1.
+        /// </summary>
+        public async Task SyncForOfflineStartAsync()
+        {
+            var svc = MuGame.Network?.GetCharacterService();
+            if (svc == null)
+                return;
+
+            try
+            {
+                byte[] payload = Config.ToWireBytes();
+                await svc.SendMuHelperSaveDataRequestAsync(payload);
+                if (!_serverHelperActive)
+                {
+                    if (await svc.SendMuHelperStatusChangeRequestAsync(pause: false))
+                    {
+                        _serverHelperActive = true;
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore transient send errors; server will reply with validation feedback if needed.
+            }
+        }
+
+        internal void OnServerStatusUpdate(bool running)
+        {
+            _serverHelperActive = running;
+        }
+
+        private void SyncServerHelperStartFireAndForget()
+        {
+            var svc = MuGame.Network?.GetCharacterService();
+            if (svc == null)
+                return;
+
+            byte[] payload = Config.ToWireBytes();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await svc.SendMuHelperSaveDataRequestAsync(payload);
+                    if (await svc.SendMuHelperStatusChangeRequestAsync(pause: false))
+                    {
+                        _serverHelperActive = true;
+                    }
+                }
+                catch
+                {
+                    // Ignore transient send errors.
+                }
+            });
+        }
+
+        private void SyncServerHelperStopFireAndForget()
+        {
+            bool wasActive = _serverHelperActive;
+            _serverHelperActive = false;
+            if (!wasActive)
+                return;
+
+            var svc = MuGame.Network?.GetCharacterService();
+            if (svc == null)
+                return;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await svc.SendMuHelperStatusChangeRequestAsync(pause: true);
+                }
+                catch
+                {
+                    // Ignore transient send errors.
+                }
+            });
         }
 
         public void Update(GameTime gameTime)
