@@ -41,9 +41,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
         {
             var serverMsg = new ServerMessage(packet);
             string original = serverMsg.Message;
+            string stripped = _leadingZerosRegex.Replace(original, "");
 
             // Intercept mobile X-Shop silent state sync & structured status notices before chat rendering.
-            if (Client.Main.Controls.UI.Game.XShop.XShopState.TryApplySyncMessage(original))
+            // OpenMU Season 6 ShowMessagePlugIn prepends "000000000" to every ServerMessage, so check stripped text.
+            if (Client.Main.Controls.UI.Game.XShop.XShopState.TryApplySyncMessage(stripped))
             {
                 if (Client.Main.Controls.UI.Game.XShop.XShopState.TryConsumeStorageSync(out byte invExt, out bool vaultExt))
                 {
@@ -60,7 +62,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 return Task.CompletedTask;
             }
 
-            if (Client.Main.Controls.UI.Game.XShop.XShopState.TryParseNoticeMessage(original, out _, out string xShopMsg))
+            if (Client.Main.Controls.UI.Game.XShop.XShopState.TryParseNoticeMessage(stripped, out _, out string xShopMsg))
             {
                 MuGame.ScheduleOnMainThread(() =>
                 {
@@ -73,7 +75,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 return Task.CompletedTask;
             }
 
-            string cleaned = Localization.ServerMessageTranslator.Translate(_leadingZerosRegex.Replace(original, ""));
+            string cleaned = Localization.ServerMessageTranslator.Translate(stripped);
             cleaned = Localization.Loc.TranslateServerMessage(cleaned);
 
             var scene = MuGame.Instance?.ActiveScene as GameScene;

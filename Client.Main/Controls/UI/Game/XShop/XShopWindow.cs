@@ -409,6 +409,8 @@ namespace Client.Main.Controls.UI.Game.XShop
         private string _pendingBuyDisplayName;
         private int _pendingBuyNoticeSeq;
         private DateTime _pendingBuySentUtc = DateTime.MinValue;
+        private bool _ignoreClickUntilRelease;
+        private DateTime _lastSyncRequestUtc = DateTime.MinValue;
 
         public XShopWindow(MuHelperController muHelper)
         {
@@ -531,6 +533,8 @@ namespace Client.Main.Controls.UI.Game.XShop
             UpdateResponsiveBounds(force: true);
             Visible = true;
             _modalCard = null;
+            _ignoreClickUntilRelease = true;
+            _lastSyncRequestUtc = DateTime.UtcNow;
             BringToFront();
             RequestSyncFromServer();
         }
@@ -734,9 +738,18 @@ namespace Client.Main.Controls.UI.Game.XShop
             base.Update(gameTime);
             ReconcilePendingPurchaseNotice();
 
-            // Do not process clicks underneath a higher-priority RequestDialog or modal overlay.
-            bool blockedByOverlay = Scene?.IsMouseInputConsumedThisFrame == true;
-            if (!blockedByOverlay && Scene?.Controls != null)
+            // Retry state sync gently while open if the initial sync has not arrived yet.
+            if (!XShopState.HasSynced && (DateTime.UtcNow - _lastSyncRequestUtc).TotalSeconds >= 2.5)
+            {
+                _lastSyncRequestUtc = DateTime.UtcNow;
+                RequestSyncFromServer();
+            }
+
+            // Do not process clicks underneath a higher-priority RequestDialog.
+            // Note: Do NOT check Scene.IsMouseInputConsumedThisFrame here, because BaseScene marks
+            // it true for ANY interactive UIControl (including XShopWindow itself) on pointer press!
+            bool blockedByOverlay = false;
+            if (Scene?.Controls != null)
             {
                 for (int i = 0; i < Scene.Controls.Count; i++)
                 {
@@ -779,6 +792,13 @@ namespace Client.Main.Controls.UI.Game.XShop
             var prev = MuGame.Instance.PrevUiMouseState;
             Point pos = mouse.Position;
             bool leftDown = mouse.LeftButton == ButtonState.Pressed;
+            if (_ignoreClickUntilRelease)
+            {
+                if (!leftDown)
+                    _ignoreClickUntilRelease = false;
+                Scene?.SetMouseInputConsumed();
+                return;
+            }
             bool leftPressed = leftDown && prev.LeftButton == ButtonState.Released;
             bool leftReleased = !leftDown && prev.LeftButton == ButtonState.Pressed;
 

@@ -341,6 +341,19 @@ Check(!buffManager.HasBuff(0x42, BuffEffectId.SwellLife) &&
       buffEvents.LastOrDefault() is { EffectId: BuffEffectId.SwellLife, IsActive: false },
     "disconnect cleanup clears active buffs and emits removal");
 
+// X-Shop state sync & notice parsing with OpenMU Season 6 "000000000" ServerMessage prefix.
+Client.Main.Controls.UI.Game.XShop.XShopState.Reset();
+bool xShopSynced = Client.Main.Controls.UI.Game.XShop.XShopState.TryApplySyncMessage(
+    "000000000[XSHOP_STATE]|points=10000|offlevel_sec=3600|device_used=1|device_limit=3|inv_ext=2|vault_ext=1");
+bool xShopStorage = Client.Main.Controls.UI.Game.XShop.XShopState.TryConsumeStorageSync(out byte xShopInvExt, out bool xShopVaultExt);
+bool xShopNotice = Client.Main.Controls.UI.Game.XShop.XShopState.TryParseNoticeMessage(
+    "000000000[XSHOP_MSG]|1|购买成功！", out bool xShopOk, out string xShopText);
+Check(xShopSynced && Client.Main.Controls.UI.Game.XShop.XShopState.HasSynced &&
+      Client.Main.Controls.UI.Game.XShop.XShopState.Points == 10000 &&
+      xShopStorage && xShopInvExt == 2 && xShopVaultExt &&
+      xShopNotice && xShopOk && xShopText == "购买成功！",
+    "X-Shop sync and notice messages parse cleanly with Season 6 leading-zero ServerMessage prefix");
+
 // Nothing of the above may end up as unhandled.
 var unhandled = router.GetUnhandledPacketCounts();
 Check(unhandled.Count == 0, "All packets were routed to a handler", string.Join(", ", unhandled.Select(u => $"{u.Key.Code:X2}-{u.Key.SubCode:X2}")));

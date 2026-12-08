@@ -96,17 +96,29 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
         }
 
+        private static string StripServerMessagePrefix(string rawMessage)
+        {
+            if (string.IsNullOrEmpty(rawMessage))
+                return string.Empty;
+
+            int idx = 0;
+            while (idx < rawMessage.Length && rawMessage[idx] == '0')
+                idx++;
+            return idx > 0 && idx < rawMessage.Length ? rawMessage[idx..] : rawMessage;
+        }
+
         /// <summary>
         /// Parses a silent <c>[XSHOP_STATE]|points=...|offlevel_sec=...|device_used=...|device_limit=...</c> line.
         /// </summary>
         public static bool TryApplySyncMessage(string rawMessage)
         {
-            if (string.IsNullOrEmpty(rawMessage) || !rawMessage.StartsWith("[XSHOP_STATE]|", StringComparison.Ordinal))
+            string normalized = StripServerMessagePrefix(rawMessage);
+            if (!normalized.StartsWith("[XSHOP_STATE]|", StringComparison.Ordinal))
                 return false;
 
             lock (s_lock)
             {
-                var parts = rawMessage.Split('|');
+                var parts = normalized.Split('|');
                 for (int i = 1; i < parts.Length; i++)
                 {
                     int eq = parts[i].IndexOf('=');
@@ -175,16 +187,17 @@ namespace Client.Main.Controls.UI.Game.XShop
         {
             ok = false;
             noticeText = null;
-            if (string.IsNullOrEmpty(rawMessage) || !rawMessage.StartsWith("[XSHOP_MSG]|", StringComparison.Ordinal))
+            string normalized = StripServerMessagePrefix(rawMessage);
+            if (!normalized.StartsWith("[XSHOP_MSG]|", StringComparison.Ordinal))
                 return false;
 
-            int secondBar = rawMessage.IndexOf('|', "[XSHOP_MSG]|".Length);
+            int secondBar = normalized.IndexOf('|', "[XSHOP_MSG]|".Length);
             if (secondBar < 0)
                 return false;
 
-            string flag = rawMessage.Substring("[XSHOP_MSG]|".Length, secondBar - "[XSHOP_MSG]|".Length);
+            string flag = normalized.Substring("[XSHOP_MSG]|".Length, secondBar - "[XSHOP_MSG]|".Length);
             ok = flag == "1";
-            noticeText = rawMessage[(secondBar + 1)..];
+            noticeText = normalized[(secondBar + 1)..];
 
             lock (s_lock)
             {
