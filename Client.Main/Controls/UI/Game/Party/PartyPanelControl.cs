@@ -1,8 +1,11 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Client.Main.Controllers;
 using Client.Main.Core.Client;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Models;
+using Client.Main.Scenes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Xna.Framework;
 
@@ -10,7 +13,9 @@ namespace Client.Main.Controls.UI.Game.Party
 {
     public class PartyPanelControl : UIControl
     {
-        private const int VerticalSpacing = 3;
+        private const int VerticalSpacing = 2;
+        private const int DefaultTopMargin = 78;
+        private const int ChatLogClearance = 12;
         private const double UpdateIntervalSeconds = 5.0;
 
         private PartyManager _partyManager;
@@ -18,14 +23,17 @@ namespace Client.Main.Controls.UI.Game.Party
         private CharacterState _characterState;
 
         private double _timeSinceLastUpdate = 0; // Timer
+        private int _contentHeight;
+        private int _contentWidth;
 
         private bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         public PartyPanelControl()
         {
             _logger = MuGame.AppLoggerFactory.CreateLogger<PartyPanelControl>();
             Align = ControlAlign.Top | ControlAlign.Left;
-            Margin = new Margin { Top = 10, Left = 10 };
+            Margin = new Margin { Top = DefaultTopMargin, Left = 14 };
             Visible = false;
             ApplyThemeLayout();
         }
@@ -33,14 +41,75 @@ namespace Client.Main.Controls.UI.Game.Party
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
         {
             base.OnThemeChanged(e);
+            ReflowMembers();
+            ApplyThemeLayout();
+        }
+
+        protected override void OnScreenSizeChanged()
+        {
+            base.OnScreenSizeChanged();
             ApplyThemeLayout();
         }
 
         private void ApplyThemeLayout()
         {
-            Margin = IsSeason6
-                ? new Margin { Top = 78, Left = 16 }
-                : new Margin { Top = 78, Left = 14 };
+            int left = UiScaler.SafeInsetLeft + (IsMobile ? 18 : (IsSeason6 ? 16 : 14));
+            int top = DefaultTopMargin;
+
+            // Place the party list cleanly below the top-left system/chat log whenever the log is docked top-left
+            // (always true on mobile and in Classic/Season6 theme) so party cards never overlap blue system text.
+            var chatLog = (Scene as GameScene)?.ChatLog;
+            if (chatLog != null && chatLog.Visible && chatLog.Y < 220)
+            {
+                int chatHeight = Math.Max(chatLog.ViewSize.Y, chatLog.ControlSize.Y);
+                if (chatHeight <= 0)
+                {
+                    chatHeight = IsMobile ? 74 : 96;
+                }
+
+                top = Math.Max(DefaultTopMargin, chatLog.Y + chatHeight + ChatLogClearance);
+
+                // Keep the panel above the mobile lower-left joystick / bottom HUD even if chat frame is expanded.
+                if (IsMobile)
+                {
+                    int panelH = _contentHeight > 0 ? _contentHeight : 82;
+                    int bottomReserve = IsSeason6 ? 210 : 284;
+                    int maxTop = Math.Max(DefaultTopMargin, UiScaler.VirtualSize.Y - bottomReserve - panelH);
+                    if (chatLog.IsFrameVisible)
+                    {
+                        top = Math.Min(top, maxTop);
+                    }
+                }
+            }
+
+            if (Margin.Top != top || Margin.Left != left)
+            {
+                Margin = new Margin { Top = top, Left = left };
+            }
+        }
+
+        private void ReflowMembers()
+        {
+            int currentY = 0;
+            int maxWidth = 0;
+            for (int i = 0; i < Controls.Count; i++)
+            {
+                if (Controls[i] is PartyMemberControl memberControl)
+                {
+                    memberControl.Y = currentY;
+                    currentY += memberControl.ViewSize.Y + VerticalSpacing;
+                    if (memberControl.ViewSize.X > maxWidth)
+                        maxWidth = memberControl.ViewSize.X;
+                }
+            }
+
+            _contentWidth = maxWidth;
+            _contentHeight = currentY > 0 ? currentY - VerticalSpacing : 0;
+            if (_contentWidth > 0 && _contentHeight > 0)
+            {
+                ViewSize = new Point(_contentWidth, _contentHeight);
+                ControlSize = ViewSize;
+            }
         }
 
         public override async Task Load()
@@ -53,6 +122,7 @@ namespace Client.Main.Controls.UI.Game.Party
                 _partyManager.PartyUpdated += OnPartyUpdated;
             }
             await base.Load();
+            ApplyThemeLayout();
         }
 
         private void OnPartyUpdated()
@@ -71,6 +141,8 @@ namespace Client.Main.Controls.UI.Game.Party
             if (members.Count <= 1)
             {
                 Visible = false;
+                _contentHeight = 0;
+                _contentWidth = 0;
                 _logger.LogDebug("Party empty, hiding panel.");
                 return;
             }
@@ -93,6 +165,9 @@ namespace Client.Main.Controls.UI.Game.Party
                 _ = memberControl.Initialize();
                 currentY += memberControl.ViewSize.Y + VerticalSpacing;
             }
+
+            ReflowMembers();
+            ApplyThemeLayout();
         }
 
         private bool IsCurrentPlayer(PartyMemberInfo member)
@@ -115,6 +190,11 @@ namespace Client.Main.Controls.UI.Game.Party
 
         public override void Update(GameTime gameTime)
         {
+            if (Visible)
+            {
+                ApplyThemeLayout();
+            }
+
             base.Update(gameTime);
 
             if (!Visible)

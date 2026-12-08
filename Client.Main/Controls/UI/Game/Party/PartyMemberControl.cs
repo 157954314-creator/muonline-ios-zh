@@ -24,7 +24,7 @@ namespace Client.Main.Controls.UI.Game.Party
         public PartyMemberControl()
         {
             AutoViewSize = false;
-            ViewSize = IsSeason6 ? new Point(240, 42) : new Point(160, 48);
+            ViewSize = IsSeason6 ? new Point(216, 40) : new Point(176, 40);
             BackgroundColor = IsSeason6 ? ModernHudTheme.BgDark * 0.94f : new Color(15, 15, 25) * 0.9f;
             BorderColor = IsSeason6 ? ModernHudTheme.BorderInner : new Color(100, 150, 200) * 0.8f;
             BorderThickness = 1;
@@ -32,8 +32,8 @@ namespace Client.Main.Controls.UI.Game.Party
             _nameLabel = new LabelControl
             {
                 X = 6,
-                Y = IsSeason6 ? 3 : 4,
-                FontSize = IsSeason6 ? 10f : 11f,
+                Y = 3,
+                FontSize = 10f,
                 TextColor = IsSeason6 ? ModernHudTheme.TextWhite : Color.White,
                 IsBold = true,
                 HasShadow = true,
@@ -43,7 +43,7 @@ namespace Client.Main.Controls.UI.Game.Party
             };
 
             _healthSegments = new ColorBarControl[4];
-            int segmentWidth = IsSeason6 ? 42 : 30;
+            int segmentWidth = IsSeason6 ? 38 : 31;
             int segmentSpacing = 2;
 
             for (int i = 0; i < 4; i++)
@@ -51,8 +51,8 @@ namespace Client.Main.Controls.UI.Game.Party
                 _healthSegments[i] = new ColorBarControl
                 {
                     X = 6 + i * (segmentWidth + segmentSpacing),
-                    Y = IsSeason6 ? 18 : 20,
-                    ViewSize = new Point(segmentWidth, 7),
+                    Y = 17,
+                    ViewSize = new Point(segmentWidth, 6),
                     BackgroundColor = IsSeason6 ? ModernHudTheme.SlotBg : new Color(60, 20, 20) * 0.8f,
                     FillColor = GetHealthSegmentColor(i),
                     BorderColor = IsSeason6 ? ModernHudTheme.BorderOuter : Color.Black * 0.8f,
@@ -63,9 +63,9 @@ namespace Client.Main.Controls.UI.Game.Party
 
             _healthPercentLabel = new LabelControl
             {
-                X = IsSeason6 ? ViewSize.X - 34 : 4 * (segmentWidth + segmentSpacing) + 5,
-                Y = IsSeason6 ? 17 : 18,
-                FontSize = IsSeason6 ? 8f : 8f,
+                X = ViewSize.X - 34,
+                Y = 15,
+                FontSize = 8f,
                 TextColor = IsSeason6 ? ModernHudTheme.Warning : Color.Yellow,
                 IsBold = true,
                 HasShadow = true,
@@ -77,8 +77,8 @@ namespace Client.Main.Controls.UI.Game.Party
             _infoLabel = new LabelControl
             {
                 X = 6,
-                Y = IsSeason6 ? 28 : 28,
-                FontSize = IsSeason6 ? 8f : 9f,
+                Y = 26,
+                FontSize = 8f,
                 TextColor = IsSeason6 ? ModernHudTheme.TextGray : Color.LightBlue,
                 HasShadow = true,
                 ShadowColor = Color.Black,
@@ -88,9 +88,9 @@ namespace Client.Main.Controls.UI.Game.Party
 
             _leaveButton = new ButtonControl
             {
-                X = ViewSize.X - (IsSeason6 ? 20 : 18),
+                X = ViewSize.X - 19,
                 Y = 3,
-                ViewSize = IsSeason6 ? new Point(17, 17) : new Point(15, 15),
+                ViewSize = new Point(16, 16),
                 Text = "×",
                 FontSize = 12f,
                 TextColor = Color.White,
@@ -111,29 +111,30 @@ namespace Client.Main.Controls.UI.Game.Party
         {
             base.OnThemeChanged(e);
             bool season6 = UiThemeManager.CurrentId == UiThemeId.Season6;
-            int segmentWidth = season6 ? 42 : 30;
+            int segmentWidth = season6 ? 38 : 31;
             int segmentSpacing = 2;
-            ViewSize = season6 ? new Point(240, 42) : new Point(160, 48);
+            ViewSize = season6 ? new Point(216, 40) : new Point(176, 40);
             BackgroundColor = season6 ? ModernHudTheme.BgDark * 0.94f : new Color(15, 15, 25) * 0.9f;
             BorderColor = season6 ? ModernHudTheme.BorderInner : new Color(100, 150, 200) * 0.8f;
-            _nameLabel.Y = season6 ? 3 : 4;
-            _nameLabel.FontSize = season6 ? 10f : 11f;
+            _nameLabel.Y = 3;
+            _nameLabel.FontSize = 10f;
             _nameLabel.TextColor = season6 ? ModernHudTheme.TextWhite : Color.White;
             for (int i = 0; i < _healthSegments.Length; i++)
             {
                 _healthSegments[i].X = 6 + i * (segmentWidth + segmentSpacing);
-                _healthSegments[i].Y = season6 ? 18 : 20;
-                _healthSegments[i].ViewSize = new Point(segmentWidth, 7);
+                _healthSegments[i].Y = 17;
+                _healthSegments[i].ViewSize = new Point(segmentWidth, 6);
                 _healthSegments[i].BackgroundColor = season6 ? ModernHudTheme.SlotBg : new Color(60, 20, 20) * 0.8f;
                 _healthSegments[i].BorderColor = season6 ? ModernHudTheme.BorderOuter : Color.Black * 0.8f;
             }
-            _healthPercentLabel.X = season6 ? ViewSize.X - 34 : 4 * (segmentWidth + segmentSpacing) + 5;
-            _healthPercentLabel.Y = season6 ? 17 : 18;
+            _healthPercentLabel.X = ViewSize.X - 34;
+            _healthPercentLabel.Y = 15;
             _healthPercentLabel.TextColor = season6 ? ModernHudTheme.Warning : Color.Yellow;
-            _infoLabel.FontSize = season6 ? 8f : 9f;
+            _infoLabel.Y = 26;
+            _infoLabel.FontSize = 8f;
             _infoLabel.TextColor = season6 ? ModernHudTheme.TextGray : Color.LightBlue;
-            _leaveButton.X = ViewSize.X - (season6 ? 20 : 18);
-            _leaveButton.ViewSize = season6 ? new Point(17, 17) : new Point(15, 15);
+            _leaveButton.X = ViewSize.X - 19;
+            _leaveButton.ViewSize = new Point(16, 16);
             _leaveButton.BackgroundColor = season6 ? ModernHudTheme.Danger * 0.75f : new Color(150, 50, 50) * 0.8f;
             _leaveButton.BorderColor = season6 ? ModernHudTheme.Danger : new Color(200, 100, 100);
         }
