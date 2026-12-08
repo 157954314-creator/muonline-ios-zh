@@ -3,6 +3,7 @@ using Client.Main.Controllers;
 using Client.Main.Controls;
 using Client.Main.Core.Utilities;
 using Client.Main.Models;
+using Client.Main.Objects.Effects;
 using Client.Main.Objects.Player;
 using Microsoft.Xna.Framework;
 using System.Threading.Tasks;
@@ -68,6 +69,18 @@ namespace Client.Main.Objects.Monsters
                 ? "Sound/mIceQueenAttack1.wav"
                 : "Sound/mIceQueenAttack2.wav";
             SoundController.Instance.PlayBufferWithAttenuation(sound, Position, listenerPosition);
+        }
+
+        protected override void OnAttackProgress(in AttackProgress progress)
+        {
+            if (!progress.SkillStarted || progress.SkillId != PowerWaveAttackSkill ||
+                World is not { } world || !TryGetAttackTarget(out var target))
+                return;
+
+            var wave = new PowerWaveEffect(this, target);
+            wave.ReleaseImmediately();
+            world.Objects.Add(wave);
+            _ = wave.Load();
         }
 
         public override void OnReceiveDamage()

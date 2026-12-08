@@ -78,6 +78,17 @@ namespace Client.Main.Objects.Monsters
             SoundController.Instance.PlayBufferWithAttenuation("Sound/mBone1.wav", Position, listenerPosition);
         }
 
+        public override void OnPerformAttack(int attackType = 1)
+        {
+            base.OnPerformAttack(attackType);
+            if (World is Controls.WalkableWorldControl arrowWorld && LastAttackTargetId != 0)
+            {
+                var arrow = new MonsterArrowProjectileEffect(this, _rightHandWeapon?.ParentBoneLink ?? 42, LastAttackTargetId);
+                arrowWorld.Objects.Add(arrow);
+                _ = arrow.Load();
+            }
+        }
+
         public override void OnReceiveDamage()
         {
             base.OnReceiveDamage();

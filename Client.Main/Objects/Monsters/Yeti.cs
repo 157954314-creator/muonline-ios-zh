@@ -56,6 +56,18 @@ namespace Client.Main.Objects.Monsters
             SoundController.Instance.PlayBufferWithAttenuation("Sound/mYetiAttack1.wav", Position, listenerPosition);
         }
 
+        protected override void OnAttackProgress(in AttackProgress progress)
+        {
+            if (!progress.SkillStarted || progress.SkillId != EnergyBallAttackSkill ||
+                World is not { } world || !TryGetAttackTarget(out var target))
+                return;
+
+            var ball = new EnergyBallEffect(this, target);
+            ball.ReleaseImmediately();
+            world.Objects.Add(ball);
+            _ = ball.Load();
+        }
+
         public override void OnReceiveDamage()
         {
             base.OnReceiveDamage();

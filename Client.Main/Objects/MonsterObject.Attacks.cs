@@ -11,10 +11,13 @@ namespace Client.Main.Objects
         // Neither packet carries an attack sequence number. Pair only complementary packets.
         private const double AttackCompanionSeconds = 0.2;
         private const double AttackTicksPerSecond = 25.0;
+        protected const ushort MeteoriteAttackSkill = 2;
         protected const ushort LightningAttackSkill = 3;
         protected const ushort IceAttackSkill = 7;
+        protected const ushort PowerWaveAttackSkill = 11;
         protected const ushort EnergyBallAttackSkill = 17;
         protected const ushort BossAttackSkill = 50;
+        private const ushort OpenMuGenericMonsterSkill = 150;
 
         private enum AttackSource : byte
         {
@@ -68,6 +71,11 @@ namespace Client.Main.Objects
             if (skillId == 0)
                 return false;
 
+            // OpenMU maps generic boss/elite monster attacks to SkillNumber.MonsterSkill (150),
+            // whereas original SourceMain5.2 client checks AT_SKILL_BOSS_ATTACK (50).
+            if (skillId == OpenMuGenericMonsterSkill)
+                skillId = BossAttackSkill;
+
             if (_attackSource == AttackSource.Animation && MatchesAttackCompanion(targetId, now))
             {
                 _attackSkill = skillId;
@@ -75,8 +83,8 @@ namespace Client.Main.Objects
                 return true;
             }
 
-            // ReceiveMagic starts the monster's attack for Poison, Lightning, Flame, Ice, Power Wave and Energy Ball.
-            return skillId is 1 or LightningAttackSkill or 5 or IceAttackSkill or 11 or EnergyBallAttackSkill or BossAttackSkill &&
+            // ReceiveMagic starts the monster's attack for Poison, Meteorite, Lightning, Flame, Ice, Power Wave, Energy Ball and Boss Skill.
+            return skillId is 1 or MeteoriteAttackSkill or LightningAttackSkill or 5 or IceAttackSkill or PowerWaveAttackSkill or EnergyBallAttackSkill or BossAttackSkill &&
                    StartBasicAttack(targetId, skillId, now, AttackSource.TargetedSkill, target: target);
         }
 

@@ -1,4 +1,5 @@
 ﻿using Client.Main.Content;
+using Client.Main.Objects.Effects;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,6 +27,18 @@ namespace Client.Main.Objects.Monsters
         {
             Model = await BMDLoader.Instance.Prepare($"Monster/Monster84.bmd");
             await base.Load();
+        }
+
+        protected override void OnAttackProgress(in AttackProgress progress)
+        {
+            if (!progress.SkillStarted || progress.SkillId != LightningAttackSkill ||
+                World is not { } world || !TryGetAttackTarget(out var target))
+                return;
+
+            PlayAttackSound("Sound/eThunder.wav");
+            var effect = new LightningEffect(this, target, weaponBone: 0);
+            world.Objects.Add(effect);
+            _ = effect.Load();
         }
     }
 }

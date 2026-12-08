@@ -2,6 +2,7 @@
 using Client.Main.Controllers;
 using Client.Main.Controls;
 using Client.Main.Models;
+using Client.Main.Objects.Effects;
 using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
@@ -78,6 +79,21 @@ namespace Client.Main.Objects.Monsters
             base.OnPerformAttack(attackType);
             Vector3 listenerPosition = ((WalkableWorldControl)World).Walker.Position;
             SoundController.Instance.PlayBufferWithAttenuation("Sound/mPhoenixAttack1.wav", Position, listenerPosition); // Sound 185
+        }
+
+        protected override void OnAttackProgress(in AttackProgress progress)
+        {
+            if (!progress.SkillStarted || progress.SkillId != BossAttackSkill || World is not { } world)
+                return;
+
+            PlayAttackSound("Sound/eThunder.wav");
+            MonsterMagicCircleEffect.SpawnForAttack(this);
+            if (TryGetAttackTarget(out var target))
+            {
+                var effect = new LightningEffect(this, target, weaponBone: 0);
+                world.Objects.Add(effect);
+                _ = effect.Load();
+            }
         }
 
         public override void OnReceiveDamage()

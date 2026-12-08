@@ -69,9 +69,20 @@ namespace Client.Main.Objects.Monsters
 
         protected override void OnAttackProgress(in AttackProgress progress)
         {
-            // Energy Ball uses thunder and energy particles linked to both weapon bones.
-            if (progress.SkillStarted && progress.SkillId == EnergyBallAttackSkill && TryGetAttackTarget(out _))
+            if (!progress.SkillStarted || World is not { } world || !TryGetAttackTarget(out var target))
+                return;
+
+            // OpenMU configures Cursed Wizard (#34) with Meteorite (#2); keep Energy Ball (#17) support too.
+            if (progress.SkillId == MeteoriteAttackSkill)
+            {
+                var meteor = new ScrollOfMeteoriteEffect(target.WorldPosition.Translation);
+                world.Objects.Add(meteor);
+                _ = meteor.Load();
+            }
+            else if (progress.SkillId == EnergyBallAttackSkill)
+            {
                 SpawnMagicAttackEffect(HandBones, progress.Action);
+            }
         }
 
         private static async Task<BMD> LoadModelAsync()

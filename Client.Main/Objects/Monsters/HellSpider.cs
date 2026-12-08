@@ -2,6 +2,7 @@
 using Client.Main.Controllers;
 using Client.Main.Controls;
 using Client.Main.Models;
+using Client.Main.Objects.Effects;
 using Client.Main.Objects.Player;
 using Client.Main.Core.Utilities;
 using Microsoft.Xna.Framework;
@@ -59,6 +60,18 @@ namespace Client.Main.Objects.Monsters
             base.OnPerformAttack(attackType);
             Vector3 listenerPosition = ((WalkableWorldControl)World).Walker.Position;
             SoundController.Instance.PlayBufferWithAttenuation("Sound/mHellSpiderAttack1.wav", Position, listenerPosition); // Index 2 -> Sound 33
+        }
+
+        protected override void OnAttackProgress(in AttackProgress progress)
+        {
+            if (!progress.SkillStarted || progress.SkillId != PowerWaveAttackSkill ||
+                World is not { } world || !TryGetAttackTarget(out var target))
+                return;
+
+            var wave = new PowerWaveEffect(this, target);
+            wave.ReleaseImmediately();
+            world.Objects.Add(wave);
+            _ = wave.Load();
         }
 
         public override void OnReceiveDamage()
