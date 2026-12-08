@@ -238,12 +238,19 @@ namespace Client.Main.Controls.UI.Ornate
 
         /// <summary>
         /// Item tooltip: name in the rarity colour, a rule under it, then the remaining lines (empty text = rule).
-        /// Placed beside <paramref name="avoid"/> (the item) and kept on screen.
+        /// Placed beside <paramref name="avoid"/> (the item) and kept on screen. Returns the final screen rectangle.
         /// </summary>
-        public static void Tooltip(SpriteBatch sb, IReadOnlyList<(string Text, Color Color)> lines, Color rarity, Rectangle avoid, Point? near = null)
+        public static Rectangle Tooltip(
+            SpriteBatch sb,
+            IReadOnlyList<(string Text, Color Color)> lines,
+            Color rarity,
+            Rectangle avoid,
+            Point? near = null,
+            int extraBottomHeight = 0,
+            int minWidth = 0)
         {
             if (lines == null || lines.Count == 0)
-                return;
+                return Rectangle.Empty;
 
             const float size = 11f;
             const int spacing = 2, padX = 10, padY = 7;
@@ -256,7 +263,9 @@ namespace Client.Main.Controls.UI.Ornate
             }
             height += 6;
 
-            var rect = new Rectangle(avoid.Right + 10, avoid.Y, width + padX * 2, height + padY * 2);
+            int boxW = Math.Max(minWidth, width + padX * 2);
+            int boxH = height + padY * 2 + Math.Max(0, extraBottomHeight);
+            var rect = new Rectangle(avoid.Right + 10, avoid.Y, boxW, boxH);
             if (near is Point mouse)
                 rect.Location = new Point(mouse.X + 18, mouse.Y + 18);
 
@@ -296,6 +305,8 @@ namespace Client.Main.Controls.UI.Ornate
                     y += 4;
                 }
             }
+
+            return rect;
         }
 
         private static void Rule(SpriteBatch sb, int left, int right, int y, Color color)

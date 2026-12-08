@@ -23,10 +23,12 @@ namespace Client.Main.Controls.UI.Game.Hud
     {
         private const int EquipmentSlotCount = 12;
         private const byte HelperSlot = 8;
-        private const int BaseTopOffset = 4;
+        private const int BaseTopOffset = 54;
+        private const int MobileFallbackTopOffset = 80;
         private const int BaseIconSize = 40;
-        private const int BaseIconGap = 3;
+        private const int BaseIconGap = 4;
         private const int IconPreviewCacheSize = 96;
+        private const int SelfRepairEnableLevel = 50;
 
         private readonly CharacterState _characterState;
         private readonly List<DurabilityWarningEntry> _entries = new();
@@ -39,10 +41,23 @@ namespace Client.Main.Controls.UI.Game.Hud
         private int _iconSize = BaseIconSize;
         private int _iconGap = BaseIconGap;
         private int _startY;
+        private int _lastTopBarBottom = -1;
         private float _uiScale = 1f;
         private double _timeSeconds;
 
         private DurabilityWarningEntry? _hoveredEntry;
+        private Rectangle _panelBounds = Rectangle.Empty;
+        private Rectangle _repairChipRect = Rectangle.Empty;
+        private bool _repairChipHovered;
+        private bool _wasPointerPressedInside;
+
+        /// <summary>
+        /// Optional provider returning the bottom Y coordinate (in virtual UI pixels) of the top HUD bar
+        /// (location bar / MU Helper bar) so durability warnings always sit cleanly underneath without overlap.
+        /// </summary>
+        public Func<int>? TopBarBottomProvider { get; set; }
+
+        private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         private enum WarningSeverity
         {
@@ -96,6 +111,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             if (Status != GameControlStatus.Ready || !Visible)
             {
+                Interactive = false;
                 return;
             }
 
@@ -105,7 +121,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             if (_isDirty)
             {
-                if (!IsTradeVisible())
+                if (!IsBlockedByModalOverlay())
                 {
                     RebuildWarnings();
                 }
@@ -116,12 +132,12 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
 
             EnsureWarningIconsCached();
-            UpdateHoveredEntry();
+            UpdateInteraction();
         }
 
         public override void Draw(GameTime gameTime)
         {
-            if (Status != GameControlStatus.Ready || !Visible || _entries.Count == 0 || IsTradeVisible())
+            if (Status != GameControlStatus.Ready || !Visible || _entries.Count == 0 || IsBlockedByModalOverlay())
             {
                 return;
             }
@@ -155,6 +171,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                     DrawWarningIcon(spriteBatch, pixel, _entries[i]);
                 }
 
+                DrawRepairChip(spriteBatch, pixel);
                 DrawTooltip(spriteBatch, pixel);
             }
             finally
@@ -171,26 +188,25 @@ namespace Client.Main.Controls.UI.Game.Hud
         private void RefreshLayout()
         {
             Point virtualSize = UiScaler.VirtualSize;
-            if (virtualSize == _lastVirtualSize)
+            int topBarBottom = TopBarBottomProvider?.Invoke() ?? 0;
+            if (virtualSize == _lastVirtualSize && topBarBottom == _lastTopBarBottom)
             {
                 return;
             }
 
             _lastVirtualSize = virtualSize;
+            _lastTopBarBottom = topBarBottom;
 
             float scaleX = virtualSize.X / 1024f;
             float scaleY = virtualSize.Y / 768f;
             _uiScale = Math.Clamp(MathF.Min(scaleX, scaleY), 0.82f, 1.28f);
 
-            _iconSize = ScaleValue(BaseIconSize, _uiScale);
-            _iconGap = Math.Max(1, ScaleValue(BaseIconGap, _uiScale));
-            _startY = ScaleValue(BaseTopOffset, _uiScale);
+            _iconSize = ScaleValue(IsMobileTouch ? 42 : BaseIconSize, _uiScale);
+            _iconGap = Math.Max(2, ScaleValue(BaseIconGap, _uiScale));
 
-            X = 0;
-            Y = 0;
-            // The control renders in absolute UI coordinates; it does not need a large hit area.
-            ControlSize = new Point(1, 1);
-            ViewSize = ControlSize;
+            int fallbackTop = ScaleValue(IsMobileTouch ? MobileFallbackTopOffset : BaseTopOffset, _uiScale);
+            int belowBar = topBarBottom > 0 ? topBarBottom + ScaleValue(8, _uiScale) : fallbackTop;
+            _startY = Math.Max(fallbackTop, belowBar);
         }
 
         private void RebuildWarnings()
@@ -264,7 +280,21 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private void LayoutWarningRects()
         {
-            int totalWidth = (_entries.Count * _iconSize) + Math.Max(0, _entries.Count - 1) * _iconGap;
+            if (_entries.Count == 0 || IsBlockedByModalOverlay())
+            {
+                _panelBounds = Rectangle.Empty;
+                _repairChipRect = Rectangle.Empty;
+                Interactive = false;
+                X = 0;
+                Y = 0;
+                ControlSize = new Point(1, 1);
+                ViewSize = ControlSize;
+                return;
+            }
+
+            int chipWidth = ScaleValue(IsMobileTouch ? 64 : 52, _uiScale);
+            int iconsWidth = (_entries.Count * _iconSize) + Math.Max(0, _entries.Count - 1) * _iconGap;
+            int totalWidth = iconsWidth + _iconGap + chipWidth;
             int left = Math.Max(ScaleValue(8, _uiScale), (UiScaler.VirtualSize.X - totalWidth) / 2);
 
             for (int i = 0; i < _entries.Count; i++)
@@ -273,6 +303,22 @@ namespace Client.Main.Controls.UI.Game.Hud
                 int y = _startY;
                 _entries[i].Rect = new Rectangle(x, y, _iconSize, _iconSize);
             }
+
+            _repairChipRect = new Rectangle(left + iconsWidth + _iconGap, _startY, chipWidth, _iconSize);
+
+            int pad = Math.Max(4, ScaleValue(4, _uiScale));
+            _panelBounds = new Rectangle(
+                left - pad,
+                _startY - pad,
+                totalWidth + pad * 2,
+                _iconSize + pad * 2);
+
+            // Tight hit bounds around ONLY the warning bar so the rest of the screen remains click-through.
+            X = _panelBounds.X;
+            Y = _panelBounds.Y;
+            ControlSize = new Point(_panelBounds.Width, _panelBounds.Height);
+            ViewSize = ControlSize;
+            Interactive = true;
         }
 
         private void EnsureWarningIconsCached()
@@ -293,53 +339,171 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
         }
 
-        private void UpdateHoveredEntry()
+        private void UpdateInteraction()
         {
             _hoveredEntry = null;
+            _repairChipHovered = false;
 
-            var mouse = MuGame.Instance.UiMouseState.Position;
-            for (int i = 0; i < _entries.Count; i++)
+            if (_entries.Count == 0 || _panelBounds.IsEmpty || IsBlockedByModalOverlay())
             {
-                if (_entries[i].Rect.Contains(mouse))
+                _wasPointerPressedInside = false;
+                return;
+            }
+
+            var mouse = MuGame.Instance.UiMouseState;
+            var prev = MuGame.Instance.PrevUiMouseState;
+            Point pos = mouse.Position;
+
+            bool insidePanel = _panelBounds.Contains(pos);
+            if (insidePanel)
+            {
+                for (int i = 0; i < _entries.Count; i++)
                 {
-                    _hoveredEntry = _entries[i];
-                    return;
+                    if (_entries[i].Rect.Contains(pos))
+                    {
+                        _hoveredEntry = _entries[i];
+                        break;
+                    }
                 }
+                _repairChipHovered = _repairChipRect.Contains(pos);
+            }
+
+            bool down = mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
+            bool prevDown = prev.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
+            bool isTopmost = Scene == null || ReferenceEquals(Scene.MouseControl, this);
+
+            if (insidePanel && isTopmost && down && !prevDown)
+            {
+                _wasPointerPressedInside = true;
+                Scene?.SetMouseInputConsumed();
+            }
+            else if (_wasPointerPressedInside)
+            {
+                Scene?.SetMouseInputConsumed();
+                if (!down)
+                {
+                    _wasPointerPressedInside = false;
+                    if (insidePanel)
+                    {
+                        HandleQuickRepairTap();
+                    }
+                }
+            }
+        }
+
+        private void HandleQuickRepairTap()
+        {
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+
+            bool npcRepairOpen = NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairShop == true;
+            if (npcRepairOpen || _characterState.Level >= SelfRepairEnableLevel)
+            {
+                InventoryControl.Instance?.PromptRepairAllDamagedItems(npcDiscount: npcRepairOpen);
+                return;
+            }
+
+            string msg = Localization.Loc.IsChinese
+                ? $"当前有 {_entries.Count} 件装备耐久偏低！{SelfRepairEnableLevel} 级前请找铁匠/武器店 NPC 修理（{SelfRepairEnableLevel} 级后点此可随身一键修理）。"
+                : $"{_entries.Count} equipped item(s) have low durability. Visit a repair NPC before level {SelfRepairEnableLevel}.";
+
+            if (Scene is Scenes.GameScene gameScene)
+            {
+                gameScene.ShowNotificationMessage(
+                    MUnique.OpenMU.Network.Packets.ServerToClient.ServerMessage.MessageType.GoldenCenter,
+                    msg);
+                gameScene.ChatLog?.AddMessage("系统", msg, MessageType.System);
+            }
+            else
+            {
+                RequestDialog.ShowInfo(msg);
             }
         }
 
         private void DrawPanelBackground(SpriteBatch spriteBatch, Texture2D pixel)
         {
-            int pad = Math.Max(2, ScaleValue(2, _uiScale));
+            if (_panelBounds.IsEmpty)
+            {
+                return;
+            }
+
+            spriteBatch.Draw(pixel, _panelBounds, ModernHudTheme.BorderOuter * Alpha);
+
+            var inner = new Rectangle(
+                _panelBounds.X + 1,
+                _panelBounds.Y + 1,
+                Math.Max(1, _panelBounds.Width - 2),
+                Math.Max(1, _panelBounds.Height - 2));
+            UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
+                new Color(24, 20, 18, 232) * Alpha,
+                new Color(12, 10, 10, 240) * Alpha);
+
+            Color topLine = HasCriticalEntry() ? ModernHudTheme.Danger : ModernHudTheme.Accent;
+            spriteBatch.Draw(pixel,
+                new Rectangle(inner.X + 1, inner.Y, Math.Max(1, inner.Width - 2), 1),
+                topLine * 0.72f * Alpha);
+        }
+
+        private void DrawRepairChip(SpriteBatch spriteBatch, Texture2D pixel)
+        {
+            if (_repairChipRect.IsEmpty)
+            {
+                return;
+            }
+
+            bool npcRepairOpen = NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairShop == true;
+            bool canOneTap = npcRepairOpen || _characterState.Level >= SelfRepairEnableLevel;
+            bool hovered = _repairChipHovered || _wasPointerPressedInside;
+
+            Color borderColor = !canOneTap
+                ? new Color(150, 128, 92)
+                : hovered
+                    ? new Color(255, 224, 120)
+                    : HasCriticalEntry() ? ModernHudTheme.Danger : new Color(230, 168, 56);
+            Color topColor = !canOneTap
+                ? new Color(56, 48, 38, 235)
+                : hovered
+                    ? new Color(168, 96, 26, 245)
+                    : HasCriticalEntry() ? new Color(138, 42, 34, 240) : new Color(128, 76, 22, 240);
+            Color botColor = !canOneTap
+                ? new Color(32, 28, 24, 240)
+                : hovered
+                    ? new Color(110, 58, 12, 250)
+                    : HasCriticalEntry() ? new Color(82, 20, 18, 245) : new Color(76, 44, 12, 245);
+
+            spriteBatch.Draw(pixel, _repairChipRect, borderColor * Alpha);
+            var inner = new Rectangle(
+                _repairChipRect.X + 1,
+                _repairChipRect.Y + 1,
+                Math.Max(1, _repairChipRect.Width - 2),
+                Math.Max(1, _repairChipRect.Height - 2));
+            UiDrawHelper.DrawVerticalGradient(spriteBatch, inner, topColor * Alpha, botColor * Alpha);
+
+            if (_font == null)
+            {
+                return;
+            }
+
+            string label = Localization.Loc.IsChinese
+                ? (canOneTap ? "一键修" : "需修理")
+                : "Repair";
+            float scale = Math.Clamp(0.36f * _uiScale, 0.32f, 0.44f);
+            Vector2 sz = _font.MeasureString(label) * scale;
+            Vector2 pos = new(
+                _repairChipRect.X + (_repairChipRect.Width - sz.X) * 0.5f,
+                _repairChipRect.Y + (_repairChipRect.Height - sz.Y) * 0.5f);
+            Color textColor = canOneTap ? new Color(255, 244, 204) : new Color(220, 200, 165);
+            spriteBatch.DrawString(_font, label, pos + Vector2.One, Color.Black * 0.85f * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            spriteBatch.DrawString(_font, label, pos, textColor * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+        }
+
+        private bool HasCriticalEntry()
+        {
             for (int i = 0; i < _entries.Count; i++)
             {
-                Rectangle rect = _entries[i].Rect;
-                if (rect == Rectangle.Empty)
-                {
-                    continue;
-                }
-
-                var panel = new Rectangle(
-                    rect.X - pad,
-                    rect.Y - pad,
-                    rect.Width + (pad * 2),
-                    rect.Height + (pad * 2));
-
-                spriteBatch.Draw(pixel, panel, ModernHudTheme.BorderOuter * Alpha);
-
-                var inner = new Rectangle(
-                    panel.X + 1,
-                    panel.Y + 1,
-                    Math.Max(1, panel.Width - 2),
-                    Math.Max(1, panel.Height - 2));
-                UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
-                    ModernHudTheme.BgDark * Alpha,
-                    ModernHudTheme.BgDarkest * Alpha);
-
-                spriteBatch.Draw(pixel,
-                    new Rectangle(inner.X + 1, inner.Y, Math.Max(1, inner.Width - 2), 1),
-                    ModernHudTheme.Accent * 0.45f * Alpha);
+                if (_entries[i].Severity == WarningSeverity.Critical)
+                    return true;
             }
+            return false;
         }
 
         private void DrawWarningIcon(SpriteBatch spriteBatch, Texture2D pixel, DurabilityWarningEntry entry)
@@ -414,8 +578,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                 _ => "状态: 即将损毁"
             };
 
-            string[] lines = { name, durabilityLine, stateLine };
-            float scale = Math.Clamp(0.50f * _uiScale, 0.45f, 0.60f);
+            string hintLine = _characterState.Level >= SelfRepairEnableLevel || (NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairShop == true)
+                ? "点击一键修理受损装备"
+                : $"50级前请前往铁匠/武器店修理";
+
+            string[] lines = { name, durabilityLine, stateLine, hintLine };
+            float scale = Math.Clamp(0.46f * _uiScale, 0.42f, 0.56f);
             int pad = Math.Max(5, ScaleValue(7, _uiScale));
             int lineHeight = (int)MathF.Ceiling(_font.LineSpacing * scale);
 
@@ -432,10 +600,9 @@ namespace Client.Main.Controls.UI.Game.Hud
             int tooltipWidth = maxTextWidth + (pad * 2);
             int tooltipHeight = (lineHeight * lines.Length) + (pad * 2);
             Point virtualSize = UiScaler.VirtualSize;
-            Point mouse = MuGame.Instance.UiMouseState.Position;
 
-            int x = Math.Clamp(mouse.X + ScaleValue(12, _uiScale), 2, Math.Max(2, virtualSize.X - tooltipWidth - 2));
-            int y = Math.Clamp(mouse.Y + ScaleValue(12, _uiScale), 2, Math.Max(2, virtualSize.Y - tooltipHeight - 2));
+            int x = Math.Clamp(_hoveredEntry.Rect.Center.X - tooltipWidth / 2, 4, Math.Max(4, virtualSize.X - tooltipWidth - 4));
+            int y = Math.Clamp(_panelBounds.Bottom + ScaleValue(6, _uiScale), 4, Math.Max(4, virtualSize.Y - tooltipHeight - 4));
             var tooltipRect = new Rectangle(x, y, tooltipWidth, tooltipHeight);
 
             spriteBatch.Draw(pixel, tooltipRect, ModernHudTheme.BorderOuter * Alpha);
@@ -458,7 +625,8 @@ namespace Client.Main.Controls.UI.Game.Hud
             {
                 ModernHudTheme.TextGold,
                 ModernHudTheme.TextWhite,
-                GetSeverityColor(_hoveredEntry.Severity)
+                GetSeverityColor(_hoveredEntry.Severity),
+                new Color(255, 224, 130)
             };
 
             for (int i = 0; i < lines.Length; i++)
@@ -535,6 +703,11 @@ namespace Client.Main.Controls.UI.Game.Hud
         private static int ScaleValue(int value, float scale)
         {
             return Math.Max(1, (int)MathF.Round(value * scale));
+        }
+
+        private bool IsBlockedByModalOverlay()
+        {
+            return TradeControl.Instance?.Visible == true;
         }
 
         private static bool IsTradeVisible()

@@ -2461,7 +2461,8 @@ namespace Client.Main.Core.Client
             {
                 var buff = kv.Value;
                 // Estimated durations are only shown: the server ends those effects itself.
-                if (!buff.DurationFromServer || !buff.ExpiresAt.HasValue || buff.ExpiresAt.Value > now)
+                // Add a small 2s grace buffer on server-timed effects to avoid flickering before 0x07 deactivation arrives.
+                if (!buff.DurationFromServer || !buff.ExpiresAt.HasValue || buff.ExpiresAt.Value.AddSeconds(2) > now)
                     continue;
 
                 changed |= _activeBuffs.TryRemove(kv.Key, out _);

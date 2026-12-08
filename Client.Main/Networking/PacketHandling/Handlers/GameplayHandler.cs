@@ -145,7 +145,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             byte action = span[8];
             uint seconds = BinaryPrimitives.ReadUInt32LittleEndian(span[12..]);
             byte effect = span[16];
-            string name = GetItemEffectName(type);
+            string? name = Core.Client.BuffDefinitionRegistry.HasDefinition((Core.Client.BuffEffectId)effect)
+                ? null
+                : GetItemEffectName(type);
 
             if (action == 0) // Add
                 _characterState.ActivateBuff(effect, _characterState.Id, seconds > 0 ? TimeSpan.FromSeconds(seconds) : null, name);

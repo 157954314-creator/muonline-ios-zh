@@ -56,8 +56,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         };
 
         // Honor of Kings concentric skill angles (degrees in screen space: 180° = left, 270° = up)
-        private static readonly float[] HokFourSkillAnglesDeg = { 177f, 206f, 235f, 264f };
-        private static readonly float[] HokThreeSkillAnglesDeg = { 182f, 222f, 262f };
+        private static readonly float[] HokFourSkillAnglesDeg = { 174f, 204f, 234f, 264f };
+        private static readonly float[] HokThreeSkillAnglesDeg = { 178f, 220f, 262f };
 
         private Texture2D _texAttack;
         private Texture2D _texSkillFrame;
@@ -174,11 +174,13 @@ namespace Client.Main.Controls.UI.Game.Hud
             float offX = EffectiveOffsetX;
             float offY = EffectiveOffsetY;
 
-            int baseLift = modernOverlay ? 112 : 14;
+            // Clear the bottom HUD tray (Modern right tray ~74px, Classic bottom bar ~78px) without
+            // floating unnecessarily high into the middle of the screen.
+            int baseLift = modernOverlay ? 76 : 78;
             int safeRight = UiScaler.SafeInsetRight;
 
-            float clusterSpanW = (mode == 2 ? 355f : 376f) * s;
-            float clusterSpanH = (mode == 2 ? 365f : 250f) * s;
+            float clusterSpanW = (mode == 2 ? 350f : 278f) * s;
+            float clusterSpanH = (mode == 2 ? 355f : 268f) * s;
 
             float cornerX = Math.Clamp(
                 UiScaler.VirtualSize.X - safeRight - offX,
@@ -201,26 +203,27 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             if (mode != 2)
             {
-                // ── Honor of Kings (王者荣耀) Layout ─────────────────────────────────────
-                var ac = new Vector2(cornerX - 78f * s, cornerY - 78f * s);
-                _attackRect = CenteredRect(ac, 52f * s);
+                // ── Compact Ergonomic Right-Thumb Combat Cluster ─────────────────────────
+                // Anchored cleanly above the bottom HUD tray with zero overlap against the MP orb.
+                var ac = new Vector2(cornerX - 68f * s, cornerY - 56f * s);
+                _attackRect = CenteredRect(ac, 46f * s);
 
-                // Dual micro-target buttons hugging Basic Attack:
-                // Lower-left (152°): [补刀] Monster-only attack
-                float radMinion = MathHelper.ToRadians(152f);
-                var minionCenter = ac + new Vector2(MathF.Cos(radMinion), MathF.Sin(radMinion)) * (78f * s);
-                _minionAttackRect = CenteredRect(minionCenter, 22f * s);
+                // Dual micro-target buttons hugging Basic Attack with clean breathing room:
+                // Lower-left (156°): [补刀] Monster-only attack
+                float radMinion = MathHelper.ToRadians(156f);
+                var minionCenter = ac + new Vector2(MathF.Cos(radMinion), MathF.Sin(radMinion)) * (72f * s);
+                _minionAttackRect = CenteredRect(minionCenter, 20f * s);
 
-                // Upper-right (-62°): [锁敌] PvP enemy cycle/lock
-                float radLock = MathHelper.ToRadians(-62f);
-                var lockCenter = ac + new Vector2(MathF.Cos(radLock), MathF.Sin(radLock)) * (78f * s);
-                _resetRect = CenteredRect(lockCenter, 22f * s);
+                // Upper-right (-68°): [锁敌] PvP enemy cycle/lock
+                float radLock = MathHelper.ToRadians(-68f);
+                var lockCenter = ac + new Vector2(MathF.Cos(radLock), MathF.Sin(radLock)) * (74f * s);
+                _resetRect = CenteredRect(lockCenter, 20f * s);
 
-                // Concentric skill fan around Basic Attack
+                // Tight, natural thumb-sweep skill fan around Basic Attack
                 if (mode == 0)
                 {
-                    float arcR = 142f * s;
-                    float skillHalf = 31f * s;
+                    float arcR = 122f * s;
+                    float skillHalf = 28f * s;
                     for (int i = 0; i < 4; i++)
                     {
                         float rad = MathHelper.ToRadians(HokFourSkillAnglesDeg[i]);
@@ -230,8 +233,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                 }
                 else
                 {
-                    float arcR = 138f * s;
-                    float skillHalf = 34f * s;
+                    float arcR = 120f * s;
+                    float skillHalf = 31f * s;
                     for (int i = 0; i < 3; i++)
                     {
                         float rad = MathHelper.ToRadians(HokThreeSkillAnglesDeg[i]);
@@ -240,12 +243,13 @@ namespace Client.Main.Controls.UI.Game.Hud
                     }
                 }
 
-                // [换技] quick rebind micro-button above [锁敌]
-                _rebindRect = CenteredRect(new Vector2(cornerX - 30f * s, cornerY - 212f * s), 20f * s);
+                // Frequent [拾取] tucked cleanly outside Skill 1/2, above the MP orb ring
+                _pickupRect = CenteredRect(new Vector2(cornerX - 246f * s, cornerY - 122f * s), 22f * s);
 
-                // Horizontal bottom utility row left of Skill 1 (like 王者荣耀 [回城] [恢复] [闪现])
-                _pickupRect = CenteredRect(new Vector2(cornerX - 282f * s, cornerY - 38f * s), 24f * s);
-                _pkModeRect = CenteredRect(new Vector2(cornerX - 342f * s, cornerY - 38f * s), 24f * s);
+                // Infrequent toggles stacked neatly along the right screen edge above [锁敌]
+                // so they never obstruct combat vision or collide with the bottom MP orb.
+                _rebindRect = CenteredRect(new Vector2(cornerX - 30f * s, cornerY - 196f * s), 18f * s);
+                _pkModeRect = CenteredRect(new Vector2(cornerX - 30f * s, cornerY - 246f * s), 18f * s);
             }
             else
             {
@@ -272,8 +276,8 @@ namespace Client.Main.Controls.UI.Game.Hud
             // [松手取消施法] zone positioned comfortably above the skill arc
             int cancelW = 148;
             int cancelH = 44;
-            int cancelX = Math.Clamp((int)MathF.Round(cornerX - 215f * s - cancelW * 0.5f), 160, Math.Max(160, UiScaler.VirtualSize.X - cancelW - 24));
-            int cancelY = Math.Max(56, (int)MathF.Round(cornerY - (mode == 2 ? 385f : 292f) * s));
+            int cancelX = Math.Clamp((int)MathF.Round(cornerX - 195f * s - cancelW * 0.5f), 160, Math.Max(160, UiScaler.VirtualSize.X - cancelW - 24));
+            int cancelY = Math.Max(56, (int)MathF.Round(cornerY - (mode == 2 ? 360f : 272f) * s));
             _cancelSkillRect = new Rectangle(cancelX, cancelY, cancelW, cancelH);
 
             ComputeClusterBounds();

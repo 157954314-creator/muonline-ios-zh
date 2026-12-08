@@ -523,28 +523,30 @@ float4 ShadeItemCore(float4 diffuse, float3 worldPos, float3 normal, float itemO
     }
     else if (level < 5.0)
     {
+        // +3..+4: S6 warm copper-red sheen (matches SourceMain5.2 L, 0.6L, 0.6L)
         float pulse = sin(Time * 4.0) * 0.5 + 0.5;
-        rgb = diffuse.rgb * light * float3(1.10 + pulse * 0.30, 0.85 + pulse * 0.15, 0.85 + pulse * 0.15);
+        rgb = diffuse.rgb * light * float3(1.18 + pulse * 0.24, 0.68 + pulse * 0.10, 0.62 + pulse * 0.10);
     }
     else if (level < 7.0)
     {
+        // +5..+6: S6 cool sapphire-blue sheen (matches SourceMain5.2 0.5L, 0.7L, L)
         float pulse = sin(Time * 4.0) * 0.5 + 0.5;
-        rgb = diffuse.rgb * light * float3(0.85 + pulse * 0.15, 0.95 + pulse * 0.15, 1.15 + pulse * 0.30);
+        rgb = diffuse.rgb * light * float3(0.56 + pulse * 0.10, 0.78 + pulse * 0.12, 1.22 + pulse * 0.26);
     }
     else
     {
-        float3 bodyLight = light * (level < 9.0 ? 0.95 : 1.0);
+        float3 bodyLight = light * (level < 9.0 ? 0.88 : (level < 11.0 ? 0.94 : 1.0));
         rgb = diffuse.rgb * bodyLight;
 
         // RENDER_CHROME (Chrome01, GL_REPEAT)
         float2 chromeUv = float2(normal.z * 0.5 + wave, normal.y * 0.5 + wave * 2.0);
-        rgb += tex2D(Chrome01Sampler, chromeUv).rgb * chromeColor * GlowIntensityScale;
+        rgb += tex2D(Chrome01Sampler, chromeUv).rgb * chromeColor * (level >= 13.0 ? 1.0 : 0.92);
 
         // RENDER_METAL (Shiny01, GL_REPEAT) from +9
         if (level >= 9.0)
         {
             float2 metalUv = float2(normal.z * 0.5 + 0.2, normal.y * 0.5 + 0.5);
-            rgb += tex2D(Shiny01Sampler, metalUv).rgb * chromeColor * GlowIntensityScale;
+            rgb += tex2D(Shiny01Sampler, metalUv).rgb * chromeColor * (level >= 13.0 ? 1.05 : 0.92);
         }
 
         // RENDER_CHROME2 (+11/+12) and RENDER_CHROME4 (+13..+15), both Chrome02
@@ -564,7 +566,7 @@ float4 ShadeItemCore(float4 diffuse, float3 worldPos, float3 normal, float itemO
                              (normal.y + normal.x) * 1.0 + wave2 * 3.0);
             }
             float3 chrome2Color = chrome2Tint.w > 0.5 ? chrome2Tint.xyz : bodyLight * chrome2Tint.xyz;
-            rgb += tex2D(Chrome02Sampler, uv2).rgb * chrome2Color * GlowIntensityScale;
+            rgb += tex2D(Chrome02Sampler, uv2).rgb * chrome2Color * (level >= 13.0 ? 1.20 : 1.0);
         }
     }
 

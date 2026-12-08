@@ -404,6 +404,11 @@ namespace Client.Main.Controls.UI.Game
                 }
 
                 Point mousePos = MuGame.Instance.UiMouseState.Position;
+                if (InventoryControl.Instance?.IsPointOverMobileTooltipCard(mousePos) == true)
+                {
+                    _wasVisible = Visible;
+                    return;
+                }
                 bool leftPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed;
                 bool leftJustPressed = leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
                 bool leftJustReleased = !leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed;

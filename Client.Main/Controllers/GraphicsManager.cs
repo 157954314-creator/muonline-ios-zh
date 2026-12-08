@@ -501,6 +501,33 @@ namespace Client.Main.Controllers
             }
         }
 
+        private double _lastUpgradeTexRetryUtcSeconds;
+
+        public void EnsureItemUpgradeTexturesLoaded()
+        {
+            if (HasItemUpgradeTextures)
+                return;
+
+            double nowSec = DateTime.UtcNow.Ticks / (double)TimeSpan.TicksPerSecond;
+            if (nowSec - _lastUpgradeTexRetryUtcSeconds < 1.5)
+                return;
+
+            _lastUpgradeTexRetryUtcSeconds = nowSec;
+            bool hadBefore = HasItemUpgradeTextures;
+
+            if (ItemChrome02Texture == null || ItemChrome02Texture.IsDisposed)
+                ItemChrome02Texture = LoadRuntimeTexture("Effect/Chrome02.jpg");
+            if (ItemShiny01Texture == null || ItemShiny01Texture.IsDisposed)
+                ItemShiny01Texture = LoadRuntimeTexture("Effect/Shiny01.jpg");
+            if (ItemChrome01Texture == null || ItemChrome01Texture.IsDisposed)
+                ItemChrome01Texture = LoadRuntimeTexture("Effect/Chrome01.jpg");
+
+            if (!hadBefore && HasItemUpgradeTextures)
+            {
+                Controls.UI.Game.Inventory.BmdPreviewRenderer.ClearCache();
+            }
+        }
+
         private void InitializeItemUpgradeTextures()
         {
             ItemChrome02Texture = LoadRuntimeTexture("Effect/Chrome02.jpg");

@@ -255,12 +255,14 @@ float4 MainPS(VertexShaderOutput input) : COLOR0
     float pulse = sin(Time * 4.0) * 0.5 + 0.5;
     float3 bodyLight = light;
     if (level >= 3.0)
-        bodyLight = light * float3(1.10 + pulse * 0.30, 0.85 + pulse * 0.15, 0.85 + pulse * 0.15);
+        bodyLight = light * float3(1.18 + pulse * 0.24, 0.68 + pulse * 0.10, 0.62 + pulse * 0.10);
     if (level >= 5.0)
-        bodyLight = light * float3(0.85 + pulse * 0.15, 0.95 + pulse * 0.15, 1.15 + pulse * 0.30);
+        bodyLight = light * float3(0.56 + pulse * 0.10, 0.78 + pulse * 0.12, 1.22 + pulse * 0.26);
     if (level >= 7.0)
-        bodyLight = light * 0.95;
+        bodyLight = light * 0.88;
     if (level >= 9.0)
+        bodyLight = light * 0.94;
+    if (level >= 11.0)
         bodyLight = light;
 
     float3 rgb = diffuse.rgb * bodyLight;
@@ -274,11 +276,11 @@ float4 MainPS(VertexShaderOutput input) : COLOR0
             rgb += diffuse.rgb * light * 0.25;      // RENDER_TEXTURE | RENDER_BRIGHT
     }
     if (level >= 7.0)
-        rgb += chrome01 * ItemChromeColor * 0.85;
+        rgb += chrome01 * ItemChromeColor * (level >= 13.0 ? 1.0 : 0.92);
     if (level >= 9.0)
-        rgb += shiny01 * ItemChromeColor * 0.85;
+        rgb += shiny01 * ItemChromeColor * (level >= 13.0 ? 1.05 : 0.92);
     if (level >= 11.0)
-        rgb += chrome02 * (ItemChrome2Tint.w > 0.5 ? ItemChrome2Tint.xyz : bodyLight * ItemChrome2Tint.xyz) * 0.85;
+        rgb += chrome02 * (ItemChrome2Tint.w > 0.5 ? ItemChrome2Tint.xyz : bodyLight * ItemChrome2Tint.xyz) * (level >= 13.0 ? 1.20 : 1.0);
 
     if (IsExcellent == true)
     {

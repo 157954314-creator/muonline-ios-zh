@@ -1163,6 +1163,7 @@ namespace Client.Main.Objects
                 return;
 
             GraphicsManager graphics = GraphicsManager.Instance;
+            graphics.EnsureItemUpgradeTexturesLoaded();
             Texture2D fallback = graphics.BlackPixel ?? graphics.Pixel;
 
             bindings.Chrome02Texture?.SetValue(graphics.ItemChrome02Texture ?? fallback);

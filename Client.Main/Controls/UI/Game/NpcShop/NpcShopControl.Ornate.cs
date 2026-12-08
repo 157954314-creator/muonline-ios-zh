@@ -24,7 +24,7 @@ namespace Client.Main.Controls.UI.Game
         private int OrnateMobilePageBarH => IsMobilePagedShop ? 36 : 0;
         private int OrnateGridTop => (_ornateCompactVert ? 54 : 58) + OrnateMobilePageBarH;
         private int OrnateAfterGridGap => _ornateCompactVert ? 6 : 8;
-        private int OrnateButtonRow => _ornateCompactVert ? 30 : 34;
+        private int OrnateButtonRow => _ornateCompactVert ? 34 : 36;
         private int OrnateQuickBuyRow => _ornateCompactVert ? 50 : 58;
         private int OrnateFooterHeight => _ornateCompactVert ? 28 : 30;
         private int OrnateBottomPad => _ornateCompactVert ? 14 : 16;
@@ -33,7 +33,7 @@ namespace Client.Main.Controls.UI.Game
         {
             int gridTop = (compactVert ? 54 : 58) + OrnateMobilePageBarH;
             int afterGridGap = compactVert ? 6 : 8;
-            int buttonRow = _isRepairShop ? (compactVert ? 30 : 34) : 0;
+            int buttonRow = _isRepairShop ? (compactVert ? 34 : 36) : 0;
             int quickBuyRow = compactVert ? 50 : 58;
             int footerHeight = compactVert ? 28 : 30;
             int bottomPad = compactVert ? 14 : 16;
@@ -94,7 +94,7 @@ namespace Client.Main.Controls.UI.Game
             if (_isRepairShop)
             {
                 int width = (GRID_WIDTH - 8) / 2;
-                int btnH = _ornateCompactVert ? 26 : 30;
+                int btnH = _ornateCompactVert ? 30 : 32;
                 _repairButtonRect = new Rectangle(OrnateSidePad, y + 2, width, btnH);
                 _repairAllButtonRect = new Rectangle(OrnateSidePad + width + 8, y + 2, width, btnH);
                 _buttonAreaRect = new Rectangle(OrnateSidePad, y, GRID_WIDTH, OrnateButtonRow);
@@ -166,12 +166,17 @@ namespace Client.Main.Controls.UI.Game
 
             if (_isRepairShop)
             {
+                int damagedCount = InventoryControl.Instance?.CountDamagedRepairableItems(npcDiscount: true) ?? 0;
+                string repairLabel = zh ? (repairing ? "退出修理" : "单件修理") : (repairing ? "Exit Repair" : "Repair");
+                string repairAllLabel = zh
+                    ? (damagedCount > 0 ? $"全部修理({damagedCount})" : "全部修理")
+                    : (damagedCount > 0 ? $"Repair All ({damagedCount})" : "Repair All");
                 S6ClassicFrame.DrawThreeFramePillButton(
-                    sb, Translate(_repairButtonRect), zh ? "修理" : "Repair",
-                    _repairButtonHovered, false, selected: repairing, fontSize: 12f, alpha: alpha, useSmall: true);
+                    sb, Translate(_repairButtonRect), repairLabel,
+                    _repairButtonHovered, false, selected: repairing, fontSize: 12.5f, alpha: alpha, useSmall: true);
                 S6ClassicFrame.DrawThreeFramePillButton(
-                    sb, Translate(_repairAllButtonRect), zh ? "全部修理" : "Repair All",
-                    _repairAllButtonHovered, false, fontSize: 12f, alpha: alpha, useSmall: true);
+                    sb, Translate(_repairAllButtonRect), repairAllLabel,
+                    _repairAllButtonHovered, false, fontSize: 12.5f, alpha: alpha, useSmall: true);
             }
 
             DrawQuickBuySection(sb);

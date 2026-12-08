@@ -43,6 +43,7 @@ namespace Client.Main.Core.Utilities
         /// </summary>
         private static readonly Dictionary<(byte, short), string> ModelOverrides = new()
         {
+            [(13, 19)] = "Item/sword20.bmd",
             [(13, 20)] = "Item/MagicRing00.bmd",
         };
 
@@ -150,6 +151,43 @@ namespace Client.Main.Core.Utilities
 
                     data.Add(key, definition);
                 }
+
+                // Fallback definitions for Season 6 X-Shop items whose BMD models exist in Data.zip
+                // but are absent from the embedded item.bmd table.
+                void AddFallback(byte grp, short id, string enName, int w, int h, string modelPath, int dur, int equipSlot = -1)
+                {
+                    if (data.ContainsKey((grp, id)))
+                        return;
+                    string locName = Localization.Loc.ItemName(grp, id, enName);
+                    data[(grp, id)] = new ItemDefinition(id, locName, w, h, modelPath)
+                    {
+                        Group = grp,
+                        BaseDurability = dur,
+                        EquipSlot = equipSlot,
+                        RequireClass = new byte[] { 1, 1, 1, 1, 1, 1, 1 },
+                        AllowedClasses = new List<string> { "ALL" },
+                    };
+                }
+
+                AddFallback(13, 106, "Pet Unicorn", 1, 1, "Item/pet_unicorn.bmd", 255, equipSlot: 8);
+                AddFallback(13, 104, "AG Aura", 1, 1, "Item/injang_AG.bmd", 255);
+                AddFallback(13, 105, "SD Aura", 1, 1, "Item/injang_SD.bmd", 255);
+                AddFallback(14, 97, "Scroll of Battle", 2, 2, "Item/battlescroll.bmd", 1);
+                AddFallback(14, 98, "Scroll of Strengthener", 2, 2, "Item/strengscroll.bmd", 1);
+                AddFallback(14, 140, "Scroll of Oblivion", 1, 2, "Item/healingscroll.bmd", 1);
+
+                // Season 6 packed jewels & Sphere (5) present in server DB but removed in S20 item.bmd
+                AddFallback(12, 30, "Packed Jewel of Bless", 1, 1, "Item/Jewel01.bmd", 1);
+                AddFallback(12, 31, "Packed Jewel of Soul", 1, 1, "Item/Jewel02.bmd", 1);
+                AddFallback(12, 74, "Sphere (5)", 1, 1, "Item/s30_sphere_body05.bmd", 1);
+                AddFallback(12, 136, "Packed Jewel of Life", 1, 1, "Item/Jewel03.bmd", 1);
+                AddFallback(12, 137, "Packed Jewel of Creation", 1, 1, "Item/jewel22.bmd", 1);
+                AddFallback(12, 138, "Packed Jewel of Guardian", 1, 1, "Item/suho.bmd", 1);
+                AddFallback(12, 139, "Packed Gemstone", 1, 1, "Item/rs.bmd", 1);
+                AddFallback(12, 140, "Packed Jewel of Harmony", 1, 1, "Item/jos.bmd", 1);
+                AddFallback(12, 141, "Packed Jewel of Chaos", 1, 1, "Item/Jewel15.bmd", 1);
+                AddFallback(12, 142, "Packed Lower refine stone", 1, 1, "Item/LowRefineStone.bmd", 1);
+                AddFallback(12, 143, "Packed Higher refine stone", 1, 1, "Item/HighRefineStone.bmd", 1);
             }
             catch (Exception ex)
             {

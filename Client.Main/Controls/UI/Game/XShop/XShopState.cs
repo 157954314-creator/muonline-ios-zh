@@ -19,6 +19,19 @@ namespace Client.Main.Controls.UI.Game.XShop
         private static string s_lastNotice;
         private static bool s_lastNoticeOk = true;
         private static DateTime s_lastNoticeUtc = DateTime.MinValue;
+        private static int s_noticeSequence;
+        private static int s_inventoryExtensions = -1;
+        private static int s_vaultExtended = -1;
+
+        public static int NoticeSequence
+        {
+            get { lock (s_lock) return s_noticeSequence; }
+        }
+
+        public static bool LastNoticeOk
+        {
+            get { lock (s_lock) return s_lastNoticeOk; }
+        }
 
         public static bool HasSynced
         {
@@ -77,6 +90,9 @@ namespace Client.Main.Controls.UI.Game.XShop
                 s_hasSynced = false;
                 s_lastNotice = null;
                 s_lastNoticeUtc = DateTime.MinValue;
+                s_noticeSequence = 0;
+                s_inventoryExtensions = -1;
+                s_vaultExtended = -1;
             }
         }
 
@@ -118,11 +134,38 @@ namespace Client.Main.Controls.UI.Game.XShop
                             if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int lim) && lim > 0)
                                 s_deviceLimit = lim;
                             break;
+                        case "inv_ext":
+                            if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int invExt) && invExt >= 0)
+                                s_inventoryExtensions = invExt;
+                            break;
+                        case "vault_ext":
+                            if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int vaultExt))
+                                s_vaultExtended = vaultExt != 0 ? 1 : 0;
+                            break;
                     }
                 }
                 s_hasSynced = true;
             }
             return true;
+        }
+
+        public static bool TryConsumeStorageSync(out byte inventoryExtensions, out bool vaultExtended)
+        {
+            lock (s_lock)
+            {
+                if (s_inventoryExtensions < 0 && s_vaultExtended < 0)
+                {
+                    inventoryExtensions = 0;
+                    vaultExtended = false;
+                    return false;
+                }
+
+                inventoryExtensions = (byte)Math.Clamp(s_inventoryExtensions, 0, 4);
+                vaultExtended = s_vaultExtended > 0;
+                s_inventoryExtensions = -1;
+                s_vaultExtended = -1;
+                return true;
+            }
         }
 
         /// <summary>
@@ -148,6 +191,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 s_lastNotice = noticeText;
                 s_lastNoticeOk = ok;
                 s_lastNoticeUtc = DateTime.UtcNow;
+                s_noticeSequence++;
             }
             return true;
         }

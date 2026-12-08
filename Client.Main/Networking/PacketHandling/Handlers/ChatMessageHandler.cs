@@ -45,6 +45,18 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             // Intercept mobile X-Shop silent state sync & structured status notices before chat rendering.
             if (Client.Main.Controls.UI.Game.XShop.XShopState.TryApplySyncMessage(original))
             {
+                if (Client.Main.Controls.UI.Game.XShop.XShopState.TryConsumeStorageSync(out byte invExt, out bool vaultExt))
+                {
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        var charState = MuGame.Network?.GetCharacterState();
+                        if (charState != null)
+                        {
+                            charState.InventoryExpansionState = invExt;
+                            charState.SetVaultExtended(vaultExt);
+                        }
+                    });
+                }
                 return Task.CompletedTask;
             }
 

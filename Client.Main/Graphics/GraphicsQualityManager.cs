@@ -145,7 +145,8 @@ namespace Client.Main.Graphics
                     Constants.HIGH_QUALITY_TEXTURES = false;
                     Constants.DRAW_GRASS = false;
                     GroundShadowMask.Enabled = false;
-                    Constants.ENABLE_ITEM_MATERIAL_SHADER = false;
+                    // Keep ItemMaterial enabled even on Low preset so +3..+15 upgrade colours and luster remain visible
+                    Constants.ENABLE_ITEM_MATERIAL_SHADER = true;
                     Constants.ENABLE_MONSTER_MATERIAL_SHADER = false;
                     Constants.ENABLE_WEAPON_TRAIL = false;
                     Constants.ENABLE_WORLD_BLOOM = false;

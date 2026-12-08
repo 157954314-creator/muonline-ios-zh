@@ -133,11 +133,11 @@ namespace Client.Main.Controls.UI.Game.XShop
                     new ShopOption(178, "7天", 40),
                     new ShopOption(179, "30天", 100),
                 }),
-            new(ShopCategory.Utility, "洗点卷轴", "重置角色已分配属性点，重新自由加点", 13, 49, 0,
+            new(ShopCategory.Utility, "洗点卷轴", "安全区内右键使用，重置已分配属性点", 14, 140, 0,
                 new[] { new ShopOption(100, "永久", 90) }),
-            new(ShopCategory.Utility, "魔法背包", "永久开启额外背包扩展栏位", 13, 46, 0,
+            new(ShopCategory.Utility, "魔法背包", "右键使用，永久开启额外背包扩展页（最多2页）", 14, 162, 0,
                 new[] { new ShopOption(101, "永久", 90) }),
-            new(ShopCategory.Utility, "仓库扩展", "永久开启额外个人仓库扩展页", 14, 28, 0,
+            new(ShopCategory.Utility, "仓库扩展", "右键使用，永久开启额外个人仓库扩展页", 14, 163, 0,
                 new[] { new ShopOption(102, "永久", 150) }),
             new(ShopCategory.Utility, "大瓶治疗药水 (255装)", "整组255瓶装生命药水，挂机续航必备", 14, 3, 0,
                 new[] { new ShopOption(109, "×255", 2) }),
@@ -147,13 +147,13 @@ namespace Client.Main.Controls.UI.Game.XShop
                 new[] { new ShopOption(117, "1小时", 1) }),
 
             // === 功能道具 Page 2 (9 cards) ===
-            new(ShopCategory.Utility, "蓝宝石戒指", "最大魔法 +50，魔法攻击提升", 13, 110, 0,
+            new(ShopCategory.Utility, "蓝宝石戒指", "最大魔法 +50，魔法攻击提升", 13, 109, 0,
                 new[]
                 {
                     new ShopOption(132, "1天", 8),
                     new ShopOption(133, "7天", 40),
                 }),
-            new(ShopCategory.Utility, "红宝石戒指", "最大生命 +50，攻击速度 +5", 13, 109, 0,
+            new(ShopCategory.Utility, "红宝石戒指", "最大生命 +50，攻击速度 +5", 13, 110, 0,
                 new[]
                 {
                     new ShopOption(130, "1天", 8),
@@ -270,7 +270,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                     new ShopOption(168, "7天", 40),
                     new ShopOption(169, "30天", 120),
                 }),
-            new(ShopCategory.Utility, "幸运宝石", "为装备追加幸运属性（+4% 致命一击）", 12, 138, 0,
+            new(ShopCategory.Utility, "幸运宝石", "拖到装备上使用：为装备追加幸运属性（+4% 致命一击）", 14, 53, 0,
                 new[] { new ShopOption(186, "1颗", 50) }),
 
             // === 离线挂机 (mobile timed cards + ticket) ===
@@ -406,6 +406,9 @@ namespace Client.Main.Controls.UI.Game.XShop
         private DateTime _lastClickTime = DateTime.MinValue;
         private DateTime _lastCardTapTime = DateTime.MinValue;
         private int _lastCardTapIdx = -1;
+        private string _pendingBuyDisplayName;
+        private int _pendingBuyNoticeSeq;
+        private DateTime _pendingBuySentUtc = DateTime.MinValue;
 
         public XShopWindow(MuHelperController muHelper)
         {
@@ -729,6 +732,34 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             UpdateResponsiveBounds();
             base.Update(gameTime);
+            ReconcilePendingPurchaseNotice();
+
+            // Do not process clicks underneath a higher-priority RequestDialog or modal overlay.
+            bool blockedByOverlay = Scene?.IsMouseInputConsumedThisFrame == true;
+            if (!blockedByOverlay && Scene?.Controls != null)
+            {
+                for (int i = 0; i < Scene.Controls.Count; i++)
+                {
+                    if (Scene.Controls[i] is RequestDialog { Visible: true })
+                    {
+                        blockedByOverlay = true;
+                        break;
+                    }
+                }
+            }
+
+            if (blockedByOverlay)
+            {
+                _hoverLeftCat = -1;
+                _hoverCard = -1;
+                _hoverBuy = -1;
+                _hoverClose = false;
+                _hoverUse = false;
+                _hoverModalConfirm = false;
+                _hoverModalCancel = false;
+                _hoverModalOption = -1;
+                return;
+            }
 
             if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Escape) &&
                 MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Escape) &&
@@ -757,7 +788,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 return;
             }
 
-            bool overWin = DisplayRectangle.Contains(pos);
+            bool overWin = HitTest(DisplayRectangle, pos, touchPad: 8);
             int totalPages = Math.Max(1, (_filteredCards.Count + ItemsPerPage - 1) / ItemsPerPage);
             int totalStoragePages = _recentPurchases.Count == 0
                 ? 0
@@ -905,7 +936,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                     else if (_selectedCardIndex >= 0 && _selectedCardIndex < _filteredCards.Count)
                         OpenBuyModal(_filteredCards[_selectedCardIndex]);
                     else
-                        PromptStartOfflineLeveling();
+                        RequestDialog.ShowInfo("请先点击选择一个商品卡片，或直接点击商品下方的「购买」按钮。");
                     return;
                 }
 
@@ -1016,6 +1047,12 @@ namespace Client.Main.Controls.UI.Game.XShop
 
                 if (_hoverModalConfirm)
                 {
+                    if (!string.IsNullOrEmpty(_pendingBuyDisplayName) &&
+                        (DateTime.UtcNow - _pendingBuySentUtc).TotalSeconds < 1.2)
+                    {
+                        return;
+                    }
+
                     ShopOption opt = _modalCard.Options[Math.Clamp(_modalOptionIndex, 0, _modalCard.Options.Length - 1)];
                     if (XShopState.HasSynced && XShopState.Points < opt.Price)
                     {
@@ -1036,16 +1073,43 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
         }
 
+        private void ReconcilePendingPurchaseNotice()
+        {
+            if (string.IsNullOrEmpty(_pendingBuyDisplayName))
+                return;
+
+            int currentSeq = XShopState.NoticeSequence;
+            if (currentSeq != _pendingBuyNoticeSeq)
+            {
+                if (XShopState.LastNoticeOk)
+                {
+                    _recentPurchases.Insert(0, new RecentPurchaseRecord(
+                        _pendingBuyDisplayName,
+                        DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)));
+                    if (_recentPurchases.Count > 24)
+                        _recentPurchases.RemoveAt(_recentPurchases.Count - 1);
+                    _storagePageIndex = 0;
+                }
+
+                _pendingBuyDisplayName = null;
+                return;
+            }
+
+            if ((DateTime.UtcNow - _pendingBuySentUtc).TotalSeconds > 6.0)
+            {
+                _pendingBuyDisplayName = null;
+            }
+        }
+
         private void SendBuyRequest(ShopCardEntry card, ShopOption opt)
         {
             var net = MuGame.Network;
             if (net == null)
                 return;
 
-            string displayName = card.HasMultipleOptions ? $"{card.Title} ({opt.DurationLabel})" : card.Title;
-            _recentPurchases.Insert(0, new RecentPurchaseRecord(displayName, DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)));
-            if (_recentPurchases.Count > 24)
-                _recentPurchases.RemoveAt(_recentPurchases.Count - 1);
+            _pendingBuyDisplayName = card.HasMultipleOptions ? $"{card.Title} ({opt.DurationLabel})" : card.Title;
+            _pendingBuyNoticeSeq = XShopState.NoticeSequence;
+            _pendingBuySentUtc = DateTime.UtcNow;
 
             string devId = DeviceIdentity.GetDeviceId();
             _ = Task.Run(async () =>
@@ -1124,7 +1188,6 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             // 4. 3x3 Item Cards Grid
             int startIdx = _pageIndex * ItemsPerPage;
-            int iconSize = Math.Clamp((int)MathF.Round(52f * _currentScale), 64, 84);
             for (int slot = 0; slot < ItemsPerPage; slot++)
             {
                 Rectangle cardRect = _cardRects[slot];
@@ -1159,17 +1222,12 @@ namespace Client.Main.Controls.UI.Game.XShop
                 float titleSize = OrnateDraw.FitSize(card.Title, 13.5f, titleRect.Width, 10.5f);
                 OrnateDraw.TextCentered(sb, card.Title, titleRect, titleSize, new Color(244, 242, 234), Alpha);
 
-                // Center 3D BMD item preview
+                // Center 3D BMD item preview with clean, uniform dark breathing room (matching classic S6 X-Shop)
                 int priceH = Math.Max(20, (int)MathF.Round(15.5f * _currentScale));
-                int midTop = titleRect.Bottom + 1;
-                int midH = Math.Max(24, cardRect.Bottom - priceH - 2 - midTop);
-                int drawIconSize = Math.Min(iconSize, Math.Min(cardRect.Width - 18, midH + 2));
-                Rectangle iconArea = new(
-                    cardRect.X + (cardRect.Width - drawIconSize) / 2,
-                    midTop + (midH - drawIconSize) / 2,
-                    drawIconSize,
-                    drawIconSize);
-                DrawCardItemPreview(sb, pixel, card, iconArea);
+                int midTop = titleRect.Bottom + 3;
+                int midH = Math.Max(24, cardRect.Bottom - priceH - 4 - midTop);
+                Rectangle previewBounds = new(cardRect.X + 10, midTop, cardRect.Width - 20, midH);
+                DrawCardItemPreview(sb, pixel, card, previewBounds);
 
                 // Bottom price bar inside card
                 Rectangle priceRect = new(cardRect.X + 5, cardRect.Bottom - priceH - 1, cardRect.Width - 10, priceH);
@@ -1365,8 +1423,16 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             if (recentNotice)
             {
-                DrawWrappedOrnate(sb, noticeText, body.X + 6, body.Bottom - 48, body.Width - 12, 11.5f,
-                    noticeOk ? new Color(120, 245, 165) : new Color(255, 142, 122), 18);
+                var pixel = GraphicsManager.Instance?.Pixel;
+                Rectangle toastRect = new(body.X + 2, body.Bottom - 54, body.Width - 4, 52);
+                if (pixel != null)
+                {
+                    sb.Draw(pixel, toastRect, new Color(12, 14, 18) * (0.94f * Alpha));
+                    UiDrawHelper.DrawBorder(sb, toastRect,
+                        (noticeOk ? new Color(96, 212, 138) : new Color(224, 108, 96)) * (0.9f * Alpha));
+                }
+                DrawWrappedOrnate(sb, noticeText, toastRect.X + 5, toastRect.Y + 4, toastRect.Width - 10, 11f,
+                    noticeOk ? new Color(128, 248, 168) : new Color(255, 148, 130), 15);
             }
         }
 
@@ -1562,6 +1628,38 @@ namespace Client.Main.Controls.UI.Game.XShop
             if (invItem?.Definition == null)
                 return;
 
+            // Fit preview cleanly inside the dark box with balanced visual scale across pets, scrolls, rings & potions
+            bool isPet = card.Category == ShopCategory.Growth;
+            int slotW = Math.Max(1, invItem.Definition.Width);
+            int slotH = Math.Max(1, invItem.Definition.Height);
+            float fillFactor = isPet
+                ? 0.84f
+                : (slotW == 1 && slotH == 1)
+                    ? 0.72f
+                    : 0.82f;
+
+            int maxBoxW = Math.Max(24, (int)MathF.Round(area.Width * fillFactor));
+            int maxBoxH = Math.Max(24, (int)MathF.Round(area.Height * fillFactor));
+            float itemAspect = Math.Clamp((float)slotW / slotH, 0.55f, 1.35f);
+
+            int drawW, drawH;
+            if (maxBoxW / itemAspect <= maxBoxH)
+            {
+                drawW = maxBoxW;
+                drawH = Math.Max(20, (int)MathF.Round(maxBoxW / itemAspect));
+            }
+            else
+            {
+                drawH = maxBoxH;
+                drawW = Math.Max(20, (int)MathF.Round(maxBoxH * itemAspect));
+            }
+
+            Rectangle drawRect = new(
+                area.X + (area.Width - drawW) / 2,
+                area.Y + (area.Height - drawH) / 2,
+                drawW,
+                drawH);
+
             Texture2D tex = null;
             if (!string.IsNullOrEmpty(invItem.Definition.TexturePath) &&
                 !invItem.Definition.TexturePath.EndsWith(".bmd", StringComparison.OrdinalIgnoreCase))
@@ -1572,12 +1670,14 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
             else
             {
-                tex = BmdPreviewRenderer.GetPreview(invItem, 80, 80);
+                int renderH = 72;
+                int renderW = Math.Clamp((int)MathF.Round(renderH * itemAspect), 40, 96);
+                tex = BmdPreviewRenderer.GetPreview(invItem, renderW, renderH);
             }
 
             if (tex != null && !tex.IsDisposed)
             {
-                sb.Draw(tex, area, Color.White * Alpha);
+                sb.Draw(tex, drawRect, Color.White * Alpha);
             }
         }
 

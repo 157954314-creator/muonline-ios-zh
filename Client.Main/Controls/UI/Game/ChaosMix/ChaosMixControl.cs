@@ -146,8 +146,10 @@ namespace Client.Main.Controls.UI.Game
         private readonly List<ColoredInfoLine> _styledInfoLines = new();
 
         private bool _isDraggingWindow;
+        private bool _userDraggedWindow;
         private Point _windowDragOffset;
         private DateTime _lastClickTime = DateTime.MinValue;
+        private Rectangle _lastSyncedInvBounds;
 
         private InventoryItem _hoveredItem;
         private Point _hoveredSlot = new(-1, -1);
@@ -209,6 +211,8 @@ namespace Client.Main.Controls.UI.Game
 
         public void Show()
         {
+            _userDraggedWindow = false;
+            _lastSyncedInvBounds = Rectangle.Empty;
             DockNextToInventory();
 
             Visible = true;
@@ -275,6 +279,8 @@ namespace Client.Main.Controls.UI.Game
 
             base.Update(gameTime);
 
+            SyncDockedAlignmentWithInventory();
+
             if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Escape) &&
                 MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Escape))
             {
@@ -291,6 +297,10 @@ namespace Client.Main.Controls.UI.Game
             }
 
             Point screenMousePos = MuGame.Instance.UiMouseState.Position;
+            if (InventoryControl.Instance?.IsPointOverMobileTooltipCard(screenMousePos) == true)
+            {
+                return;
+            }
             Point mousePos = ToLayout(screenMousePos);
             UpdateHoverStates(mousePos);
 
@@ -420,7 +430,57 @@ namespace Client.Main.Controls.UI.Game
 
         private void DockNextToInventory()
         {
-            InventoryControl.DockLeftOfInventory(this);
+            Point screen = Parent?.DisplaySize ?? UiScaler.VirtualSize;
+            int rightMargin = Math.Max(10, UiScaler.SafeInsetRight + 6);
+            const int bottomHudReserve = 56;
+            const int gap = 4;
+
+            var inv = InventoryControl.Instance;
+            if (inv != null && inv.Parent != null)
+            {
+                int invW = inv.ViewSize.X > 0 ? (int)MathF.Round(inv.ViewSize.X * inv.Scale) : inv.DisplaySize.X;
+                int invH = inv.ViewSize.Y > 0 ? (int)MathF.Round(inv.ViewSize.Y * inv.Scale) : inv.DisplaySize.Y;
+
+                int invX = inv.Visible
+                    ? inv.X
+                    : Math.Max(8, screen.X - invW - rightMargin);
+                int invY = inv.Visible
+                    ? inv.Y
+                    : Math.Clamp((Math.Max(invH, screen.Y - bottomHudReserve) - invH) / 2, 10, Math.Max(10, screen.Y - invH - bottomHudReserve));
+
+                // Match InventoryControl's exact visual height and Y so top & bottom ornate borders align pixel-for-pixel.
+                if (invH > 0 && ControlSize.Y > 0)
+                {
+                    Scale = Math.Clamp((float)invH / ControlSize.Y, 0.72f, 1.35f);
+                }
+
+                int winW = (int)MathF.Round(ControlSize.X * Scale);
+                X = Math.Clamp(invX - winW - gap, 4, Math.Max(4, screen.X - winW - 4));
+                Y = invY;
+                Align = ControlAlign.None;
+                _lastSyncedInvBounds = new Rectangle(invX, invY, invW, invH);
+                return;
+            }
+
+            InventoryControl.DockLeftOfInventory(this, gap);
+        }
+
+        private void SyncDockedAlignmentWithInventory()
+        {
+            if (_userDraggedWindow || _isDraggingWindow)
+                return;
+
+            var inv = InventoryControl.Instance;
+            if (inv == null || !inv.Visible || inv.Parent == null)
+                return;
+
+            int invW = inv.ViewSize.X > 0 ? (int)MathF.Round(inv.ViewSize.X * inv.Scale) : inv.DisplaySize.X;
+            int invH = inv.ViewSize.Y > 0 ? (int)MathF.Round(inv.ViewSize.Y * inv.Scale) : inv.DisplaySize.Y;
+            Rectangle curInvBounds = new(inv.X, inv.Y, invW, invH);
+            if (curInvBounds != _lastSyncedInvBounds)
+            {
+                DockNextToInventory();
+            }
         }
 
         private void ForceAlignNow()
@@ -1043,12 +1103,14 @@ namespace Client.Main.Controls.UI.Game
                 DateTime now = DateTime.Now;
                 if ((now - _lastClickTime).TotalMilliseconds < 500)
                 {
+                    _userDraggedWindow = false;
                     DockNextToInventory();
                     _lastClickTime = DateTime.MinValue;
                 }
                 else
                 {
                     _isDraggingWindow = true;
+                    _userDraggedWindow = true;
                     _windowDragOffset = new Point(mousePos.X - X, mousePos.Y - Y);
                     Align = ControlAlign.None;
                     _lastClickTime = now;

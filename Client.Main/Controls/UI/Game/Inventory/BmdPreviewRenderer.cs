@@ -674,13 +674,95 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
         }
 
+        /// <summary>
+        /// Builds a per-mesh visibility mask mirroring SourceMain5.2 BMD::HideSkin for standalone items
+        /// (inventory, shop, vault, ground drops). Hides embedded character head/face/hair/skin/hide
+        /// filler meshes so helmets and armor render as clean equipment instead of a human head/body.
+        /// Never hides all meshes of a model.
+        /// </summary>
+        internal static bool[] BuildHiddenSkinMeshMask(BMD bmd)
+        {
+            if (bmd?.Meshes == null || bmd.Meshes.Length <= 1)
+                return null;
+
+            bool[] hidden = null;
+            int visibleWithVerts = 0;
+
+            for (int i = 0; i < bmd.Meshes.Length; i++)
+            {
+                var mesh = bmd.Meshes[i];
+                bool hide = IsStandaloneHiddenSkinTexture(mesh.TexturePath);
+                if (hide)
+                {
+                    hidden ??= new bool[bmd.Meshes.Length];
+                    hidden[i] = true;
+                }
+                else if (mesh.Vertices != null && mesh.Vertices.Length > 0)
+                {
+                    visibleWithVerts++;
+                }
+            }
+
+            // Safety guard: never allow every visible mesh of an item to be hidden.
+            return hidden != null && visibleWithVerts > 0 ? hidden : null;
+        }
+
+        private static bool IsStandaloneHiddenSkinTexture(string texturePath)
+        {
+            if (string.IsNullOrWhiteSpace(texturePath))
+                return false;
+
+            string file = System.IO.Path.GetFileName(texturePath).ToLowerInvariant();
+            if (file.StartsWith("hide.", StringComparison.Ordinal) ||
+                file.StartsWith("hide_", StringComparison.Ordinal) ||
+                file.StartsWith("skin_", StringComparison.Ordinal) ||
+                file.StartsWith("hqskin_", StringComparison.Ordinal) ||
+                file.StartsWith("level_man", StringComparison.Ordinal) ||
+                file.StartsWith("sfbody.", StringComparison.Ordinal) ||
+                file.StartsWith("item3002_head.", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (file.Contains("hair", StringComparison.Ordinal) ||
+                file.Contains("face", StringComparison.Ordinal) ||
+                file.Contains("head_n.", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            // Bare skin textures named skinclassNNN.jpg (without _upper/_lower/_glove/_boot/_headhelmet suffix)
+            if (file.StartsWith("skinclass", StringComparison.Ordinal))
+            {
+                int dot = file.IndexOf('.');
+                string stem = dot > 0 ? file[..dot] : file;
+                if (stem.Length > 9)
+                {
+                    bool allDigits = true;
+                    for (int c = 9; c < stem.Length; c++)
+                    {
+                        if (!char.IsDigit(stem[c]))
+                        {
+                            allDigits = false;
+                            break;
+                        }
+                    }
+                    if (allDigits)
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
         private static PreviewPoseGeometry BuildPoseGeometry(BMD bmd, ItemDefinition definition, bool usesPlayerIdlePose)
         {
             var bones = BuildBoneMatrices(bmd, usesPlayerIdlePose ? definition : null);
+            bool[] hiddenSkinMask = BuildHiddenSkinMeshMask(bmd);
             var pose = new PreviewPoseGeometry
             {
                 Bones = bones,
-                Bounds = ComputeBounds(bmd, bones),
+                Bounds = ComputeBounds(bmd, bones, hiddenSkinMask),
                 MeshOrder = BuildMeshRenderOrder(bmd),
                 Meshes = new PreviewMeshGeometry[bmd.Meshes.Length],
                 UsesPlayerIdlePose = usesPlayerIdlePose,
@@ -688,6 +770,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             for (int meshIndex = 0; meshIndex < bmd.Meshes.Length; meshIndex++)
             {
+                if (hiddenSkinMask != null && hiddenSkinMask[meshIndex])
+                {
+                    pose.Meshes[meshIndex] = new PreviewMeshGeometry { Skip = true };
+                    continue;
+                }
+
                 DynamicVertexBuffer vertexBuffer = null;
                 DynamicIndexBuffer indexBuffer = null;
                 BMDLoader.Instance.GetModelBuffers(
@@ -1203,10 +1291,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 gd.RasterizerState = RasterizerState.CullNone;
                 gd.SamplerStates[0] = GraphicsManager.GetQualityLinearWrapSamplerState();
 
-                Matrix view = Matrix.CreateLookAt(new Vector3(0, 0, 40f), Vector3.Zero, Vector3.Up);
+                const float eyeZ = 40f;
+                float aspect = MathF.Max(0.15f, (float)width / Math.Max(1, height));
+                Matrix view = Matrix.CreateLookAt(new Vector3(0, 0, eyeZ), Vector3.Zero, Vector3.Up);
                 Matrix projection = Matrix.CreatePerspectiveFieldOfView(
                     MathHelper.ToRadians(30f),
-                    (float)width / height,
+                    aspect,
                     1f,
                     100f);
 
@@ -1225,23 +1315,36 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     rotatedMax = Vector3.Max(rotatedMax, rotatedCorner);
                 }
 
-                Vector3 rotatedSize = rotatedMax - rotatedMin;
-                float largestDimension = Math.Max(rotatedSize.X, Math.Max(rotatedSize.Y, rotatedSize.Z));
-                float scale;
-                if (IsWingOrCape(def) && rotatedSize.X > 0.0001f && rotatedSize.Y > 0.0001f)
+                // Exact perspective-projected frustum fitting across all 8 bounding corners so every item
+                // (1x1 rings/potions, 1x2 scrolls/quest items, 1x3/1x4 weapons, 2x2/2x3 armor, wings, pets)
+                // fills a uniform visual ratio of its slot without overflowing narrow slots or looking bloated.
+                Vector3 rotatedCenter = (rotatedMin + rotatedMax) * 0.5f;
+                float tanHalfFov = MathF.Tan(MathHelper.ToRadians(15f));
+                float targetFill = IsWingOrCape(def) ? 0.82f : 0.74f;
+                float limitY = targetFill * tanHalfFov;
+                float limitX = limitY * aspect;
+                float scale = float.MaxValue;
+
+                for (int i = 0; i < _originalCornersBuffer.Length; i++)
                 {
-                    float aspect = MathF.Max(0.5f, (float)width / Math.Max(1, height));
-                    float targetH = 17.5f;
-                    float targetW = targetH * aspect;
-                    scale = Math.Min(targetH / rotatedSize.Y, targetW / rotatedSize.X);
-                    if (rotatedSize.Z > 0.0001f)
-                    {
-                        scale = Math.Min(scale, 24f / rotatedSize.Z);
-                    }
+                    Vector3 c = Vector3.Transform(_originalCornersBuffer[i], baseRotation) - rotatedCenter;
+                    float denomY = MathF.Abs(c.Y) + limitY * c.Z;
+                    if (denomY > 0.0001f)
+                        scale = Math.Min(scale, (limitY * eyeZ) / denomY);
+
+                    float denomX = MathF.Abs(c.X) + limitX * c.Z;
+                    if (denomX > 0.0001f)
+                        scale = Math.Min(scale, (limitX * eyeZ) / denomX);
+
+                    if (c.Z > 0.0001f)
+                        scale = Math.Min(scale, 18f / c.Z);
                 }
-                else
+
+                if (scale == float.MaxValue || scale <= 0.0001f || float.IsNaN(scale) || float.IsInfinity(scale))
                 {
-                    scale = largestDimension > 0.0001f ? 15f / largestDimension : 1f;
+                    Vector3 rotatedSize = rotatedMax - rotatedMin;
+                    float largestDimension = Math.Max(rotatedSize.X, Math.Max(rotatedSize.Y, rotatedSize.Z));
+                    scale = largestDimension > 0.0001f ? 13.5f / largestDimension : 1f;
                 }
                 Vector3 originalCenter = (originalBounds.Min + originalBounds.Max) * 0.5f;
                 Matrix finalRotation = rotationAngle != 0f ? baseRotation * mouseRotation : baseRotation;
@@ -1671,6 +1774,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 bindings.DiffuseTexture?.SetValue(texture);
 
                 GraphicsManager graphics = GraphicsManager.Instance;
+                graphics.EnsureItemUpgradeTexturesLoaded();
                 if (!fastShader)
                     bindings.EyePosition?.SetValue(eyePosition);
                 Texture2D fallback = graphics.BlackPixel ?? graphics.Pixel;
@@ -1683,9 +1787,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 bindings.ItemChrome2Tint?.SetValue(Client.Main.Core.Utilities.ItemVisualRules.GetChrome2Tint(props.ItemGroup, props.ItemIndex));
                 bindings.ItemAncientColor?.SetValue(Client.Main.Core.Utilities.ItemVisualRules.GetAncientColor(props.ItemGroup, props.ItemIndex));
 
-                // Inventory items are drawn with a boosted neutral white light so dark
-                // metallic models (e.g. arrows/bolts/weapons) remain clearly visible in UI slots.
-                bindings.AmbientLight?.SetValue(new Vector3(1.55f));
+                // Keep neutral lighting bright enough for dark weapons, while preserving full
+                // dynamic headroom so +3..+6 colour tints and +7..+15 chrome/shiny luster do not
+                // clip to flat white.
+                float ambient = props.EffectiveLevel >= 3 ? 1.02f : 1.22f;
+                bindings.AmbientLight?.SetValue(new Vector3(ambient));
                 bindings.SunStrength?.SetValue(0f);
                 bindings.Effect?.Parameters["RimStrength"]?.SetValue(0f);
                 bindings.ShadowStrength?.SetValue(0f);
@@ -1812,12 +1918,16 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return local;
         }
 
-        private static BoundingBox ComputeBounds(Client.Data.BMD.BMD bmd, Matrix[] bones)
+        private static BoundingBox ComputeBounds(Client.Data.BMD.BMD bmd, Matrix[] bones, bool[] hiddenMeshMask = null)
         {
             Vector3 min = new(float.MaxValue);
             Vector3 max = new(float.MinValue);
-            foreach (var mesh in bmd.Meshes)
+            for (int meshIndex = 0; meshIndex < bmd.Meshes.Length; meshIndex++)
             {
+                if (hiddenMeshMask != null && hiddenMeshMask[meshIndex])
+                    continue;
+
+                var mesh = bmd.Meshes[meshIndex];
                 foreach (var vert in mesh.Vertices)
                 {
                     Matrix m = vert.Node < bones.Length ? bones[vert.Node] : Matrix.Identity;

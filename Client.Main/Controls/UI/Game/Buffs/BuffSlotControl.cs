@@ -22,6 +22,7 @@ namespace Client.Main.Controls.UI.Game.Buffs
         private Texture2D? _iconTexture;
         private Rectangle _iconSource;
         private bool _showTooltip;
+        private DateTime _pinnedTooltipUntilUtc = DateTime.MinValue;
         private string? _pendingTexturePath;
 
         public static readonly int DefaultSlotWidth = BuffIconAtlas.IconWidth + 4;
@@ -78,7 +79,40 @@ namespace Client.Main.Controls.UI.Game.Buffs
         public override void Update(GameTime gameTime)
         {
             base.Update(gameTime);
-            _showTooltip = IsMouseOver && _buff != null;
+            if (_buff == null)
+            {
+                _showTooltip = false;
+                _pinnedTooltipUntilUtc = DateTime.MinValue;
+                return;
+            }
+
+            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+            {
+                var mouse = MuGame.Instance.UiMouseState;
+                var prev = MuGame.Instance.PrevUiMouseState;
+                bool justPressed = mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed &&
+                                   prev.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released;
+                if (justPressed)
+                {
+                    if (DisplayRectangle.Contains(mouse.Position))
+                    {
+                        _pinnedTooltipUntilUtc = _pinnedTooltipUntilUtc > DateTime.UtcNow
+                            ? DateTime.MinValue
+                            : DateTime.UtcNow.AddSeconds(4.0);
+                        Scene?.SetMouseInputConsumed();
+                    }
+                    else
+                    {
+                        _pinnedTooltipUntilUtc = DateTime.MinValue;
+                    }
+                }
+
+                _showTooltip = IsMouseOver || DateTime.UtcNow < _pinnedTooltipUntilUtc;
+            }
+            else
+            {
+                _showTooltip = IsMouseOver;
+            }
         }
 
         public override void Draw(GameTime gameTime)
@@ -238,19 +272,24 @@ namespace Client.Main.Controls.UI.Game.Buffs
             {
                 var value = remaining.Value;
                 string approx = buff.DurationFromServer ? string.Empty : "~";
-                if (!buff.DurationFromServer && value <= TimeSpan.Zero)
+                int totalSeconds = (int)Math.Ceiling(value.TotalSeconds);
+                if (totalSeconds <= 0)
                     return zh ? "即将结束" : "Ending soon";
-                if (value.TotalHours >= 1)
+
+                int hours = totalSeconds / 3600;
+                int minutes = (totalSeconds % 3600) / 60;
+                int seconds = totalSeconds % 60;
+                if (hours >= 1)
                     return zh
-                        ? $"剩余 {approx}{(int)value.TotalHours}小时{value.Minutes:00}分"
-                        : $"{approx}{(int)value.TotalHours}h {value.Minutes:00}m remaining";
-                if (value.TotalSeconds < 60)
+                        ? $"剩余 {approx}{hours}小时{minutes:00}分"
+                        : $"{approx}{hours}h {minutes:00}m remaining";
+                if (minutes < 1)
                     return zh
-                        ? $"剩余 {approx}{Math.Ceiling(value.TotalSeconds)}秒"
-                        : $"{approx}{Math.Ceiling(value.TotalSeconds)}s remaining";
+                        ? $"剩余 {approx}{seconds}秒"
+                        : $"{approx}{seconds}s remaining";
                 return zh
-                    ? $"剩余 {approx}{(int)value.TotalMinutes}分{value.Seconds:00}秒"
-                    : $"{approx}{(int)value.TotalMinutes}m {value.Seconds:00}s remaining";
+                    ? $"剩余 {approx}{minutes}分{seconds:00}秒"
+                    : $"{approx}{minutes}m {seconds:00}s remaining";
             }
 
             var elapsed = DateTime.UtcNow - buff.ActivatedAt;

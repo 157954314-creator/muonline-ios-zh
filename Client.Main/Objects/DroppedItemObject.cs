@@ -931,6 +931,24 @@ _modelObj = model;
             base.Update(gameTime);
         }
 
+        private bool[] _hiddenSkinMeshMask;
+        private Client.Data.BMD.BMD _hiddenSkinMaskModel;
+
+        protected override bool ShouldRenderMesh(int mesh)
+        {
+            var model = Model;
+            if (!ReferenceEquals(model, _hiddenSkinMaskModel))
+            {
+                _hiddenSkinMaskModel = model;
+                _hiddenSkinMeshMask = BmdPreviewRenderer.BuildHiddenSkinMeshMask(model);
+            }
+
+            if (_hiddenSkinMeshMask != null && (uint)mesh < (uint)_hiddenSkinMeshMask.Length && _hiddenSkinMeshMask[mesh])
+                return false;
+
+            return base.ShouldRenderMesh(mesh);
+        }
+
         protected override bool IsOverlayOnlyMesh(int mesh) => IsSpecialItemOverlayOnlyMesh(mesh);
 
         public override void Draw(GameTime gameTime)

@@ -265,6 +265,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _mobileUseBtnRect;
         private Rectangle _mobileSellBtnRect;
         private Rectangle _mobileCloseBtnRect;
+        private Rectangle _mobileTooltipCardRect;
+        private bool _mobileActionBarDockedInTooltip;
         private bool _swallowReleaseAfterMobileBar;
         private bool _swallowInputUntilRelease;
         private bool _mobileJewelTapMode;
@@ -278,6 +280,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private int _mobileLastTapEquipSlot = -1;
         private double _mobileLastTapTimeSec;
 
+        internal bool IsPointOverMobileTooltipCard(Point screenPos) =>
+            Visible && !_mobileTooltipCardRect.IsEmpty && _mobileTooltipCardRect.Contains(screenPos);
+
         internal void ClearMobilePreview()
         {
             _mobilePreviewItem = null;
@@ -285,6 +290,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _mobilePressItem = null;
             _mobilePressEquipSlot = -1;
             _mobileLongPressTriggered = false;
+            _mobileTooltipCardRect = Rectangle.Empty;
+            _mobileActionBarDockedInTooltip = false;
         }
 
         private bool _isDragging;
@@ -785,7 +792,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             bool leftJustPressed = leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
             bool leftJustReleased = !leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed;
 
-            if (IsMobileTouch && _swallowReleaseAfterMobileBar)
+            if ((IsMobileTouch || IsAnyRepairModeActive) && _swallowReleaseAfterMobileBar)
             {
                 if (!leftPressed || leftJustReleased)
                     _swallowReleaseAfterMobileBar = false;
@@ -794,9 +801,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
             }
 
-            // Evaluate the docked mobile action bar BEFORE footer chrome ("整理"/"开店"/"修理")
+            // Evaluate the docked mobile / repair action bar BEFORE footer chrome ("整理"/"开店"/"修理")
             // because the bar overlays the bottom footer strip inside InventoryControl.DisplayRectangle.
-            if (IsMobileTouch && !_isDragging)
+            if ((IsMobileTouch || IsAnyRepairModeActive) && !_isDragging)
             {
                 ComputeMobileActionBarRects(out _, out _, out _, out _);
                 if (!_mobileActionBarRect.IsEmpty && _mobileActionBarRect.Contains(screenMousePos))
@@ -972,15 +979,272 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _pickedItemRenderer.Update(gameTime);
         }
 
+        private bool IsNpcRepairShopOpen => NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairShop == true;
+        private bool IsNpcRepairModeActive => NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairMode == true;
+        private bool IsAnyRepairModeActive => _isRepairMode || IsNpcRepairModeActive;
+
+        private bool CanPlayerRepairNow()
+        {
+            if (IsNpcRepairShopOpen)
+                return true;
+            var state = _networkManager?.GetCharacterState();
+            return state != null && state.Level >= _repairEnableLevel;
+        }
+
+        private static bool IsItemDamagedAndRepairable(InventoryItem item, byte slot, bool npcRepair, out int maxDurability)
+        {
+            maxDurability = 0;
+            if (item?.Definition == null)
+                return false;
+            if (!npcRepair && slot == 8)
+                return false; // Server blocks self-repair on Pet slot without NPC
+            if (!Core.Utilities.ItemPriceCalculator.IsRepairable(item))
+                return false;
+
+            bool isStaff = item.Definition.Group == 5;
+            maxDurability = ItemUiHelper.CalculateMaxDurability(item.Definition, item.Details, isStaff);
+            return maxDurability > 0 && item.Durability < maxDurability;
+        }
+
+        private List<(byte Slot, InventoryItem Item, int MaxDur, int Cost, bool IsEquipped)> CollectDamagedRepairableItems(bool npcDiscount)
+        {
+            var result = new List<(byte Slot, InventoryItem Item, int MaxDur, int Cost, bool IsEquipped)>();
+            foreach (var kv in _equippedItems.OrderBy(k => k.Key))
+            {
+                // Skip pet slot (8) for bulk repair, matching server ItemRepairAction.RepairAllItemsAsync
+                if (kv.Key == 8)
+                    continue;
+                if (IsItemDamagedAndRepairable(kv.Value, kv.Key, npcDiscount, out int maxDur))
+                {
+                    int cost = Core.Utilities.ItemPriceCalculator.CalculateRepairPrice(kv.Value, npcDiscount);
+                    result.Add((kv.Key, kv.Value, maxDur, Math.Max(0, cost), true));
+                }
+            }
+
+            foreach (var item in _items)
+            {
+                byte slot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+                if (IsItemDamagedAndRepairable(item, slot, npcDiscount, out int maxDur))
+                {
+                    int cost = Core.Utilities.ItemPriceCalculator.CalculateRepairPrice(item, npcDiscount);
+                    result.Add((slot, item, maxDur, Math.Max(0, cost), false));
+                }
+            }
+
+            return result;
+        }
+
+        internal int CountDamagedRepairableItems(bool npcDiscount = true)
+        {
+            return CollectDamagedRepairableItems(npcDiscount).Count;
+        }
+
+        private bool HasDamagedEquippedItems(bool npcDiscount)
+        {
+            foreach (var kv in _equippedItems)
+            {
+                if (kv.Key == 8)
+                    continue;
+                if (IsItemDamagedAndRepairable(kv.Value, kv.Key, npcDiscount, out _))
+                    return true;
+            }
+            return false;
+        }
+
+        internal void OnNpcRepairModeChanged(bool repairModeOn)
+        {
+            if (repairModeOn)
+            {
+                _isRepairMode = false;
+                ClearMobilePreview();
+                if (IsMobilePagedLayout && _mobilePage == 0 && HasDamagedEquippedItems(npcDiscount: true))
+                {
+                    _mobilePage = 1;
+                }
+                int count = CountDamagedRepairableItems(npcDiscount: true);
+                ShowInventoryNotice(count > 0
+                    ? $"已开启 NPC 修理模式（{count} 件装备受损），点选橙框装备或点底部「一键全修」。"
+                    : "已开启 NPC 修理模式，当前所有装备耐久已满。");
+            }
+            else
+            {
+                ClearMobilePreview();
+            }
+        }
+
+        private void ExitAllRepairModes()
+        {
+            _isRepairMode = false;
+            if (NpcShopControl.Instance?.IsRepairMode == true)
+            {
+                NpcShopControl.Instance.ToggleRepairMode();
+            }
+            ClearMobilePreview();
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+        }
+
+        private void TryRepairSingleItem(InventoryItem item, byte slot, bool npcRepair)
+        {
+            if (item?.Definition == null)
+                return;
+
+            string name = item.Definition.Name ?? "物品";
+            if (!npcRepair && slot == 8)
+            {
+                ShowInventoryNotice("宠物耐久需前往驯兽师处修理。");
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                return;
+            }
+
+            if (!Core.Utilities.ItemPriceCalculator.IsRepairable(item))
+            {
+                ShowInventoryNotice($"【{name}】无法修理。");
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                return;
+            }
+
+            bool isStaff = item.Definition.Group == 5;
+            int maxDur = ItemUiHelper.CalculateMaxDurability(item.Definition, item.Details, isStaff);
+            if (maxDur <= 0 || item.Durability >= maxDur)
+            {
+                ShowInventoryNotice($"【{name}】耐久已满，无需修理。");
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                return;
+            }
+
+            int cost = Core.Utilities.ItemPriceCalculator.CalculateRepairPrice(item, npcDiscount: npcRepair);
+            if (ZenAmount < cost)
+            {
+                ShowInventoryNotice($"金币不足！修理【{name}】需要 {cost:N0} 金币。");
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                return;
+            }
+
+            var svc = _networkManager?.GetCharacterService();
+            if (svc == null)
+                return;
+
+            _ = svc.SendRepairItemRequestAsync(slot, !npcRepair);
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+            ShowInventoryNotice($"已修理【{name}】（花费约 {cost:N0} 金币）");
+        }
+
+        internal void PromptRepairAllDamagedItems(bool npcDiscount)
+        {
+            var targets = CollectDamagedRepairableItems(npcDiscount);
+            if (targets.Count == 0)
+            {
+                ShowInventoryNotice("当前所有装备耐久已满，无需修理。");
+                return;
+            }
+
+            long totalCost = 0;
+            for (int i = 0; i < targets.Count; i++)
+                totalCost += targets[i].Cost;
+
+            if (ZenAmount < totalCost)
+            {
+                string shortMsg = $"金币不足，无法全部修理！\n共 {targets.Count} 件受损装备，需要 {totalCost:N0} 金币，当前持有 {ZenAmount:N0} 金币。";
+                RequestDialog.ShowInfo(shortMsg);
+                return;
+            }
+
+            var lines = new List<string>
+            {
+                npcDiscount
+                    ? $"确认使用 NPC 优惠价修理以下 {targets.Count} 件装备？"
+                    : $"确认随身修理以下 {targets.Count} 件装备？（随身修理费为 NPC 的 2.5 倍）"
+            };
+
+            int previewCount = Math.Min(targets.Count, 4);
+            for (int i = 0; i < previewCount; i++)
+            {
+                var t = targets[i];
+                string n = t.Item.Definition?.Name ?? "装备";
+                lines.Add($"· {n}（耐久 {t.Item.Durability}/{t.MaxDur}）");
+            }
+            if (targets.Count > previewCount)
+            {
+                lines.Add($"…以及其他 {targets.Count - previewCount} 件受损装备");
+            }
+            lines.Add($"预计总费用：{totalCost:N0} 金币");
+
+            RequestDialog.Show(
+                string.Join("\n", lines),
+                onAccept: () => _ = ExecuteRepairAllAsync(targets, npcDiscount, totalCost),
+                acceptText: "一键修理",
+                rejectText: "取消");
+        }
+
+        private async Task ExecuteRepairAllAsync(
+            List<(byte Slot, InventoryItem Item, int MaxDur, int Cost, bool IsEquipped)> targets,
+            bool npcDiscount,
+            long totalCost)
+        {
+            var svc = _networkManager?.GetCharacterService();
+            if (svc == null || targets.Count == 0)
+                return;
+
+            bool hasEquipped = targets.Any(t => t.IsEquipped);
+            if (npcDiscount && hasEquipped)
+            {
+                // 0xFF repairs all equipped non-pet items at NPC discount in one packet
+                await svc.SendRepairItemRequestAsync(0xFF, false);
+                foreach (var t in targets.Where(x => !x.IsEquipped))
+                {
+                    await Task.Delay(45);
+                    await svc.SendRepairItemRequestAsync(t.Slot, false);
+                }
+            }
+            else
+            {
+                // Self-repair (or bag-only NPC repair): send per-slot requests cleanly without triggering server 0xFF warning
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    if (i > 0)
+                        await Task.Delay(45);
+                    await svc.SendRepairItemRequestAsync(targets[i].Slot, !npcDiscount);
+                }
+            }
+
+            MuGame.ScheduleOnMainThread(() =>
+            {
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                ShowInventoryNotice($"已完成一键修理：共 {targets.Count} 件，花费约 {totalCost:N0} 金币。");
+            });
+        }
+
         private void ToggleRepairMode()
         {
+            if (IsNpcRepairModeActive)
+            {
+                NpcShopControl.Instance?.ToggleRepairMode();
+                return;
+            }
+
             var state = _networkManager?.GetCharacterState();
             if (state == null || state.Level < _repairEnableLevel)
             {
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                ShowInventoryNotice($"随身修理需角色达到 {_repairEnableLevel} 级开启，当前请找铁匠/武器店 NPC 修理。");
                 return;
             }
+
             _isRepairMode = !_isRepairMode;
-            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+            ClearMobilePreview();
+
+            if (_isRepairMode)
+            {
+                if (IsMobilePagedLayout && _mobilePage == 0 && HasDamagedEquippedItems(npcDiscount: false))
+                {
+                    _mobilePage = 1;
+                }
+                int damaged = CountDamagedRepairableItems(npcDiscount: false);
+                ShowInventoryNotice(damaged > 0
+                    ? $"已开启修理模式（{damaged} 件装备受损），点选橙框装备或点底部「一键全修」。"
+                    : "已开启修理模式，当前所有装备耐久已满。");
+            }
         }
 
         public override void Draw(GameTime gameTime)
@@ -1039,6 +1303,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 if (Scene is not Scenes.GameScene)
                     DrawTooltip(spriteBatch);
+                DrawOrnateFooterHint(spriteBatch);
                 DrawMobileActionBar(spriteBatch);
             }
         }
@@ -1674,6 +1939,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
             // Authentic S6 POT-cropped equipment paperdoll slots
             if (!IsMobilePagedLayout || _mobilePage == 1)
             {
+                if (pixel != null && IsAnyRepairModeActive)
+                {
+                    Rectangle paperdoll = Translate(_paperdollPanelRect);
+                    UiDrawHelper.DrawBorder(spriteBatch, paperdoll, OrnateStyle.Danger * (0.9f * alpha), 2);
+                }
+
                 foreach (var layout in _equipSlots.Values)
                 {
                     Rectangle slotRect = Translate(layout.Rect);
@@ -1697,8 +1968,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 {
                     spriteBatch.Draw(pixel, gridFrame, new Color(8, 10, 14) * (0.78f * alpha));
                     UiDrawHelper.DrawBorder(spriteBatch, gridFrame,
-                        (_isRepairMode ? OrnateStyle.Danger : new Color(138, 134, 126)) * (0.85f * alpha),
-                        _isRepairMode ? 2 : 1);
+                        (IsAnyRepairModeActive ? OrnateStyle.Danger : new Color(138, 134, 126)) * (0.85f * alpha),
+                        IsAnyRepairModeActive ? 2 : 1);
                 }
 
                 for (int r = 0; r < Rows; r++)
@@ -1759,23 +2030,36 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             S6ClassicFrame.DrawSquareActionButton(spriteBatch, S6ClassicFrame.BtnExit, exitRect, _exitFooterHovered, false, alpha: alpha);
             S6ClassicFrame.DrawSquareActionButton(spriteBatch, S6ClassicFrame.BtnRepair, repairRect, _rightFooterHovered, false,
-                disabled: !canRepair, selected: _isRepairMode, alpha: alpha);
+                disabled: !canRepair && !IsNpcRepairShopOpen, selected: IsAnyRepairModeActive, alpha: alpha);
             S6ClassicFrame.DrawSquareActionButton(spriteBatch, shopOpen ? S6ClassicFrame.BtnCloseShop : S6ClassicFrame.BtnOpenShop,
                 shopRect, _leftFooterHovered, false, selected: shopOpen, alpha: alpha);
             S6ClassicFrame.DrawThreeFramePillButton(spriteBatch, sortRect,
                 zh ? (_isSortingInventory ? "整理中" : "整理") : (_isSortingInventory ? "..." : "Sort"),
                 hovered: _sortFooterHovered, pressed: false, selected: false, disabled: _isSortingInventory, fontSize: 13.5f, alpha: alpha, useSmall: true);
+        }
+
+        /// <summary>Draws footer button hints in unscaled screen coordinates so they are never clipped or misaligned.</summary>
+        private void DrawOrnateFooterHint(SpriteBatch spriteBatch)
+        {
+            if (IsSeason6 || IsMobileTouch || !_mobileActionBarRect.IsEmpty)
+                return;
+
+            float alpha = Alpha;
+            var state = _networkManager?.GetCharacterState();
+            bool shopOpen = state?.IsPlayerShopOpen == true;
+            bool canRepair = (state?.Level >= _repairEnableLevel) || IsNpcRepairShopOpen;
+            bool zh = Localization.Loc.IsChinese;
 
             if (_exitFooterHovered)
-                OrnateItemUi.Hint(spriteBatch, exitRect, zh ? "关闭装备 (I)" : "Close Inventory (I)", alpha);
+                OrnateItemUi.Hint(spriteBatch, ToScreen(Translate(_footerExitButtonRect)), zh ? "关闭装备 (I)" : "Close Inventory (I)", alpha);
             else if (_sortFooterHovered)
-                OrnateItemUi.Hint(spriteBatch, sortRect, zh ? "一键整理背包物品与药水" : "Auto-sort inventory", alpha);
+                OrnateItemUi.Hint(spriteBatch, ToScreen(Translate(_footerSortButtonRect)), zh ? "一键整理背包物品与药水" : "Auto-sort inventory", alpha);
             else if (_leftFooterHovered)
-                OrnateItemUi.Hint(spriteBatch, shopRect, shopOpen ? (zh ? "个人商店（已开启）" : "Personal Shop (open)") : (zh ? "个人商店" : "Personal Shop"), alpha);
+                OrnateItemUi.Hint(spriteBatch, ToScreen(Translate(_footerLeftButtonRect)), shopOpen ? (zh ? "个人商店（已开启）" : "Personal Shop (open)") : (zh ? "个人商店" : "Personal Shop"), alpha);
             else if (_rightFooterHovered)
-                OrnateItemUi.Hint(spriteBatch, repairRect,
-                    !canRepair ? (zh ? $"修理（{_repairEnableLevel} 级开启）" : $"Repair (from level {_repairEnableLevel})") : _isRepairMode ? (zh ? "修理模式：开启 (L)" : "Repair mode: ON (L)") : (zh ? "修理模式 (L)" : "Repair mode (L)"),
-                    alpha, !canRepair ? OrnateStyle.TextMuted : _isRepairMode ? OrnateStyle.Danger : null);
+                OrnateItemUi.Hint(spriteBatch, ToScreen(Translate(_footerRightButtonRect)),
+                    !canRepair ? (zh ? $"修理（{_repairEnableLevel} 级开启）" : $"Repair (from level {_repairEnableLevel})") : IsAnyRepairModeActive ? (zh ? "修理模式：开启 (L)" : "Repair mode: ON (L)") : (zh ? "修理模式 (L)" : "Repair mode (L)"),
+                    alpha, !canRepair ? OrnateStyle.TextMuted : IsAnyRepairModeActive ? OrnateStyle.Danger : null);
         }
 
 
@@ -1916,7 +2200,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _closeHovered = closeRect.Contains(mousePos);
             _mobileTabBagHovered = IsMobilePagedLayout && Translate(_mobileTabBagRect).Contains(mousePos);
             _mobileTabEquipHovered = IsMobilePagedLayout && Translate(_mobileTabEquipRect).Contains(mousePos);
-            bool footerCoveredByMobileBar = IsMobileTouch && !_mobileActionBarRect.IsEmpty;
+            bool footerCoveredByMobileBar = (IsMobileTouch || IsAnyRepairModeActive) &&
+                !_mobileActionBarRect.IsEmpty && !_mobileActionBarDockedInTooltip;
             _exitFooterHovered = !footerCoveredByMobileBar && !IsSeason6 && exitRect.Contains(mousePos);
             _sortFooterHovered = !footerCoveredByMobileBar && sortRect.Contains(mousePos);
             _leftFooterHovered = !footerCoveredByMobileBar && leftRect.Contains(mousePos);
@@ -2358,34 +2643,16 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         var npcShop = NpcShopControl.Instance;
                         if (npcShop != null && npcShop.Visible && npcShop.IsRepairMode)
                         {
-                            // Repair mode - send repair request instead of picking up item
-                            if (Core.Utilities.ItemPriceCalculator.IsRepairable(_hoveredItem))
-                            {
-                                byte itemSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
-                                var svc = _networkManager?.GetCharacterService();
-                                if (svc != null)
-                                {
-                                    _ = svc.SendRepairItemRequestAsync(itemSlot, false);
-                                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                                }
-                            }
+                            byte itemSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
+                            TryRepairSingleItem(_hoveredItem, itemSlot, npcRepair: true);
                             return;
                         }
 
                         // Check if in self repair mode
                         else if (_isRepairMode)
                         {
-                            // Self repair mode - send repair request instead of picking up item
-                            if (Core.Utilities.ItemPriceCalculator.IsRepairable(_hoveredItem))
-                            {
-                                byte itemSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
-                                var svc = _networkManager?.GetCharacterService();
-                                if (svc != null)
-                                {
-                                    _ = svc.SendRepairItemRequestAsync(itemSlot, true);
-                                    SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                                }
-                            }
+                            byte itemSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
+                            TryRepairSingleItem(_hoveredItem, itemSlot, npcRepair: false);
                             return;
                         }
 
@@ -2588,34 +2855,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             var npcShop = NpcShopControl.Instance;
                             if (npcShop != null && npcShop.Visible && npcShop.IsRepairMode)
                             {
-                                // Repair mode - send repair request for equipped item
-                                if (Core.Utilities.ItemPriceCalculator.IsRepairable(eqItem))
-                                {
-                                    byte equipSlot = (byte)_hoveredEquipSlot;
-                                    var svc = _networkManager?.GetCharacterService();
-                                    if (svc != null)
-                                    {
-                                        _ = svc.SendRepairItemRequestAsync(equipSlot, false);
-                                        SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                                    }
-                                }
+                                TryRepairSingleItem(eqItem, (byte)_hoveredEquipSlot, npcRepair: true);
                                 return;
                             }
 
                             // Check if in self repair mode
                             else if (_isRepairMode)
                             {
-                                // Self repair mode - send repair request for equipped item
-                                if (Core.Utilities.ItemPriceCalculator.IsRepairable(eqItem))
-                                {
-                                    byte equipSlot = (byte)_hoveredEquipSlot;
-                                    var svc = _networkManager?.GetCharacterService();
-                                    if (svc != null)
-                                    {
-                                        _ = svc.SendRepairItemRequestAsync(equipSlot, true);
-                                        SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                                    }
-                                }
+                                TryRepairSingleItem(eqItem, (byte)_hoveredEquipSlot, npcRepair: false);
                                 return;
                             }
 
@@ -3619,6 +3866,36 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _mobileSellBtnRect = Rectangle.Empty;
             _mobileCloseBtnRect = Rectangle.Empty;
 
+            if (!IsMobileTouch && !IsAnyRepairModeActive)
+                return;
+
+            // Dedicated Repair Mode bar (works on both Mobile and PC when self-repair or NPC repair mode is active)
+            if (IsAnyRepairModeActive && _pickedItemRenderer.Item == null)
+            {
+                const int rBarH = 44;
+                const int rPad = 5;
+                const int rGap = 6;
+                const int rInsetX = 6;
+                int rBarW = Math.Max(200, DisplayRectangle.Width - rInsetX * 2);
+                int rBarX = Math.Clamp(DisplayRectangle.X + rInsetX, 8, Math.Max(8, UiScaler.VirtualSize.X - rBarW - 8));
+                int rBarY = Math.Clamp(DisplayRectangle.Bottom - rBarH - 4, 8, Math.Max(8, UiScaler.VirtualSize.Y - rBarH - 8));
+
+                _mobileActionBarRect = new Rectangle(rBarX, rBarY, rBarW, rBarH);
+                int exitW = 84;
+                int repairAllW = Math.Max(100, rBarW - rPad * 2 - rGap - exitW);
+                int rBtnY = rBarY + 4;
+                int rBtnH = rBarH - 8;
+
+                bool npcDiscount = IsNpcRepairModeActive;
+                int damagedCount = CountDamagedRepairableItems(npcDiscount);
+                showUse = true;
+                useLabel = damagedCount > 0 ? $"一键全修({damagedCount})" : "全部已满";
+                showSecondary = false;
+                _mobileUseBtnRect = new Rectangle(rBarX + rPad, rBtnY, repairAllW, rBtnH);
+                _mobileCloseBtnRect = new Rectangle(rBarX + rBarW - rPad - exitW, rBtnY, exitW, rBtnH);
+                return;
+            }
+
             if (!IsMobileTouch)
                 return;
 
@@ -3645,7 +3922,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     return;
                 showUse = true;
                 useLabel = "卸下";
-                showSecondary = false;
+                bool canQuickRepair = CanPlayerRepairNow() &&
+                    IsItemDamagedAndRepairable(eq, (byte)_mobilePreviewEquipSlot, IsNpcRepairShopOpen, out _);
+                showSecondary = canQuickRepair;
+                secondaryLabel = "修理";
             }
             else
             {
@@ -3713,25 +3993,39 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (!showUse && !showSecondary)
                 return;
 
-            // Dock the mobile action bar INSIDE the bottom footer strip of InventoryControl.DisplayRectangle
-            // so it never overlaps ModernBottomHud (Character/Settings buttons) and never passes clicks through.
+            // On mobile Ornate/S6 mode, dock item action buttons seamlessly INSIDE the bottom of the
+            // item's detail tooltip card so they match S6 bronze-gold aesthetics and never cover the
+            // inventory footer ([Exit]/[Repair]/[Shop]/[Sort]). Falls back to bottom strip if card not yet placed.
             const int barH = 44;
-            const int pad = 5;
+            const int pad = 7;
             const int gap = 6;
-            const int insetX = 6;
-            int barW = Math.Max(200, DisplayRectangle.Width - insetX * 2);
-            int barX = Math.Clamp(DisplayRectangle.X + insetX, 8, Math.Max(8, UiScaler.VirtualSize.X - barW - 8));
-            int barY = Math.Clamp(DisplayRectangle.Bottom - barH - 4, 8, Math.Max(8, UiScaler.VirtualSize.Y - barH - 8));
+
+            int barX, barY, barW;
+            if (!IsSeason6 && !_mobileTooltipCardRect.IsEmpty)
+            {
+                _mobileActionBarDockedInTooltip = true;
+                barW = _mobileTooltipCardRect.Width;
+                barX = _mobileTooltipCardRect.X;
+                barY = _mobileTooltipCardRect.Bottom - barH - 2;
+            }
+            else
+            {
+                _mobileActionBarDockedInTooltip = false;
+                const int insetX = 6;
+                barW = Math.Max(200, DisplayRectangle.Width - insetX * 2);
+                barX = Math.Clamp(DisplayRectangle.X + insetX, 8, Math.Max(8, UiScaler.VirtualSize.X - barW - 8));
+                barY = Math.Clamp(DisplayRectangle.Bottom - barH - 4, 8, Math.Max(8, UiScaler.VirtualSize.Y - barH - 8));
+            }
 
             _mobileActionBarRect = new Rectangle(barX, barY, barW, barH);
 
             int btnCount = (showUse ? 1 : 0) + (showSecondary ? 1 : 0) + 1; // + Close
             int innerW = barW - pad * 2 - gap * (btnCount - 1);
-            int closeW = 58;
+            int closeW = Math.Clamp(barW / 4, 52, 64);
             int mainCount = btnCount - 1;
-            int mainW = Math.Max(68, (innerW - closeW) / Math.Max(1, mainCount));
-            int btnY = barY + 4;
-            int btnH = barH - 8;
+            int mainW = Math.Max(60, (innerW - closeW) / Math.Max(1, mainCount));
+            int btnY = barY + 5;
+            int btnH = barH - 10;
             int curX = barX + pad;
 
             if (showUse)
@@ -3756,6 +4050,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
             // Use full-height zero-dead-zone hit rectangles across _mobileActionBarRect so tapping near
             // the top/bottom/side edges of "学习技能" / "穿戴" / "关闭" never falls into a silent border gap.
             Rectangle closeHit = new(_mobileCloseBtnRect.X - 3, _mobileActionBarRect.Y, _mobileActionBarRect.Right - (_mobileCloseBtnRect.X - 3), _mobileActionBarRect.Height);
+
+            if (IsAnyRepairModeActive && _pickedItemRenderer.Item == null)
+            {
+                if (closeHit.Contains(screenPos))
+                {
+                    ExitAllRepairModes();
+                }
+                else
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    PromptRepairAllDamagedItems(npcDiscount: IsNpcRepairModeActive);
+                }
+                return true;
+            }
 
             if (_mobileJewelTapMode && _pickedItemRenderer.Item != null)
             {
@@ -3823,7 +4131,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
             if (showSecondary && secondaryHit.Contains(screenPos))
             {
-                if (secondaryLabel == "出售")
+                if (secondaryLabel == "修理" && target != null)
+                {
+                    byte repairSlot = previewEquipSlot >= 0
+                        ? (byte)previewEquipSlot
+                        : (byte)(InventorySlotOffsetConstant + (target.GridPosition.Y * Columns) + target.GridPosition.X);
+                    TryRepairSingleItem(target, repairSlot, npcRepair: IsNpcRepairShopOpen);
+                }
+                else if (secondaryLabel == "出售")
                     StartMobileSell(target);
                 else
                     TryMobileDropBagItem(target);
@@ -3840,31 +4155,68 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private void DrawMobileActionBar(SpriteBatch spriteBatch)
         {
-            if (!IsMobileTouch)
+            if (!IsMobileTouch && !IsAnyRepairModeActive)
+                return;
+
+            // When item actions are docked inside the unified S6 tooltip card, DrawTooltip renders them
+            // at the topmost layer together with the card — do not draw a duplicate bar over the footer.
+            if (!IsAnyRepairModeActive && !_mobileJewelTapMode && !IsSeason6 && !_mobileTooltipCardRect.IsEmpty)
                 return;
 
             ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSecondary, out string secondaryLabel);
             if (_mobileActionBarRect.IsEmpty)
                 return;
 
+            DrawStyledActionBarContent(spriteBatch, showUse, useLabel, showSecondary, secondaryLabel, drawOuterBox: true);
+        }
+
+        private void DrawStyledActionBarContent(
+            SpriteBatch spriteBatch,
+            bool showUse,
+            string useLabel,
+            bool showSecondary,
+            string secondaryLabel,
+            bool drawOuterBox)
+        {
             var pixel = GraphicsManager.Instance?.Pixel;
             var font = _font ?? GraphicsManager.Instance?.Font;
             if (pixel == null || font == null)
                 return;
 
-            UiDrawHelper.DrawVerticalGradient(spriteBatch, _mobileActionBarRect,
-                new Color(22, 26, 36, 245), new Color(12, 14, 20, 250), 8);
-            UiDrawHelper.DrawBorder(spriteBatch, _mobileActionBarRect, OrnateStyle.Gold * 0.85f);
+            Point mouse = MuGame.Instance.UiMouseState.Position;
+            bool leftDown = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed;
 
-            static void DrawBtn(SpriteBatch sb, Texture2D px, SpriteFont f, Rectangle r, string label, Color top, Color bot, Color border, Color textCol)
+            if (drawOuterBox)
             {
-                UiDrawHelper.DrawVerticalGradient(sb, r, top, bot, 6);
-                UiDrawHelper.DrawBorder(sb, r, border);
-                const float scale = 0.42f;
-                Vector2 sz = f.MeasureString(label) * scale;
-                Vector2 pos = new(r.X + (r.Width - sz.X) * 0.5f, r.Y + (r.Height - sz.Y) * 0.5f);
-                sb.DrawString(f, label, pos + Vector2.One, Color.Black * 0.85f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                sb.DrawString(f, label, pos, textCol, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                S6ClassicFrame.DrawTableBox(spriteBatch, _mobileActionBarRect, Alpha, 0.94f);
+                UiDrawHelper.DrawBorder(spriteBatch, _mobileActionBarRect,
+                    (IsAnyRepairModeActive ? OrnateStyle.Danger : OrnateStyle.Gold) * (0.85f * Alpha), 1);
+            }
+            else
+            {
+                // Subtle bronze divider separating item stats from the docked S6 action pills
+                int divY = _mobileActionBarRect.Y;
+                spriteBatch.Draw(pixel, new Rectangle(_mobileActionBarRect.X + 8, divY, Math.Max(1, _mobileActionBarRect.Width - 16), 1),
+                    new Color(148, 114, 58) * (0.65f * Alpha));
+            }
+
+            if (IsAnyRepairModeActive && _pickedItemRenderer.Item == null)
+            {
+                bool hasDamaged = useLabel != "全部已满";
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    spriteBatch, _mobileUseBtnRect, useLabel,
+                    hovered: _mobileUseBtnRect.Contains(mouse),
+                    pressed: leftDown && _mobileUseBtnRect.Contains(mouse),
+                    selected: hasDamaged,
+                    disabled: !hasDamaged,
+                    fontSize: 13f, alpha: Alpha, useSmall: true);
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    spriteBatch, _mobileCloseBtnRect, "退出修理",
+                    hovered: _mobileCloseBtnRect.Contains(mouse),
+                    pressed: leftDown && _mobileCloseBtnRect.Contains(mouse),
+                    selected: false, disabled: false,
+                    fontSize: 12.5f, alpha: Alpha, useSmall: true);
+                return;
             }
 
             if (_mobileJewelTapMode && _pickedItemRenderer.Item != null)
@@ -3881,51 +4233,43 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 spriteBatch.DrawString(font, prompt, new Vector2(textX + 1, textY + 1), Color.Black * 0.9f, 0f, Vector2.Zero, promptScale, SpriteEffects.None, 0f);
                 spriteBatch.DrawString(font, prompt, new Vector2(textX, textY), new Color(255, 224, 110), 0f, Vector2.Zero, promptScale, SpriteEffects.None, 0f);
 
-                DrawBtn(spriteBatch, pixel, font, _mobileCloseBtnRect, "取消",
-                    new Color(120, 44, 44, 245), new Color(76, 26, 26, 250),
-                    new Color(235, 130, 130), Color.White);
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    spriteBatch, _mobileCloseBtnRect, "取消",
+                    hovered: _mobileCloseBtnRect.Contains(mouse),
+                    pressed: leftDown && _mobileCloseBtnRect.Contains(mouse),
+                    selected: false, disabled: false,
+                    fontSize: 12.5f, alpha: Alpha, useSmall: true);
                 return;
             }
 
             if (showUse)
             {
-                if (useLabel == "已学习")
-                {
-                    DrawBtn(spriteBatch, pixel, font, _mobileUseBtnRect, useLabel,
-                        new Color(56, 66, 78, 240), new Color(36, 42, 52, 245),
-                        new Color(130, 150, 170), new Color(200, 215, 225));
-                }
-                else if (useLabel == "卸下")
-                {
-                    DrawBtn(spriteBatch, pixel, font, _mobileUseBtnRect, useLabel,
-                        new Color(44, 88, 136, 245), new Color(26, 54, 90, 250),
-                        new Color(130, 195, 255), Color.White);
-                }
-                else
-                {
-                    DrawBtn(spriteBatch, pixel, font, _mobileUseBtnRect, useLabel,
-                        new Color(28, 118, 68, 245), new Color(16, 72, 42, 250),
-                        new Color(120, 235, 165), Color.White);
-                }
+                bool disabled = useLabel == "已学习";
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    spriteBatch, _mobileUseBtnRect, useLabel,
+                    hovered: _mobileUseBtnRect.Contains(mouse),
+                    pressed: leftDown && _mobileUseBtnRect.Contains(mouse),
+                    selected: !disabled && useLabel != "卸下",
+                    disabled: disabled,
+                    fontSize: 13f, alpha: Alpha, useSmall: true);
             }
             if (showSecondary)
             {
-                if (secondaryLabel == "出售")
-                {
-                    DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, secondaryLabel,
-                        new Color(138, 86, 26, 245), new Color(86, 48, 12, 250),
-                        OrnateStyle.Gold, new Color(255, 240, 195));
-                }
-                else
-                {
-                    DrawBtn(spriteBatch, pixel, font, _mobileSellBtnRect, secondaryLabel,
-                        new Color(128, 44, 44, 245), new Color(78, 26, 26, 250),
-                        new Color(235, 130, 130), Color.White);
-                }
+                bool isAccent = secondaryLabel is "修理" or "出售";
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    spriteBatch, _mobileSellBtnRect, secondaryLabel,
+                    hovered: _mobileSellBtnRect.Contains(mouse),
+                    pressed: leftDown && _mobileSellBtnRect.Contains(mouse),
+                    selected: isAccent,
+                    disabled: false,
+                    fontSize: 13f, alpha: Alpha, useSmall: true);
             }
-            DrawBtn(spriteBatch, pixel, font, _mobileCloseBtnRect, "关闭",
-                new Color(44, 48, 60, 235), new Color(26, 28, 36, 245),
-                new Color(120, 128, 148), new Color(210, 215, 225));
+            S6ClassicFrame.DrawThreeFramePillButton(
+                spriteBatch, _mobileCloseBtnRect, "关闭",
+                hovered: _mobileCloseBtnRect.Contains(mouse),
+                pressed: leftDown && _mobileCloseBtnRect.Contains(mouse),
+                selected: false, disabled: false,
+                fontSize: 12.5f, alpha: Alpha, useSmall: true);
         }
 
         private bool TryPlacePickedItemIntoGridSlot(Point gridSlot)
@@ -5127,15 +5471,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     ItemGridRenderHelper.DrawItemStackCount(spriteBatch, font, itemRect, item.Durability, Theme.TextGold, 1f);
                 }
 
-                // Level indicator
+                // Level indicator with S6 +1..+15 tier colors
                 if (item.Details.Level > 0)
                 {
                     ItemGridRenderHelper.DrawItemLevelBadge(spriteBatch, pixel, font, itemRect, item.Details.Level,
-                                       lvl => lvl >= 9 ? Theme.Danger :
-                                              lvl >= 7 ? Theme.Accent :
-                                              lvl >= 4 ? Theme.Secondary :
-                                              Theme.TextGray,
-                                       new Color(0, 0, 0, 180));
+                                       ItemGridRenderHelper.GetUpgradeLevelColor,
+                                       ItemGridRenderHelper.GetUpgradeLevelBadgeBg(item.Details.Level));
+                }
+
+                // Highlight damaged repairable items in repair mode so players spot what to tap immediately
+                if (IsAnyRepairModeActive && IsItemDamagedAndRepairable(item, itemSlotIndex, IsNpcRepairModeActive, out int bagMaxDur))
+                {
+                    DrawDamagedRepairOverlay(spriteBatch, pixel, font, itemRect, item.Durability, bagMaxDur);
                 }
 
                 if (_jewelEntries.Count > 0)
@@ -5149,6 +5496,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
         {
             if (IsMobilePagedLayout && _mobilePage != 1)
                 return;
+
+            var pixel = GraphicsManager.Instance?.Pixel;
+            var font = _font ?? GraphicsManager.Instance?.Font;
 
             foreach (var kv in _equippedItems)
             {
@@ -5166,11 +5516,55 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 {
                     spriteBatch.Draw(itemTexture, itemRect, Color.White);
                 }
-                else if (GraphicsManager.Instance?.Pixel != null && S6ClassicFrame.GetEquipSlotTexture(kv.Key) == null)
+                else if (pixel != null && S6ClassicFrame.GetEquipSlotTexture(kv.Key) == null)
                 {
-                    spriteBatch.Draw(GraphicsManager.Instance.Pixel, itemRect, new Color(40, 40, 40) * 0.8f);
+                    spriteBatch.Draw(pixel, itemRect, new Color(40, 40, 40) * 0.8f);
+                }
+
+                if (pixel != null && font != null && item.Details.Level > 0)
+                {
+                    ItemGridRenderHelper.DrawItemLevelBadge(spriteBatch, pixel, font, itemRect, item.Details.Level,
+                        ItemGridRenderHelper.GetUpgradeLevelColor,
+                        ItemGridRenderHelper.GetUpgradeLevelBadgeBg(item.Details.Level));
+                }
+
+                if (pixel != null && IsItemDamagedAndRepairable(item, kv.Key, IsNpcRepairModeActive, out int eqMaxDur))
+                {
+                    if (IsAnyRepairModeActive)
+                    {
+                        DrawDamagedRepairOverlay(spriteBatch, pixel, font, itemRect, item.Durability, eqMaxDur);
+                    }
+                    else if (item.Durability <= eqMaxDur * 0.3f)
+                    {
+                        Color warnBorder = item.Durability <= eqMaxDur * 0.15f ? OrnateStyle.Danger : new Color(255, 160, 56);
+                        UiDrawHelper.DrawBorder(spriteBatch, itemRect, warnBorder * (0.85f * Alpha), 2);
+                    }
                 }
             }
+        }
+
+        private void DrawDamagedRepairOverlay(SpriteBatch spriteBatch, Texture2D pixel, SpriteFont font, Rectangle itemRect, int durability, int maxDurability)
+        {
+            double t = _currentGameTime?.TotalGameTime.TotalSeconds ?? 0.0;
+            float pulse = 0.70f + 0.30f * (float)Math.Sin(t * 6.0);
+            bool critical = durability <= maxDurability * 0.25f;
+            Color accent = critical ? new Color(255, 86, 72) : new Color(255, 186, 66);
+
+            spriteBatch.Draw(pixel, itemRect, accent * (0.18f * pulse * Alpha));
+            UiDrawHelper.DrawBorder(spriteBatch, itemRect, accent * (0.95f * pulse * Alpha), 2);
+
+            if (font == null)
+                return;
+
+            string tag = "修";
+            const float scale = 0.32f;
+            Vector2 sz = font.MeasureString(tag) * scale;
+            int bw = (int)MathF.Ceiling(sz.X) + 6;
+            int bh = (int)MathF.Ceiling(sz.Y) + 2;
+            var badge = new Rectangle(itemRect.Right - bw - 1, itemRect.Bottom - bh - 1, bw, bh);
+            spriteBatch.Draw(pixel, badge, new Color(148, 38, 22, 230) * Alpha);
+            UiDrawHelper.DrawBorder(spriteBatch, badge, accent * Alpha, 1);
+            spriteBatch.DrawString(font, tag, new Vector2(badge.X + 3, badge.Y + 1), new Color(255, 244, 200) * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
         private Texture2D ResolveItemTexture(InventoryItem item, int width, int height)
@@ -5733,7 +6127,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 bool canEquip = _hoveredEquipSlot < 0 && !canUse && !isDropBox && !isJewelUpgrade && !isCraftingJewel && TryResolveTargetEquipSlot(_hoveredItem, out eqTarget);
                 bool willSwap = canEquip && CollectConflictingEquipSlots(_hoveredItem.Definition, eqTarget).Count > 0;
                 string mobileHint = _hoveredEquipSlot >= 0
-                    ? "点下方「卸下」或双击卸下"
+                    ? (CanPlayerRepairNow() && IsItemDamagedAndRepairable(_hoveredItem, (byte)_hoveredEquipSlot, IsNpcRepairShopOpen, out _)
+                        ? "点下方「修理」直接修满，或点「卸下」"
+                        : "点下方「卸下」或双击卸下")
                     : (ChaosMixControl.Instance?.Visible == true)
                         ? "点下方「放入合成」或长按拖入合成槽"
                         : isJewelUpgrade
@@ -5809,8 +6205,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
                                OrnateStyle.TextLight;
                 if (IsMobileTouch)
                 {
+                    bool dockButtons = !IsAnyRepairModeActive && !_mobileJewelTapMode &&
+                                       _mobilePreviewItem != null && _hoveredItem == _mobilePreviewItem;
                     Rectangle mobileAvoid = new(windowRect.X, hoveredItemRect.Y, windowRect.Width, hoveredItemRect.Height);
-                    OrnateItemUi.Tooltip(spriteBatch, lines, rarity, mobileAvoid, near: null);
+                    Rectangle cardRect = OrnateItemUi.Tooltip(
+                        spriteBatch, lines, rarity, mobileAvoid, near: null,
+                        extraBottomHeight: dockButtons ? 48 : 0,
+                        minWidth: dockButtons ? 248 : 0);
+                    if (dockButtons && !cardRect.IsEmpty)
+                    {
+                        _mobileTooltipCardRect = cardRect;
+                        ComputeMobileActionBarRects(out bool showUse, out string useLabel, out bool showSecondary, out string secondaryLabel);
+                        if (!_mobileActionBarRect.IsEmpty)
+                        {
+                            DrawStyledActionBarContent(spriteBatch, showUse, useLabel, showSecondary, secondaryLabel, drawOuterBox: false);
+                        }
+                    }
                 }
                 else
                 {

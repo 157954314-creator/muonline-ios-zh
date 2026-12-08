@@ -619,6 +619,10 @@ namespace Client.Main.Scenes
                 openSettings: () => _muHelperWindow.Toggle(),
                 startOffLevel: () => _xShopWindow.PromptStartOfflineLeveling(),
                 openXShop: () => _xShopWindow.Toggle());
+            _equipmentDurabilityHud.TopBarBottomProvider = () =>
+                Math.Max(
+                    _currentLocationControl?.DisplayRectangle.Bottom ?? 0,
+                    _muHelperBar?.DisplayRectangle.Bottom ?? 0);
             Controls.Add(_muHelperBar);
             Controls.Add(_muHelperWindow);
             Controls.Add(_xShopWindow);
@@ -704,10 +708,10 @@ namespace Client.Main.Scenes
             _classicPotionImprint.BringToFront();
             _classicMasteryTree.BringToFront();
             _classicTouchMenu.BringToFront();
-            _equipmentDurabilityHud.BringToFront();
             _currentLocationControl.BringToFront();
             _activeBuffsPanel.BringToFront();
             _muHelperBar.BringToFront();
+            _equipmentDurabilityHud.BringToFront();
             _miniMapToggleButton?.BringToFront();
             _xShopWindow.BringToFront();
             duelHud.BringToFront();
@@ -1774,11 +1778,10 @@ namespace Client.Main.Scenes
                 _modernHud.Interactive = !classic;
             }
 
-            // Durability warnings belong to both themes and remain a click-through overlay.
+            // Durability warnings belong to both themes; the control tightly sizes its own interactive strip.
             if (_equipmentDurabilityHud != null)
             {
                 _equipmentDurabilityHud.Visible = true;
-                _equipmentDurabilityHud.Interactive = false;
             }
 
             if (_skillSelectionPanel != null)

@@ -4,8 +4,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
 {
     public class ItemDefinition
     {
-        // Group 14 upgrade jewels: Bless (13), Soul (14), Life (16), Harmony (42), Lower/Higher Refining Stone (43, 44).
-        private static readonly HashSet<int> s_upgradeJewelIds = new() { 13, 14, 16, 42, 43, 44 };
+        // Group 14 upgrade jewels: Bless (13), Soul (14), Life (16), Harmony (42), Lower/Higher Refining Stone (43, 44), Jewel of Luck (53).
+        private static readonly HashSet<int> s_upgradeJewelIds = new() { 13, 14, 16, 42, 43, 44, 53 };
+        // Group 14 direct-use X-Shop consumables (right-click / tap Use in inventory, not Q/W/E quick slots):
+        // Buff scrolls (72..77, 97, 98), Scroll of Oblivion (140), Magic Backpack (162), Vault Expansion (163), Offline Hang Scroll (210).
+        private static readonly HashSet<int> s_directUseConsumablePotionIds = new()
+        {
+            72, 73, 74, 75, 76, 77, 97, 98, 140, 162, 163, 210
+        };
         private static readonly HashSet<int> s_quickSlotConsumablePotionIds = new()
         {
             // SourceMain5.2 reference: CanRegisterItemHotKey (ITEM_POTION + id)
@@ -111,7 +117,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
         /// </summary>
         public bool IsConsumable()
         {
-            return IsQuickSlotConsumable() || IsSkillLearningConsumable() || (Group == 13 && Id == 15);
+            return IsQuickSlotConsumable()
+                || (Group == 14 && s_directUseConsumablePotionIds.Contains(Id))
+                || IsSkillLearningConsumable()
+                || (Group == 13 && Id == 15);
         }
 
         /// <summary>
@@ -146,11 +155,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
         /// </summary>
         public bool IsJewel()
         {
-            // Group 14 jewels: Bless (13), Soul (14), Life (16), Creation (22), Guardian (31), Harmony (42), Refining Stones (43/44).
-            // Group 12 jewels: Chaos (15), Lucky Jewel (138).
-            if (Group == 14 && (Id == 13 || Id == 14 || Id == 16 || Id == 22 || Id == 31 || Id == 42 || Id == 43 || Id == 44))
+            // Group 14 jewels: Bless (13), Soul (14), Life (16), Creation (22), Guardian (31), Harmony (42), Refining Stones (43/44), Jewel of Luck (53).
+            // Group 12 jewels: Chaos (15).
+            if (Group == 14 && (Id == 13 || Id == 14 || Id == 16 || Id == 22 || Id == 31 || Id == 42 || Id == 43 || Id == 44 || Id == 53))
                 return true;
-            if (Group == 12 && (Id == 15 || Id == 138))
+            if (Group == 12 && Id == 15)
                 return true;
             return false;
         }

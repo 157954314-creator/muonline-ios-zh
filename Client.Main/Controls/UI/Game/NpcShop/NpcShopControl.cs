@@ -395,6 +395,11 @@ namespace Client.Main.Controls.UI.Game
                 }
 
                 Point mousePos = MuGame.Instance.UiMouseState.Position;
+                if (InventoryControl.Instance?.IsPointOverMobileTooltipCard(mousePos) == true)
+                {
+                    _wasVisible = Visible;
+                    return;
+                }
                 bool leftPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed;
                 bool leftJustPressed = leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
                 bool leftJustReleased = !leftPressed && MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed;
@@ -438,12 +443,17 @@ namespace Client.Main.Controls.UI.Game
                     }
                     else if (_repairAllButtonHovered)
                     {
-                        // Repair all items
-                        var svc = MuGame.Network?.GetCharacterService();
-                        if (svc != null)
+                        // Prompt confirmation with item list and NPC-discounted repair cost, repairing equipped + bag items
+                        SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                        if (InventoryControl.Instance != null)
                         {
-                            _ = svc.SendRepairItemRequestAsync(0xFF, false); // 0xFF = repair all
-                            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                            InventoryControl.Instance.PromptRepairAllDamagedItems(npcDiscount: true);
+                        }
+                        else
+                        {
+                            var svc = MuGame.Network?.GetCharacterService();
+                            if (svc != null)
+                                _ = svc.SendRepairItemRequestAsync(0xFF, false);
                         }
                         return;
                     }
@@ -1797,7 +1807,7 @@ namespace Client.Main.Controls.UI.Game
             }
 
             InvalidateStaticSurface();
-
+            InventoryControl.Instance?.OnNpcRepairModeChanged(_shopMode == ShopMode.Repair);
         }
 
     }

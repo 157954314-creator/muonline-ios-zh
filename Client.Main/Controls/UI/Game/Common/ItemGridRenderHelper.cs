@@ -101,6 +101,31 @@ namespace Client.Main.Controls.UI.Game.Common
                                    0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
 
+        /// <summary>
+        /// Season 6 upgrade-tier text colour matching +1..+15 visual progression:
+        /// +1..+2 silver, +3..+4 warm copper-red, +5..+6 cool sky-blue, +7..+8 gold,
+        /// +9..+10 bright amber, +11..+12 fiery orange-red, +13..+15 blazing gold.
+        /// </summary>
+        public static Color GetUpgradeLevelColor(int level) => level switch
+        {
+            >= 13 => new Color(255, 240, 118),
+            >= 11 => new Color(255, 118, 72),
+            >= 9 => new Color(255, 184, 52),
+            >= 7 => new Color(255, 224, 96),
+            >= 5 => new Color(118, 204, 255),
+            >= 3 => new Color(255, 152, 110),
+            _ => new Color(220, 226, 236),
+        };
+
+        /// <summary>Badge backing colour giving +13..+15 a distinct crimson-gold pill.</summary>
+        public static Color GetUpgradeLevelBadgeBg(int level) => level switch
+        {
+            >= 13 => new Color(148, 26, 28, 225),
+            >= 11 => new Color(86, 22, 16, 210),
+            >= 7 => new Color(46, 32, 8, 205),
+            _ => new Color(0, 0, 0, 185),
+        };
+
         public static void DrawItemLevelBadge(SpriteBatch spriteBatch, Texture2D pixel, SpriteFont font, Rectangle rect, int level, Func<int, Color> levelColorSelector, Color shadowColor)
         {
             if (font == null || level <= 0 || pixel == null) return;
