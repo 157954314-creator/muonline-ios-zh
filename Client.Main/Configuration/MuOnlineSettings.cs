@@ -163,6 +163,7 @@ namespace Client.Main.Configuration
 
         public UiSettings Ui { get; set; } = new();
         public QuickLoginSettings QuickLogin { get; set; } = new();
+        public List<SavedAccountEntry> SavedAccounts { get; set; } = new();
     }
 
     public class UiSettings
@@ -178,5 +179,12 @@ namespace Client.Main.Configuration
         public int ServerIndex { get; set; } = 0;
         public bool AutoSelectServer { get; set; } = true;
         public bool AutoSubmit { get; set; } = true;
+    }
+
+    public class SavedAccountEntry
+    {
+        public string Username { get; set; } = string.Empty;
+        public string Password { get; set; } = string.Empty;
+        public long LastUsedTicks { get; set; } = 0;
     }
 }

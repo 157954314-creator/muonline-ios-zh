@@ -1,4 +1,5 @@
-﻿using Client.Main.Models;
+﻿using Client.Main.Configuration;
+using Client.Main.Models;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Game.Common;
@@ -6,6 +7,7 @@ using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 using System;
+using System.Collections.Generic;
 
 namespace Client.Main.Controls.UI.Login
 {
@@ -24,6 +26,14 @@ namespace Client.Main.Controls.UI.Login
         private readonly ButtonControl _classicOkButton;
         private readonly ButtonControl _classicCancelButton;
         private readonly ButtonControl _switchAccountButton;
+        private readonly LabelControl _savedAccountsHeader;
+        private readonly ButtonControl[] _savedAccountButtons;
+        private readonly ButtonControl[] _savedAccountDeleteButtons;
+        private IReadOnlyList<SavedAccountEntry> _savedAccounts = Array.Empty<SavedAccountEntry>();
+
+        private static readonly Color SavedSlotBg = new(24, 30, 44, 232);
+        private static readonly Color SavedSlotActiveBg = new(44, 58, 84, 242);
+        private static readonly Color SavedSlotDeleteBg = new(115, 36, 36, 228);
 
         // Properties
         public string ServerName
@@ -164,7 +174,38 @@ namespace Client.Main.Controls.UI.Login
             _switchAccountButton.Click += SwitchAccountButton_Click;
             Controls.Add(_switchAccountButton);
 
-            ApplyThemeLayout();
+            _savedAccountsHeader = new LabelControl
+            {
+                Text = Localization.Loc.IsChinese ? "已存账号（点击切换）" : "Saved Accounts (Tap to Switch)",
+                Align = ControlAlign.HorizontalCenter,
+                FontSize = 13f,
+                TextColor = ModernHudTheme.TextGold,
+                Visible = false
+            };
+            Controls.Add(_savedAccountsHeader);
+
+            _savedAccountButtons = new ButtonControl[MuGame.MaxSavedAccounts];
+            _savedAccountDeleteButtons = new ButtonControl[MuGame.MaxSavedAccounts];
+            for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+            {
+                int slotIndex = i;
+
+                var accountBtn = CreateClassicButton(string.Empty, SavedSlotBg);
+                accountBtn.Visible = false;
+                accountBtn.Interactive = false;
+                accountBtn.Click += (s, e) => SelectSavedAccount(slotIndex);
+                _savedAccountButtons[i] = accountBtn;
+                Controls.Add(accountBtn);
+
+                var deleteBtn = CreateClassicButton(Localization.Loc.IsChinese ? "删除" : "Del", SavedSlotDeleteBg);
+                deleteBtn.Visible = false;
+                deleteBtn.Interactive = false;
+                deleteBtn.Click += (s, e) => DeleteSavedAccount(slotIndex);
+                _savedAccountDeleteButtons[i] = deleteBtn;
+                Controls.Add(deleteBtn);
+            }
+
+            RefreshSavedAccounts();
         }
 
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
@@ -191,14 +232,20 @@ namespace Client.Main.Controls.UI.Login
         private void ApplyThemeLayout()
         {
             bool classic = !LoginUiTheme.UseModernLayout;
+            int savedCount = Math.Min(_savedAccounts.Count, MuGame.MaxSavedAccounts);
+            bool hasSaved = savedCount > 0;
+
+            int modernHeight = hasSaved ? (276 + savedCount * 38 + 18) : 336;
+            int classicHeight = hasSaved ? (LoginLayout.PanelHeight + 28 + savedCount * 32 + 8) : LoginLayout.PanelHeight;
+
             ControlSize = classic
-                ? new Point(LoginLayout.PanelWidth, LoginLayout.PanelHeight)
-                : new Point(420, 336);
+                ? new Point(LoginLayout.PanelWidth, classicHeight)
+                : new Point(hasSaved ? 440 : 420, modernHeight);
             ViewSize = ControlSize;
 
             _titleLabel.Y = 18;
             _titleLabel.FontSize = classic ? 14f : 16f;
-            _serverNameLabel.Y = classic ? LoginLayout.ServerY : 66;
+            _serverNameLabel.Y = classic ? LoginLayout.ServerY : (hasSaved ? 62 : 66);
             _serverNameLabel.FontSize = classic ? 14f : 15.5f;
 
             _serverNameLabel.TextColor = classic ? ModernHudTheme.TextGold : new Color(241, 188, 37);
@@ -209,6 +256,9 @@ namespace Client.Main.Controls.UI.Login
             _passwordInput.TextColor = classic ? ModernHudTheme.TextWhite : Color.White;
             _userInput.Interactive = true;
             _passwordInput.Interactive = true;
+            _switchAccountButton.Text = hasSaved
+                ? (Localization.Loc.IsChinese ? "新增账号" : "New Account")
+                : (Localization.Loc.IsChinese ? "切换账号" : "Switch Account");
 
             if (classic)
             {
@@ -243,37 +293,90 @@ namespace Client.Main.Controls.UI.Login
                 _switchAccountButton.X = LoginLayout.OkX;
                 _switchAccountButton.Y = LoginLayout.OkY + LoginLayout.OkHeight + 10;
                 _switchAccountButton.ViewSize = new Point((LoginLayout.CancelX + LoginLayout.CancelWidth) - LoginLayout.OkX, 34);
+                _switchAccountButton.FontSize = 12f;
+
+                _savedAccountsHeader.Y = LoginLayout.PanelHeight - 6;
+                _savedAccountsHeader.FontSize = 12f;
+                int rowStartY = LoginLayout.PanelHeight + 18;
+                for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+                {
+                    int rowY = rowStartY + i * 32;
+                    _savedAccountButtons[i].X = 18;
+                    _savedAccountButtons[i].Y = rowY;
+                    _savedAccountButtons[i].ViewSize = new Point(214, 28);
+                    _savedAccountButtons[i].FontSize = 12f;
+
+                    _savedAccountDeleteButtons[i].X = 236;
+                    _savedAccountDeleteButtons[i].Y = rowY;
+                    _savedAccountDeleteButtons[i].ViewSize = new Point(46, 28);
+                    _savedAccountDeleteButtons[i].FontSize = 11.5f;
+                }
             }
             else
             {
                 _line1.X = 14;
                 _line1.Y = 48;
                 _line2.X = 14;
-                _line2.Y = 206;
+                _line2.Y = hasSaved ? 188 : 206;
                 _userLabel.X = 24;
-                _userLabel.Y = 114;
+                _userLabel.Y = hasSaved ? 104 : 114;
                 _userLabel.ViewSize = new Point(78, 28);
                 _userLabel.FontSize = 15f;
                 _passwordLabel.X = 24;
-                _passwordLabel.Y = 160;
+                _passwordLabel.Y = hasSaved ? 146 : 160;
                 _passwordLabel.ViewSize = new Point(78, 28);
                 _passwordLabel.FontSize = 15f;
                 _userInput.X = 112;
-                _userInput.Y = 110;
+                _userInput.Y = hasSaved ? 100 : 110;
                 _passwordInput.X = 112;
-                _passwordInput.Y = 156;
-                _userInput.ViewSize = new Point(276, 30);
-                _passwordInput.ViewSize = new Point(276, 30);
+                _passwordInput.Y = hasSaved ? 142 : 156;
+                int inputW = hasSaved ? 294 : 276;
+                _userInput.ViewSize = new Point(inputW, 30);
+                _passwordInput.ViewSize = new Point(inputW, 30);
                 _userInput.FontSize = 14.5f;
                 _passwordInput.FontSize = 14.5f;
                 _userInput.Skin = TextFieldSkin.NineSlice;
                 _passwordInput.Skin = TextFieldSkin.NineSlice;
-                _okButton.Y = 222;
-                _okButton.ViewSize = new Point(96, 44);
-                _switchAccountButton.X = 100;
-                _switchAccountButton.Y = 278;
-                _switchAccountButton.ViewSize = new Point(220, 40);
-                _switchAccountButton.FontSize = 14.5f;
+
+                if (hasSaved)
+                {
+                    _okButton.Align = ControlAlign.None;
+                    _okButton.X = 86;
+                    _okButton.Y = 198;
+                    _okButton.ViewSize = new Point(96, 42);
+
+                    _switchAccountButton.X = 204;
+                    _switchAccountButton.Y = 199;
+                    _switchAccountButton.ViewSize = new Point(150, 40);
+                    _switchAccountButton.FontSize = 14.5f;
+
+                    _savedAccountsHeader.Y = 250;
+                    _savedAccountsHeader.FontSize = 13f;
+
+                    for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+                    {
+                        int rowY = 276 + i * 38;
+                        _savedAccountButtons[i].X = 28;
+                        _savedAccountButtons[i].Y = rowY;
+                        _savedAccountButtons[i].ViewSize = new Point(330, 34);
+                        _savedAccountButtons[i].FontSize = 14f;
+
+                        _savedAccountDeleteButtons[i].X = 364;
+                        _savedAccountDeleteButtons[i].Y = rowY;
+                        _savedAccountDeleteButtons[i].ViewSize = new Point(48, 34);
+                        _savedAccountDeleteButtons[i].FontSize = 13f;
+                    }
+                }
+                else
+                {
+                    _okButton.Align = ControlAlign.HorizontalCenter;
+                    _okButton.Y = 222;
+                    _okButton.ViewSize = new Point(96, 44);
+                    _switchAccountButton.X = 100;
+                    _switchAccountButton.Y = 278;
+                    _switchAccountButton.ViewSize = new Point(220, 40);
+                    _switchAccountButton.FontSize = 14.5f;
+                }
             }
 
             _okButton.Visible = !classic;
@@ -284,6 +387,7 @@ namespace Client.Main.Controls.UI.Login
             _classicCancelButton.Interactive = classic;
             _switchAccountButton.Visible = true;
             _switchAccountButton.Interactive = true;
+            _savedAccountsHeader.Visible = hasSaved;
             _line1.Visible = !classic;
             _line2.Visible = !classic;
             _line1.ViewSize = new Point(Math.Max(1, ControlSize.X - 28), 8);
@@ -322,6 +426,95 @@ namespace Client.Main.Controls.UI.Login
             _classicOkButton.Draw(gameTime);
             _classicCancelButton.Draw(gameTime);
             _switchAccountButton.Draw(gameTime);
+            if (_savedAccountsHeader.Visible)
+                _savedAccountsHeader.Draw(gameTime);
+            for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+            {
+                if (_savedAccountButtons[i].Visible)
+                    _savedAccountButtons[i].Draw(gameTime);
+                if (_savedAccountDeleteButtons[i].Visible)
+                    _savedAccountDeleteButtons[i].Draw(gameTime);
+            }
+        }
+
+        public void RefreshSavedAccounts()
+        {
+            _savedAccounts = MuGame.GetSavedAccounts();
+            UpdateSavedAccountButtons();
+            ApplyThemeLayout();
+        }
+
+        private void UpdateSavedAccountButtons()
+        {
+            string currentUser = (_userInput?.Value ?? string.Empty).Trim();
+            int count = Math.Min(_savedAccounts.Count, MuGame.MaxSavedAccounts);
+            for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+            {
+                bool active = i < count;
+                var accountBtn = _savedAccountButtons[i];
+                var deleteBtn = _savedAccountDeleteButtons[i];
+                accountBtn.Visible = active;
+                accountBtn.Interactive = active;
+                deleteBtn.Visible = active;
+                deleteBtn.Interactive = active;
+
+                if (!active)
+                    continue;
+
+                var entry = _savedAccounts[i];
+                bool isSelected = !string.IsNullOrWhiteSpace(currentUser) &&
+                                  string.Equals(currentUser, entry.Username, StringComparison.OrdinalIgnoreCase);
+
+                accountBtn.Text = isSelected
+                    ? (Localization.Loc.IsChinese
+                        ? $"{i + 1}. {entry.Username}（当前）"
+                        : $"{i + 1}. {entry.Username} (Selected)")
+                    : $"{i + 1}. {entry.Username}";
+                accountBtn.BackgroundColor = isSelected ? SavedSlotActiveBg : SavedSlotBg;
+                accountBtn.HoverBackgroundColor = Color.Lerp(accountBtn.BackgroundColor, Color.White, 0.14f);
+                accountBtn.PressedBackgroundColor = Color.Lerp(accountBtn.BackgroundColor, Color.Black, 0.14f);
+                accountBtn.TextColor = isSelected ? ModernHudTheme.TextGold : ModernHudTheme.TextWhite;
+                accountBtn.BorderColor = isSelected ? ModernHudTheme.TextGold : ModernHudTheme.BorderInner;
+                accountBtn.BorderThickness = isSelected ? 2 : 1;
+            }
+        }
+
+        private void SelectSavedAccount(int index)
+        {
+            if (index < 0 || index >= _savedAccounts.Count)
+                return;
+
+            var entry = _savedAccounts[index];
+            _userInput.Value = entry.Username;
+            _passwordInput.Value = entry.Password;
+            _userInput.OnBlur();
+            _passwordInput.OnBlur();
+            if (Scene != null && (Scene.FocusControl == _userInput || Scene.FocusControl == _passwordInput))
+                Scene.FocusControl = null;
+
+            MuGame.PersistQuickLoginCredentials(entry.Username, entry.Password);
+            UpdateSavedAccountButtons();
+        }
+
+        private void DeleteSavedAccount(int index)
+        {
+            if (index < 0 || index >= _savedAccounts.Count)
+                return;
+
+            string targetUser = _savedAccounts[index].Username;
+            bool matchedCurrent = string.Equals(
+                (_userInput.Value ?? string.Empty).Trim(),
+                targetUser,
+                StringComparison.OrdinalIgnoreCase);
+
+            MuGame.RemoveSavedAccount(targetUser);
+            if (matchedCurrent)
+            {
+                _userInput.Value = string.Empty;
+                _passwordInput.Value = string.Empty;
+            }
+
+            RefreshSavedAccounts();
         }
 
         // Public Methods
@@ -426,6 +619,7 @@ namespace Client.Main.Controls.UI.Login
             MuGame.ClearQuickLoginCredentials();
             Networking.QuickLoginHelper.SuppressAutoLogin();
             MuGame.Network?.ClearAutoReconnectSession();
+            UpdateSavedAccountButtons();
             SwitchFocusToUsername();
         }
 

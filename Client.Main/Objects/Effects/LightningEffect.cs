@@ -18,12 +18,13 @@ namespace Client.Main.Objects.Effects
     /// </summary>
     internal sealed class LightningEffect : SourceSkillEffectBase
     {
-        private const int WeaponBone = 33;
+        private const int DefaultWeaponBone = 33;
         private const float LimitAttackTime = 15f;
         private const float ReleaseFrame = 5f;
         private static readonly Vector3 ThunderGlowColor = new(0.6f, 0.7f, 1f);
 
         private readonly WalkerObject? _target;
+        private readonly int _weaponBone;
         private readonly SourceHomingThunderPool _pool = SourceHomingThunderPool.Shared;
 
         private Texture2D? _thunderTexture;
@@ -36,10 +37,11 @@ namespace Client.Main.Objects.Effects
         private float _lightTime;
         private float _castGlow;
 
-        public LightningEffect(WalkerObject caster, WalkerObject? target)
+        public LightningEffect(WalkerObject caster, WalkerObject? target, int weaponBone = DefaultWeaponBone)
             : base(caster, 0f, 0f, 2048)
         {
             _target = target;
+            _weaponBone = weaponBone;
         }
 
         protected override async Task LoadEffectContent()
@@ -64,7 +66,7 @@ namespace Client.Main.Objects.Effects
                 if ((!_emittedAny || FpsCheck(1, factor)) && IsAlive(_target))
                 {
                     _emittedAny = true;
-                    Vector3 hand = GetCasterBonePosition(WeaponBone);
+                    Vector3 hand = GetCasterBonePosition(_weaponBone);
                     var angle = new Vector3(-60f, 0f, CasterYawDegrees);
                     Vector3 targetPosition = _target!.WorldPosition.Translation + new Vector3(0f, 0f, 80f);
                     _pool.SpawnThunder(this, 0, hand, angle, Vector3.One, 50f, _target, targetPosition);
@@ -97,7 +99,7 @@ namespace Client.Main.Objects.Effects
 
             bool player = Caster is Player.PlayerObject;
             if (player)
-                Lights.Set(0, GetCasterBonePosition(WeaponBone), ThunderGlowColor, 190f, _castGlow * EffectLights.Flicker(_lightTime, 1.3f, 0.45f));
+                Lights.Set(0, GetCasterBonePosition(_weaponBone), ThunderGlowColor, 190f, _castGlow * EffectLights.Flicker(_lightTime, 1.3f, 0.45f));
             if (targetAlive)
                 Lights.Set(1, _target!.WorldPosition.Translation + new Vector3(0f, 0f, 80f), ThunderGlowColor, player ? 320f : 240f,
                     (player ? 1.7f : 1.1f) * _castGlow * EffectLights.Flicker(_lightTime, 4.7f, 0.5f));

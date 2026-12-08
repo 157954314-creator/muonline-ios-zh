@@ -734,6 +734,8 @@ namespace Client.Main
                         AppSettings.QuickLogin.ServerIndex = 0;
                     }
                 }
+
+                InitializeSavedAccounts(bootLogger);
             }
 
             // --- Initialize Network Manager ---
@@ -2809,6 +2811,229 @@ namespace Client.Main
             catch (Exception ex)
             {
                 logger?.LogWarning(ex, "Failed to persist QuickLogin credentials.");
+            }
+        }
+
+        public const int MaxSavedAccounts = 5;
+
+        public static IReadOnlyList<SavedAccountEntry> GetSavedAccounts()
+        {
+            if (AppSettings?.SavedAccounts == null || AppSettings.SavedAccounts.Count == 0)
+                return Array.Empty<SavedAccountEntry>();
+
+            var result = new List<SavedAccountEntry>(AppSettings.SavedAccounts.Count);
+            foreach (var entry in AppSettings.SavedAccounts)
+            {
+                if (entry == null || string.IsNullOrWhiteSpace(entry.Username))
+                    continue;
+
+                result.Add(new SavedAccountEntry
+                {
+                    Username = entry.Username,
+                    Password = entry.Password ?? string.Empty,
+                    LastUsedTicks = entry.LastUsedTicks
+                });
+            }
+
+            return result;
+        }
+
+        public static void SaveLoginAccount(string username, string password)
+        {
+            string trimmedUser = (username ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(trimmedUser))
+                return;
+
+            string safePassword = password ?? string.Empty;
+            long nowTicks = DateTime.UtcNow.Ticks;
+
+            if (AppSettings != null)
+            {
+                AppSettings.SavedAccounts ??= new List<SavedAccountEntry>();
+                int existingIdx = AppSettings.SavedAccounts.FindIndex(
+                    a => a != null && string.Equals(a.Username, trimmedUser, StringComparison.OrdinalIgnoreCase));
+
+                if (existingIdx >= 0)
+                {
+                    AppSettings.SavedAccounts[existingIdx].Username = trimmedUser;
+                    AppSettings.SavedAccounts[existingIdx].Password = safePassword;
+                    AppSettings.SavedAccounts[existingIdx].LastUsedTicks = nowTicks;
+                }
+                else
+                {
+                    if (AppSettings.SavedAccounts.Count >= MaxSavedAccounts)
+                    {
+                        int evictIdx = 0;
+                        long oldestTicks = AppSettings.SavedAccounts[0]?.LastUsedTicks ?? 0;
+                        for (int i = 1; i < AppSettings.SavedAccounts.Count; i++)
+                        {
+                            long ticks = AppSettings.SavedAccounts[i]?.LastUsedTicks ?? 0;
+                            if (ticks < oldestTicks)
+                            {
+                                oldestTicks = ticks;
+                                evictIdx = i;
+                            }
+                        }
+
+                        AppSettings.SavedAccounts.RemoveAt(evictIdx);
+                    }
+
+                    AppSettings.SavedAccounts.Add(new SavedAccountEntry
+                    {
+                        Username = trimmedUser,
+                        Password = safePassword,
+                        LastUsedTicks = nowTicks
+                    });
+                }
+            }
+
+            PersistSavedAccountsToDisk();
+        }
+
+        public static bool RemoveSavedAccount(string username)
+        {
+            string trimmedUser = (username ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(trimmedUser) || AppSettings?.SavedAccounts == null)
+                return false;
+
+            int removed = AppSettings.SavedAccounts.RemoveAll(
+                a => a != null && string.Equals(a.Username, trimmedUser, StringComparison.OrdinalIgnoreCase));
+            if (removed <= 0)
+                return false;
+
+            PersistSavedAccountsToDisk();
+
+            if (AppSettings.QuickLogin != null &&
+                string.Equals(AppSettings.QuickLogin.Username, trimmedUser, StringComparison.OrdinalIgnoreCase))
+            {
+                ClearQuickLoginCredentials();
+            }
+
+            return true;
+        }
+
+        private static void InitializeSavedAccounts(ILogger logger)
+        {
+            if (AppSettings == null)
+                return;
+
+            var loaded = new List<SavedAccountEntry>();
+            try
+            {
+                JsonObject root = LoadLocalSettings(logger);
+                if (root["MuOnlineSettings"] is JsonObject muSettings &&
+                    muSettings["SavedAccounts"] is JsonArray accountsArray)
+                {
+                    foreach (JsonNode node in accountsArray)
+                    {
+                        if (node is not JsonObject obj)
+                            continue;
+
+                        string user = (obj["Username"]?.GetValue<string>() ?? string.Empty).Trim();
+                        string pass = obj["Password"]?.GetValue<string>() ?? string.Empty;
+                        long lastUsed = 0;
+                        if (obj["LastUsedTicks"] != null)
+                        {
+                            try { lastUsed = obj["LastUsedTicks"].GetValue<long>(); } catch { }
+                        }
+
+                        if (string.IsNullOrWhiteSpace(user))
+                            continue;
+
+                        if (AppSettings.MobilePublicReleaseMode &&
+                            (string.Equals(user, "test0", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(user, "test1", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            continue;
+                        }
+
+                        if (loaded.Exists(a => string.Equals(a.Username, user, StringComparison.OrdinalIgnoreCase)))
+                            continue;
+
+                        loaded.Add(new SavedAccountEntry
+                        {
+                            Username = user,
+                            Password = pass,
+                            LastUsedTicks = lastUsed
+                        });
+
+                        if (loaded.Count >= MaxSavedAccounts)
+                            break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Failed to read SavedAccounts from local settings.");
+            }
+
+            // Migrate legacy single QuickLogin account into SavedAccounts on first upgrade.
+            bool migrated = false;
+            if (loaded.Count == 0 &&
+                AppSettings.QuickLogin is { Enabled: true } q &&
+                !string.IsNullOrWhiteSpace(q.Username) &&
+                !string.IsNullOrWhiteSpace(q.Password))
+            {
+                bool isFilteredDevAccount = AppSettings.MobilePublicReleaseMode &&
+                    (string.Equals(q.Username, "test0", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(q.Username, "test1", StringComparison.OrdinalIgnoreCase));
+                if (!isFilteredDevAccount)
+                {
+                    loaded.Add(new SavedAccountEntry
+                    {
+                        Username = q.Username.Trim(),
+                        Password = q.Password,
+                        LastUsedTicks = DateTime.UtcNow.Ticks
+                    });
+                    migrated = true;
+                }
+            }
+
+            AppSettings.SavedAccounts = loaded;
+            if (migrated)
+            {
+                PersistSavedAccountsToDisk();
+            }
+        }
+
+        private static void PersistSavedAccountsToDisk()
+        {
+            var logger = AppLoggerFactory?.CreateLogger<MuGame>();
+            try
+            {
+                Directory.CreateDirectory(ConfigDirectory ?? AppContext.BaseDirectory);
+                JsonObject root = LoadLocalSettings(logger);
+                if (root["MuOnlineSettings"] is not JsonObject muSettings)
+                {
+                    muSettings = new JsonObject();
+                    root["MuOnlineSettings"] = muSettings;
+                }
+
+                var accountsArray = new JsonArray();
+                if (AppSettings?.SavedAccounts != null)
+                {
+                    foreach (var entry in AppSettings.SavedAccounts)
+                    {
+                        if (entry == null || string.IsNullOrWhiteSpace(entry.Username))
+                            continue;
+
+                        accountsArray.Add(new JsonObject
+                        {
+                            ["Username"] = entry.Username.Trim(),
+                            ["Password"] = entry.Password ?? string.Empty,
+                            ["LastUsedTicks"] = entry.LastUsedTicks
+                        });
+                    }
+                }
+
+                muSettings["SavedAccounts"] = accountsArray;
+
+                var options = new JsonSerializerOptions { WriteIndented = true };
+                File.WriteAllText(LocalSettingsPath, root.ToJsonString(options));
+            }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Failed to persist SavedAccounts.");
             }
         }
 

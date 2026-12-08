@@ -530,7 +530,10 @@ namespace Client.Main.Scenes
                 bool wasVisible = _loginDialog.Visible;
                 _loginDialog.Visible = showLogin;
                 if (showLogin && !wasVisible)
+                {
+                    _loginDialog.RefreshSavedAccounts();
                     _loginDialog.BringToFront();
+                }
             }
 
             // Always keep active alert / message dialogs above the login box
@@ -717,6 +720,10 @@ namespace Client.Main.Scenes
             MuGame.ScheduleOnMainThread(() =>
             {
                 _logger.LogInformation("UI received LoginSuccess.");
+                if (!string.IsNullOrWhiteSpace(_lastAttemptUser))
+                {
+                    MuGame.SaveLoginAccount(_lastAttemptUser, _lastAttemptPass);
+                }
                 if (_statusLabel != null) _statusLabel.Text = Localization.Loc.IsChinese ? "状态：登录成功，正在读取角色..." : "Status: Logged In - Requesting Characters...";
             });
         }

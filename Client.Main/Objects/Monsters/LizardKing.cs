@@ -81,6 +81,19 @@ namespace Client.Main.Objects.Monsters
             SoundController.Instance.PlayBufferWithAttenuation(sound, Position, listenerPosition);
         }
 
+        protected override void OnAttackProgress(in AttackProgress progress)
+        {
+            if (!progress.SkillStarted || progress.SkillId != LightningAttackSkill ||
+                World is not { } world || !TryGetAttackTarget(out var target))
+                return;
+
+            PlayAttackSound("Sound/eThunder.wav");
+            int weaponBone = _rightHandWeapon?.ParentBoneLink ?? 52;
+            var effect = new LightningEffect(this, target, weaponBone);
+            world.Objects.Add(effect);
+            _ = effect.Load();
+        }
+
         public override void OnReceiveDamage()
         {
             base.OnReceiveDamage();

@@ -11,6 +11,7 @@ namespace Client.Main.Objects
         // Neither packet carries an attack sequence number. Pair only complementary packets.
         private const double AttackCompanionSeconds = 0.2;
         private const double AttackTicksPerSecond = 25.0;
+        protected const ushort LightningAttackSkill = 3;
         protected const ushort IceAttackSkill = 7;
         protected const ushort EnergyBallAttackSkill = 17;
         protected const ushort BossAttackSkill = 50;
@@ -74,8 +75,8 @@ namespace Client.Main.Objects
                 return true;
             }
 
-            // ReceiveMagic starts the monster's attack for Poison, Flame, Ice, Power Wave and Energy Ball.
-            return skillId is 1 or 5 or IceAttackSkill or 11 or EnergyBallAttackSkill or BossAttackSkill &&
+            // ReceiveMagic starts the monster's attack for Poison, Lightning, Flame, Ice, Power Wave and Energy Ball.
+            return skillId is 1 or LightningAttackSkill or 5 or IceAttackSkill or 11 or EnergyBallAttackSkill or BossAttackSkill &&
                    StartBasicAttack(targetId, skillId, now, AttackSource.TargetedSkill, target: target);
         }
 
