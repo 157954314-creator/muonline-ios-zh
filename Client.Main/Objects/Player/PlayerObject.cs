@@ -1153,9 +1153,7 @@ namespace Client.Main.Objects.Player
 
             // Dark Raven is encoded as the group-13/number-5 weapon item in the classic
             // appearance path. Some server snapshots also expose it through the pet field.
-            _equippedHelperSlotKind = appearanceConfig.Pet == 5
-                ? FlyingHelperKind.DarkRaven
-                : FlyingHelperKind.None;
+            _equippedHelperSlotKind = MapFlyingHelper(13, appearanceConfig.Pet);
             _darkRavenWeaponEquipped = IsDarkRavenItem(
                     appearanceConfig.LeftHandItemGroup,
                     appearanceConfig.LeftHandItemIndex) ||
@@ -5219,6 +5217,12 @@ namespace Client.Main.Objects.Player
                 0 => FlyingHelperKind.GuardianAngel,
                 1 => FlyingHelperKind.Imp,
                 5 => FlyingHelperKind.DarkRaven,
+                64 => FlyingHelperKind.Demon,
+                65 => FlyingHelperKind.SpiritOfGuardian,
+                67 => FlyingHelperKind.Rudolph,
+                80 => FlyingHelperKind.Panda,
+                106 => FlyingHelperKind.PetUnicorn,
+                123 => FlyingHelperKind.Skeleton,
                 _ => FlyingHelperKind.None
             };
         }

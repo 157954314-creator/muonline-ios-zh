@@ -790,8 +790,40 @@ namespace Client.Main.Models
             if (RawData.Length <= 16)
                 return false;
 
+            // OpenMU Season 6 18-byte AppearanceSerializer:
+            // - Byte 5 low 2 bits: 0 = Angel, 1 = Imp, 2 = Uniria, 3 = empty or extended helper
+            // - Byte 16 upper 3 bits (0xE0): 0x20=Demon(64), 0x40=SpiritOfGuardian(65),
+            //   0x60=Skeleton(123), 0x80=Rudolph(67), 0xA0=PetUnicorn(106), 0xE0=Panda(80)
+            byte petLow = (byte)(RawData[5] & 0x03);
+            if (petLow == 0 || petLow == 1)
+            {
+                itemGroup = HelperItemGroup;
+                itemNumber = petLow;
+                return true;
+            }
+
+            if (petLow == 0x03)
+            {
+                short extendedPet = (RawData[16] & 0xE0) switch
+                {
+                    0x20 => 64,  // Demon
+                    0x40 => 65,  // Spirit of Guardian
+                    0x60 => 123, // Pet Skeleton
+                    0x80 => 67,  // Pet Rudolf
+                    0xA0 => 106, // Pet Unicorn
+                    0xE0 => 80,  // Pet Panda
+                    _ => -1
+                };
+                if (extendedPet >= 0)
+                {
+                    itemGroup = HelperItemGroup;
+                    itemNumber = extendedPet;
+                    return true;
+                }
+            }
+
             byte legacyItemNumber = (byte)((RawData[16] >> 2) & 0x3F);
-            if (legacyItemNumber == 0x3F)
+            if (legacyItemNumber == 0x3F || (petLow == 0x03 && legacyItemNumber == 0))
                 return false;
 
             itemGroup = HelperItemGroup;

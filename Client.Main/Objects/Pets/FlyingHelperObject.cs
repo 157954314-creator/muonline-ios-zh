@@ -23,7 +23,13 @@ namespace Client.Main.Objects.Pets
         None = -1,
         GuardianAngel = 0,
         Imp = 1,
-        DarkRaven = 2
+        DarkRaven = 2,
+        Demon = 3,
+        SpiritOfGuardian = 4,
+        Rudolph = 5,
+        Panda = 6,
+        PetUnicorn = 7,
+        Skeleton = 8
     }
 
     public enum DarkRavenCommandMode
@@ -50,6 +56,12 @@ namespace Client.Main.Objects.Pets
         private const string GuardianModelPath = "Player/Helper01.bmd";
         private const string ImpModelPath = "Player/Helper02.bmd";
         private const string DarkRavenModelPath = "Skill/DarkSpirit.bmd";
+        private const string DemonModelPath = "Item/demon.bmd";
+        private const string SpiritOfGuardianModelPath = "Item/guardian.bmd";
+        private const string RudolphModelPath = "Item/xmas_deer.bmd";
+        private const string PandaModelPath = "Item/PandaPet.bmd";
+        private const string PetUnicornModelPath = "Item/pet_unicorn.bmd";
+        private const string SkeletonPetModelPath = "Item/skeletonpet.bmd";
         private const string DarkRavenRushSoundPath = "Sound/DSpirit_Rush.wav";
         private const string DarkRavenMissileSoundPath = "Sound/DSpirit_Missile.wav";
         private const string SparkTexturePath = "Effect/Spark01.jpg";
@@ -67,6 +79,19 @@ namespace Client.Main.Objects.Pets
         // SourceMain's CreatePetPointer initializes DarkSpirit at scale 0.7.
         private const float DarkRavenWorldScale = 0.7f;
         private const float DarkRavenCharacterSceneScale = 0.7f;
+        // Scales calibrated against posed BMD frame-0 bounds (Player height ~170 units):
+        private const float DemonWorldScale = 0.22f;
+        private const float DemonCharacterSceneScale = 0.25f;
+        private const float SpiritOfGuardianWorldScale = 0.78f;
+        private const float SpiritOfGuardianCharacterSceneScale = 0.86f;
+        private const float RudolphWorldScale = 0.82f;
+        private const float RudolphCharacterSceneScale = 0.90f;
+        private const float PandaWorldScale = 1.05f;
+        private const float PandaCharacterSceneScale = 1.15f;
+        private const float PetUnicornWorldScale = 0.62f;
+        private const float PetUnicornCharacterSceneScale = 0.68f;
+        private const float SkeletonPetWorldScale = 0.36f;
+        private const float SkeletonPetCharacterSceneScale = 0.40f;
         private const float DarkRavenAnimationSpeed = 10f;
         private const float DarkRavenStartHeight = 300f;
         private const float DarkRavenFlightHeight = 250f;
@@ -248,6 +273,12 @@ namespace Client.Main.Objects.Pets
                     FlyingHelperKind.GuardianAngel => GuardianModelPath,
                     FlyingHelperKind.Imp => ImpModelPath,
                     FlyingHelperKind.DarkRaven => DarkRavenModelPath,
+                    FlyingHelperKind.Demon => DemonModelPath,
+                    FlyingHelperKind.SpiritOfGuardian => SpiritOfGuardianModelPath,
+                    FlyingHelperKind.Rudolph => RudolphModelPath,
+                    FlyingHelperKind.Panda => PandaModelPath,
+                    FlyingHelperKind.PetUnicorn => PetUnicornModelPath,
+                    FlyingHelperKind.Skeleton => SkeletonPetModelPath,
                     _ => string.Empty
                 };
 
@@ -313,10 +344,13 @@ namespace Client.Main.Objects.Pets
 
                 _kind = resolvedModel == null ? FlyingHelperKind.None : requestedKind;
                 Model = resolvedModel;
+                bool isS6Pet = IsS6XShopPet(_kind);
+                IsTransparent = !isS6Pet;
+                DepthState = isS6Pet ? DepthStencilState.Default : DepthStencilState.DepthRead;
                 BlendMesh = _kind == FlyingHelperKind.GuardianAngel ? 1 : -1;
                 BlendMeshLight = 1f;
                 // SourceMain's DarkSpirit pointer explicitly disables its cast shadow.
-                RenderShadow = false;
+                RenderShadow = IsGroundCompanion(_kind);
                 Alpha = 0f;
                 CurrentAction = 0;
                 AnimationSpeed = HelperWingAnimationSpeed;
@@ -326,7 +360,9 @@ namespace Client.Main.Objects.Pets
                 _darkRavenCommandTargetId = NoDarkRavenTarget;
                 Light = _kind == FlyingHelperKind.DarkRaven
                     ? new Vector3(0.5f, 0.5f, 0.5f)
-                    : new Vector3(3f, 3f, 3f);
+                    : isS6Pet
+                        ? new Vector3(1.15f, 1.15f, 1.15f)
+                        : new Vector3(3f, 3f, 3f);
 
                 // Load only the ModelObject content here. Billboard resources belong to the helper
                 // itself and were already initialized by the normal child Load() lifecycle.
@@ -470,7 +506,12 @@ namespace Client.Main.Objects.Pets
         {
             base.DrawAfter(gameTime);
 
-            if (!Visible || (_kind != FlyingHelperKind.GuardianAngel && _kind != FlyingHelperKind.DarkRaven) ||
+            if (!Visible ||
+                (_kind != FlyingHelperKind.GuardianAngel &&
+                 _kind != FlyingHelperKind.DarkRaven &&
+                 _kind != FlyingHelperKind.Demon &&
+                 _kind != FlyingHelperKind.SpiritOfGuardian &&
+                 _kind != FlyingHelperKind.Skeleton) ||
                 _billboardEffect == null || Parent is not PlayerObject owner)
             {
                 return;
@@ -496,7 +537,7 @@ namespace Client.Main.Objects.Pets
                 _billboardEffect.View = Camera.Instance.View;
                 _billboardEffect.Projection = Camera.Instance.Projection;
 
-                if (_kind == FlyingHelperKind.GuardianAngel)
+                if (_kind == FlyingHelperKind.GuardianAngel || _kind == FlyingHelperKind.SpiritOfGuardian)
                 {
                     DrawGuardianGlow(inheritedAlpha);
 
@@ -504,6 +545,16 @@ namespace Client.Main.Objects.Pets
                     // the helper glow. TotalAlpha is the available equivalent of the cloak render state.
                     if (owner.TotalAlpha >= 0.8f)
                         DrawGuardianSparks(inheritedAlpha);
+                }
+                else if (_kind == FlyingHelperKind.Demon)
+                {
+                    if (owner.TotalAlpha >= 0.8f)
+                        DrawSparks(inheritedAlpha, new Vector3(0.95f, 0.25f, 0.14f), 0.9f);
+                }
+                else if (_kind == FlyingHelperKind.Skeleton)
+                {
+                    if (owner.TotalAlpha >= 0.8f)
+                        DrawSparks(inheritedAlpha, new Vector3(0.45f, 0.72f, 0.95f), 0.85f);
                 }
                 else if (owner.TotalAlpha >= 0.8f)
                 {
@@ -534,12 +585,23 @@ namespace Client.Main.Objects.Pets
             Vector3 ownerPosition = owner.WorldPosition.Translation;
             Vector3 spawn;
 
-            if (_kind == FlyingHelperKind.GuardianAngel)
+            if (_kind == FlyingHelperKind.GuardianAngel ||
+                _kind == FlyingHelperKind.Demon ||
+                _kind == FlyingHelperKind.SpiritOfGuardian ||
+                _kind == FlyingHelperKind.Skeleton)
             {
                 spawn = new Vector3(
-                    ownerPosition.X + _random.Next(-256, 256),
-                    ownerPosition.Y + _random.Next(-256, 256),
-                    ownerPosition.Z + _random.Next(128, 256));
+                    ownerPosition.X + _random.Next(-120, 120),
+                    ownerPosition.Y + _random.Next(-120, 120),
+                    ownerPosition.Z + (_kind == FlyingHelperKind.GuardianAngel ? _random.Next(128, 220) : _random.Next(95, 155)));
+            }
+            else if (IsGroundCompanion(_kind))
+            {
+                float backAngle = owner.Angle.Z + MathF.PI * 0.75f;
+                float sx = ownerPosition.X + MathF.Sin(backAngle) * 100f;
+                float sy = ownerPosition.Y - MathF.Cos(backAngle) * 100f;
+                float sz = SampleGroundHeight(owner, sx, sy);
+                spawn = new Vector3(sx, sy, sz);
             }
             else if (_kind == FlyingHelperKind.DarkRaven)
             {
@@ -603,6 +665,12 @@ namespace Client.Main.Objects.Pets
                 return;
             }
 
+            if (IsGroundCompanion(_kind))
+            {
+                TickGroundCompanion(owner);
+                return;
+            }
+
             Vector3 ownerPosition = owner.WorldPosition.Translation;
             Vector2 delta = new(
                 ownerPosition.X - _simulationPosition.X,
@@ -637,19 +705,91 @@ namespace Client.Main.Objects.Pets
                 _verticalSpeed = _random.Next(-32, 32) * 0.1f;
             }
 
-            if (_simulationPosition.Z < ownerPosition.Z + 100f)
+            float minHoverZ = _kind == FlyingHelperKind.GuardianAngel ? 100f : 80f;
+            float maxHoverZ = _kind == FlyingHelperKind.GuardianAngel ? 200f : 155f;
+            if (_simulationPosition.Z < ownerPosition.Z + minHoverZ)
                 _verticalSpeed += 1.5f;
-            if (_simulationPosition.Z > ownerPosition.Z + 200f)
+            if (_simulationPosition.Z > ownerPosition.Z + maxHoverZ)
                 _verticalSpeed -= 1.5f;
 
-            if (_kind == FlyingHelperKind.GuardianAngel && owner.TotalAlpha >= 0.8f)
+            if ((_kind == FlyingHelperKind.GuardianAngel ||
+                 _kind == FlyingHelperKind.SpiritOfGuardian ||
+                 _kind == FlyingHelperKind.Demon ||
+                 _kind == FlyingHelperKind.Skeleton) &&
+                owner.TotalAlpha >= 0.8f)
             {
-                for (int i = 0; i < 4; i++)
+                int sparkCount = _kind == FlyingHelperKind.GuardianAngel ? 4 : 2;
+                for (int i = 0; i < sparkCount; i++)
                     SpawnSpark();
             }
 
             UpdateSparks();
         }
+
+        private void TickGroundCompanion(PlayerObject owner)
+        {
+            ClearSparks();
+
+            Vector3 ownerPosition = owner.WorldPosition.Translation;
+            float dx = ownerPosition.X - _simulationPosition.X;
+            float dy = ownerPosition.Y - _simulationPosition.Y;
+            float dist = MathF.Sqrt(dx * dx + dy * dy);
+
+            if (dist > 550f)
+            {
+                float backAngle = owner.Angle.Z + MathF.PI * 0.75f;
+                _simulationPosition.X = ownerPosition.X + MathF.Sin(backAngle) * 100f;
+                _simulationPosition.Y = ownerPosition.Y - MathF.Cos(backAngle) * 100f;
+                _simulationPosition.Z = SampleGroundHeight(owner, _simulationPosition.X, _simulationPosition.Y);
+                _previousSimulationPosition = _simulationPosition;
+                _simulationYaw = owner.Angle.Z;
+                SetDarkRavenAnimation(0);
+                return;
+            }
+
+            bool moving = dist > 110f;
+            if (moving)
+            {
+                float targetYaw = MathF.Atan2(dx, -dy);
+                _simulationYaw = TurnTowards(_simulationYaw, targetYaw, MathHelper.ToRadians(24f));
+                float step = MathHelper.Clamp((dist - 85f) * 0.14f, 4.5f, 18f);
+                _simulationPosition.X += (dx / dist) * step;
+                _simulationPosition.Y += (dy / dist) * step;
+                SetDarkRavenAnimation(Model?.Actions != null && Model.Actions.Length > 1 ? 1 : 0);
+            }
+            else
+            {
+                SetDarkRavenAnimation(0);
+            }
+
+            float targetZ = SampleGroundHeight(owner, _simulationPosition.X, _simulationPosition.Y);
+            _simulationPosition.Z = MathHelper.Lerp(_simulationPosition.Z, targetZ, 0.35f);
+        }
+
+        private float SampleGroundHeight(PlayerObject owner, float worldX, float worldY)
+        {
+            float baseZ = owner.WorldPosition.Translation.Z;
+            if (owner.World?.Terrain != null)
+            {
+                float terrainZ = owner.World.Terrain.RequestTerrainHeight(worldX, worldY);
+                if (!float.IsNaN(terrainZ) && !float.IsInfinity(terrainZ))
+                    baseZ = terrainZ;
+            }
+            return _kind == FlyingHelperKind.PetUnicorn ? baseZ + 8f : baseZ;
+        }
+
+        private static bool IsS6XShopPet(FlyingHelperKind kind) => kind is
+            FlyingHelperKind.Demon or
+            FlyingHelperKind.SpiritOfGuardian or
+            FlyingHelperKind.Rudolph or
+            FlyingHelperKind.Panda or
+            FlyingHelperKind.PetUnicorn or
+            FlyingHelperKind.Skeleton;
+
+        private static bool IsGroundCompanion(FlyingHelperKind kind) => kind is
+            FlyingHelperKind.Rudolph or
+            FlyingHelperKind.Panda or
+            FlyingHelperKind.PetUnicorn;
 
         private void TickDarkRaven(PlayerObject owner)
         {
@@ -976,6 +1116,12 @@ namespace Client.Main.Objects.Pets
             FlyingHelperKind.GuardianAngel => GuardianWorldScale,
             FlyingHelperKind.Imp => ImpWorldScale,
             FlyingHelperKind.DarkRaven => DarkRavenWorldScale,
+            FlyingHelperKind.Demon => DemonWorldScale,
+            FlyingHelperKind.SpiritOfGuardian => SpiritOfGuardianWorldScale,
+            FlyingHelperKind.Rudolph => RudolphWorldScale,
+            FlyingHelperKind.Panda => PandaWorldScale,
+            FlyingHelperKind.PetUnicorn => PetUnicornWorldScale,
+            FlyingHelperKind.Skeleton => SkeletonPetWorldScale,
             _ => ImpWorldScale
         };
 
@@ -984,6 +1130,12 @@ namespace Client.Main.Objects.Pets
             FlyingHelperKind.GuardianAngel => GuardianCharacterSceneScale,
             FlyingHelperKind.Imp => ImpCharacterSceneScale,
             FlyingHelperKind.DarkRaven => DarkRavenCharacterSceneScale,
+            FlyingHelperKind.Demon => DemonCharacterSceneScale,
+            FlyingHelperKind.SpiritOfGuardian => SpiritOfGuardianCharacterSceneScale,
+            FlyingHelperKind.Rudolph => RudolphCharacterSceneScale,
+            FlyingHelperKind.Panda => PandaCharacterSceneScale,
+            FlyingHelperKind.PetUnicorn => PetUnicornCharacterSceneScale,
+            FlyingHelperKind.Skeleton => SkeletonPetCharacterSceneScale,
             _ => ImpCharacterSceneScale
         };
 
@@ -993,6 +1145,11 @@ namespace Client.Main.Objects.Pets
             {
                 CurrentAction = ResolveWingAnimationAction();
                 AnimationSpeed = DarkRavenAnimationSpeed;
+            }
+            else if (IsS6XShopPet(_kind))
+            {
+                CurrentAction = ResolveWingAnimationAction();
+                AnimationSpeed = _kind is FlyingHelperKind.Demon or FlyingHelperKind.PetUnicorn ? 7f : 6f;
             }
             else
             {
@@ -1413,23 +1570,44 @@ namespace Client.Main.Objects.Pets
                 FlyingHelperKind.GuardianAngel => "helper01.bmd",
                 FlyingHelperKind.Imp => "helper02.bmd",
                 FlyingHelperKind.DarkRaven => "DarkSpirit.bmd",
+                FlyingHelperKind.Demon => "demon.bmd",
+                FlyingHelperKind.SpiritOfGuardian => "guardian.bmd",
+                FlyingHelperKind.Rudolph => "xmas_deer.bmd",
+                FlyingHelperKind.Panda => "PandaPet.bmd",
+                FlyingHelperKind.PetUnicorn => "pet_unicorn.bmd",
+                FlyingHelperKind.Skeleton => "skeletonpet.bmd",
                 _ => string.Empty
             };
 
             string? inventoryPath = null;
             if (kind != FlyingHelperKind.DarkRaven)
             {
-                short itemNumber = kind == FlyingHelperKind.GuardianAngel ? (short)0 : (short)1;
-                var definition = ItemDatabase.GetItemDefinition(13, itemNumber);
-                inventoryPath = NormalizeModelPath(definition?.TexturePath);
+                short itemNumber = kind switch
+                {
+                    FlyingHelperKind.GuardianAngel => 0,
+                    FlyingHelperKind.Imp => 1,
+                    FlyingHelperKind.Demon => 64,
+                    FlyingHelperKind.SpiritOfGuardian => 65,
+                    FlyingHelperKind.Rudolph => 67,
+                    FlyingHelperKind.Panda => 80,
+                    FlyingHelperKind.PetUnicorn => 106,
+                    FlyingHelperKind.Skeleton => 123,
+                    _ => -1
+                };
+                if (itemNumber >= 0)
+                {
+                    var definition = ItemDatabase.GetItemDefinition(13, itemNumber);
+                    inventoryPath = NormalizeModelPath(definition?.TexturePath);
+                }
             }
 
-            // Use exactly the model selected by the item database first for the legacy helper
-            // models. Dark Raven is a skill model in SourceMain, so it intentionally bypasses the
-            // inventory item model (SpiritBill) and loads Skill/DarkSpirit.bmd instead.
+            // Use the explicit S6 pet model path first for X-Shop pets (e.g. Item/PandaPet.bmd instead
+            // of panda transformation ring), and the item database path first for legacy helpers.
             string?[] paths = kind == FlyingHelperKind.DarkRaven
                 ? new[] { primaryPath, "Skill/darkspirit.bmd" }
-                : new[] { inventoryPath, primaryPath, $"Item/{fileName}" };
+                : IsS6XShopPet(kind)
+                    ? new[] { primaryPath, inventoryPath, $"Item/{fileName}" }
+                    : new[] { inventoryPath, primaryPath, $"Item/{fileName}" };
 
             for (int i = 0; i < paths.Length; i++)
             {

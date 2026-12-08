@@ -354,6 +354,27 @@ Check(xShopSynced && Client.Main.Controls.UI.Game.XShop.XShopState.HasSynced &&
       xShopNotice && xShopOk && xShopText == "购买成功！",
     "X-Shop sync and notice messages parse cleanly with Season 6 leading-zero ServerMessage prefix");
 
+// S6 18-byte AppearanceData decoding for all 6 X-Shop pets (Demon/SpiritOfGuardian/Skeleton/Rudolph/Unicorn/Panda).
+{
+    var cases = new (byte flag16, short expectedNum)[]
+    {
+        (0x20, 64), (0x40, 65), (0x60, 123), (0x80, 67), (0xA0, 106), (0xE0, 80)
+    };
+    bool allPetDecodeOk = true;
+    foreach (var (flag16, expectedNum) in cases)
+    {
+        byte[] raw = new byte[18];
+        raw[5] = 0x03;
+        raw[16] = flag16;
+        var app = new Client.Main.Models.AppearanceData(raw);
+        allPetDecodeOk &= app.TryGetHelperItem(out byte g, out short n) && g == 13 && n == expectedNum;
+    }
+    byte[] emptyRaw = new byte[18];
+    emptyRaw[5] = 0x03;
+    allPetDecodeOk &= !new Client.Main.Models.AppearanceData(emptyRaw).TryGetHelperItem(out _, out _);
+    Check(allPetDecodeOk, "Season 6 18-byte AppearanceData decodes all 6 X-Shop pets and empty helper slot");
+}
+
 // Nothing of the above may end up as unhandled.
 var unhandled = router.GetUnhandledPacketCounts();
 Check(unhandled.Count == 0, "All packets were routed to a handler", string.Join(", ", unhandled.Select(u => $"{u.Key.Code:X2}-{u.Key.SubCode:X2}")));
