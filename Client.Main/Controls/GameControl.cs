@@ -267,6 +267,26 @@ namespace Client.Main.Controls
             return true;
         }
 
+        /// <summary>
+        /// True when <paramref name="point"/> (virtual UI coordinates) hits this control's bounds.
+        /// Controls with floating attached chrome outside <see cref="DisplayRectangle"/> may override this.
+        /// </summary>
+        public virtual bool ContainsScreenPoint(Point point)
+        {
+            var rect = DisplayRectangle;
+            return rect.Width > 0 && rect.Height > 0
+                && point.X >= rect.X
+                && point.X < rect.Right
+                && point.Y >= rect.Y
+                && point.Y < rect.Bottom;
+        }
+
+        /// <summary>
+        /// True when this control renders a topmost floating interactive overlay (such as a docked item action
+        /// card drawn in the topmost tooltip pass) covering <paramref name="point"/> above sibling windows.
+        /// </summary>
+        public virtual bool CapturesPointerOverlayAt(Point point) => false;
+
         // Events
         public event EventHandler Click;
         public event EventHandler SizeChanged;

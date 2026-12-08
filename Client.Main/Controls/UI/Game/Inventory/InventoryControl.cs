@@ -283,6 +283,30 @@ namespace Client.Main.Controls.UI.Game.Inventory
         internal bool IsPointOverMobileTooltipCard(Point screenPos) =>
             Visible && !_mobileTooltipCardRect.IsEmpty && _mobileTooltipCardRect.Contains(screenPos);
 
+        public override bool CapturesPointerOverlayAt(Point point)
+        {
+            if (!Visible || HasOpenModalDialog())
+                return false;
+
+            if (Scene?.Controls != null)
+            {
+                var controls = Scene.Controls.GetSnapshot();
+                for (int i = 0; i < controls.Count; i++)
+                {
+                    if (controls[i] is { Visible: true } c &&
+                        (c is Client.Main.Controls.UI.Game.XShop.XShopWindow ||
+                         c is Client.Main.Controls.UI.Game.PauseMenu.PauseMenuControl))
+                        return false;
+                }
+            }
+
+            return (!_mobileTooltipCardRect.IsEmpty && _mobileTooltipCardRect.Contains(point))
+                || (!_mobileActionBarRect.IsEmpty && _mobileActionBarRect.Contains(point));
+        }
+
+        public override bool ContainsScreenPoint(Point point)
+            => base.ContainsScreenPoint(point) || CapturesPointerOverlayAt(point);
+
         internal void ClearMobilePreview()
         {
             _mobilePreviewItem = null;
@@ -655,6 +679,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 ReleasePickedItem();
             }
 
+            ClearMobilePreview();
             _swallowReleaseAfterMobileBar = false;
             Visible = false;
             if (Scene?.FocusControl == this)
@@ -802,7 +827,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             // Evaluate the docked mobile / repair action bar BEFORE footer chrome ("整理"/"开店"/"修理")
-            // because the bar overlays the bottom footer strip inside InventoryControl.DisplayRectangle.
+            // because the bar overlays either the docked tooltip card or the bottom footer strip.
             if ((IsMobileTouch || IsAnyRepairModeActive) && !_isDragging)
             {
                 ComputeMobileActionBarRects(out _, out _, out _, out _);
@@ -814,6 +839,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         HandleMobileActionBarClick(screenMousePos);
                         _swallowReleaseAfterMobileBar = true;
                     }
+                    if (leftJustPressed || leftPressed || leftJustReleased)
+                    {
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
+                }
+                else if (IsPointOverMobileTooltipCard(screenMousePos))
+                {
+                    _sortFooterHovered = _leftFooterHovered = _rightFooterHovered = false;
                     if (leftJustPressed || leftPressed || leftJustReleased)
                     {
                         Scene?.SetMouseInputConsumed();

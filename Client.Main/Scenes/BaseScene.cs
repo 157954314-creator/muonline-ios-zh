@@ -446,6 +446,22 @@ namespace Client.Main.Scenes
             topmostInteractiveControl = null;
 
             var controls = Controls.GetSnapshotArray();
+
+            // First check floating topmost interactive overlays (e.g., InventoryControl's docked mobile
+            // item action tooltip card drawn in the topmost tooltip pass above sibling windows).
+            for (int i = controls.Length - 1; i >= 0; i--)
+            {
+                var c = controls[i];
+                if (c != null && c.Visible && !ReferenceEquals(c, World) && !ReferenceEquals(c, Cursor)
+                    && c.CapturesPointerOverlayAt(mousePosition))
+                {
+                    topmostControl = c;
+                    if (c.Interactive)
+                        topmostInteractiveControl = c;
+                    return;
+                }
+            }
+
             for (int i = controls.Length - 1; i >= 0; i--)
             {
                 FindTopmostUiControlsAtPointRecursive(
@@ -492,18 +508,7 @@ namespace Client.Main.Scenes
         }
 
         private static bool IsPointInsideControl(GameControl control, Point point)
-        {
-            var rect = control.DisplayRectangle;
-            if (rect.Width <= 0 || rect.Height <= 0)
-            {
-                return false;
-            }
-
-            return point.X >= rect.X
-                && point.X < rect.Right
-                && point.Y >= rect.Y
-                && point.Y < rect.Bottom;
-        }
+            => control.ContainsScreenPoint(point);
 
         private static bool ShouldUiControlCapturePointer(GameControl control, bool interactiveOnly)
         {
