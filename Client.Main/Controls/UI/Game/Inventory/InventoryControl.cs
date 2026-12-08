@@ -75,6 +75,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
         public static int Columns => IsSeason6 ? Hud.InventoryLayout.GridCols : 8;
         public static int Rows => IsSeason6 ? Hud.InventoryLayout.GridRows : 8;
         internal const int InventorySlotOffsetConstant = 12;
+        internal const int InventoryExt1SlotOffset = 76;
+        internal const int InventoryExt2SlotOffset = 108;
+        internal const int InventoryExtRows = 4;
 
         // ═══════════════════════════════════════════════════════════════
         // MODERN DARK THEME
@@ -241,6 +244,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _footerLeftButtonRect;
         private Rectangle _footerRightButtonRect;
         private int _mobilePage; // 0 = 背包格 (Bag), 1 = 装备栏 (Equipment)
+        private int _bagSection; // 0 = 主背包 (12..75, 8x8), 1 = 扩展背包1 (76..107, 8x4), 2 = 扩展背包2 (108..139, 8x4)
+        private int _pickedFromBagSection = -1;
+        private int _hoveredBagTabIndex = -1; // 0..2 = bag sections, 3 = mobile equip tab
         private Rectangle _mobileTabBagRect;
         private Rectangle _mobileTabEquipRect;
         private bool _mobileTabBagHovered;
@@ -970,6 +976,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     return;
                 }
 
+                // Support drag-and-release directly onto a bag section tab ([主包]/[扩1]/[扩2]) to move items across bags.
+                if (TryHitBagSectionTab(mousePos, out int dropTabSection) && dropTabSection >= 0)
+                {
+                    if (TryQuickDropPickedItemToBagSection(dropTabSection))
+                    {
+                        return;
+                    }
+                }
+
                 // Support drag-and-release onto bag grid slots (both PC and Mobile) so dragging a
                 // Jewel of Bless/Soul/Life onto bag equipment or moving items works immediately on drop.
                 Point dropGrid = GetSlotAtScreenPosition(mousePos);
@@ -1066,7 +1081,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             foreach (var item in _items)
             {
-                byte slot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+                byte slot = BagGridToServerSlot(item.GridPosition);
                 if (IsItemDamagedAndRepairable(item, slot, npcDiscount, out int maxDur))
                 {
                     int cost = Core.Utilities.ItemPriceCalculator.CalculateRepairPrice(item, npcDiscount);
@@ -2015,7 +2030,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         IsAnyRepairModeActive ? 2 : 1);
                 }
 
-                for (int r = 0; r < Rows; r++)
+                int activeRows = ActiveBagRows;
+                for (int r = 0; r < activeRows; r++)
                 {
                     for (int c = 0; c < Columns; c++)
                     {
@@ -2026,6 +2042,26 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             GridCellHeight);
                         S6ClassicFrame.DrawItemBoxCell(spriteBatch, cell, alpha);
                     }
+                }
+
+                if (_bagSection > 0 && activeRows < Rows && pixel != null)
+                {
+                    int inactiveY = grid.Y + activeRows * GridCellHeight;
+                    int inactiveH = (Rows - activeRows) * GridCellHeight;
+                    var inactiveRect = new Rectangle(grid.X, inactiveY, grid.Width, inactiveH);
+                    spriteBatch.Draw(pixel, inactiveRect, new Color(8, 10, 14) * (0.86f * alpha));
+                    UiDrawHelper.DrawBorder(spriteBatch, inactiveRect, new Color(96, 84, 62) * (0.6f * alpha), 1);
+
+                    string extTitle = zh
+                        ? $"扩展背包 {_bagSection}（32 格 · 8×4）"
+                        : $"Expanded Bag {_bagSection} (32 slots · 8x4)";
+                    string extHint = zh
+                        ? "拖拽到上方页签可快速跨背包移动"
+                        : "Drag items onto bag tabs to move between bags";
+                    var titleRect = new Rectangle(inactiveRect.X + 8, inactiveRect.Y + inactiveH / 2 - 22, inactiveRect.Width - 16, 22);
+                    var hintRect = new Rectangle(inactiveRect.X + 8, inactiveRect.Y + inactiveH / 2 + 2, inactiveRect.Width - 16, 20);
+                    OrnateDraw.TextCentered(spriteBatch, extTitle, titleRect, 13f, new Color(224, 198, 136), alpha, bold: true);
+                    OrnateDraw.TextCentered(spriteBatch, extHint, hintRect, 11.5f, new Color(165, 170, 180), alpha);
                 }
             }
 
@@ -2052,18 +2088,35 @@ namespace Client.Main.Controls.UI.Game.Inventory
             // Built-in golden ornate (X) icon baked into newui_item_back04.tga (no duplicate boxy X)
             S6ClassicFrame.DrawBuiltInCloseHover(spriteBatch, LayoutRectangle, _closeHovered, alpha);
 
+            int unlockedExt = GetUnlockedBagExtensionCount();
             if (IsMobilePagedLayout)
             {
-                Rectangle bagTab = Translate(_mobileTabBagRect);
-                Rectangle equipTab = Translate(_mobileTabEquipRect);
-                S6ClassicFrame.DrawThreeFramePillButton(spriteBatch, bagTab,
-                    zh ? "背包格" : "Bag",
-                    hovered: _mobileTabBagHovered, pressed: false, selected: _mobilePage == 0,
-                    disabled: false, fontSize: 13.5f, alpha: alpha, useSmall: true);
-                S6ClassicFrame.DrawThreeFramePillButton(spriteBatch, equipTab,
-                    zh ? "装备栏" : "Equip",
-                    hovered: _mobileTabEquipHovered, pressed: false, selected: _mobilePage == 1,
-                    disabled: false, fontSize: 13.5f, alpha: alpha, useSmall: true);
+                var tabs = GetBagHeaderTabs(unlockedExt, zh);
+                float tabFontSize = tabs.Count >= 4 ? 12f : (tabs.Count == 3 ? 12.5f : 13.5f);
+                for (int i = 0; i < tabs.Count; i++)
+                {
+                    var tab = tabs[i];
+                    bool selected = tab.IsEquip ? _mobilePage == 1 : (_mobilePage == 0 && _bagSection == tab.Section);
+                    bool hovered = tab.IsEquip ? _hoveredBagTabIndex == 3 : _hoveredBagTabIndex == tab.Section;
+                    S6ClassicFrame.DrawThreeFramePillButton(spriteBatch, Translate(tab.Rect),
+                        tab.Label,
+                        hovered: hovered, pressed: false, selected: selected,
+                        disabled: false, fontSize: tabFontSize, alpha: alpha, useSmall: true);
+                }
+            }
+            else if (unlockedExt > 0)
+            {
+                var tabs = GetBagHeaderTabs(unlockedExt, zh);
+                for (int i = 0; i < tabs.Count; i++)
+                {
+                    var tab = tabs[i];
+                    bool selected = _bagSection == tab.Section;
+                    bool hovered = _hoveredBagTabIndex == tab.Section;
+                    S6ClassicFrame.DrawThreeFramePillButton(spriteBatch, Translate(tab.Rect),
+                        tab.Label,
+                        hovered: hovered, pressed: false, selected: selected,
+                        disabled: false, fontSize: 11.5f, alpha: alpha, useSmall: true);
+                }
             }
 
             Rectangle exitRect = Translate(_footerExitButtonRect);
@@ -2139,12 +2192,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 _equippedItems[slotIndex] = invItem;
             }
 
-            foreach (var entry in characterItems.Where(e => e.Key >= InventorySlotOffsetConstant))
+            int unlockedExt = GetUnlockedBagExtensionCount();
+            if (_bagSection > unlockedExt)
+            {
+                _bagSection = 0;
+            }
+
+            int sectionStart = ActiveBagSlotOffset;
+            int sectionRows = ActiveBagRows;
+            int sectionEnd = sectionStart + (Columns * sectionRows);
+
+            foreach (var entry in characterItems.Where(e => e.Key >= sectionStart && e.Key < sectionEnd))
             {
                 byte slotIndex = entry.Key;
                 byte[] itemData = entry.Value;
 
-                int adjustedIndex = slotIndex - InventorySlotOffsetConstant;
+                int adjustedIndex = slotIndex - sectionStart;
                 if (adjustedIndex < 0)
                 {
                     _logger?.LogWarning("SlotIndex {SlotIndex} is below inventory offset. Skipping.", slotIndex);
@@ -2154,7 +2217,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 int gridX = adjustedIndex % Columns;
                 int gridY = adjustedIndex / Columns;
 
-                if (gridX >= Columns || gridY >= Rows)
+                if (gridX >= Columns || gridY >= sectionRows)
                 {
                     string itemName = ItemDatabase.GetItemName(itemData) ?? "Unknown Item";
                     _logger?.LogWarning("Item at slot {SlotIndex} ({ItemName}) has invalid grid position ({GridX},{GridY}). Skipping.", slotIndex, itemName, gridX, gridY);
@@ -2241,8 +2304,24 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var rightRect = Translate(_footerRightButtonRect);
 
             _closeHovered = closeRect.Contains(mousePos);
-            _mobileTabBagHovered = IsMobilePagedLayout && Translate(_mobileTabBagRect).Contains(mousePos);
-            _mobileTabEquipHovered = IsMobilePagedLayout && Translate(_mobileTabEquipRect).Contains(mousePos);
+            _hoveredBagTabIndex = -1;
+            _mobileTabBagHovered = false;
+            _mobileTabEquipHovered = false;
+            int unlockedExt = GetUnlockedBagExtensionCount();
+            if (IsMobilePagedLayout || unlockedExt > 0)
+            {
+                var tabs = GetBagHeaderTabs(unlockedExt, Localization.Loc.IsChinese);
+                for (int i = 0; i < tabs.Count; i++)
+                {
+                    if (Translate(tabs[i].Rect).Contains(mousePos))
+                    {
+                        _hoveredBagTabIndex = tabs[i].IsEquip ? 3 : tabs[i].Section;
+                        _mobileTabBagHovered = !tabs[i].IsEquip;
+                        _mobileTabEquipHovered = tabs[i].IsEquip;
+                        break;
+                    }
+                }
+            }
             bool footerCoveredByMobileBar = (IsMobileTouch || IsAnyRepairModeActive) &&
                 !_mobileActionBarRect.IsEmpty && !_mobileActionBarDockedInTooltip;
             _exitFooterHovered = !footerCoveredByMobileBar && !IsSeason6 && exitRect.Contains(mousePos);
@@ -2253,16 +2332,22 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool HandleChromeClick()
         {
-            if (IsMobilePagedLayout && (_mobileTabBagHovered || _mobileTabEquipHovered))
+            if (_hoveredBagTabIndex >= 0)
             {
-                int targetPage = _mobileTabEquipHovered ? 1 : 0;
-                if (_mobilePage != targetPage)
+                if (_hoveredBagTabIndex == 3)
                 {
-                    _mobilePage = targetPage;
-                    _hoveredItem = null;
-                    _hoveredSlot = new Point(-1, -1);
-                    _hoveredEquipSlot = -1;
-                    ClearMobilePreview();
+                    if (_mobilePage != 1)
+                    {
+                        _mobilePage = 1;
+                        _hoveredItem = null;
+                        _hoveredSlot = new Point(-1, -1);
+                        _hoveredEquipSlot = -1;
+                        ClearMobilePreview();
+                    }
+                }
+                else
+                {
+                    SwitchBagSection(_hoveredBagTabIndex);
                 }
                 Scene?.SetMouseInputConsumed();
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
@@ -2332,6 +2417,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (_items.Count <= 1)
                 return;
 
+            int activeRows = ActiveBagRows;
+            int slotOffset = ActiveBagSlotOffset;
+
             var nodes = new List<SortItemNode>(_items.Count);
             for (int i = 0; i < _items.Count; i++)
             {
@@ -2340,7 +2428,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 int w = Math.Max(1, it.Definition.Width);
                 int h = Math.Max(1, it.Definition.Height);
                 if (it.GridPosition.X < 0 || it.GridPosition.Y < 0 ||
-                    it.GridPosition.X + w > Columns || it.GridPosition.Y + h > Rows)
+                    it.GridPosition.X + w > Columns || it.GridPosition.Y + h > activeRows)
                 {
                     continue;
                 }
@@ -2374,7 +2462,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 .ThenByDescending(n => n.Level)
                 .ToList();
 
-            if (!TryComputePackTargets(byCategory))
+            if (!TryComputePackTargets(byCategory, activeRows))
             {
                 var bySize = nodes
                     .OrderByDescending(n => n.Height)
@@ -2383,7 +2471,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     .ThenBy(n => n.Group)
                     .ThenBy(n => n.Id)
                     .ToList();
-                if (!TryComputePackTargets(bySize))
+                if (!TryComputePackTargets(bySize, activeRows))
                 {
                     RequestDialog.ShowInfo("背包空间较满，请先腾出几格后再整理。");
                     return;
@@ -2391,13 +2479,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
 
             // Build collision-free sequential move plan (never drops onto an occupied cell)
-            var occ = new int[Columns, Rows];
+            var occ = new int[Columns, activeRows];
             for (int x = 0; x < Columns; x++)
-                for (int y = 0; y < Rows; y++)
+                for (int y = 0; y < activeRows; y++)
                     occ[x, y] = -1;
 
             foreach (var n in nodes)
-                MarkOcc(occ, n.Cur, n.Width, n.Height, n.Index);
+                MarkOcc(occ, n.Cur, n.Width, n.Height, n.Index, activeRows);
 
             var moves = new List<(byte FromSlot, byte ToSlot, byte[] Raw)>();
             int safety = 0;
@@ -2410,7 +2498,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 {
                     if (n.Cur == n.Target) continue;
                     allDone = false;
-                    if (CanOccupyIgnoring(occ, n.Target, n.Width, n.Height, n.Index))
+                    if (CanOccupyIgnoring(occ, n.Target, n.Width, n.Height, n.Index, activeRows))
                     {
                         directMover = n;
                         break;
@@ -2422,7 +2510,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
                 if (directMover != null)
                 {
-                    RecordVirtualMove(occ, directMover, directMover.Target, moves);
+                    RecordVirtualMove(occ, directMover, directMover.Target, moves, slotOffset, activeRows);
                     continue;
                 }
 
@@ -2431,9 +2519,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 foreach (var n in nodes)
                 {
                     if (n.Cur == n.Target) continue;
-                    if (TryFindFreeRect(occ, n.Width, n.Height, n.Index, n.Cur, out Point tempPos))
+                    if (TryFindFreeRect(occ, n.Width, n.Height, n.Index, n.Cur, activeRows, out Point tempPos))
                     {
-                        RecordVirtualMove(occ, n, tempPos, moves);
+                        RecordVirtualMove(occ, n, tempPos, moves, slotOffset, activeRows);
                         brokeCycle = true;
                         break;
                     }
@@ -2495,13 +2583,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
             });
         }
 
-        private static bool TryComputePackTargets(List<SortItemNode> ordered)
+        private static bool TryComputePackTargets(List<SortItemNode> ordered, int maxRows)
         {
-            var grid = new bool[Columns, Rows];
+            var grid = new bool[Columns, maxRows];
             foreach (var n in ordered)
             {
                 bool placed = false;
-                for (int y = 0; y <= Rows - n.Height && !placed; y++)
+                for (int y = 0; y <= maxRows - n.Height && !placed; y++)
                 {
                     for (int x = 0; x <= Columns - n.Width && !placed; x++)
                     {
@@ -2525,17 +2613,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return true;
         }
 
-        private static void MarkOcc(int[,] occ, Point pos, int w, int h, int val)
+        private static void MarkOcc(int[,] occ, Point pos, int w, int h, int val, int maxRows)
         {
             for (int dy = 0; dy < h; dy++)
                 for (int dx = 0; dx < w; dx++)
-                    if (pos.X + dx >= 0 && pos.X + dx < Columns && pos.Y + dy >= 0 && pos.Y + dy < Rows)
+                    if (pos.X + dx >= 0 && pos.X + dx < Columns && pos.Y + dy >= 0 && pos.Y + dy < maxRows)
                         occ[pos.X + dx, pos.Y + dy] = val;
         }
 
-        private static bool CanOccupyIgnoring(int[,] occ, Point pos, int w, int h, int ignoreIdx)
+        private static bool CanOccupyIgnoring(int[,] occ, Point pos, int w, int h, int ignoreIdx, int maxRows)
         {
-            if (pos.X < 0 || pos.Y < 0 || pos.X + w > Columns || pos.Y + h > Rows)
+            if (pos.X < 0 || pos.Y < 0 || pos.X + w > Columns || pos.Y + h > maxRows)
                 return false;
             for (int dy = 0; dy < h; dy++)
                 for (int dx = 0; dx < w; dx++)
@@ -2547,16 +2635,16 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return true;
         }
 
-        private static bool TryFindFreeRect(int[,] occ, int w, int h, int ignoreIdx, Point excludePos, out Point found)
+        private static bool TryFindFreeRect(int[,] occ, int w, int h, int ignoreIdx, Point excludePos, int maxRows, out Point found)
         {
             // Prefer bottom-right free slots as temporary staging to stay out of the top packing zone
-            for (int y = Rows - h; y >= 0; y--)
+            for (int y = maxRows - h; y >= 0; y--)
             {
                 for (int x = Columns - w; x >= 0; x--)
                 {
                     var p = new Point(x, y);
                     if (p == excludePos) continue;
-                    if (CanOccupyIgnoring(occ, p, w, h, ignoreIdx))
+                    if (CanOccupyIgnoring(occ, p, w, h, ignoreIdx, maxRows))
                     {
                         found = p;
                         return true;
@@ -2567,13 +2655,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return false;
         }
 
-        private static void RecordVirtualMove(int[,] occ, SortItemNode node, Point dest, List<(byte, byte, byte[])> moves)
+        private static void RecordVirtualMove(int[,] occ, SortItemNode node, Point dest, List<(byte, byte, byte[])> moves, int slotOffset, int maxRows)
         {
-            byte fromSlot = (byte)(InventorySlotOffsetConstant + (node.Cur.Y * Columns) + node.Cur.X);
-            byte toSlot = (byte)(InventorySlotOffsetConstant + (dest.Y * Columns) + dest.X);
-            MarkOcc(occ, node.Cur, node.Width, node.Height, -1);
+            byte fromSlot = (byte)(slotOffset + (node.Cur.Y * Columns) + node.Cur.X);
+            byte toSlot = (byte)(slotOffset + (dest.Y * Columns) + dest.X);
+            MarkOcc(occ, node.Cur, node.Width, node.Height, -1, maxRows);
             node.Cur = dest;
-            MarkOcc(occ, dest, node.Width, node.Height, node.Index);
+            MarkOcc(occ, dest, node.Width, node.Height, node.Index, maxRows);
             moves.Add((fromSlot, toSlot, node.RawData));
         }
 
@@ -2624,7 +2712,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         if (CanPlaceItem(_pickedItemRenderer.Item, gridSlot))
                         {
                             InventoryItem itemToPlace = _pickedItemRenderer.Item;
-                            if (_pickedItemOriginalGrid.X >= 0 && gridSlot == _pickedItemOriginalGrid)
+                            bool sameBagOrigin = _pickedItemOriginalGrid.X >= 0 &&
+                                                 (_pickedFromBagSection < 0 || _pickedFromBagSection == _bagSection) &&
+                                                 gridSlot == _pickedItemOriginalGrid;
+                            if (sameBagOrigin)
                             {
                                 bool quickDeposit = VaultControl.Instance?.Visible == true &&
                                                     _pickedItemOriginalGrid == _lastBagItemClickGrid &&
@@ -2643,14 +2734,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             byte fromSlot = 0;
                             if (_pickedItemOriginalGrid.X >= 0)
                             {
-                                fromSlot = (byte)(InventorySlotOffsetConstant + (_pickedItemOriginalGrid.Y * Columns) + _pickedItemOriginalGrid.X);
+                                fromSlot = GetPickedBagServerSlot();
                             }
                             else if (_pickedFromEquipSlot >= 0)
                             {
                                 fromSlot = (byte)_pickedFromEquipSlot;
                             }
 
-                            byte toSlot = (byte)(InventorySlotOffsetConstant + (gridSlot.Y * Columns) + gridSlot.X);
+                            byte toSlot = BagGridToServerSlot(gridSlot);
 
                             itemToPlace.GridPosition = gridSlot;
                             AddItem(itemToPlace);
@@ -2686,7 +2777,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         var npcShop = NpcShopControl.Instance;
                         if (npcShop != null && npcShop.Visible && npcShop.IsRepairMode)
                         {
-                            byte itemSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
+                            byte itemSlot = BagGridToServerSlot(_hoveredItem.GridPosition);
                             TryRepairSingleItem(_hoveredItem, itemSlot, npcRepair: true);
                             return;
                         }
@@ -2694,7 +2785,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         // Check if in self repair mode
                         else if (_isRepairMode)
                         {
-                            byte itemSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
+                            byte itemSlot = BagGridToServerSlot(_hoveredItem.GridPosition);
                             TryRepairSingleItem(_hoveredItem, itemSlot, npcRepair: false);
                             return;
                         }
@@ -2753,6 +2844,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         _lastBagItemClickGrid = _hoveredItem.GridPosition;
                         _pickedItemRenderer.PickUpItem(_hoveredItem);
                         _pickedItemOriginalGrid = _hoveredItem.GridPosition;
+                        _pickedFromBagSection = _bagSection;
                         _pickedAtMousePos = mousePos;
                         _itemDragMoved = false;
                         RemoveItemFromGrid(_hoveredItem);
@@ -2774,7 +2866,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     // Right-click adds the item to the personal shop while its editor is open.
                     if (OwnPlayerShop is { } ownShop)
                     {
-                        byte shopSourceSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
+                        byte shopSourceSlot = BagGridToServerSlot(_hoveredItem.GridPosition);
                         ownShop.QuickAdd(_hoveredItem, shopSourceSlot);
                         Scene?.SetMouseInputConsumed();
                         return;
@@ -2847,7 +2939,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             : (_hoveredItem.Definition.Name ?? "物品");
                         string unmetRequirementNotice = isSkillBook ? BuildUnmetSkillRequirementNotice(_hoveredItem, skillDisplayName) : null;
 
-                        byte itemSlot = (byte)(InventorySlotOffsetConstant + (_hoveredItem.GridPosition.Y * Columns) + _hoveredItem.GridPosition.X);
+                        byte itemSlot = BagGridToServerSlot(_hoveredItem.GridPosition);
 
                         if (_networkManager != null)
                         {
@@ -2928,6 +3020,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             _equippedItems.Remove((byte)_hoveredEquipSlot);
                             _pickedFromEquipSlot = _hoveredEquipSlot;
                             _pickedItemOriginalGrid = new Point(-1, -1);
+                            _pickedFromBagSection = -1;
                             _pickedAtMousePos = mousePos;
                             _itemDragMoved = false;
                             _hoveredItem = eqItem;
@@ -2970,6 +3063,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             _equippedItems.Remove((byte)eqSlot);
                             _pickedFromEquipSlot = eqSlot;
                             _pickedItemOriginalGrid = new Point(-1, -1);
+                            _pickedFromBagSection = -1;
                             _pickedAtMousePos = mousePos;
                             _itemDragMoved = true;
                             SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
@@ -2979,6 +3073,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     {
                         _pickedItemRenderer.PickUpItem(item);
                         _pickedItemOriginalGrid = item.GridPosition;
+                        _pickedFromBagSection = _bagSection;
                         _pickedAtMousePos = mousePos;
                         _itemDragMoved = true;
                         RemoveItemFromGrid(item);
@@ -3225,7 +3320,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (!TryResolveTargetEquipSlot(item, out byte targetSlot))
                 return false;
 
-            byte fromBagSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+            byte fromBagSlot = BagGridToServerSlot(item.GridPosition);
             Point bagOrigin = item.GridPosition;
             ClearMobilePreview();
 
@@ -3280,7 +3375,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             int itemW = Math.Max(1, eqItem.Definition.Width);
             int itemH = Math.Max(1, eqItem.Definition.Height);
-            var candidates = CollectFreeBagCandidates(itemW, itemH, maxCandidates: 6);
+            var candidates = CollectFreeBagSlotCandidatesAcrossSections(itemW, itemH, maxCandidates: 6);
             if (candidates.Count == 0)
             {
                 ShowInventoryNotice("背包空间不足，无法卸下该装备。");
@@ -3291,10 +3386,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
             ClearMobilePreview();
             _isSwappingEquip = true;
 
-            Point firstDest = candidates[0];
+            var firstDest = candidates[0];
             _equippedItems.Remove(equipSlot);
-            eqItem.GridPosition = firstDest;
-            AddItem(eqItem);
+            if (firstDest.Section == _bagSection)
+            {
+                eqItem.GridPosition = firstDest.Grid;
+                AddItem(eqItem);
+            }
             SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
 
             var svc = _networkManager.GetCharacterService();
@@ -3307,7 +3405,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 bool timedOut = false;
                 try
                 {
-                    foreach (var destGrid in candidates)
+                    foreach (var dest in candidates)
                     {
                         if (_networkManager == null || !_networkManager.IsConnected)
                             break;
@@ -3320,7 +3418,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                             break;
                         }
 
-                        byte toBagSlot = (byte)(InventorySlotOffsetConstant + (destGrid.Y * Columns) + destGrid.X);
+                        byte toBagSlot = dest.ServerSlot;
                         var ackTask = state.BeginPendingInventoryMove(equipSlot, toBagSlot);
                         await svc.SendItemMoveRequestAsync(equipSlot, toBagSlot, version, raw ?? fallbackRaw).ConfigureAwait(false);
                         var completed = await Task.WhenAny(ackTask, Task.Delay(2500)).ConfigureAwait(false);
@@ -3356,38 +3454,51 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return true;
         }
 
-        private List<Point> CollectFreeBagCandidates(int width, int height, int maxCandidates)
+        private List<(int Section, Point Grid, byte ServerSlot)> CollectFreeBagSlotCandidatesAcrossSections(int width, int height, int maxCandidates)
         {
-            var result = new List<Point>(maxCandidates);
-            var baseOcc = BuildOccupancyGridCopy(null, Point.Zero, 0, 0);
-
-            // First pass: collect non-overlapping free rectangles so if one bag cell is stale/blocked
-            // on the server, the retry jumps to a completely distinct clean region of the inventory.
-            var distinctOcc = (bool[,])baseOcc.Clone();
-            while (result.Count < maxCandidates && TryReserveFreeGrid(distinctOcc, width, height, out Point pt))
+            var result = new List<(int Section, Point Grid, byte ServerSlot)>(maxCandidates);
+            int unlockedExt = GetUnlockedBagExtensionCount();
+            var sectionOrder = new List<int>(3) { _bagSection };
+            for (int s = 0; s <= unlockedExt; s++)
             {
-                result.Add(pt);
+                if (!sectionOrder.Contains(s))
+                    sectionOrder.Add(s);
             }
 
-            // Second pass: if fewer than maxCandidates non-overlapping spots exist, also add remaining valid origins.
-            if (result.Count < maxCandidates)
+            foreach (int section in sectionOrder)
             {
-                for (int y = 0; y <= Rows - height && result.Count < maxCandidates; y++)
+                if (result.Count >= maxCandidates)
+                    break;
+                int sectionRows = GetRowsForSection(section);
+                if (height > sectionRows || width > Columns)
+                    continue;
+                int offset = GetSlotOffsetForSection(section);
+                var baseOcc = BuildOccupancyGridCopyForSection(section, null, 0xFF, 0, 0);
+                var distinctOcc = (bool[,])baseOcc.Clone();
+                while (result.Count < maxCandidates && TryReserveFreeGrid(distinctOcc, sectionRows, width, height, out Point pt))
                 {
-                    for (int x = 0; x <= Columns - width && result.Count < maxCandidates; x++)
+                    result.Add((section, pt, (byte)(offset + (pt.Y * Columns) + pt.X)));
+                }
+
+                if (result.Count < maxCandidates)
+                {
+                    for (int y = 0; y <= sectionRows - height && result.Count < maxCandidates; y++)
                     {
-                        var candidate = new Point(x, y);
-                        if (result.Contains(candidate))
-                            continue;
+                        for (int x = 0; x <= Columns - width && result.Count < maxCandidates; x++)
+                        {
+                            byte slot = (byte)(offset + (y * Columns) + x);
+                            if (result.Any(r => r.ServerSlot == slot))
+                                continue;
 
-                        bool free = true;
-                        for (int dy = 0; dy < height && free; dy++)
-                            for (int dx = 0; dx < width && free; dx++)
-                                if (baseOcc[x + dx, y + dy])
-                                    free = false;
+                            bool free = true;
+                            for (int dy = 0; dy < height && free; dy++)
+                                for (int dx = 0; dx < width && free; dx++)
+                                    if (baseOcc[x + dx, y + dy])
+                                        free = false;
 
-                        if (free)
-                            result.Add(candidate);
+                            if (free)
+                                result.Add((section, new Point(x, y), slot));
+                        }
                     }
                 }
             }
@@ -3395,37 +3506,44 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return result;
         }
 
-        private bool[,] BuildOccupancyGridCopy(InventoryItem ignoreClientItem, Point serverOccupiedOrigin, int serverOccupiedW, int serverOccupiedH)
+        private bool[,] BuildOccupancyGridCopyForSection(int section, InventoryItem ignoreClientItem, byte serverOccupiedSlot, int serverOccupiedW, int serverOccupiedH)
         {
-            var occ = new bool[Columns, Rows];
-            for (int y = 0; y < Rows; y++)
+            int sectionRows = GetRowsForSection(section);
+            int sectionOffset = GetSlotOffsetForSection(section);
+            int sectionEnd = sectionOffset + (Columns * sectionRows);
+            var occ = new bool[Columns, sectionRows];
+
+            if (section == _bagSection)
             {
-                for (int x = 0; x < Columns; x++)
+                for (int y = 0; y < sectionRows; y++)
                 {
-                    var cell = _itemGrid[x, y];
-                    if (cell != null && !ReferenceEquals(cell, ignoreClientItem))
-                        occ[x, y] = true;
+                    for (int x = 0; x < Columns; x++)
+                    {
+                        var cell = _itemGrid[x, y];
+                        if (cell != null && !ReferenceEquals(cell, ignoreClientItem))
+                            occ[x, y] = true;
+                    }
                 }
             }
 
             // Also fold in authoritative CharacterState inventory items so client occupancy never drifts
-            // from the server's 8x8 storage grid.
+            // from the server's storage grid.
             var stateItems = _networkManager?.GetCharacterState()?.GetInventoryItems();
             if (stateItems != null)
             {
-                byte ignoreSlot = ignoreClientItem != null && ignoreClientItem.GridPosition.X >= 0 && ignoreClientItem.GridPosition.Y >= 0
-                    ? (byte)(InventorySlotOffsetConstant + (ignoreClientItem.GridPosition.Y * Columns) + ignoreClientItem.GridPosition.X)
+                byte ignoreSlot = ignoreClientItem != null && section == _bagSection && ignoreClientItem.GridPosition.X >= 0 && ignoreClientItem.GridPosition.Y >= 0
+                    ? (byte)(sectionOffset + (ignoreClientItem.GridPosition.Y * Columns) + ignoreClientItem.GridPosition.X)
                     : (byte)0xFF;
 
                 foreach (var kv in stateItems)
                 {
-                    if (kv.Key < InventorySlotOffsetConstant || kv.Key == ignoreSlot)
+                    if (kv.Key < sectionOffset || kv.Key >= sectionEnd || kv.Key == ignoreSlot)
                         continue;
 
-                    int adj = kv.Key - InventorySlotOffsetConstant;
+                    int adj = kv.Key - sectionOffset;
                     int ox = adj % Columns;
                     int oy = adj / Columns;
-                    if (ox < 0 || ox >= Columns || oy < 0 || oy >= Rows)
+                    if (ox < 0 || ox >= Columns || oy < 0 || oy >= sectionRows)
                         continue;
 
                     var def = ItemDatabase.GetItemDefinition(kv.Value);
@@ -3437,22 +3555,25 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         {
                             int cx = ox + dx;
                             int cy = oy + dy;
-                            if (cx >= 0 && cx < Columns && cy >= 0 && cy < Rows)
+                            if (cx >= 0 && cx < Columns && cy >= 0 && cy < sectionRows)
                                 occ[cx, cy] = true;
                         }
                     }
                 }
             }
 
-            if (serverOccupiedOrigin.X >= 0 && serverOccupiedOrigin.Y >= 0 && serverOccupiedW > 0 && serverOccupiedH > 0)
+            if (serverOccupiedSlot != 0xFF && serverOccupiedSlot >= sectionOffset && serverOccupiedSlot < sectionEnd && serverOccupiedW > 0 && serverOccupiedH > 0)
             {
+                int rel = serverOccupiedSlot - sectionOffset;
+                int sx = rel % Columns;
+                int sy = rel / Columns;
                 for (int dy = 0; dy < serverOccupiedH; dy++)
                 {
                     for (int dx = 0; dx < serverOccupiedW; dx++)
                     {
-                        int cx = serverOccupiedOrigin.X + dx;
-                        int cy = serverOccupiedOrigin.Y + dy;
-                        if (cx >= 0 && cx < Columns && cy >= 0 && cy < Rows)
+                        int cx = sx + dx;
+                        int cy = sy + dy;
+                        if (cx >= 0 && cx < Columns && cy >= 0 && cy < sectionRows)
                             occ[cx, cy] = true;
                     }
                 }
@@ -3460,9 +3581,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return occ;
         }
 
-        private static bool TryReserveFreeGrid(bool[,] occ, int width, int height, out Point dest)
+        private static bool TryReserveFreeGrid(bool[,] occ, int maxRows, int width, int height, out Point dest)
         {
-            for (int y = 0; y <= Rows - height; y++)
+            for (int y = 0; y <= maxRows - height; y++)
             {
                 for (int x = 0; x <= Columns - width; x++)
                 {
@@ -3483,6 +3604,44 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 }
             }
             dest = new Point(-1, -1);
+            return false;
+        }
+
+        private bool TryReserveFreeBagSlotAcrossSections(
+            Dictionary<int, bool[,]> sectionOccCache,
+            byte serverOccupiedSlot,
+            int serverOccupiedW,
+            int serverOccupiedH,
+            int width,
+            int height,
+            out byte destBagSlot)
+        {
+            int unlockedExt = GetUnlockedBagExtensionCount();
+            var order = new List<int>(3) { _bagSection };
+            for (int s = 0; s <= unlockedExt; s++)
+            {
+                if (!order.Contains(s))
+                    order.Add(s);
+            }
+
+            foreach (int section in order)
+            {
+                int sectionRows = GetRowsForSection(section);
+                if (height > sectionRows || width > Columns)
+                    continue;
+                if (!sectionOccCache.TryGetValue(section, out var occ))
+                {
+                    occ = BuildOccupancyGridCopyForSection(section, null, serverOccupiedSlot, serverOccupiedW, serverOccupiedH);
+                    sectionOccCache[section] = occ;
+                }
+                if (TryReserveFreeGrid(occ, sectionRows, width, height, out Point destGrid))
+                {
+                    destBagSlot = (byte)(GetSlotOffsetForSection(section) + (destGrid.Y * Columns) + destGrid.X);
+                    return true;
+                }
+            }
+
+            destBagSlot = 0;
             return false;
         }
 
@@ -3512,7 +3671,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             int newW = Math.Max(1, newItem.Definition?.Width ?? 1);
             int newH = Math.Max(1, newItem.Definition?.Height ?? 1);
             // Keep newItem's server footprint marked occupied while planning where old gear lands in step 1.
-            var occ = BuildOccupancyGridCopy(null, bagOrigin, newW, newH);
+            var occCache = new Dictionary<int, bool[,]>(3);
             var unequipPlan = new List<(byte EquipSlot, byte DestBagSlot)>(slotsToUnequip.Count);
 
             foreach (byte eqSlot in slotsToUnequip)
@@ -3521,7 +3680,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     continue;
                 int oldW = Math.Max(1, oldItem.Definition.Width);
                 int oldH = Math.Max(1, oldItem.Definition.Height);
-                if (!TryReserveFreeGrid(occ, oldW, oldH, out Point destGrid))
+                if (!TryReserveFreeBagSlotAcrossSections(occCache, fromBagSlot, newW, newH, oldW, oldH, out byte destBagSlot))
                 {
                     if (restoreOnFailure)
                         RestorePickedItemToOriginalLocation();
@@ -3529,7 +3688,6 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     return false;
                 }
-                byte destBagSlot = (byte)(InventorySlotOffsetConstant + (destGrid.Y * Columns) + destGrid.X);
                 unequipPlan.Add((eqSlot, destBagSlot));
             }
 
@@ -3743,7 +3901,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
 
             var state = _networkManager.GetCharacterState();
-            byte slotIndex = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+            byte slotIndex = BagGridToServerSlot(item.GridPosition);
 
             ClearMobilePreview();
             RemoveItemFromGrid(item);
@@ -3825,7 +3983,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
                 string itemName = item.Definition?.Name?.ToLowerInvariant() ?? string.Empty;
                 SoundController.Instance.PlayBuffer(itemName.Contains("apple") ? "Sound/pEatApple.wav" : "Sound/pDrink.wav");
-                byte itemSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+                byte itemSlot = BagGridToServerSlot(item.GridPosition);
                 ClearMobilePreview();
                 if (_networkManager != null)
                 {
@@ -3893,7 +4051,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
 
             Point origGrid = item.GridPosition;
-            byte slotIndex = (byte)(InventorySlotOffsetConstant + (origGrid.Y * Columns) + origGrid.X);
+            byte slotIndex = BagGridToServerSlot(origGrid);
             ClearMobilePreview();
             ShowSellConfirmation(item, slotIndex, origGrid, -1);
         }
@@ -4016,6 +4174,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     showUse = true;
                     bool hasConflict = CollectConflictingEquipSlots(_mobilePreviewItem.Definition, eqTarget).Count > 0;
                     useLabel = hasConflict ? "替换" : "穿戴";
+                }
+                else if (GetUnlockedBagExtensionCount() > 0)
+                {
+                    showUse = true;
+                    useLabel = "移动";
                 }
 
                 if (NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairMode != true)
@@ -4153,7 +4316,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     var shopEditor = (Scene as Scenes.GameScene)?.OwnPlayerShop;
                     if (shopEditor != null)
                     {
-                        byte fromSlot = (byte)(InventorySlotOffsetConstant + (target.GridPosition.Y * Columns) + target.GridPosition.X);
+                        byte fromSlot = BagGridToServerSlot(target.GridPosition);
                         shopEditor.QuickAdd(target, fromSlot);
                         ClearMobilePreview();
                     }
@@ -4178,7 +4341,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 {
                     byte repairSlot = previewEquipSlot >= 0
                         ? (byte)previewEquipSlot
-                        : (byte)(InventorySlotOffsetConstant + (target.GridPosition.Y * Columns) + target.GridPosition.X);
+                        : BagGridToServerSlot(target.GridPosition);
                     TryRepairSingleItem(target, repairSlot, npcRepair: IsNpcRepairShopOpen);
                 }
                 else if (secondaryLabel == "出售")
@@ -4321,7 +4484,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
 
             InventoryItem itemToPlace = _pickedItemRenderer.Item;
-            if (_pickedItemOriginalGrid.X >= 0 && gridSlot == _pickedItemOriginalGrid)
+            bool sameBagOrigin = _pickedItemOriginalGrid.X >= 0 &&
+                                 (_pickedFromBagSection < 0 || _pickedFromBagSection == _bagSection) &&
+                                 gridSlot == _pickedItemOriginalGrid;
+            if (sameBagOrigin)
             {
                 itemToPlace.GridPosition = gridSlot;
                 AddItem(itemToPlace);
@@ -4332,14 +4498,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
             byte fromSlot = 0;
             if (_pickedItemOriginalGrid.X >= 0)
             {
-                fromSlot = (byte)(InventorySlotOffsetConstant + (_pickedItemOriginalGrid.Y * Columns) + _pickedItemOriginalGrid.X);
+                fromSlot = GetPickedBagServerSlot();
             }
             else if (_pickedFromEquipSlot >= 0)
             {
                 fromSlot = (byte)_pickedFromEquipSlot;
             }
 
-            byte toSlot = (byte)(InventorySlotOffsetConstant + (gridSlot.Y * Columns) + gridSlot.X);
+            byte toSlot = BagGridToServerSlot(gridSlot);
             itemToPlace.GridPosition = gridSlot;
             AddItem(itemToPlace);
 
@@ -4375,7 +4541,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             byte slotIndex = _pickedFromEquipSlot >= 0
                 ? (byte)_pickedFromEquipSlot
-                : (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+                : GetPickedBagServerSlot();
 
             if (Scene is Client.Main.Scenes.GameScene gameScene && gameScene.OwnPlayerShop is { } ownShop &&
                 ownShop.AcceptsDrop(MuGame.Instance.UiMouseState.Position))
@@ -4560,19 +4726,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         private bool _network_manager_exists() => _networkManager != null;
 
-        private void BeginMobileJewelMoveMode(InventoryItem jewel)
+        private void BeginMobileJewelMoveMode(InventoryItem item)
         {
-            if (jewel == null || jewel.Definition?.IsJewel() != true || !_items.Contains(jewel))
+            if (item == null || !_items.Contains(item))
                 return;
 
-            _pickedItemRenderer.PickUpItem(jewel);
-            _pickedItemOriginalGrid = jewel.GridPosition;
+            _pickedItemRenderer.PickUpItem(item);
+            _pickedItemOriginalGrid = item.GridPosition;
+            _pickedFromBagSection = _bagSection;
             _pickedFromEquipSlot = -1;
             _pickedAtMousePos = ToLayout(MuGame.Instance.UiMouseState.Position);
             _itemDragMoved = false;
             _mobileJewelTapMode = true;
-            RemoveItemFromGrid(jewel);
-            _items.Remove(jewel);
+            RemoveItemFromGrid(item);
+            _items.Remove(item);
             ClearMobilePreview();
             SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
         }
@@ -4604,7 +4771,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
             }
 
-            byte fromSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+            byte fromSlot = BagGridToServerSlot(item.GridPosition);
             byte toSlot = (byte)(freeSlot.Y * ChaosMixControl.Columns + freeSlot.X);
             var svc = _networkManager.GetCharacterService();
             var raw = item.RawData ?? Array.Empty<byte>();
@@ -4789,7 +4956,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return true;
             }
 
-            byte targetSlot = (byte)(InventorySlotOffsetConstant + (targetItem.GridPosition.Y * Columns) + targetItem.GridPosition.X);
+            byte targetSlot = BagGridToServerSlot(targetItem.GridPosition);
             return TryConsumePickedUpgradeJewel(targetSlot);
         }
 
@@ -4849,12 +5016,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
             //   3) Re-equip updated item from tempBagSlot -> equipSlot
             int itemW = Math.Max(1, targetItem.Definition?.Width ?? 1);
             int itemH = Math.Max(1, targetItem.Definition?.Height ?? 1);
-            var occ = BuildOccupancyGridCopy(
-                null,
-                _pickedItemOriginalGrid,
-                _pickedItemOriginalGrid.X >= 0 ? 1 : 0,
-                _pickedItemOriginalGrid.X >= 0 ? 1 : 0);
-            if (!TryReserveFreeGrid(occ, itemW, itemH, out Point tempGrid))
+            byte srcJewelSlot = jewelSlot.Value;
+            var occCache = new Dictionary<int, bool[,]>(3);
+            if (!TryReserveFreeBagSlotAcrossSections(occCache, srcJewelSlot, 1, 1, itemW, itemH, out byte tempBagSlot))
             {
                 ShowInventoryNotice("背包空位不足，无法自动卸下强化该装备，请先留出空位。");
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
@@ -4862,8 +5026,6 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return true;
             }
 
-            byte tempBagSlot = (byte)(InventorySlotOffsetConstant + (tempGrid.Y * Columns) + tempGrid.X);
-            byte srcJewelSlot = jewelSlot.Value;
             var svc = _networkManager.GetCharacterService();
             var version = _networkManager.TargetVersion;
             var fallbackRaw = targetItem.RawData ?? Array.Empty<byte>();
@@ -4992,7 +5154,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             byte fromSlot = 0;
             if (_pickedItemOriginalGrid.X >= 0)
             {
-                fromSlot = (byte)(InventorySlotOffsetConstant + (_pickedItemOriginalGrid.Y * Columns) + _pickedItemOriginalGrid.X);
+                fromSlot = GetPickedBagServerSlot();
             }
             else if (_pickedFromEquipSlot >= 0)
             {
@@ -5083,7 +5245,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         {
             if (_pickedItemOriginalGrid.X >= 0)
             {
-                return (byte)(InventorySlotOffsetConstant + (_pickedItemOriginalGrid.Y * Columns) + _pickedItemOriginalGrid.X);
+                return GetPickedBagServerSlot();
             }
 
             if (_pickedFromEquipSlot >= 0)
@@ -5104,8 +5266,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (_pickedItemOriginalGrid.X >= 0)
             {
-                item.GridPosition = _pickedItemOriginalGrid;
-                AddItem(item);
+                if (_pickedFromBagSection < 0 || _pickedFromBagSection == _bagSection)
+                {
+                    item.GridPosition = _pickedItemOriginalGrid;
+                    AddItem(item);
+                }
+                else
+                {
+                    ReleasePickedItem();
+                    RefreshInventoryContent();
+                    return;
+                }
             }
             else if (_pickedFromEquipSlot >= 0)
             {
@@ -5120,9 +5291,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return item?.Definition?.IsUpgradeJewel() == true;
         }
 
-        private static bool IsWithinGrid(Point slot)
+        private bool IsWithinGrid(Point slot)
         {
-            return slot.X >= 0 && slot.X < Columns && slot.Y >= 0 && slot.Y < Rows;
+            return slot.X >= 0 && slot.X < Columns && slot.Y >= 0 && slot.Y < ActiveBagRows;
         }
 
         private void PlaceItemOnGrid(InventoryItem item)
@@ -5176,9 +5347,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
             }
 
+            int activeRows = ActiveBagRows;
             if (targetSlot.X < 0 || targetSlot.Y < 0 ||
                 targetSlot.X + itemToPlace.Definition.Width > Columns ||
-                targetSlot.Y + itemToPlace.Definition.Height > Rows)
+                targetSlot.Y + itemToPlace.Definition.Height > activeRows)
             {
                 return false;
             }
@@ -5190,7 +5362,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     int checkX = targetSlot.X + x;
                     int checkY = targetSlot.Y + y;
 
-                    if (checkX >= Columns || checkY >= Rows)
+                    if (checkX >= Columns || checkY >= activeRows)
                     {
                         return false;
                     }
@@ -5223,7 +5395,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
             }
 
-            byte fromSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+            byte fromSlot = BagGridToServerSlot(item.GridPosition);
             RemoveItemFromGrid(item);
             _items.Remove(item);
             ClearMobilePreview();
@@ -5245,7 +5417,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
             }
 
-            byte fromSlot = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+            byte fromSlot = BagGridToServerSlot(item.GridPosition);
             var svc = _networkManager.GetCharacterService();
             var raw = item.RawData ?? Array.Empty<byte>();
             var state = _networkManager.GetCharacterState();
@@ -5282,7 +5454,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
             }
 
-            for (int y = 0; y <= Rows - item.Definition.Height; y++)
+            int activeRows = ActiveBagRows;
+            for (int y = 0; y <= activeRows - item.Definition.Height; y++)
             {
                 for (int x = 0; x <= Columns - item.Definition.Width; x++)
                 {
@@ -5388,12 +5561,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var state = _networkManager.GetCharacterState();
             state.StashPendingSellSlot(slotIndex);
 
-            if (slotIndex >= InventorySlotOffsetConstant)
+            int sectionOffset = ActiveBagSlotOffset;
+            int sectionRows = ActiveBagRows;
+            if (slotIndex >= sectionOffset && slotIndex < sectionOffset + (Columns * sectionRows))
             {
-                int rel = slotIndex - InventorySlotOffsetConstant;
+                int rel = slotIndex - sectionOffset;
                 int gx = rel % Columns;
                 int gy = rel / Columns;
-                if (gx >= 0 && gx < Columns && gy >= 0 && gy < Rows && _itemGrid[gx, gy] is { } bagItem)
+                if (gx >= 0 && gx < Columns && gy >= 0 && gy < sectionRows && _itemGrid[gx, gy] is { } bagItem)
                 {
                     RemoveItemFromGrid(bagItem);
                     _items.Remove(bagItem);
@@ -5484,7 +5659,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
                 // Skip items that are in pending move (being transferred to vault/trade)
                 var state = _networkManager?.GetCharacterState();
-                byte itemSlotIndex = (byte)(InventorySlotOffsetConstant + (item.GridPosition.Y * Columns) + item.GridPosition.X);
+                byte itemSlotIndex = BagGridToServerSlot(item.GridPosition);
                 if (state?.PendingMoveFromSlot == itemSlotIndex)
                     continue;
 
@@ -6082,7 +6257,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return true;
             }
 
-            byte slot = (byte)(InventorySlotOffsetConstant + item.GridPosition.Y * Columns + item.GridPosition.X);
+            byte slot = BagGridToServerSlot(item.GridPosition);
             // OpenMU falls back to the definition with GameLevel == level when the character is out of range; levels start at 1.
             byte level = (byte)Math.Clamp(item.Details.Level, 1, 255);
             state.PendingEventTicket = (type, level, slot);
@@ -6109,7 +6284,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (item?.Definition == null || item.Definition.Group != 13 || item.Definition.Id is not (4 or 5)) return null;
             byte slot = _hoveredEquipSlot >= 0
                 ? (byte)_hoveredEquipSlot
-                : (byte)(12 + item.GridPosition.Y * Columns + item.GridPosition.X);
+                : BagGridToServerSlot(item.GridPosition);
             var state = _networkManager?.GetCharacterState();
             if (state == null) return null;
 
@@ -6131,7 +6306,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (item?.Definition == null || item.Definition.Group != 13 || item.Definition.Id is not (4 or 5)) return;
             byte slot = _hoveredEquipSlot >= 0
                 ? (byte)_hoveredEquipSlot
-                : (byte)(12 + item.GridPosition.Y * Columns + item.GridPosition.X);
+                : BagGridToServerSlot(item.GridPosition);
             var state = _networkManager?.GetCharacterState();
             if (state == null) return;
 
@@ -6411,9 +6586,220 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private void ResetPickedState()
         {
             _pickedItemOriginalGrid = new Point(-1, -1);
+            _pickedFromBagSection = -1;
             _pickedFromEquipSlot = -1;
             _itemDragMoved = false;
             _mobileJewelTapMode = false;
+        }
+
+        private int GetUnlockedBagExtensionCount()
+        {
+            var state = _networkManager?.GetCharacterState();
+            if (state == null)
+                return 0;
+
+            int unlocked = Math.Clamp((int)state.InventoryExpansionState, 0, 2);
+            foreach (var key in state.GetInventoryItems().Keys)
+            {
+                if (key >= InventoryExt2SlotOffset && key < InventoryExt2SlotOffset + (Columns * InventoryExtRows))
+                    unlocked = Math.Max(unlocked, 2);
+                else if (key >= InventoryExt1SlotOffset && key < InventoryExt2SlotOffset)
+                    unlocked = Math.Max(unlocked, 1);
+            }
+            return unlocked;
+        }
+
+        internal int ActiveBagSlotOffset => GetSlotOffsetForSection(_bagSection);
+
+        private int ActiveBagRows => GetRowsForSection(_bagSection);
+
+        internal byte BagGridToServerSlot(Point grid) => (byte)(ActiveBagSlotOffset + (grid.Y * Columns) + grid.X);
+
+        private static int GetSlotOffsetForSection(int section) => section switch
+        {
+            1 => InventoryExt1SlotOffset,
+            2 => InventoryExt2SlotOffset,
+            _ => InventorySlotOffsetConstant
+        };
+
+        private static int GetRowsForSection(int section) => section == 0 ? Rows : InventoryExtRows;
+
+        private byte GetPickedBagServerSlot()
+        {
+            int section = _pickedFromBagSection >= 0 ? _pickedFromBagSection : _bagSection;
+            return (byte)(GetSlotOffsetForSection(section) + (_pickedItemOriginalGrid.Y * Columns) + _pickedItemOriginalGrid.X);
+        }
+
+        private void SwitchBagSection(int targetSection)
+        {
+            int unlocked = GetUnlockedBagExtensionCount();
+            int clamped = Math.Clamp(targetSection, 0, unlocked);
+            bool sectionChanged = _bagSection != clamped;
+            bool pageChanged = IsMobilePagedLayout && _mobilePage != 0;
+            _bagSection = clamped;
+            if (IsMobilePagedLayout)
+            {
+                _mobilePage = 0;
+            }
+
+            if (sectionChanged || pageChanged)
+            {
+                _hoveredItem = null;
+                _hoveredSlot = new Point(-1, -1);
+                _hoveredEquipSlot = -1;
+                ClearMobilePreview();
+            }
+
+            if (sectionChanged)
+            {
+                RefreshInventoryContent();
+            }
+        }
+
+        private readonly record struct BagHeaderTab(Rectangle Rect, string Label, int Section, bool IsEquip);
+
+        private List<BagHeaderTab> GetBagHeaderTabs(int unlockedExt, bool zh)
+        {
+            var tabs = new List<BagHeaderTab>(4);
+            if (IsMobilePagedLayout)
+            {
+                const int tabY = 54;
+                const int tabH = 36;
+                const int totalX = 18;
+                int totalW = WINDOW_WIDTH - 36; // 268
+                if (unlockedExt <= 0)
+                {
+                    const int gap = 6;
+                    int tabW = (totalW - gap) / 2;
+                    tabs.Add(new BagHeaderTab(new Rectangle(totalX, tabY, tabW, tabH), zh ? "背包格" : "Bag", 0, false));
+                    tabs.Add(new BagHeaderTab(new Rectangle(totalX + tabW + gap, tabY, totalW - tabW - gap, tabH), zh ? "装备栏" : "Equip", 0, true));
+                }
+                else
+                {
+                    int count = unlockedExt + 2; // Main + Ext1 (+ Ext2) + Equip
+                    const int gap = 4;
+                    int tabW = (totalW - gap * (count - 1)) / count;
+                    int curX = totalX;
+                    tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "主包" : "Main", 0, false));
+                    curX += tabW + gap;
+                    tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? (unlockedExt == 1 ? "扩展1" : "扩1") : "Ext1", 1, false));
+                    curX += tabW + gap;
+                    if (unlockedExt >= 2)
+                    {
+                        tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "扩2" : "Ext2", 2, false));
+                        curX += tabW + gap;
+                    }
+                    tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, totalX + totalW - curX, tabH), zh ? "装备" : "Equip", 0, true));
+                }
+            }
+            else if (unlockedExt > 0)
+            {
+                // Desktop S6 panel: compact tabs tucked cleanly along the lower-left header bar above the equipment paperdoll
+                const int tabY = 30;
+                const int tabH = 22;
+                const int gap = 3;
+                int tabW = unlockedExt >= 2 ? 34 : 44;
+                int curX = 16;
+                tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "主包" : "Main", 0, false));
+                curX += tabW + gap;
+                tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "扩1" : "Ext1", 1, false));
+                if (unlockedExt >= 2)
+                {
+                    curX += tabW + gap;
+                    tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "扩2" : "Ext2", 2, false));
+                }
+            }
+            return tabs;
+        }
+
+        private bool TryHitBagSectionTab(Point layoutPos, out int targetSection)
+        {
+            targetSection = -1;
+            int unlockedExt = GetUnlockedBagExtensionCount();
+            if (!IsMobilePagedLayout && unlockedExt <= 0)
+                return false;
+
+            var hitPoint = PointerForHitTest(layoutPos);
+            var tabs = GetBagHeaderTabs(unlockedExt, Localization.Loc.IsChinese);
+            for (int i = 0; i < tabs.Count; i++)
+            {
+                if (!tabs[i].IsEquip && Translate(tabs[i].Rect).Contains(hitPoint))
+                {
+                    targetSection = tabs[i].Section;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool TryQuickDropPickedItemToBagSection(int targetSection)
+        {
+            var item = _pickedItemRenderer.Item;
+            if (item?.Definition == null || _networkManager == null)
+                return false;
+
+            int unlocked = GetUnlockedBagExtensionCount();
+            if (targetSection < 0 || targetSection > unlocked)
+                return false;
+
+            if (_pickedItemOriginalGrid.X >= 0 && (_pickedFromBagSection < 0 ? _bagSection : _pickedFromBagSection) == targetSection)
+            {
+                RestorePickedItemToOriginalLocation();
+                return true;
+            }
+
+            byte fromSlot;
+            if (_pickedItemOriginalGrid.X >= 0)
+                fromSlot = GetPickedBagServerSlot();
+            else if (_pickedFromEquipSlot >= 0)
+                fromSlot = (byte)_pickedFromEquipSlot;
+            else
+                return false;
+
+            int sectionRows = GetRowsForSection(targetSection);
+            int w = Math.Max(1, item.Definition.Width);
+            int h = Math.Max(1, item.Definition.Height);
+            if (w > Columns || h > sectionRows)
+            {
+                ShowInventoryNotice("目标背包空间不足。");
+                RestorePickedItemToOriginalLocation();
+                return true;
+            }
+
+            var occ = BuildOccupancyGridCopyForSection(targetSection, null, 0xFF, 0, 0);
+            if (!TryReserveFreeGrid(occ, sectionRows, w, h, out Point destGrid))
+            {
+                ShowInventoryNotice(targetSection == 0 ? "主背包空间不足。" : $"扩展背包 {targetSection} 空间不足。");
+                RestorePickedItemToOriginalLocation();
+                return true;
+            }
+
+            byte toSlot = (byte)(GetSlotOffsetForSection(targetSection) + (destGrid.Y * Columns) + destGrid.X);
+            var svc = _networkManager.GetCharacterService();
+            var version = _networkManager.TargetVersion;
+            var raw = item.RawData ?? Array.Empty<byte>();
+            var state = _networkManager.GetCharacterState();
+
+            if (targetSection == _bagSection)
+            {
+                item.GridPosition = destGrid;
+                AddItem(item);
+            }
+
+            state.StashPendingInventoryMove(fromSlot, toSlot);
+            _ = Task.Run(async () =>
+            {
+                await svc.SendItemMoveRequestAsync(fromSlot, toSlot, version, raw);
+                await Task.Delay(1200);
+                if (_networkManager != null && state.IsInventoryMovePending(fromSlot, toSlot))
+                {
+                    MuGame.ScheduleOnMainThread(() => state.RaiseInventoryChanged());
+                }
+            });
+
+            ReleasePickedItem();
+            SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+            return true;
         }
 
         private bool IsMouseOverGrid()
@@ -6435,7 +6821,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (IsMobilePagedLayout && _mobilePage != 0)
                 return new Point(-1, -1);
 
-            return ItemGridRenderHelper.GetSlotAtScreenPosition(LayoutRectangle, _gridRect, Columns, Rows, GridCellWidth, GridCellHeight, screenPos);
+            return ItemGridRenderHelper.GetSlotAtScreenPosition(LayoutRectangle, _gridRect, Columns, ActiveBagRows, GridCellWidth, GridCellHeight, screenPos);
         }
 
         private int GetEquipSlotAtScreenPosition(Point screenPos)

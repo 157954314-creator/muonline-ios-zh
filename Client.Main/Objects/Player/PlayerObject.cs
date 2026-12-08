@@ -52,6 +52,8 @@ namespace Client.Main.Objects.Player
         public PlayerPantObject Pants { get; private set; }
         public PlayerGloveObject Gloves { get; private set; }
         public PlayerBootObject Boots { get; private set; }
+        private TransformationBodyObject _transformationBody;
+        private bool _isSkeletonTransformed;
         public WeaponObject Weapon1 { get; private set; }
         internal bool IsCloaked => MuGame.Network?.GetBuffManager()?.HasBuff(
             (ushort)(NetworkId & 0x7FFF), BuffEffectId.Invisible) == true;
@@ -395,6 +397,7 @@ namespace Client.Main.Objects.Player
             Pants = new PlayerPantObject { LinkParentAnimation = true };
             Gloves = new PlayerGloveObject { LinkParentAnimation = true };
             Boots = new PlayerBootObject { LinkParentAnimation = true };
+            _transformationBody = new TransformationBodyObject();
             Weapon1 = new WeaponObject(monsterBlur: false);
             Weapon2 = new WeaponObject(monsterBlur: false);
             _weaponBlur = new PlayerWeaponBlur(this);
@@ -420,6 +423,7 @@ namespace Client.Main.Objects.Player
             Children.Add(Pants);
             Children.Add(Gloves);
             Children.Add(Boots);
+            Children.Add(_transformationBody);
             Children.Add(Weapon1);
             Children.Add(Weapon2);
             Children.Add(EquippedWings);
@@ -813,6 +817,8 @@ namespace Client.Main.Objects.Player
             public const byte BootsSlot = 6;
             public const byte WingsSlot = 7;
             public const byte PetSlot = 8;
+            public const byte RingLeftSlot = 10;
+            public const byte RingRightSlot = 11;
         }
 
         private async Task UpdateAppearanceFromInventoryAsync()
@@ -952,6 +958,7 @@ namespace Client.Main.Objects.Player
             }
 
             await EnsureHelmHeadVisibleAsync();
+            await UpdateTransformationFromInventoryAsync(inventory);
         }
 
         private async Task UpdateEquipmentAppearanceAsync()
@@ -4377,6 +4384,12 @@ namespace Client.Main.Objects.Player
 
         private async Task EnsureHelmHeadVisibleAsync()
         {
+            if (_isSkeletonTransformed)
+            {
+                HideHelmMask();
+                return;
+            }
+
             // Some helm models don't include the face mesh; keep the class head visible underneath.
             if (!_helmItemEquipped)
             {
@@ -5203,6 +5216,80 @@ namespace Client.Main.Objects.Player
 
         private static bool IsDarkRavenItem(byte itemGroup, short itemNumber) =>
             itemGroup == 13 && itemNumber == 5;
+
+        private static bool IsSkeletonTransformationRing(IReadOnlyDictionary<byte, byte[]> inventory, byte slot)
+        {
+            return inventory.TryGetValue(slot, out byte[] itemData) &&
+                   ItemDatabase.TryGetItemGroupAndNumber(itemData, out byte itemGroup, out short itemNumber) &&
+                   itemGroup == 13 && itemNumber == 122;
+        }
+
+        private async Task UpdateTransformationFromInventoryAsync(IReadOnlyDictionary<byte, byte[]> inventory)
+        {
+            bool shouldTransform = IsSkeletonTransformationRing(inventory, InventoryConstants.RingLeftSlot) ||
+                                   IsSkeletonTransformationRing(inventory, InventoryConstants.RingRightSlot);
+
+            if (shouldTransform)
+            {
+                if (_transformationBody.Model == null)
+                {
+                    var transModel = await BMDLoader.Instance.Prepare("Item/trans_skeleton.bmd");
+                    transModel ??= await BMDLoader.Instance.Prepare("Skill/Skeleton01.bmd");
+                    if (transModel != null)
+                    {
+                        _transformationBody.ApplyModel(transModel);
+                    }
+                }
+
+                bool active = _transformationBody.Model != null;
+                _isSkeletonTransformed = active;
+                _transformationBody.Hidden = !active;
+                SetBodyPartsHiddenForTransformation(active);
+            }
+            else
+            {
+                bool wasTransformed = _isSkeletonTransformed;
+                _isSkeletonTransformed = false;
+                _transformationBody.Hidden = true;
+                SetBodyPartsHiddenForTransformation(false);
+                if (wasTransformed)
+                {
+                    await EnsureHelmHeadVisibleAsync();
+                }
+            }
+        }
+
+        private void SetBodyPartsHiddenForTransformation(bool hidden)
+        {
+            Helm.Hidden = hidden;
+            Armor.Hidden = hidden;
+            Pants.Hidden = hidden;
+            Gloves.Hidden = hidden;
+            Boots.Hidden = hidden;
+            if (hidden)
+            {
+                HelmMask.Hidden = true;
+            }
+        }
+
+        private sealed class TransformationBodyObject : ModelObject
+        {
+            public TransformationBodyObject()
+            {
+                LinkParentAnimation = true;
+                RenderShadow = true;
+                Hidden = true;
+            }
+
+            public void ApplyModel(Client.Data.BMD.BMD model)
+            {
+                Model = model;
+                if (Model != null && Status == GameControlStatus.Error)
+                {
+                    Status = GameControlStatus.Ready;
+                }
+            }
+        }
 
         private static bool IsDarkRavenWeapon(WeaponObject weapon) =>
             weapon.MaterialItemGroup == 13 && weapon.MaterialItemIndex == 5;

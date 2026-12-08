@@ -1904,8 +1904,9 @@ namespace Client.Main.Controls.UI.Game
             if (_draggedItem == null) return;
 
             byte fromSlot = (byte)(_draggedOriginalSlot.Y * Columns + _draggedOriginalSlot.X);
-            byte toSlot = (byte)(InventoryControl.InventorySlotOffsetConstant +
-                                 (targetSlot.Y * InventoryControl.Columns) + targetSlot.X);
+            byte toSlot = inventory != null
+                ? inventory.BagGridToServerSlot(targetSlot)
+                : (byte)(InventoryControl.InventorySlotOffsetConstant + (targetSlot.Y * InventoryControl.Columns) + targetSlot.X);
 
             var svc = _networkManager?.GetCharacterService();
             var state = _networkManager?.GetCharacterState();

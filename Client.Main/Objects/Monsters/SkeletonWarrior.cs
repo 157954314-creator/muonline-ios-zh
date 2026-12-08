@@ -14,7 +14,7 @@ namespace Client.Main.Objects.Monsters
     [NpcInfo(14, "Skeleton Warrior")]
     public class SkeletonWarrior : MonsterObject
     {
-        private static readonly Dictionary<MonsterActionType, PlayerAction> _actionMap = new()
+        protected static readonly Dictionary<MonsterActionType, PlayerAction> _actionMap = new()
         {
             { MonsterActionType.Stop1,   PlayerAction.PlayerStopSword },
             { MonsterActionType.Stop2,   PlayerAction.PlayerStopSword },
@@ -82,6 +82,8 @@ namespace Client.Main.Objects.Monsters
             // No specific sounds assigned in C++ for this SubType
         }
 
+        protected Task LoadBaseAsync() => base.Load();
+
         protected override void OnStartWalk()
         {
             base.OnStartWalk();
@@ -113,9 +115,69 @@ namespace Client.Main.Objects.Monsters
 
     /// <summary>
     /// Season 6 Skeleton Transformation Ring (13:122) player skin (OpenMU CharacterTransformationSkin.Skeleton = 548).
+    /// Uses a non-mutating skeleton driver + LinkParentAnimation child with authentic S6 Item/trans_skeleton.bmd
+    /// so shared cached BMD assets (Player.bmd & trans_skeleton.bmd) remain untouched for PlayerObject.
     /// </summary>
     [NpcInfo(548, "Skeleton")]
     public sealed class SkeletonTransformation : SkeletonWarrior
     {
+        private readonly SkeletonSkinObject _skinBody;
+
+        public SkeletonTransformation()
+        {
+            Scale = 0.85f;
+            _skinBody = new SkeletonSkinObject();
+            Children.Add(_skinBody);
+        }
+
+        public override async Task Load()
+        {
+            var transModel = await BMDLoader.Instance.Prepare("Item/trans_skeleton.bmd");
+            var playerModel = await BMDLoader.Instance.Prepare("Player/Player.bmd");
+
+            if (transModel != null && playerModel != null)
+            {
+                int count = Enum.GetValues(typeof(MonsterActionType)).Length;
+                var map = _actionMap.ToDictionary(p => (int)p.Key, p => (int)p.Value);
+
+                Model = new Client.Data.BMD.BMD
+                {
+                    Name = "SkeletonTransformationDriver",
+                    Meshes = Array.Empty<Client.Data.BMD.BMDTextureMesh>(),
+                    Actions = BuildActionArray(playerModel, count, map),
+                    Bones = BuildBoneArray(playerModel, count, map)
+                };
+
+                _skinBody.ApplyModel(transModel);
+                _skinBody.Hidden = false;
+
+                await LoadBaseMonsterAsync();
+                return;
+            }
+
+            _skinBody.Hidden = true;
+            await base.Load();
+        }
+
+        private Task LoadBaseMonsterAsync() => base.LoadBaseAsync();
+
+        private sealed class SkeletonSkinObject : ModelObject
+        {
+            public SkeletonSkinObject()
+            {
+                LinkParentAnimation = true;
+                RenderShadow = true;
+                Hidden = true;
+            }
+
+            public void ApplyModel(Client.Data.BMD.BMD model)
+            {
+                Model = model;
+                if (Model != null && Status == GameControlStatus.Error)
+                {
+                    Status = GameControlStatus.Ready;
+                }
+            }
+        }
     }
 }

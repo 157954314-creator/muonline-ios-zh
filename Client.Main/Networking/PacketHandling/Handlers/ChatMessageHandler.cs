@@ -54,8 +54,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         var charState = MuGame.Network?.GetCharacterState();
                         if (charState != null)
                         {
+                            bool expansionChanged = charState.InventoryExpansionState != invExt;
                             charState.InventoryExpansionState = invExt;
                             charState.SetVaultExtended(vaultExt);
+                            if (expansionChanged)
+                            {
+                                charState.RaiseInventoryChanged();
+                            }
                         }
                     });
                 }

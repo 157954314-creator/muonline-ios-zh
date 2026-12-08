@@ -1306,7 +1306,9 @@ namespace Client.Main.Controls.UI.Game.Trade
         private void MoveMyTradeItemToInventory(InventoryItem item, Point origSlot, Point invSlot, InventoryControl inventory)
         {
             byte tradeSlot = (byte)(origSlot.Y * TRADE_COLUMNS + origSlot.X);
-            byte targetInventorySlot = (byte)(InventoryControl.InventorySlotOffsetConstant + (invSlot.Y * InventoryControl.Columns) + invSlot.X);
+            byte targetInventorySlot = inventory != null
+                ? inventory.BagGridToServerSlot(invSlot)
+                : (byte)(InventoryControl.InventorySlotOffsetConstant + (invSlot.Y * InventoryControl.Columns) + invSlot.X);
             var svc = _networkManager?.GetCharacterService();
             var state = _networkManager?.GetCharacterState();
             if (svc != null && state != null)
