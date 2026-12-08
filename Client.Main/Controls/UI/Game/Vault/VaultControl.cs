@@ -40,31 +40,36 @@ namespace Client.Main.Controls.UI.Game
         private const int VAULT_SQUARE_WIDTH = 32;
         private const int VAULT_SQUARE_HEIGHT = 32;
 
-        private static int HEADER_HEIGHT => IsSeason6 ? VaultLayout.DragBarH : 58;
+        private static int HEADER_HEIGHT => IsSeason6 ? VaultLayout.DragBarH : (IsMobilePaged ? 52 : 58);
         private const int SECTION_HEADER_HEIGHT = 22;
         private const int GRID_PADDING = 10;
-        private const int MobilePageBarHeight = 38;
+        private const int MobilePageBarHeight = 36;
+        private const int MobilePagedWindowHeight = 468; // Matches InventoryControl.MobilePagedWindowHeight exactly
         private const int FOOTER_HEIGHT = 50;
         private const int WINDOW_MARGIN = 12;
 
-        // Modern: drawn at this fraction of its layout (like the inventory); layout and hit tests stay in layout
-        // units around the window's top-left (LayoutRectangle, ToLayout), UiScaler.PushLocalScale scales the drawing.
-        private static float ModernWindowScale => IsMobilePaged ? 1.10f : 0.85f;
+        // Modern: drawn at this fraction of its layout (matching InventoryControl's exact top/bottom borders).
+        // On mobile, both Vault and Inventory share 304x468 @ 1.38x (420x646 px).
+        // On desktop, scale Vault's 15-row frame to match Inventory's 644 * 0.96 = 618.24 px height.
+        private static float ModernWindowScale => IsMobilePaged
+            ? 1.38f
+            : (S6ClassicFrame.PanelHeight * 0.96f) / DesktopOrnateWindowHeight;
 
-        // Modern (ornate) footer: Zen field, vault usage fee row, and 4 square action buttons.
+        // Modern (ornate) footer: Zen field, vault usage fee row, and 5 action buttons.
         private const int ORNATE_ZEN_HEIGHT = 28;
         private const int ORNATE_FEE_HEIGHT = 26;
         private const int ORNATE_BUTTON_HEIGHT = 36;
         private const int ORNATE_FOOTER_GAP = 14;
+        private const int DesktopOrnateWindowHeight = 58 + GRID_PADDING + (Rows * VAULT_SQUARE_HEIGHT) + ORNATE_FOOTER_GAP + ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT + 18;
 
         private static int GRID_WIDTH => Columns * VAULT_SQUARE_WIDTH;
         private static int GRID_HEIGHT => VisibleRows * VAULT_SQUARE_HEIGHT;
         private static int WINDOW_WIDTH => IsSeason6
             ? VaultLayout.PanelW
-            : GRID_WIDTH + GRID_PADDING * 2 + WINDOW_MARGIN * 2;
+            : S6ClassicFrame.PanelWidth;
         private static int WINDOW_HEIGHT => IsSeason6
             ? VaultLayout.PanelH
-            : HEADER_HEIGHT + (IsMobilePaged ? MobilePageBarHeight + 6 : 0) + GRID_PADDING + GRID_HEIGHT + ORNATE_FOOTER_GAP + ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT + 18;
+            : (IsMobilePaged ? MobilePagedWindowHeight : DesktopOrnateWindowHeight);
 
         // ═══════════════════════════════════════════════════════════════
         // MODERN DARK THEME
@@ -228,7 +233,7 @@ namespace Client.Main.Controls.UI.Game
 
         internal void DockNextToInventory()
         {
-            InventoryControl.DockLeftOfInventory(this);
+            InventoryControl.DockLeftOfInventory(this, gap: 4, alignToInventoryY: !IsSeason6);
         }
 
         /// <summary>
@@ -281,36 +286,55 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            // Modern: title plaque, optional mobile page bar, the slot grid in an ornate well, Zen field, deposit/withdraw buttons.
+            if (IsMobilePaged)
+            {
+                // Mobile paged Vault matches InventoryControl (304x468 @ 1.38x) edge-to-edge:
+                // Header (0..52), Page Bar (54..90), 8x8 Grid (98..354), Zen (362..388), Fee (391..411), Actions (415..451).
+                _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
+                const int pageY = 54;
+                const int pageBtnW = 98;
+                _pagePreviousRect = new Rectangle(18, pageY, pageBtnW, MobilePageBarHeight);
+                _pageNextRect = new Rectangle(WINDOW_WIDTH - 18 - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
+
+                int mGridX = (WINDOW_WIDTH - GRID_WIDTH) / 2; // 24 (matches InventoryControl)
+                const int mGridY = 98;                        // 98..354 (matches InventoryControl)
+                _gridRect = new Rectangle(mGridX, mGridY, GRID_WIDTH, GRID_HEIGHT);
+                _gridFrameRect = new Rectangle(_gridRect.X - 4, _gridRect.Y - 4, _gridRect.Width + 8, _gridRect.Height + 8);
+
+                _zenFieldRect = new Rectangle(16, 362, WINDOW_WIDTH - 32, 26);
+                _feeFieldRect = new Rectangle(16, 391, WINDOW_WIDTH - 32, 20);
+                const int mBtnY = 415;
+                const int mBtnH = 36;
+                _depositButtonRect = new Rectangle(18, mBtnY, 44, mBtnH);
+                _withdrawButtonRect = new Rectangle(70, mBtnY, 44, mBtnH);
+                _lockButtonRect = new Rectangle(122, mBtnY, 44, mBtnH);
+                _quickTransferButtonRect = new Rectangle(174, mBtnY, 60, mBtnH);
+                _expandButtonRect = new Rectangle(242, mBtnY, 44, mBtnH);
+                _footerRect = new Rectangle(16, 362, WINDOW_WIDTH - 32, (mBtnY + mBtnH) - 362);
+                _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
+                return;
+            }
+
+            // Desktop Modern: title plaque, full 15-row slot grid in an ornate well, Zen field, fee row, and 5 action buttons.
             _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
             int gridX = (WINDOW_WIDTH - GRID_WIDTH) / 2;
-            int gridY = HEADER_HEIGHT + GRID_PADDING + (IsMobilePaged ? MobilePageBarHeight + 6 : 0);
+            int gridY = HEADER_HEIGHT + GRID_PADDING;
             _gridRect = new Rectangle(gridX, gridY, GRID_WIDTH, GRID_HEIGHT);
             _gridFrameRect = new Rectangle(_gridRect.X - 8, _gridRect.Y - 8, _gridRect.Width + 16, _gridRect.Height + 16);
 
             int footerY = _gridRect.Bottom + ORNATE_FOOTER_GAP;
-            _footerRect = new Rectangle(_gridRect.X, footerY, GRID_WIDTH, ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT);
-            _zenFieldRect = new Rectangle(_gridRect.X, footerY, GRID_WIDTH, ORNATE_ZEN_HEIGHT);
-            _feeFieldRect = new Rectangle(_gridRect.X, _zenFieldRect.Bottom + 6, GRID_WIDTH, ORNATE_FEE_HEIGHT);
+            _footerRect = new Rectangle(16, footerY, WINDOW_WIDTH - 32, ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT);
+            _zenFieldRect = new Rectangle(16, footerY, WINDOW_WIDTH - 32, ORNATE_ZEN_HEIGHT);
+            _feeFieldRect = new Rectangle(16, _zenFieldRect.Bottom + 6, WINDOW_WIDTH - 32, ORNATE_FEE_HEIGHT);
             int buttonY = _feeFieldRect.Bottom + 10;
-            _depositButtonRect = new Rectangle(_gridRect.X, buttonY, 44, ORNATE_BUTTON_HEIGHT);
-            _withdrawButtonRect = new Rectangle(_gridRect.X + 50, buttonY, 44, ORNATE_BUTTON_HEIGHT);
-            _lockButtonRect = new Rectangle(_gridRect.X + 100, buttonY, 44, ORNATE_BUTTON_HEIGHT);
-            _quickTransferButtonRect = new Rectangle(_gridRect.X + 148, buttonY, 60, ORNATE_BUTTON_HEIGHT);
-            _expandButtonRect = new Rectangle(_gridRect.Right - 44, buttonY, 44, ORNATE_BUTTON_HEIGHT);
+            _depositButtonRect = new Rectangle(18, buttonY, 44, ORNATE_BUTTON_HEIGHT);
+            _withdrawButtonRect = new Rectangle(70, buttonY, 44, ORNATE_BUTTON_HEIGHT);
+            _lockButtonRect = new Rectangle(122, buttonY, 44, ORNATE_BUTTON_HEIGHT);
+            _quickTransferButtonRect = new Rectangle(174, buttonY, 60, ORNATE_BUTTON_HEIGHT);
+            _expandButtonRect = new Rectangle(242, buttonY, 44, ORNATE_BUTTON_HEIGHT);
             _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
-            if (IsMobilePaged)
-            {
-                const int pageBtnW = 116;
-                int pageY = HEADER_HEIGHT + 4;
-                _pagePreviousRect = new Rectangle(_gridRect.X, pageY, pageBtnW, MobilePageBarHeight);
-                _pageNextRect = new Rectangle(_gridRect.Right - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
-            }
-            else
-            {
-                _pagePreviousRect = Rectangle.Empty;
-                _pageNextRect = Rectangle.Empty;
-            }
+            _pagePreviousRect = Rectangle.Empty;
+            _pageNextRect = Rectangle.Empty;
         }
 
         public override async Task Load()
@@ -360,7 +384,8 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (_warmupComplete)
                 {
-                    // Warmup done in previous frame, now safe to show
+                    // Warmup done in previous frame, re-dock to live Inventory edges and show
+                    DockNextToInventory();
                     Visible = true;
                     BringToFront();
                     SoundController.Instance.PlayBuffer("Sound/iCreateWindow.wav");
@@ -979,17 +1004,47 @@ namespace Client.Main.Controls.UI.Game
             if (!IsPaged || _font == null || Season6PageCount <= 1)
                 return;
 
-            string prevText = IsMobilePaged ? "上一页" : "<";
-            string nextText = IsMobilePaged ? "下一页" : ">";
-            DrawPageButton(spriteBatch, _pagePreviousRect, prevText, _season6Page > 0, _pagePreviousHovered);
-            DrawPageButton(spriteBatch, _pageNextRect, nextText, _season6Page < Season6PageCount - 1, _pageNextHovered);
-
+            bool prevEnabled = _season6Page > 0;
+            bool nextEnabled = _season6Page < Season6PageCount - 1;
             Rectangle prevTranslated = Translate(_pagePreviousRect);
             Rectangle nextTranslated = Translate(_pageNextRect);
+
+            if (IsMobilePaged)
+            {
+                bool zh = Localization.Loc.IsChinese;
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    spriteBatch, prevTranslated, zh ? "< 上一页" : "< Prev",
+                    hovered: _pagePreviousHovered && prevEnabled, pressed: false, selected: false,
+                    disabled: !prevEnabled, fontSize: 13f, alpha: Alpha, useSmall: true);
+
+                S6ClassicFrame.DrawThreeFramePillButton(
+                    spriteBatch, nextTranslated, zh ? "下一页 >" : "Next >",
+                    hovered: _pageNextHovered && nextEnabled, pressed: false, selected: false,
+                    disabled: !nextEnabled, fontSize: 13f, alpha: Alpha, useSmall: true);
+
+                // Recessed S6 bronze-framed page counter badge with generous spacing between the two pills
+                int badgeX = prevTranslated.Right + 6;
+                int badgeW = Math.Max(40, nextTranslated.X - prevTranslated.Right - 12);
+                Rectangle badgeRect = new(badgeX, prevTranslated.Y + 2, badgeW, prevTranslated.Height - 4);
+                var pixel = GraphicsManager.Instance?.Pixel;
+                if (pixel != null)
+                {
+                    spriteBatch.Draw(pixel, badgeRect, new Color(12, 14, 20) * (0.92f * Alpha));
+                    UiDrawHelper.DrawBorder(spriteBatch, badgeRect, new Color(156, 134, 92) * (0.88f * Alpha), 1);
+                }
+
+                string pageText = $"{_season6Page + 1} / {Season6PageCount}";
+                OrnateDraw.TextCentered(spriteBatch, pageText, badgeRect, 13.5f, new Color(252, 224, 132), Alpha, bold: true);
+                return;
+            }
+
+            DrawPageButton(spriteBatch, _pagePreviousRect, "<", prevEnabled, _pagePreviousHovered);
+            DrawPageButton(spriteBatch, _pageNextRect, ">", nextEnabled, _pageNextHovered);
+
             Rectangle labelRect = new(prevTranslated.Right, prevTranslated.Y,
                 Math.Max(1, nextTranslated.X - prevTranslated.Right), prevTranslated.Height);
             string label = $"{_season6Page + 1}/{Season6PageCount}";
-            float scale = IsMobilePaged ? 0.34f : 0.23f;
+            float scale = 0.23f;
             Vector2 size = _font.MeasureString(label) * scale;
             Vector2 position = new(labelRect.X + (labelRect.Width - size.X) / 2f,
                 labelRect.Y + (labelRect.Height - size.Y) / 2f);
@@ -2521,6 +2576,7 @@ namespace Client.Main.Controls.UI.Game
                 return;
 
             _season6Page = nextPage;
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
             _hoveredItem = null;
             _hoveredSlot = new Point(-1, -1);
             _pendingDropSlot = new Point(-1, -1);

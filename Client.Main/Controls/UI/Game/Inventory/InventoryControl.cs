@@ -587,8 +587,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
         /// <summary>
         /// Docks an NPC/companion item window (Shop, Vault, Chaos Machine, Trade, etc.)
         /// immediately to the left of the Inventory panel so both sit side-by-side on the right.
+        /// When <paramref name="alignToInventoryY"/> is true, aligns the top/bottom edges directly with Inventory.
         /// </summary>
-        internal static void DockLeftOfInventory(UIControl control, int gap = 4)
+        internal static void DockLeftOfInventory(UIControl control, int gap = 4, bool alignToInventoryY = false)
         {
             if (control == null)
                 return;
@@ -613,13 +614,21 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     : Math.Clamp((Math.Max(invH, screen.Y - bottomHudReserve) - invH) / 2, 10, Math.Max(10, screen.Y - invH - bottomHudReserve));
 
                 control.X = Math.Clamp(invX - winW - gap, 4, Math.Max(4, screen.X - winW - 4));
-                int minTop = IsMobileTouch ? 56 : 4;
-                int bottomPad = IsMobileTouch ? 64 : 4;
-                int targetY = invH > 0
-                    ? invY + (invH - winH) / 2
-                    : (screen.Y - winH) / 2;
-                int maxTop = Math.Max(minTop, screen.Y - winH - bottomPad);
-                control.Y = Math.Clamp(targetY, minTop, maxTop);
+                if (alignToInventoryY)
+                {
+                    int targetY = invH > 0 ? invY + (invH - winH) / 2 : invY;
+                    control.Y = Math.Clamp(targetY, 4, Math.Max(4, screen.Y - winH - 4));
+                }
+                else
+                {
+                    int minTop = IsMobileTouch ? 56 : 4;
+                    int bottomPad = IsMobileTouch ? 64 : 4;
+                    int targetY = invH > 0
+                        ? invY + (invH - winH) / 2
+                        : (screen.Y - winH) / 2;
+                    int maxTop = Math.Max(minTop, screen.Y - winH - bottomPad);
+                    control.Y = Math.Clamp(targetY, minTop, maxTop);
+                }
             }
             else
             {
