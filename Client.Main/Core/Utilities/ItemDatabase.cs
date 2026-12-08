@@ -56,6 +56,7 @@ namespace Client.Main.Core.Utilities
             [(14, 23, 1)] = ("荣誉戒指", "Ring of Honor", "Item/QuestItem3rd00.bmd"),
             [(14, 24, 1)] = ("暗黑之石", "Dark Stone", "Item/QuestItem3rd01.bmd"),
             [(13, 14, 1)] = ("国王卷轴", "Crest of Monarch", "Item/Quest05.bmd"),
+            [(13, 20, 3)] = ("战旗戒指", "War Banner Ring", "Item/MagicRing00.bmd"),
         };
 
         private static readonly ConcurrentDictionary<(byte Group, short Id, int Level), ItemDefinition> _levelVariantCache = new();

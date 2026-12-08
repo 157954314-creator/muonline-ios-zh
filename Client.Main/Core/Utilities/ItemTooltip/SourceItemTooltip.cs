@@ -639,7 +639,7 @@ public sealed partial class SourceItemTooltip
         case 0: swprintf(TextNum, p.Name); break;
         case 1: swprintf(TextNum, GlobalText[922]); break;
         case 2: swprintf(TextNum, GlobalText[928]); break;
-        case 3: swprintf(TextNum, GlobalText[929]); break;
+        case 3: swprintf(TextNum, Localization.Loc.IsChinese ? "战旗戒指" : "War Banner Ring"); break;
         }
     }
     else if (ip.Type == ITEM_HELPER + 107)
@@ -1788,6 +1788,21 @@ public sealed partial class SourceItemTooltip
         {
             swprintf(TextNum, GlobalText[926]);
             TextListColor[TextNum] = TEXT_COLOR_RED;
+            TextBold[TextNum] = false;
+            TextNum++;
+
+            swprintf(TextNum, "\n");
+            TextNum++;
+            SkipNum++;
+
+            bool zh = Localization.Loc.IsChinese;
+            swprintf(TextNum, zh ? "穿戴后背后插战旗" : "Displays War Banner on back when equipped");
+            TextListColor[TextNum] = TEXT_COLOR_YELLOW;
+            TextBold[TextNum] = false;
+            TextNum++;
+
+            swprintf(TextNum, zh ? "永久 · 不会磨损 · 不可交易" : "Permanent · Indestructible · Non-tradable");
+            TextListColor[TextNum] = TEXT_COLOR_WHITE;
             TextBold[TextNum] = false;
             TextNum++;
         }
@@ -4535,7 +4550,7 @@ public sealed partial class SourceItemTooltip
     if (pItem.Type == ITEM_BOX_OF_LUCK
         || (pItem.Type == ITEM_POTION + 21 && Level == 1)
         || ((pItem.bPeriodItem == true) && (pItem.bExpiredPeriod == false) && (pItem.Type == ITEM_WIZARDS_RING) && (Level == 0))
-        || (pItem.Type == ITEM_WIZARDS_RING && (Level == 1 || Level == 2))
+        || (pItem.Type == ITEM_WIZARDS_RING && (Level == 1 || Level == 2 || Level == 3))
         || pItem.Type == ITEM_WEAPON_OF_ARCHANGEL
         || (pItem.Type == ITEM_POTION + 20 && Level >= 1 && Level <= 5)
         || IsPartChargeItem(pItem)

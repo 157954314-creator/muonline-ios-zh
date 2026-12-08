@@ -117,7 +117,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 }),
 
             // === 功能道具 Page 1 (9 cards) ===
-            new(ShopCategory.Utility, "战旗指环 (永久)", "永久巫师戒指 +3，全属性强力加成", 13, 20, 3,
+            new(ShopCategory.Utility, "战旗指环 (永久)", "永久穿戴，攻击/魔法 +10%、攻速 +10，背后插战旗", 13, 20, 3,
                 new[] { new ShopOption(174, "永久", 1200) }),
             new(ShopCategory.Utility, "无限箭筒", "弓箭手无限箭矢（+9箭矢外观）", 4, 15, 9,
                 new[]

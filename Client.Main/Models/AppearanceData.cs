@@ -117,6 +117,11 @@ namespace Client.Main.Models
         /// </summary>
         public bool IsExtendedFormat => Format == AppearanceFormat.Extended25Byte || Format == AppearanceFormat.Extended27Byte;
 
+        /// <summary>
+        /// Gets a value indicating whether the extended appearance flags include the War Banner Ring back flag bit (0x40).
+        /// </summary>
+        public bool HasWarBanner => IsExtendedFormat && _rawData.Length >= 2 && (_rawData.Span[1] & 0x40) != 0;
+
         // ------------------------------------------------------------------
         // Extended format parsing helpers (25/27-byte SourceMain5.2 format)
         // Structure per equipment slot (3 bytes):

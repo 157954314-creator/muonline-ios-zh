@@ -3215,8 +3215,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var def = item?.Definition;
             if (def == null || !def.IsEquippable())
                 return false;
-            // (13, 20) Level 0 is Wizard's Ring (equippable); Level 1/2 are Ring of Warrior (drop-to-open).
-            if (def.Group == 13 && def.Id == 20 && item.Details.Level > 0)
+            // (13, 20) Level 0 is Wizard's Ring, Level 3 is War Banner Ring (both equippable);
+            // Level 1/2 are Ring of Warrior (drop-to-open reward boxes).
+            if (def.Group == 13 && def.Id == 20 && (item.Details.Level == 1 || item.Details.Level == 2))
                 return false;
             return true;
         }
@@ -3229,7 +3230,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (def.Group == 12 && def.Id >= 32 && def.Id <= 34)
                 return true;
             if (def.Group == 13 && def.Id == 20)
-                return item.Details.Level > 0;
+                return item.Details.Level == 1 || item.Details.Level == 2;
             if (def.Group == 14)
             {
                 return def.Id == 11

@@ -53,6 +53,7 @@ namespace Client.Main.Objects.Player
         public PlayerGloveObject Gloves { get; private set; }
         public PlayerBootObject Boots { get; private set; }
         private TransformationBodyObject _transformationBody;
+        private WarBannerObject _warBanner;
         private bool _isSkeletonTransformed;
         public WeaponObject Weapon1 { get; private set; }
         internal bool IsCloaked => MuGame.Network?.GetBuffManager()?.HasBuff(
@@ -398,6 +399,7 @@ namespace Client.Main.Objects.Player
             Gloves = new PlayerGloveObject { LinkParentAnimation = true };
             Boots = new PlayerBootObject { LinkParentAnimation = true };
             _transformationBody = new TransformationBodyObject();
+            _warBanner = new WarBannerObject();
             Weapon1 = new WeaponObject(monsterBlur: false);
             Weapon2 = new WeaponObject(monsterBlur: false);
             _weaponBlur = new PlayerWeaponBlur(this);
@@ -424,6 +426,7 @@ namespace Client.Main.Objects.Player
             Children.Add(Gloves);
             Children.Add(Boots);
             Children.Add(_transformationBody);
+            Children.Add(_warBanner);
             Children.Add(Weapon1);
             Children.Add(Weapon2);
             Children.Add(EquippedWings);
@@ -959,6 +962,7 @@ namespace Client.Main.Objects.Player
 
             await EnsureHelmHeadVisibleAsync();
             await UpdateTransformationFromInventoryAsync(inventory);
+            await UpdateWarBannerAsync(HasWarBannerRing(inventory));
         }
 
         private async Task UpdateEquipmentAppearanceAsync()
@@ -1153,6 +1157,7 @@ namespace Client.Main.Objects.Player
                 Weapon2.TexturePath = null;
             }
             await EnsureHelmHeadVisibleAsync();
+            await UpdateWarBannerAsync(Appearance.HasWarBanner);
         }
         public async Task UpdateEquipmentAppearanceFromConfig(AppearanceConfig appearanceConfig)
         {
@@ -5224,6 +5229,41 @@ namespace Client.Main.Objects.Player
                    itemGroup == 13 && itemNumber == 122;
         }
 
+        private static bool IsWarBannerRing(IReadOnlyDictionary<byte, byte[]> inventory, byte slot)
+        {
+            return inventory.TryGetValue(slot, out byte[] itemData) &&
+                   ItemDatabase.TryGetItemGroupAndNumber(itemData, out byte itemGroup, out short itemNumber) &&
+                   itemGroup == 13 && itemNumber == 20 &&
+                   ItemDatabase.ParseItemDetails(itemData).Level >= 3;
+        }
+
+        private static bool HasWarBannerRing(IReadOnlyDictionary<byte, byte[]> inventory)
+        {
+            return IsWarBannerRing(inventory, InventoryConstants.RingLeftSlot) ||
+                   IsWarBannerRing(inventory, InventoryConstants.RingRightSlot);
+        }
+
+        private async Task UpdateWarBannerAsync(bool equipped)
+        {
+            if (equipped)
+            {
+                if (_warBanner.Model == null)
+                {
+                    var flagModel = await BMDLoader.Instance.Prepare("Skill/ManyFlag.bmd");
+                    if (flagModel != null)
+                    {
+                        _warBanner.ApplyModel(flagModel);
+                    }
+                }
+
+                _warBanner.Hidden = _warBanner.Model == null;
+            }
+            else
+            {
+                _warBanner.Hidden = true;
+            }
+        }
+
         private async Task UpdateTransformationFromInventoryAsync(IReadOnlyDictionary<byte, byte[]> inventory)
         {
             bool shouldTransform = IsSkeletonTransformationRing(inventory, InventoryConstants.RingLeftSlot) ||
@@ -5288,6 +5328,52 @@ namespace Client.Main.Objects.Player
                 {
                     Status = GameControlStatus.Ready;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Season 6 War Banner Ring (13:20 +3) back banner (Skill/ManyFlag.bmd).
+        /// Anchors the middle pole root onto Bip01 Spine1 (bone 18) while keeping the poles upright
+        /// in world +Z and aligned with the player's horizontal yaw, matching CSParts.cpp PARTS_LION.
+        /// </summary>
+        private sealed class WarBannerObject : ModelObject
+        {
+            private const int Spine1BoneIndex = 18;
+            private static readonly Vector3 Spine1SocketOffset = new(-3.5f, -4.0f, 0f);
+            private static readonly Vector3 ManyFlagButtLocal = new(0.43f, 0.08f, 20.95f);
+
+            public WarBannerObject()
+            {
+                LinkParentAnimation = false;
+                ParentBoneLink = -1;
+                ContinuousAnimation = true;
+                AnimationSpeed = 8f;
+                RenderShadow = true;
+                Hidden = true;
+            }
+
+            public void ApplyModel(Client.Data.BMD.BMD model)
+            {
+                Model = model;
+                if (Model != null && Status == GameControlStatus.Error)
+                {
+                    Status = GameControlStatus.Ready;
+                }
+            }
+
+            public override void Update(GameTime gameTime)
+            {
+                if (!Hidden && Parent is ModelObject parent)
+                {
+                    var bones = parent.GetBoneTransforms();
+                    if (bones != null && bones.Length > Spine1BoneIndex)
+                    {
+                        Vector3 socketLocal = Vector3.Transform(Spine1SocketOffset, bones[Spine1BoneIndex]);
+                        Position = socketLocal - ManyFlagButtLocal;
+                    }
+                }
+
+                base.Update(gameTime);
             }
         }
 
