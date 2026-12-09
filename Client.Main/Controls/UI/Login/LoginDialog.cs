@@ -477,25 +477,26 @@ namespace Client.Main.Controls.UI.Login
                 _switchAccountButton.HoverTextColor = Color.White;
                 SetTransparentBackground(_switchAccountButton);
 
-                // Right-edge bookmark tabs: all uniform width, aligned from the top stone border (Y=29) downward
-                // so tabs tuck cleanly behind the right edge of the dragon frame without exceeding bottom border (Y=310).
+                // Dynamic right-edge S6 stone bookmark tabs: show saved accounts + 1 "+ 新增" slot (up to MaxSavedAccounts),
+                // all uniform width, aligned top-down from the top stone border (Y=29) so tabs tuck cleanly behind the dragon frame.
                 const int bookmarkTopY = 29;
                 const int bookmarkBottomY = 310;
                 const int tabGap = 5;
-                int tabCount = MuGame.MaxSavedAccounts;
-                int tabH = Math.Clamp((bookmarkBottomY - bookmarkTopY - tabGap * (tabCount - 1)) / Math.Max(1, tabCount), 28, 36);
+                int visibleTabCount = GetVisibleBookmarkTabCount();
+                int tabH = Math.Clamp((bookmarkBottomY - bookmarkTopY - tabGap * (MuGame.MaxSavedAccounts - 1)) / Math.Max(1, MuGame.MaxSavedAccounts), 28, 36);
                 int startY = bookmarkTopY;
 
-                for (int i = 0; i < tabCount; i++)
+                for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
                 {
+                    bool visible = i < visibleTabCount;
                     int tabY = startY + i * (tabH + tabGap);
 
                     _savedAccountButtons[i].X = BookmarkAttachX;
                     _savedAccountButtons[i].Y = tabY;
                     _savedAccountButtons[i].ViewSize = new Point(BookmarkTabWidth, tabH);
                     _savedAccountButtons[i].FontSize = 13f;
-                    _savedAccountButtons[i].Visible = true;
-                    _savedAccountButtons[i].Interactive = true;
+                    _savedAccountButtons[i].Visible = visible;
+                    _savedAccountButtons[i].Interactive = visible;
                     SetTransparentBackground(_savedAccountButtons[i]);
 
                     // Hide inline delete buttons in bookmark mode (handled cleanly by the "删除账号" stone button)
@@ -622,16 +623,23 @@ namespace Client.Main.Controls.UI.Login
             return -1;
         }
 
+        private int GetVisibleBookmarkTabCount()
+        {
+            int savedCount = Math.Min(_savedAccounts.Count, MuGame.MaxSavedAccounts);
+            return Math.Min(savedCount + 1, MuGame.MaxSavedAccounts);
+        }
+
         private int ResolveActiveBookmarkSlot()
         {
+            int visibleCount = GetVisibleBookmarkTabCount();
             int matched = FindSavedAccountIndex(_userInput?.Value);
-            if (matched >= 0)
+            if (matched >= 0 && matched < visibleCount)
                 return matched;
 
-            if (_selectedAccountSlot >= 0 && _selectedAccountSlot < MuGame.MaxSavedAccounts)
+            if (_selectedAccountSlot >= 0 && _selectedAccountSlot < visibleCount)
                 return _selectedAccountSlot;
 
-            return Math.Min(_savedAccounts.Count, MuGame.MaxSavedAccounts - 1);
+            return Math.Min(_savedAccounts.Count, visibleCount - 1);
         }
 
         private static void DrawDragonFrameNative(SpriteBatch sprite, Texture2D tex, Rectangle boxRect)
@@ -643,13 +651,75 @@ namespace Client.Main.Controls.UI.Login
             sprite.Draw(tex, boxRect, new Rectangle(0, 0, srcW, srcH), Color.White);
         }
 
-        private static void DrawBookmarkTab(
+        private void DrawBookmarkTab(
             SpriteBatch sprite,
             ButtonControl button,
             bool isSelected,
             bool isPopulated)
         {
             Rectangle rect = button.DisplayRectangle;
+            var pixel = GraphicsManager.Instance.Pixel;
+            Texture2D stoneTex = _stoneSmallBtnTexture ?? _stoneBtnTexture;
+            int stoneArtW = _stoneSmallBtnTexture != null ? StoneSmallBtnSrcW : StoneBtnSrcW;
+
+            // Soft drop shadow behind stone plaque
+            sprite.Draw(pixel, new Rectangle(rect.X, rect.Y + 2, rect.Width + 2, rect.Height + 1), new Color(0, 0, 0, 118));
+
+            if (stoneTex != null && !stoneTex.IsDisposed)
+            {
+                // Crop 5px off the left edge of the stone button texture so the left seam tucks cleanly behind the dragon box
+                int srcW = Math.Min(stoneArtW, stoneTex.Width);
+                int srcH = Math.Min(StoneBtnFrameH, stoneTex.Height);
+                const int leftCrop = 5;
+                int frameIdx;
+                Color tint;
+
+                if (button.IsMousePressed)
+                {
+                    frameIdx = 2;
+                    tint = isSelected ? new Color(235, 212, 162, 248) : new Color(196, 198, 204, 240);
+                }
+                else if (isSelected)
+                {
+                    frameIdx = 1;
+                    tint = button.IsMouseOver ? new Color(255, 242, 206, 255) : new Color(255, 232, 184, 252);
+                }
+                else if (isPopulated)
+                {
+                    frameIdx = button.IsMouseOver ? 1 : 0;
+                    tint = button.IsMouseOver ? new Color(236, 238, 244, 248) : new Color(206, 210, 218, 244);
+                }
+                else
+                {
+                    // Dynamic "+ 新增" stone plaque: deeper recessed basalt stone
+                    frameIdx = button.IsMouseOver ? 0 : 2;
+                    tint = button.IsMouseOver ? new Color(224, 228, 238, 242) : new Color(205, 210, 222, 224);
+                }
+
+                int srcY = Math.Min(frameIdx * srcH, Math.Max(0, stoneTex.Height - srcH));
+                Rectangle src = new(leftCrop, srcY, Math.Max(1, srcW - leftCrop), srcH);
+                sprite.Draw(stoneTex, rect, src, tint);
+
+                // Recessed seam shadow along the left edge where the stone plaque slides out from behind the dragon frame
+                int shadowW = Math.Min(12, rect.Width / 3);
+                for (int dx = 0; dx < shadowW; dx++)
+                {
+                    float t = 1f - (dx / (float)shadowW);
+                    byte alpha = (byte)(175f * t * t);
+                    sprite.Draw(pixel, new Rectangle(rect.X + dx, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)), new Color((byte)0, (byte)0, (byte)0, alpha));
+                }
+
+                // Active plaque warm-gold left indicator bar & subtle top inner sheen (preserves organic rounded stone corners)
+                if (isSelected && rect.Height > 10)
+                {
+                    sprite.Draw(pixel, new Rectangle(rect.X + 4, rect.Y + 5, 3, rect.Height - 10), new Color(242, 202, 104, 240));
+                    sprite.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, Math.Max(1, rect.Width - 6), 1), new Color(255, 228, 148, 95));
+                    sprite.Draw(pixel, new Rectangle(rect.X + 2, rect.Bottom - 3, Math.Max(1, rect.Width - 6), 1), new Color(226, 182, 86, 70));
+                }
+                return;
+            }
+
+            // Fallback dark basalt gradient if stone texture is unavailable
             Color top = isSelected
                 ? new Color(56, 48, 30, 244)
                 : (isPopulated ? new Color(34, 35, 40, 236) : new Color(22, 23, 27, 205));
@@ -660,37 +730,13 @@ namespace Client.Main.Controls.UI.Login
                 ? new Color(226, 186, 98, 245)
                 : (isPopulated ? new Color(148, 150, 156, 220) : new Color(88, 90, 96, 175));
 
-            if (button.IsMousePressed)
-            {
-                top = Color.Lerp(top, Color.Black, 0.18f);
-                bottom = Color.Lerp(bottom, Color.Black, 0.22f);
-            }
-            else if (button.IsMouseOver)
-            {
-                top = Color.Lerp(top, Color.White, 0.12f);
-                bottom = Color.Lerp(bottom, Color.White, 0.08f);
-                border = Color.Lerp(border, Color.White, 0.22f);
-            }
-
-            var pixel = GraphicsManager.Instance.Pixel;
             UiDrawHelper.DrawVerticalGradient(sprite, rect, top, bottom, maxSteps: 16);
-
-            // Draw bookmark outer frame on top, right, and bottom (open on left so it attaches seamlessly to the dragon box)
             sprite.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 1), border);
             sprite.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1), border);
             sprite.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y, 1, rect.Height), border);
-
-            // Subtle inner top sheen
-            if (rect.Width > 4 && rect.Height > 4)
+            if (isSelected && rect.Height > 10)
             {
-                Color highlight = isSelected ? new Color(255, 226, 146, 90) : new Color(255, 255, 255, 30);
-                sprite.Draw(pixel, new Rectangle(rect.X, rect.Y + 1, rect.Width - 1, 1), highlight);
-            }
-
-            // Active bookmark right-edge golden ribbon marker
-            if (isSelected && rect.Height > 6)
-            {
-                sprite.Draw(pixel, new Rectangle(rect.Right - 4, rect.Y + 2, 3, rect.Height - 4), GoldAccent);
+                sprite.Draw(pixel, new Rectangle(rect.X + 4, rect.Y + 5, 3, rect.Height - 10), GoldAccent);
             }
         }
 
@@ -986,19 +1032,26 @@ namespace Client.Main.Controls.UI.Login
 
                 if (useDragonBookmarks)
                 {
+                    int visibleTabCount = GetVisibleBookmarkTabCount();
+                    bool visible = i < visibleTabCount;
                     bool isPopulated = i < count;
                     bool isSelected = i == activeSlot;
-                    accountBtn.Visible = true;
-                    accountBtn.Interactive = true;
+                    accountBtn.Visible = visible;
+                    accountBtn.Interactive = visible;
                     deleteBtn.Visible = false;
                     deleteBtn.Interactive = false;
 
-                    accountBtn.Text = Localization.Loc.IsChinese ? $"账号{i + 1}" : $"Acc {i + 1}";
+                    if (!visible)
+                        continue;
+
+                    accountBtn.Text = isPopulated
+                        ? (Localization.Loc.IsChinese ? $"账号{i + 1}" : $"Acc {i + 1}")
+                        : (Localization.Loc.IsChinese ? "+ 新增" : "+ New");
                     SetTransparentBackground(accountBtn);
                     accountBtn.TextColor = isSelected
-                        ? new Color(248, 212, 104)
-                        : (isPopulated ? new Color(230, 232, 238) : new Color(142, 145, 154));
-                    accountBtn.HoverTextColor = isSelected ? new Color(255, 232, 144) : Color.White;
+                        ? new Color(255, 224, 134)
+                        : (isPopulated ? new Color(230, 232, 238) : new Color(186, 192, 204));
+                    accountBtn.HoverTextColor = isSelected ? new Color(255, 236, 162) : Color.White;
                     continue;
                 }
 
