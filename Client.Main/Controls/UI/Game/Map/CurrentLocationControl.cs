@@ -22,6 +22,7 @@ namespace Client.Main.Controls.UI.Game.Map
         private Point _lastVirtualSize = Point.Zero;
         private SpriteFont? _font;
         private string _mapName = string.Empty;
+        private string? _lastSizedMapName;
         private Rectangle _warpBadgeRect;
 
         private float _mapScale = 0.55f;
@@ -141,7 +142,11 @@ namespace Client.Main.Controls.UI.Game.Map
         private void RefreshLayout()
         {
             Point virtualSize = UiScaler.VirtualSize;
-            if (virtualSize == _lastVirtualSize)
+            _font ??= GraphicsManager.Instance?.SmallFont ?? GraphicsManager.Instance?.Font;
+            bool sizeChanged = virtualSize != _lastVirtualSize;
+            bool mapChanged = !string.Equals(_mapName, _lastSizedMapName, StringComparison.Ordinal);
+
+            if (!sizeChanged && !mapChanged && (_font == null || _lastSizedMapName != null))
             {
                 return;
             }
@@ -157,25 +162,59 @@ namespace Client.Main.Controls.UI.Game.Map
             X = ScaleValue(IsSeason6 ? 16 : BaseX, scale) + UiScaler.SafeInsetLeft + (IsMobile ? 6 : 0);
             Y = ScaleValue(IsSeason6 ? 26 : (IsMobile ? 28 : 16), scale);
 
-            int baseW = IsSeason6 ? 320 : BaseWidth;
-            int baseH = IsSeason6 ? 32 : BaseHeight;
-            if (IsMobile)
-            {
-                baseW += 82;
-                baseH = 46;
-            }
-            int width = ScaleValue(baseW, scale);
-            int height = IsMobile ? baseH : ScaleValue(baseH, scale);
-            ControlSize = new Point(width, height);
-            ViewSize = ControlSize;
-
             _mapScale = Math.Clamp((IsSeason6 ? 0.90f : 0.86f) * scale, 0.74f, 1.05f);
             _coordsScale = Math.Clamp((IsSeason6 ? 0.80f : 0.76f) * scale, 0.66f, 0.95f);
+
+            int height = IsMobile ? 46 : ScaleValue(IsSeason6 ? 32 : BaseHeight, scale);
+            int width = ComputeCompactWidth(scale);
+
+            ControlSize = new Point(width, height);
+            ViewSize = ControlSize;
+            if (_font != null)
+            {
+                _lastSizedMapName = _mapName;
+            }
+        }
+
+        private int ComputeCompactWidth(float scale)
+        {
+            if (_font == null)
+            {
+                int fallbackW = IsMobile ? 268 : (IsSeason6 ? 240 : 220);
+                return ScaleValue(fallbackW, scale);
+            }
+
+            const int padX = 10;
+            const int mapCoordsGap = 14;
+            int mapW = string.IsNullOrEmpty(_mapName)
+                ? 56
+                : Math.Min(136, (int)MathF.Ceiling(_font.MeasureString(_mapName).X * _mapScale));
+            int coordsW = (int)MathF.Ceiling(_font.MeasureString("X:255  Y:255").X * _coordsScale);
+
+            if (IsMobile)
+            {
+                string badgeText = Localization.Loc.IsChinese ? "传送" : "Warp";
+                float badgeScale = Math.Max(_coordsScale, 0.85f);
+                int badgeW = Math.Max(74, (int)MathF.Ceiling(_font.MeasureString(badgeText).X * badgeScale) + 16);
+                int desiredW = padX + mapW + mapCoordsGap + coordsW + 8 + badgeW + 5;
+                return Math.Clamp(desiredW, 224, 336);
+            }
+            else
+            {
+                int desiredW = padX + mapW + mapCoordsGap + coordsW + padX;
+                return Math.Clamp(desiredW, 176, 290);
+            }
         }
 
         private void RefreshData()
         {
-            _mapName = MapDatabase.GetMapName(_characterState.MapId);
+            string nextMap = MapDatabase.GetMapName(_characterState.MapId);
+            if (!string.Equals(nextMap, _mapName, StringComparison.Ordinal))
+            {
+                _mapName = nextMap;
+                _lastSizedMapName = null;
+                RefreshLayout();
+            }
         }
 
         private void DrawBar(SpriteBatch spriteBatch)
@@ -204,7 +243,7 @@ namespace Client.Main.Controls.UI.Game.Map
                 ModernHudTheme.BorderInner * 0.3f * Alpha);
 
             float wScale = Math.Max(0.82f, ViewSize.X / (float)BaseWidth);
-            int padX = ScaleValue(PadX, wScale);
+            int padX = IsMobile ? PadX : ScaleValue(PadX, wScale);
 
             // Draw prominent golden "传送" pill badge on the right side of the location bar on mobile,
             // matching the exact button size (74x36) of the adjacent MuHelper Setup/Start buttons.
