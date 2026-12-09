@@ -35,15 +35,18 @@ namespace Client.Main.Controls.UI.Login
         private Texture2D _stoneBtnTexture;
         private Texture2D _stoneSmallBtnTexture;
 
+        private const int DragonSrcW = 329;
         private const int DragonSrcTopH = 108;
         private const int DragonSrcMidY = 108;
         private const int DragonSrcMidH = 58;
         private const int DragonSrcBotY = 166;
         private const int DragonSrcBotH = 79;
+        private const int StoneBtnSrcW = 108;
+        private const int StoneSmallBtnSrcW = 64;
+        private const int StoneBtnFrameH = 29;
         private const int DragonPanelWidth = 434;
         private const int DragonDstTopH = 142;
         private const int DragonDstBotH = 104;
-        private const int DragonVisualCenterX = 211;
 
         private static readonly Color SavedSlotBg = new(24, 30, 44, 232);
         private static readonly Color SavedSlotActiveBg = new(44, 58, 84, 242);
@@ -465,16 +468,16 @@ namespace Client.Main.Controls.UI.Login
                 _savedAccountsHeader.Align = ControlAlign.None;
                 _savedAccountsHeader.AutoViewSize = false;
                 _savedAccountsHeader.TextAlign = HorizontalAlign.Center;
-                _savedAccountsHeader.X = 52;
+                _savedAccountsHeader.X = 48;
                 _savedAccountsHeader.Y = 256;
-                _savedAccountsHeader.ViewSize = new Point(324, 20);
+                _savedAccountsHeader.ViewSize = new Point(328, 20);
                 _savedAccountsHeader.FontSize = 12.5f;
                 _savedAccountsHeader.TextColor = new Color(224, 194, 124);
 
-                const int slotX = 52;
+                const int slotX = 48;
                 const int delW = 54;
                 const int rowGapX = 6;
-                const int slotW = 324 - delW - rowGapX; // 264
+                const int slotW = 328 - delW - rowGapX; // 268
                 for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
                 {
                     int rowY = 280 + i * 38;
@@ -600,35 +603,42 @@ namespace Client.Main.Controls.UI.Login
 
         private static void DrawDragonFrame3Slice(SpriteBatch sprite, Texture2D tex, Rectangle rect)
         {
+            // OZTReader pads non-POT textures (login_back.OZT 329x245 -> 512x256 GPU texture);
+            // crop strictly to the real 329x245 artwork bounds so the frame spans 100% of rect.Width.
+            int srcW = Math.Min(DragonSrcW, tex.Width);
             int dstMidH = Math.Max(1, rect.Height - DragonDstTopH - DragonDstBotH);
+
             // Top slice (MU ONLINE header + top-right dragon head + top-left claw)
             sprite.Draw(
                 tex,
                 new Rectangle(rect.X, rect.Y, rect.Width, DragonDstTopH),
-                new Rectangle(0, 0, tex.Width, DragonSrcTopH),
+                new Rectangle(0, 0, srcW, DragonSrcTopH),
                 Color.White);
             // Middle slice (pure carved stone + straight vertical borders)
             sprite.Draw(
                 tex,
                 new Rectangle(rect.X, rect.Y + DragonDstTopH, rect.Width, dstMidH),
-                new Rectangle(0, DragonSrcMidY, tex.Width, DragonSrcMidH),
+                new Rectangle(0, DragonSrcMidY, srcW, DragonSrcMidH),
                 Color.White);
             // Bottom slice (bottom-left dragon head + bottom corners)
             sprite.Draw(
                 tex,
                 new Rectangle(rect.X, rect.Y + DragonDstTopH + dstMidH, rect.Width, DragonDstBotH),
-                new Rectangle(0, DragonSrcBotY, tex.Width, DragonSrcBotH),
+                new Rectangle(0, DragonSrcBotY, srcW, DragonSrcBotH),
                 Color.White);
         }
 
-        private static void DrawStoneButton(SpriteBatch sprite, Texture2D tex, ButtonControl button, Color tint)
+        private static void DrawStoneButton(SpriteBatch sprite, Texture2D tex, int artWidth, int frameHeight, ButtonControl button, Color tint)
         {
             if (tex == null)
                 return;
 
-            int frameH = tex.Height / 3;
+            // Use exact unpadded art dimensions (108x29 or 64x29 per state) because OZTReader POT-pads GPU textures.
+            int srcW = Math.Min(artWidth, tex.Width);
+            int srcH = Math.Min(frameHeight, tex.Height);
             int frameIdx = button.IsMousePressed ? 2 : (button.IsMouseOver ? 1 : 0);
-            Rectangle src = new(0, frameIdx * frameH, tex.Width, frameH);
+            int srcY = Math.Min(frameIdx * srcH, Math.Max(0, tex.Height - srcH));
+            Rectangle src = new(0, srcY, srcW, srcH);
             sprite.Draw(tex, button.DisplayRectangle, src, tint);
         }
 
@@ -709,8 +719,8 @@ namespace Client.Main.Controls.UI.Login
                     // Authentic S6 silver-beveled stone buttons
                     if (_stoneBtnTexture != null)
                     {
-                        DrawStoneButton(sprite, _stoneBtnTexture, _classicOkButton, Color.White);
-                        DrawStoneButton(sprite, _stoneBtnTexture, _switchAccountButton, Color.White);
+                        DrawStoneButton(sprite, _stoneBtnTexture, StoneBtnSrcW, StoneBtnFrameH, _classicOkButton, Color.White);
+                        DrawStoneButton(sprite, _stoneBtnTexture, StoneBtnSrcW, StoneBtnFrameH, _switchAccountButton, Color.White);
                     }
                     else
                     {
@@ -720,7 +730,7 @@ namespace Client.Main.Controls.UI.Login
 
                     if (_savedAccountsHeader.Visible)
                     {
-                        DrawTaperedDivider(sprite, rect.X + 52, rect.Y + 250, 324, new Color(188, 184, 172, 140));
+                        DrawTaperedDivider(sprite, rect.X + 48, rect.Y + 250, 328, new Color(188, 184, 172, 140));
                     }
 
                     string curUser = (_userInput?.Value ?? string.Empty).Trim();
@@ -746,7 +756,7 @@ namespace Client.Main.Controls.UI.Login
                         {
                             if (_stoneSmallBtnTexture != null)
                             {
-                                DrawStoneButton(sprite, _stoneSmallBtnTexture, _savedAccountDeleteButtons[i], new Color(235, 152, 152));
+                                DrawStoneButton(sprite, _stoneSmallBtnTexture, StoneSmallBtnSrcW, StoneBtnFrameH, _savedAccountDeleteButtons[i], new Color(235, 152, 152));
                             }
                             else
                             {
