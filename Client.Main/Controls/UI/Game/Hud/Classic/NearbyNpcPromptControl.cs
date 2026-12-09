@@ -24,9 +24,9 @@ namespace Client.Main.Controls.UI.Game.Hud
     {
         private const float InteractRadiusTiles = 3.5f;
         private const double ScanIntervalMs = 120.0;
-        private const int MinWidth = 164;
-        private const int MaxWidth = 316;
-        private const int PromptHeight = 46;
+        private const int MinWidth = 96;
+        private const int MaxWidth = 220;
+        private const int PromptHeight = 38;
         private const float HeadOffsetZ = 56f;
         private const float FallbackWorldHeightZ = 185f;
 
@@ -38,14 +38,12 @@ namespace Client.Main.Controls.UI.Game.Hud
         private const int SliceSrcR = 58;
         private const int SliceSrcT = 34;
         private const int SliceSrcB = 24;
-        private const int SliceDstL = 30;
-        private const int SliceDstR = 30;
-        private const int SliceDstT = 18;
-        private const int SliceDstB = 13;
+        private const int SliceDstL = 22;
+        private const int SliceDstR = 22;
+        private const int SliceDstT = 15;
+        private const int SliceDstB = 11;
 
         private NPCObject _nearestNpc;
-        private string _prefixText = string.Empty;
-        private string _npcNameText = string.Empty;
         private string _promptText = string.Empty;
         private Texture2D _frameTexture;
         private bool _frameLoadRequested;
@@ -172,17 +170,15 @@ namespace Client.Main.Controls.UI.Game.Hud
                 {
                     string npcName = string.IsNullOrWhiteSpace(_nearestNpc.DisplayName)
                         ? "NPC"
-                        : _nearestNpc.DisplayName;
-                    _prefixText = Localization.Loc.IsChinese ? "对话：" : "Talk: ";
-                    _npcNameText = npcName;
-                    _promptText = _prefixText + _npcNameText;
+                        : _nearestNpc.DisplayName.Trim();
+                    _promptText = npcName;
 
-                    SpriteFont font = GraphicsManager.GetUiFont(14f, out float scale) ?? GraphicsManager.Instance?.Font;
+                    SpriteFont font = GraphicsManager.GetUiFont(13f, out float scale) ?? GraphicsManager.Instance?.Font;
                     int desiredW = MinWidth;
                     if (font != null)
                     {
                         float textW = font.MeasureString(_promptText).X * scale;
-                        desiredW = Math.Clamp((int)MathF.Ceiling(textW) + 64, MinWidth, MaxWidth);
+                        desiredW = Math.Clamp((int)MathF.Ceiling(textW) + 38, MinWidth, MaxWidth);
                     }
                     if (ViewSize.X != desiredW)
                     {
@@ -424,27 +420,20 @@ namespace Client.Main.Controls.UI.Game.Hud
                 UiDrawHelper.DrawPanel(sb, rect, bg, silverBorder, outerBorder, silverBorder * 0.45f, withGlow: false);
             }
 
-            SpriteFont font = GraphicsManager.GetUiFont(14f, out float scale) ?? GraphicsManager.Instance?.Font;
+            SpriteFont font = GraphicsManager.GetUiFont(13f, out float scale) ?? GraphicsManager.Instance?.Font;
             if (font != null)
             {
                 Vector2 totalSz = font.MeasureString(_promptText) * scale;
-                Vector2 prefixSz = font.MeasureString(_prefixText) * scale;
-                // Optical vertical center inside the carved stone frame (top bezel 18px vs bottom 13px -> +2px)
-                float startX = rect.X + (rect.Width - totalSz.X) * 0.5f;
-                float startY = rect.Y + (rect.Height - totalSz.Y) * 0.5f + 2f;
-
-                Vector2 prefixPos = new(startX, startY);
-                Vector2 namePos = new(startX + prefixSz.X, startY);
+                // Optical vertical center inside the carved stone frame (top bezel 15px vs bottom 11px -> +1.5px)
+                Vector2 pos = new(
+                    rect.X + (rect.Width - totalSz.X) * 0.5f,
+                    rect.Y + (rect.Height - totalSz.Y) * 0.5f + 1.5f);
 
                 Color shadow = Color.Black * 0.90f;
-                Color prefixColor = _pressed ? new Color(195, 200, 210) : new Color(224, 228, 236);
                 Color nameColor = _pressed ? new Color(235, 198, 112) : new Color(255, 226, 146);
 
-                sb.DrawString(font, _prefixText, prefixPos + new Vector2(1f, 1f), shadow, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                sb.DrawString(font, _prefixText, prefixPos, prefixColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-
-                sb.DrawString(font, _npcNameText, namePos + new Vector2(1f, 1f), shadow, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                sb.DrawString(font, _npcNameText, namePos, nameColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                sb.DrawString(font, _promptText, pos + new Vector2(1f, 1f), shadow, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                sb.DrawString(font, _promptText, pos, nameColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
             }
 
             base.Draw(gameTime);
