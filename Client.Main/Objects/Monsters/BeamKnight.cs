@@ -86,26 +86,38 @@ namespace Client.Main.Objects.Monsters
             if (!(progress.CrossedTick(4) || (progress.SkillStarted && progress.Tick >= 4)))
                 return;
 
-            float yaw = MathHelper.ToDegrees(Angle.Z);
-            Vector3 origin = Position + Vector3.UnitZ * 100f;
-            Joints.SourceProjectileEffect.Spawn(world, Joints.SourceProjectileKind.BossLaser, origin, new Vector3(0f, 0f, yaw));
-            PlayAttackSound("Sound/sAquaFlash.wav");
+            // 1) Swirling golden-orange flame vortex ring around BeamKnight's feet (Skill/Inferno01.bmd)
+            MonsterAttackModelEffect.Spawn(
+                world,
+                "Skill/Inferno01.bmd",
+                Position + Vector3.UnitZ * 6f,
+                new Vector3(0f, 0f, Angle.Z),
+                new Vector3(1.15f, 0.90f, 0.55f),
+                lifetime: 0.65f,
+                scale: 0.95f,
+                endScale: 1.15f,
+                animated: true);
 
+            // 2) Intense cyan-white laser beam from mouth/head (bone 6) directly toward the target
+            Matrix[] bones = GetBoneTransforms();
+            Vector3 headOrigin = bones != null && 6 < bones.Length
+                ? (bones[6] * WorldPosition).Translation
+                : Position + Vector3.UnitZ * 120f;
+
+            float beamYaw = MathHelper.ToDegrees(Angle.Z);
             if (TryGetAttackTarget(out var target))
             {
-                Vector3 TargetPos() => target.WorldPosition.Translation;
-                Matrix[] bones = GetBoneTransforms();
-                foreach (int boneIndex in new[] { 62, 77 })
-                {
-                    Vector3 handOrigin = bones != null && boneIndex < bones.Length
-                        ? (bones[boneIndex] * WorldPosition).Translation
-                        : origin;
-                    var bolt = Joints.SourceJointEffect.LaserSwarm(handOrigin, TargetPos, scale: 28f, redTint: false);
-                    bolt.LightTint = new Vector3(0.45f, 0.78f, 1f);
-                    world.Objects.Add(bolt);
-                    _ = bolt.Load();
-                }
+                Vector3 TargetPos() => target.WorldPosition.Translation + Vector3.UnitZ * 70f;
+                beamYaw = Joints.SourceJointMath.CreateAngle2D(headOrigin, TargetPos());
+
+                var beam = Joints.SourceJointEffect.LaserSwarm(headOrigin, TargetPos, scale: 34f, redTint: false);
+                beam.LightTint = new Vector3(0.45f, 0.88f, 1f);
+                world.Objects.Add(beam);
+                _ = beam.Load();
             }
+
+            Joints.SourceProjectileEffect.Spawn(world, Joints.SourceProjectileKind.BossLaser, headOrigin, new Vector3(0f, 0f, beamYaw));
+            PlayAttackSound("Sound/sAquaFlash.wav");
         }
 
         public override void OnReceiveDamage()

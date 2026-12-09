@@ -85,13 +85,13 @@ namespace Client.Main.Objects.Monsters
 
         protected override void OnAttackProgress(in AttackProgress progress)
         {
-            if (World is not { } world)
+            if (World is null)
                 return;
 
             if (progress.CrossedFrame(3.5))
             {
                 MonsterAttackTrailEffect.Spawn(this, progress.Action, 2.5f, 5.5f,
-                    43, 43, new Vector3(1f, 0.45f, 0.15f),
+                    43, 43, new Vector3(1f, 0.55f, 0.2f),
                     new Vector3(0f, 0f, -20f), new Vector3(0f, 0f, -150f));
             }
 
@@ -99,17 +99,8 @@ namespace Client.Main.Objects.Monsters
                 !(progress.CrossedTick(4) || (progress.SkillStarted && progress.Tick >= 4)))
                 return;
 
-            float yaw = MathHelper.ToDegrees(Angle.Z);
-            Joints.SourceProjectileEffect.Spawn(world, Joints.SourceProjectileKind.BossLaserOrange,
-                Position + Vector3.UnitZ * 80f, new Vector3(0f, 0f, yaw));
-
-            if (TryGetAttackTargetPosition(out Vector3 targetPos))
-            {
-                var flame = new FlameEffect(this, targetPos, area: false);
-                flame.ReleaseImmediately();
-                world.Objects.Add(flame);
-                _ = flame.Load();
-            }
+            // S6 Tantallos ground ring explosion around itself (8-bomb Inferno ring + flying stones)
+            InfernoEffect.SpawnMonsterAttack(this);
         }
 
         public override void OnReceiveDamage()
