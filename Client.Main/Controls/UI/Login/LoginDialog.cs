@@ -44,8 +44,9 @@ namespace Client.Main.Controls.UI.Login
         private const int DragonPanelWidth = 434;
         private const int DragonPanelHeight = 324;
         private const int DragonVisualCenterX = 211;
-        private const int BookmarkAttachX = 420;
-        private const int BookmarkAreaWidth = 84;
+        private const int BookmarkAttachX = 419;
+        private const int BookmarkTabWidth = 76;
+        private const int BookmarkAreaWidth = 80;
         private int _selectedAccountSlot = -1;
 
         private static readonly Color SavedSlotBg = new(24, 30, 44, 232);
@@ -476,19 +477,24 @@ namespace Client.Main.Controls.UI.Login
                 _switchAccountButton.HoverTextColor = Color.White;
                 SetTransparentBackground(_switchAccountButton);
 
-                // Right-edge bookmark tabs: 账号1 / 账号2 / 账号3 tucked seamlessly onto straight stone border (Y=114..244)
-                int activeSlot = ResolveActiveBookmarkSlot();
-                for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+                // Right-edge bookmark tabs: all uniform width, cleanly tucked between top-right dragon jaw (Y=110)
+                // and bottom stone border (Y=310) with flush right edges and zero overhang.
+                const int bookmarkTopY = 110;
+                const int bookmarkBottomY = 310;
+                const int tabGap = 5;
+                int tabCount = MuGame.MaxSavedAccounts;
+                int tabH = Math.Clamp((bookmarkBottomY - bookmarkTopY - tabGap * (tabCount - 1)) / Math.Max(1, tabCount), 28, 38);
+                int totalTabH = tabCount * tabH + tabGap * (tabCount - 1);
+                int startY = bookmarkBottomY - totalTabH;
+
+                for (int i = 0; i < tabCount; i++)
                 {
-                    bool isSelected = i == activeSlot;
-                    bool isPopulated = i < _savedAccounts.Count;
-                    int tabY = 114 + i * 46;
-                    int tabW = isSelected ? 82 : (isPopulated ? 76 : 72);
+                    int tabY = startY + i * (tabH + tabGap);
 
                     _savedAccountButtons[i].X = BookmarkAttachX;
                     _savedAccountButtons[i].Y = tabY;
-                    _savedAccountButtons[i].ViewSize = new Point(tabW, 38);
-                    _savedAccountButtons[i].FontSize = 13.5f;
+                    _savedAccountButtons[i].ViewSize = new Point(BookmarkTabWidth, tabH);
+                    _savedAccountButtons[i].FontSize = 13f;
                     _savedAccountButtons[i].Visible = true;
                     _savedAccountButtons[i].Interactive = true;
                     SetTransparentBackground(_savedAccountButtons[i]);
