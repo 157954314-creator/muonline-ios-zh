@@ -477,15 +477,14 @@ namespace Client.Main.Controls.UI.Login
                 _switchAccountButton.HoverTextColor = Color.White;
                 SetTransparentBackground(_switchAccountButton);
 
-                // Right-edge bookmark tabs: all uniform width, cleanly tucked between top-right dragon jaw (Y=110)
-                // and bottom stone border (Y=310) with flush right edges and zero overhang.
-                const int bookmarkTopY = 110;
+                // Right-edge bookmark tabs: all uniform width, aligned from the top stone border (Y=29) downward
+                // so tabs tuck cleanly behind the right edge of the dragon frame without exceeding bottom border (Y=310).
+                const int bookmarkTopY = 29;
                 const int bookmarkBottomY = 310;
                 const int tabGap = 5;
                 int tabCount = MuGame.MaxSavedAccounts;
-                int tabH = Math.Clamp((bookmarkBottomY - bookmarkTopY - tabGap * (tabCount - 1)) / Math.Max(1, tabCount), 28, 38);
-                int totalTabH = tabCount * tabH + tabGap * (tabCount - 1);
-                int startY = bookmarkBottomY - totalTabH;
+                int tabH = Math.Clamp((bookmarkBottomY - bookmarkTopY - tabGap * (tabCount - 1)) / Math.Max(1, tabCount), 28, 36);
+                int startY = bookmarkTopY;
 
                 for (int i = 0; i < tabCount; i++)
                 {
