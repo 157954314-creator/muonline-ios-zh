@@ -1,4 +1,5 @@
 ﻿using Client.Main.Configuration;
+using Client.Main.Content;
 using Client.Main.Models;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controllers;
@@ -30,6 +31,19 @@ namespace Client.Main.Controls.UI.Login
         private readonly ButtonControl[] _savedAccountButtons;
         private readonly ButtonControl[] _savedAccountDeleteButtons;
         private IReadOnlyList<SavedAccountEntry> _savedAccounts = Array.Empty<SavedAccountEntry>();
+        private Texture2D _dragonFrameTexture;
+        private Texture2D _stoneBtnTexture;
+        private Texture2D _stoneSmallBtnTexture;
+
+        private const int DragonSrcTopH = 108;
+        private const int DragonSrcMidY = 108;
+        private const int DragonSrcMidH = 58;
+        private const int DragonSrcBotY = 166;
+        private const int DragonSrcBotH = 79;
+        private const int DragonPanelWidth = 434;
+        private const int DragonDstTopH = 142;
+        private const int DragonDstBotH = 104;
+        private const int DragonVisualCenterX = 211;
 
         private static readonly Color SavedSlotBg = new(24, 30, 44, 232);
         private static readonly Color SavedSlotActiveBg = new(44, 58, 84, 242);
@@ -66,7 +80,14 @@ namespace Client.Main.Controls.UI.Login
         public string ServerName
         {
             get => _serverNameLabel.Text;
-            set => _serverNameLabel.Text = value;
+            set
+            {
+                string raw = (value ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(raw) && !raw.StartsWith("[", StringComparison.Ordinal))
+                    _serverNameLabel.Text = $"[{raw}]";
+                else
+                    _serverNameLabel.Text = raw;
+            }
         }
 
         /// <summary>
@@ -110,11 +131,11 @@ namespace Client.Main.Controls.UI.Login
 
             Controls.Add(_serverNameLabel = new LabelControl
             {
-                Text = Localization.Loc.IsChinese ? "奇迹服务器 1线" : "OpenMU Server 1",
+                Text = Localization.Loc.IsChinese ? "[奇迹服务器 1线]" : "[OpenMU Server 1]",
                 Align = ControlAlign.HorizontalCenter,
                 Y = 55,
                 FontSize = 12,
-                TextColor = ModernHudTheme.TextGold
+                TextColor = Color.White
             });
 
             Controls.Add(_userLabel = new LabelControl
@@ -235,6 +256,27 @@ namespace Client.Main.Controls.UI.Login
             RefreshSavedAccounts();
         }
 
+        public override async System.Threading.Tasks.Task Load()
+        {
+            await base.Load();
+            _dragonFrameTexture = await TryLoadTextureAsync("Interface/login_back.tga");
+            _stoneBtnTexture = await TryLoadTextureAsync("Interface/newui_btn_empty.tga");
+            _stoneSmallBtnTexture = await TryLoadTextureAsync("Interface/newui_btn_empty_small.tga");
+            ApplyThemeLayout();
+        }
+
+        private static async System.Threading.Tasks.Task<Texture2D> TryLoadTextureAsync(string path)
+        {
+            try
+            {
+                return await TextureLoader.Instance.PrepareAndGetTexture(path);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
         {
             base.OnThemeChanged(e);
@@ -259,26 +301,32 @@ namespace Client.Main.Controls.UI.Login
         private void ApplyThemeLayout()
         {
             bool classic = !LoginUiTheme.UseModernLayout;
+            bool useDragonFrame = !classic && _dragonFrameTexture != null;
             int savedCount = Math.Min(_savedAccounts.Count, MuGame.MaxSavedAccounts);
             bool hasSaved = savedCount > 0;
 
-            int modernHeight = hasSaved ? (282 + savedCount * 42 - 8 + 24) : 258;
+            int modernHeight = useDragonFrame
+                ? (hasSaved ? (368 + savedCount * 38) : 324)
+                : (hasSaved ? (282 + savedCount * 42 - 8 + 24) : 258);
             int classicHeight = hasSaved ? (LoginLayout.PanelHeight + 28 + savedCount * 32 + 8) : LoginLayout.PanelHeight;
 
             ControlSize = classic
                 ? new Point(LoginLayout.PanelWidth, classicHeight)
-                : new Point(420, modernHeight);
+                : new Point(useDragonFrame ? DragonPanelWidth : 420, modernHeight);
             ViewSize = ControlSize;
 
+            _titleLabel.Visible = !useDragonFrame;
             _titleLabel.Y = classic ? 18 : 14;
             _titleLabel.FontSize = classic ? 14f : 17f;
-            _serverNameLabel.Y = classic ? LoginLayout.ServerY : 60;
-            _serverNameLabel.FontSize = classic ? 14f : 13.5f;
+            _serverNameLabel.Y = classic ? LoginLayout.ServerY : (useDragonFrame ? 80 : 60);
+            _serverNameLabel.FontSize = classic ? 14f : (useDragonFrame ? 14.5f : 13.5f);
 
-            _serverNameLabel.TextColor = classic ? ModernHudTheme.TextGold : new Color(244, 198, 78);
+            _serverNameLabel.TextColor = classic
+                ? ModernHudTheme.TextGold
+                : (useDragonFrame ? new Color(242, 242, 242) : new Color(244, 198, 78));
             _titleLabel.TextColor = classic ? ModernHudTheme.TextWhite : new Color(248, 236, 206);
-            _userLabel.TextColor = classic ? ModernHudTheme.TextWhite : new Color(216, 222, 234);
-            _passwordLabel.TextColor = classic ? ModernHudTheme.TextWhite : new Color(216, 222, 234);
+            _userLabel.TextColor = classic ? ModernHudTheme.TextWhite : (useDragonFrame ? new Color(235, 235, 235) : new Color(216, 222, 234));
+            _passwordLabel.TextColor = classic ? ModernHudTheme.TextWhite : (useDragonFrame ? new Color(235, 235, 235) : new Color(216, 222, 234));
             _userInput.TextColor = Color.White;
             _passwordInput.TextColor = Color.White;
             _userInput.Interactive = true;
@@ -289,6 +337,8 @@ namespace Client.Main.Controls.UI.Login
 
             if (classic)
             {
+                _serverNameLabel.Align = ControlAlign.HorizontalCenter;
+                _savedAccountsHeader.Align = ControlAlign.HorizontalCenter;
                 _classicOkButton.Text = Localization.Loc.IsChinese ? "登录" : "OK";
                 _classicOkButton.BackgroundColor = ModernHudTheme.Success;
                 _classicOkButton.HoverBackgroundColor = Color.Lerp(ModernHudTheme.Success, Color.White, 0.15f);
@@ -348,8 +398,108 @@ namespace Client.Main.Controls.UI.Login
                     _savedAccountDeleteButtons[i].FontSize = 11.5f;
                 }
             }
+            else if (useDragonFrame)
+            {
+                // Authentic S6 dragon-frame stone layout (login_back.OZT 329x245 scaled 1.32x -> 434px wide)
+                _serverNameLabel.Align = ControlAlign.None;
+                _serverNameLabel.AutoViewSize = false;
+                _serverNameLabel.TextAlign = HorizontalAlign.Center;
+                _serverNameLabel.X = 48;
+                _serverNameLabel.ViewSize = new Point(326, 24);
+
+                _userLabel.X = 46;
+                _userLabel.Y = 124;
+                _userLabel.ViewSize = new Point(54, 24);
+                _userLabel.FontSize = 14.5f;
+
+                _passwordLabel.X = 46;
+                _passwordLabel.Y = 166;
+                _passwordLabel.ViewSize = new Point(54, 24);
+                _passwordLabel.FontSize = 14.5f;
+
+                const int inputX = 110;
+                const int inputW = 266;
+                const int inputH = 34;
+
+                _userInput.X = inputX;
+                _userInput.Y = 117;
+                _userInput.ViewSize = new Point(inputW, inputH);
+                _userInput.FontSize = 14.5f;
+                _userInput.Skin = TextFieldSkin.Flat;
+                _userInput.BackgroundColor = new Color(14, 14, 16, 244);
+                _userInput.BorderColor = new Color(172, 174, 178, 235);
+                _userInput.BorderThickness = 1;
+
+                _passwordInput.X = inputX;
+                _passwordInput.Y = 159;
+                _passwordInput.ViewSize = new Point(inputW, inputH);
+                _passwordInput.FontSize = 14.5f;
+                _passwordInput.Skin = TextFieldSkin.Flat;
+                _passwordInput.BackgroundColor = new Color(14, 14, 16, 244);
+                _passwordInput.BorderColor = new Color(172, 174, 178, 235);
+                _passwordInput.BorderThickness = 1;
+
+                // S6 silver-beveled stone buttons aligned under inputs (clears bottom-left dragon head)
+                const int btnY = 205;
+                const int btnH = 36;
+                const int btnW = 114;
+                const int btnGap = 12;
+
+                _classicOkButton.Text = Localization.Loc.IsChinese ? "登  录" : "OK";
+                _classicOkButton.X = 136;
+                _classicOkButton.Y = btnY;
+                _classicOkButton.ViewSize = new Point(btnW, btnH);
+                _classicOkButton.FontSize = 14.5f;
+                _classicOkButton.TextColor = new Color(248, 210, 102);
+                _classicOkButton.HoverTextColor = new Color(255, 232, 142);
+                SetTransparentBackground(_classicOkButton);
+
+                _switchAccountButton.X = 136 + btnW + btnGap;
+                _switchAccountButton.Y = btnY;
+                _switchAccountButton.ViewSize = new Point(btnW, btnH);
+                _switchAccountButton.FontSize = 13.5f;
+                _switchAccountButton.TextColor = new Color(236, 238, 242);
+                _switchAccountButton.HoverTextColor = Color.White;
+                SetTransparentBackground(_switchAccountButton);
+
+                _savedAccountsHeader.Align = ControlAlign.None;
+                _savedAccountsHeader.AutoViewSize = false;
+                _savedAccountsHeader.TextAlign = HorizontalAlign.Center;
+                _savedAccountsHeader.X = 52;
+                _savedAccountsHeader.Y = 256;
+                _savedAccountsHeader.ViewSize = new Point(324, 20);
+                _savedAccountsHeader.FontSize = 12.5f;
+                _savedAccountsHeader.TextColor = new Color(224, 194, 124);
+
+                const int slotX = 52;
+                const int delW = 54;
+                const int rowGapX = 6;
+                const int slotW = 324 - delW - rowGapX; // 264
+                for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+                {
+                    int rowY = 280 + i * 38;
+                    _savedAccountButtons[i].X = slotX;
+                    _savedAccountButtons[i].Y = rowY;
+                    _savedAccountButtons[i].ViewSize = new Point(slotW, 32);
+                    _savedAccountButtons[i].FontSize = 13.5f;
+                    SetTransparentBackground(_savedAccountButtons[i]);
+
+                    _savedAccountDeleteButtons[i].X = slotX + slotW + rowGapX;
+                    _savedAccountDeleteButtons[i].Y = rowY;
+                    _savedAccountDeleteButtons[i].ViewSize = new Point(delW, 32);
+                    _savedAccountDeleteButtons[i].FontSize = 12.5f;
+                    _savedAccountDeleteButtons[i].TextColor = new Color(246, 224, 224);
+                    _savedAccountDeleteButtons[i].HoverTextColor = Color.White;
+                    SetTransparentBackground(_savedAccountDeleteButtons[i]);
+                }
+            }
             else
             {
+                _serverNameLabel.Align = ControlAlign.HorizontalCenter;
+                _serverNameLabel.AutoViewSize = true;
+                _savedAccountsHeader.Align = ControlAlign.HorizontalCenter;
+                _savedAccountsHeader.AutoViewSize = true;
+
                 const int padX = 28;
                 const int labelW = 48;
                 const int labelGap = 10;
@@ -448,6 +598,40 @@ namespace Client.Main.Controls.UI.Login
             _line2.Visible = false;
         }
 
+        private static void DrawDragonFrame3Slice(SpriteBatch sprite, Texture2D tex, Rectangle rect)
+        {
+            int dstMidH = Math.Max(1, rect.Height - DragonDstTopH - DragonDstBotH);
+            // Top slice (MU ONLINE header + top-right dragon head + top-left claw)
+            sprite.Draw(
+                tex,
+                new Rectangle(rect.X, rect.Y, rect.Width, DragonDstTopH),
+                new Rectangle(0, 0, tex.Width, DragonSrcTopH),
+                Color.White);
+            // Middle slice (pure carved stone + straight vertical borders)
+            sprite.Draw(
+                tex,
+                new Rectangle(rect.X, rect.Y + DragonDstTopH, rect.Width, dstMidH),
+                new Rectangle(0, DragonSrcMidY, tex.Width, DragonSrcMidH),
+                Color.White);
+            // Bottom slice (bottom-left dragon head + bottom corners)
+            sprite.Draw(
+                tex,
+                new Rectangle(rect.X, rect.Y + DragonDstTopH + dstMidH, rect.Width, DragonDstBotH),
+                new Rectangle(0, DragonSrcBotY, tex.Width, DragonSrcBotH),
+                Color.White);
+        }
+
+        private static void DrawStoneButton(SpriteBatch sprite, Texture2D tex, ButtonControl button, Color tint)
+        {
+            if (tex == null)
+                return;
+
+            int frameH = tex.Height / 3;
+            int frameIdx = button.IsMousePressed ? 2 : (button.IsMouseOver ? 1 : 0);
+            Rectangle src = new(0, frameIdx * frameH, tex.Width, frameH);
+            sprite.Draw(tex, button.DisplayRectangle, src, tint);
+        }
+
         private static void SetTransparentBackground(ButtonControl button)
         {
             button.BackgroundColor = Color.Transparent;
@@ -513,7 +697,85 @@ namespace Client.Main.Controls.UI.Login
 
             if (LoginUiTheme.UseModernLayout)
             {
-                // Soft outer ambient shadow
+                if (_dragonFrameTexture != null)
+                {
+                    DrawDragonFrame3Slice(sprite, _dragonFrameTexture, rect);
+
+                    // Crisp S6 silver/gold focus-aware borders on inputs
+                    Color silverBorder = new(172, 174, 178, 235);
+                    _userInput.BorderColor = _userInput.IsFocused ? InputBorderFocused : silverBorder;
+                    _passwordInput.BorderColor = _passwordInput.IsFocused ? InputBorderFocused : silverBorder;
+
+                    // Authentic S6 silver-beveled stone buttons
+                    if (_stoneBtnTexture != null)
+                    {
+                        DrawStoneButton(sprite, _stoneBtnTexture, _classicOkButton, Color.White);
+                        DrawStoneButton(sprite, _stoneBtnTexture, _switchAccountButton, Color.White);
+                    }
+                    else
+                    {
+                        DrawStyledButton(sprite, _classicOkButton, LoginBtnTop, LoginBtnBottom, LoginBtnBorder, new Color(255, 236, 178, 130));
+                        DrawStyledButton(sprite, _switchAccountButton, SecondaryBtnTop, SecondaryBtnBottom, SecondaryBtnBorder, new Color(255, 255, 255, 36));
+                    }
+
+                    if (_savedAccountsHeader.Visible)
+                    {
+                        DrawTaperedDivider(sprite, rect.X + 52, rect.Y + 250, 324, new Color(188, 184, 172, 140));
+                    }
+
+                    string curUser = (_userInput?.Value ?? string.Empty).Trim();
+                    for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+                    {
+                        if (_savedAccountButtons[i].Visible)
+                        {
+                            bool isSelected = i < _savedAccounts.Count
+                                && !string.IsNullOrWhiteSpace(curUser)
+                                && string.Equals(curUser, _savedAccounts[i].Username, StringComparison.OrdinalIgnoreCase);
+
+                            DrawStyledButton(
+                                sprite,
+                                _savedAccountButtons[i],
+                                isSelected ? new Color(46, 42, 32, 232) : new Color(18, 18, 20, 220),
+                                isSelected ? new Color(28, 25, 18, 238) : new Color(10, 10, 12, 232),
+                                isSelected ? GoldBorder : new Color(132, 134, 140, 205),
+                                isSelected ? new Color(255, 224, 148, 80) : new Color(255, 255, 255, 28),
+                                showGoldAccentBar: isSelected);
+                        }
+
+                        if (_savedAccountDeleteButtons[i].Visible)
+                        {
+                            if (_stoneSmallBtnTexture != null)
+                            {
+                                DrawStoneButton(sprite, _stoneSmallBtnTexture, _savedAccountDeleteButtons[i], new Color(235, 152, 152));
+                            }
+                            else
+                            {
+                                DrawStyledButton(sprite, _savedAccountDeleteButtons[i], DeleteBtnTop, DeleteBtnBottom, DeleteBtnBorder, new Color(255, 196, 196, 48));
+                            }
+                        }
+                    }
+
+                    _serverNameLabel.Draw(gameTime);
+                    _userLabel.Draw(gameTime);
+                    _passwordLabel.Draw(gameTime);
+                    _userInput.Draw(gameTime);
+                    _passwordInput.Draw(gameTime);
+                    _classicOkButton.Draw(gameTime);
+                    _switchAccountButton.Draw(gameTime);
+                    if (_savedAccountsHeader.Visible)
+                        _savedAccountsHeader.Draw(gameTime);
+                    for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+                    {
+                        if (_savedAccountButtons[i].Visible)
+                            _savedAccountButtons[i].Draw(gameTime);
+                        if (_savedAccountDeleteButtons[i].Visible)
+                            _savedAccountDeleteButtons[i].Draw(gameTime);
+                    }
+
+                    return;
+                }
+
+                // Fallback dark-obsidian & gold panel if login_back.tga is unavailable
                 sprite.Draw(
                     GraphicsManager.Instance.Pixel,
                     new Rectangle(rect.X - 4, rect.Y - 2, rect.Width + 8, rect.Height + 10),
