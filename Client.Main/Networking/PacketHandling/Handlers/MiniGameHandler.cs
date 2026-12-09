@@ -63,6 +63,15 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             MuGame.ScheduleOnMainThread(() =>
             {
                 _characterState.RaiseMiniGameOpeningState(type, minutes, users);
+
+                // If the corresponding NPC entry window is currently open, it displays the live countdown inline
+                // (matching original S6 Messenger of Archangel / Charon UI), so do not stack a duplicate popup.
+                if ((type == 2 && BloodCastleEnterControl.Instance?.Visible == true) ||
+                    (type == 1 && DevilSquareEnterControl.Instance?.Visible == true))
+                {
+                    return;
+                }
+
                 if (minutes == 0xFFFF || (type != 4 && minutes == 0xFF))
                 {
                     RequestDialog.ShowInfo($"{name} is not scheduled on this server.");

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using Client.Main.Controllers;
 using Client.Main.Core.Client;
@@ -8,6 +7,7 @@ using Client.Main.Controls.UI;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Inventory;
 using Client.Main.Controls.UI.Game.Common;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Helpers;
 using Client.Main.Models;
 using Microsoft.Xna.Framework;
@@ -18,60 +18,20 @@ using MUnique.OpenMU.Network.Packets;
 namespace Client.Main.Controls.UI.Game
 {
     /// <summary>
-    /// Blood Castle entry window. Matches SourceMain5.2 logic and modern UI theme.
+    /// Blood Castle entry window ("大天使的使者").
+    /// Authentic Season 6 5-piece carved granite frame + 8 wide stone level buttons + live opening countdown + bottom-left stone close button.
     /// </summary>
     public sealed class BloodCastleEnterControl : UIControl
     {
         private const int ENTRY_COUNT = 8;
-        private const int ENTRY_ROW_HEIGHT = 34;
-        private const int ENTRY_ROW_GAP = 4;
-        private const int INSTRUCTION_HEIGHT = 78;
-        private const int HEADER_HEIGHT = 56;
-        private const int FOOTER_HEIGHT = 64;
-        private const int PANEL_PADDING = 14;
-        private const int WINDOW_WIDTH = 430;
-        private const int ENTRY_LIST_HEIGHT = ENTRY_COUNT * ENTRY_ROW_HEIGHT + (ENTRY_COUNT - 1) * ENTRY_ROW_GAP;
-        private const int WINDOW_HEIGHT = HEADER_HEIGHT + FOOTER_HEIGHT + (PANEL_PADDING * 3) + INSTRUCTION_HEIGHT + ENTRY_LIST_HEIGHT;
-
-        private const float FONT_SCALE_TITLE = 0.55f;
-        private const float FONT_SCALE_BODY = 0.40f;
-        private const float FONT_SCALE_SMALL = 0.34f;
-
-        private static class Theme
-        {
-            public static Color BgDarkest => ModernHudTheme.BgDarkest;
-            public static Color BgDark => ModernHudTheme.BgDark;
-            public static Color BgMid => ModernHudTheme.BgMid;
-            public static Color BgLight => ModernHudTheme.BgLight;
-            public static Color BgLighter => ModernHudTheme.BgLighter;
-
-            public static Color Accent => ModernHudTheme.Accent;
-            public static Color AccentBright => ModernHudTheme.AccentBright;
-            public static Color AccentDim => ModernHudTheme.AccentDim;
-            public static Color AccentGlow => ModernHudTheme.AccentGlow;
-
-            public static Color Secondary => ModernHudTheme.Secondary;
-            public static Color SecondaryBright => ModernHudTheme.SecondaryBright;
-            public static Color SecondaryDim => ModernHudTheme.SecondaryDim;
-
-            public static Color BorderOuter => ModernHudTheme.BorderOuter;
-            public static Color BorderInner => ModernHudTheme.BorderInner;
-            public static Color BorderHighlight => ModernHudTheme.BorderHighlight;
-
-            public static Color SlotBg => ModernHudTheme.SlotBg;
-            public static Color SlotBorder => ModernHudTheme.SlotBorder;
-            public static Color SlotHover => ModernHudTheme.SlotHover;
-            public static Color SlotSelected => ModernHudTheme.SlotSelected;
-
-            public static Color TextWhite => ModernHudTheme.TextWhite;
-            public static Color TextGold => ModernHudTheme.TextGold;
-            public static Color TextGray => ModernHudTheme.TextGray;
-            public static Color TextDark => ModernHudTheme.TextDark;
-
-            public static Color Success => ModernHudTheme.Success;
-            public static Color Warning => ModernHudTheme.Warning;
-            public static Color Danger => ModernHudTheme.Danger;
-        }
+        private const int WINDOW_WIDTH = 288;
+        private const int WINDOW_HEIGHT = 544;
+        private const int HEADER_DRAG_HEIGHT = 48;
+        private const int BUTTON_X = 16;
+        private const int BUTTON_WIDTH = WINDOW_WIDTH - BUTTON_X * 2; // 256
+        private const int BUTTON_HEIGHT = 36;
+        private const int BUTTON_GAP = 5;
+        private const int BUTTON_LIST_TOP = 148;
 
         // Normal level ranges (for most classes)
         private static readonly (int Min, int Max)[] NormalLevelRanges =
@@ -86,7 +46,7 @@ namespace Client.Main.Controls.UI.Game
             (0, 0)  // Master level
         };
 
-        // Dark Lord/Dark/Rage Fighter level ranges
+        // Dark Lord / Magic Gladiator / Rage Fighter level ranges
         private static readonly (int Min, int Max)[] SpecialLevelRanges =
         {
             (10, 60),
@@ -101,26 +61,19 @@ namespace Client.Main.Controls.UI.Game
 
         private static BloodCastleEnterControl _instance;
 
-        private RenderTarget2D _staticSurface;
-        private bool _staticSurfaceDirty = true;
-        private SpriteFont _font;
-
         private Rectangle _headerRect;
-        private Rectangle _contentRect;
-        private Rectangle _instructionRect;
-        private Rectangle _entryListRect;
-        private Rectangle _footerRect;
-        private Rectangle _closeButtonRect;
+        private Rectangle _topCloseButtonRect;
+        private Rectangle _bottomCloseButtonRect;
         private readonly Rectangle[] _entryRowRects = new Rectangle[ENTRY_COUNT];
-
-        private readonly string[] _entryLabels = new string[ENTRY_COUNT];
-        private readonly string[] _entryRanges = new string[ENTRY_COUNT];
+        private readonly string[] _entryButtonTexts = new string[ENTRY_COUNT];
 
         private int _activeIndex;
         private int _hoveredIndex = -1;
         private int _pressedIndex = -1;
-        private bool _closeHovered;
-        private bool _closePressed;
+        private bool _topCloseHovered;
+        private bool _topClosePressed;
+        private bool _bottomCloseHovered;
+        private bool _bottomClosePressed;
         private bool _mouseCaptured;
         private bool _isDragging;
         private Point _dragOffset;
@@ -132,14 +85,7 @@ namespace Client.Main.Controls.UI.Game
         private byte _expectedTicketLevel;
         private byte _foundTicketLevel;
         private bool _useSpecialLevels;
-
-        private static readonly string[] InstructionLines =
-        {
-            "需携带对应层级的透明披风方可进入血色城堡。",
-            "仅高亮显示的入口符合你当前的等级范围。",
-            "每个入口对应不同的等级区间。",
-            "魔剑士、圣导师、格斗家拥有专属等级区间。"
-        };
+        private int _remainingMinutes = -1; // -1 = pending/unknown, 0 = open now, >0 = minutes left, -2 = unscheduled
 
         private BloodCastleEnterControl()
         {
@@ -149,7 +95,7 @@ namespace Client.Main.Controls.UI.Game
             Interactive = true;
             Visible = false;
             Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
-            Margin = new Margin { Bottom = 54 };
+            Margin = new Margin { Bottom = 48 };
 
             BuildLayoutMetrics();
             EnsureCharacterState();
@@ -162,8 +108,7 @@ namespace Client.Main.Controls.UI.Game
         public override async Task Load()
         {
             await base.Load();
-            _font = GraphicsManager.Instance.Font;
-            InvalidateStaticSurface();
+            await S6ClassicFrame.EnsureLoadedAsync();
         }
 
         public override void Update(GameTime gameTime)
@@ -199,8 +144,6 @@ namespace Client.Main.Controls.UI.Game
         {
             if (!Visible || Status != GameControlStatus.Ready) return;
 
-            EnsureStaticSurface();
-
             var sb = GraphicsManager.Instance.Sprite;
             using var scope = new SpriteBatchScope(
                 sb,
@@ -209,19 +152,23 @@ namespace Client.Main.Controls.UI.Game
                 GraphicsManager.GetQualityLinearSamplerState(),
                 transform: UiScaler.SpriteTransform);
 
-            sb.Draw(_staticSurface, DisplayRectangle, Color.White * Alpha);
-            DrawDynamicContent(sb);
+            Rectangle windowRect = DisplayRectangle;
+            string title = Localization.Loc.IsChinese ? "大天使的使者" : "Messenger of Archangel";
+            S6ClassicFrame.DrawWindowFrame(sb, windowRect, title, Alpha, titleFontSize: 14.5f);
+            S6ClassicFrame.DrawBuiltInCloseHover(sb, windowRect, _topCloseHovered, Alpha);
+
+            DrawGreetingAndCountdown(sb, windowRect);
+            DrawEntryButtons(sb);
+            DrawBottomBar(sb, windowRect);
         }
 
         public override void Dispose()
         {
             base.Dispose();
-            Client.Main.Graphics.UiRenderTargetPool.Return(_staticSurface);
-            _staticSurface = null;
-
             if (_characterState != null)
             {
                 _characterState.InventoryChanged -= OnInventoryChanged;
+                _characterState.MiniGameOpeningStateReceived -= OnMiniGameOpeningStateReceived;
             }
         }
 
@@ -229,9 +176,17 @@ namespace Client.Main.Controls.UI.Game
         {
             EnsureCharacterState();
             RefreshEntryOptions();
+            _remainingMinutes = -1;
             Visible = true;
             BringToFront();
             SendCloseNpcRequest();
+
+            // Request live remaining minutes until Blood Castle opens (0x91, type=2)
+            var svc = MuGame.Network?.GetCharacterService();
+            if (svc != null)
+            {
+                _ = svc.SendMiniGameOpeningStateRequestAsync(2, (byte)(_activeIndex + 1));
+            }
         }
 
         public void CloseWindow()
@@ -240,7 +195,8 @@ namespace Client.Main.Controls.UI.Game
             _mouseCaptured = false;
             _isDragging = false;
             _pressedIndex = -1;
-            _closePressed = false;
+            _topClosePressed = false;
+            _bottomClosePressed = false;
             SendCloseNpcRequest();
         }
 
@@ -248,279 +204,148 @@ namespace Client.Main.Controls.UI.Game
 
         private void BuildLayoutMetrics()
         {
-            _headerRect = new Rectangle(0, 0, ControlSize.X, HEADER_HEIGHT);
-            _footerRect = new Rectangle(0, ControlSize.Y - FOOTER_HEIGHT, ControlSize.X, FOOTER_HEIGHT);
-            _contentRect = new Rectangle(0, HEADER_HEIGHT, ControlSize.X, ControlSize.Y - HEADER_HEIGHT - FOOTER_HEIGHT);
-
-            _instructionRect = new Rectangle(
-                PANEL_PADDING,
-                _contentRect.Y + PANEL_PADDING,
-                ControlSize.X - PANEL_PADDING * 2,
-                INSTRUCTION_HEIGHT);
-
-            _entryListRect = new Rectangle(
-                PANEL_PADDING,
-                _instructionRect.Bottom + PANEL_PADDING,
-                ControlSize.X - PANEL_PADDING * 2,
-                ENTRY_LIST_HEIGHT);
+            var localFrame = new Rectangle(0, 0, ControlSize.X, ControlSize.Y);
+            _headerRect = new Rectangle(0, 0, ControlSize.X, HEADER_DRAG_HEIGHT);
+            _topCloseButtonRect = S6ClassicFrame.GetBuiltInCloseRect(localFrame);
+            _bottomCloseButtonRect = new Rectangle(20, ControlSize.Y - 58, 44, 36);
 
             for (int i = 0; i < ENTRY_COUNT; i++)
             {
-                int rowY = _entryListRect.Y + i * (ENTRY_ROW_HEIGHT + ENTRY_ROW_GAP);
-                _entryRowRects[i] = new Rectangle(_entryListRect.X, rowY, _entryListRect.Width, ENTRY_ROW_HEIGHT);
+                int rowY = BUTTON_LIST_TOP + i * (BUTTON_HEIGHT + BUTTON_GAP);
+                _entryRowRects[i] = new Rectangle(BUTTON_X, rowY, BUTTON_WIDTH, BUTTON_HEIGHT);
             }
-
-            _closeButtonRect = new Rectangle(ControlSize.X - 38, 10, 26, 22);
         }
 
-        private void EnsureStaticSurface()
+        private void DrawGreetingAndCountdown(SpriteBatch sb, Rectangle windowRect)
         {
-            if (!_staticSurfaceDirty && _staticSurface != null && !_staticSurface.IsDisposed)
+            string line1 = Localization.Loc.IsChinese
+                ? "非常感谢勇士赶来帮助大天使，血色城堡"
+                : "Thank you for aiding the Archangel.";
+            string line2 = Localization.Loc.IsChinese
+                ? "是很恐怖的地方，勇士务必要小心..."
+                : "Blood Castle is dangerous, stay alert...";
+
+            Color greetingCol = new Color(238, 240, 244);
+            var line1Rect = new Rectangle(windowRect.X + 14, windowRect.Y + 62, windowRect.Width - 28, 22);
+            var line2Rect = new Rectangle(windowRect.X + 14, windowRect.Y + 84, windowRect.Width - 28, 22);
+            OrnateDraw.TextCentered(sb, line1, line1Rect, 12.5f, greetingCol, Alpha);
+            OrnateDraw.TextCentered(sb, line2, line2Rect, 12.5f, greetingCol, Alpha);
+
+            string countdownText;
+            Color countdownColor;
+            if (_remainingMinutes > 0)
             {
-                return;
+                countdownText = Localization.Loc.IsChinese
+                    ? $"距离入场开放还有 {_remainingMinutes} 分钟"
+                    : $"Opens in {_remainingMinutes} min";
+                countdownColor = new Color(255, 198, 56);
             }
-
-            var gd = GraphicsManager.Instance?.GraphicsDevice;
-            if (gd == null) return;
-
-            Client.Main.Graphics.UiRenderTargetPool.Return(_staticSurface);
-            _staticSurface = Client.Main.Graphics.UiRenderTargetPool.Rent(gd, ControlSize.X, ControlSize.Y);
-
-            var prev = gd.GetRenderTargets();
-            gd.SetRenderTarget(_staticSurface);
-            gd.Clear(Color.Transparent);
-
-            var sb = GraphicsManager.Instance.Sprite;
-            using (new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp))
+            else if (_remainingMinutes == 0)
             {
-                DrawStaticElements(sb);
+                countdownText = Localization.Loc.IsChinese
+                    ? "血色城堡入场开放中！"
+                    : "Blood Castle is open now!";
+                countdownColor = new Color(132, 238, 122);
             }
-
-            gd.SetRenderTargets(prev);
-            _staticSurfaceDirty = false;
-        }
-
-        private void InvalidateStaticSurface() => _staticSurfaceDirty = true;
-
-        private void DrawStaticElements(SpriteBatch sb)
-        {
-            var windowRect = new Rectangle(0, 0, ControlSize.X, ControlSize.Y);
-            DrawWindowBackground(sb, windowRect);
-
-            DrawHeaderPanel(sb);
-            DrawPanel(sb, _instructionRect, Theme.BgMid);
-            DrawPanel(sb, _entryListRect, Theme.BgDark);
-            DrawFooterPanel(sb);
-        }
-
-        private void DrawWindowBackground(SpriteBatch sb, Rectangle rect)
-        {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            sb.Draw(pixel, rect, Theme.BorderOuter);
-
-            var inner = new Rectangle(rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4);
-            UiDrawHelper.DrawVerticalGradient(sb, inner, Theme.BgDark, Theme.BgDarkest);
-
-            sb.Draw(pixel, new Rectangle(inner.X, inner.Y, inner.Width, 1), Theme.BorderInner * 0.5f);
-            UiDrawHelper.DrawCornerAccents(sb, rect, Theme.Accent * 0.4f);
-        }
-
-        private void DrawPanel(SpriteBatch sb, Rectangle rect, Color bg, bool glow = false)
-        {
-            UiDrawHelper.DrawPanel(sb, rect, bg,
-                Theme.BorderInner, Theme.BorderOuter, Theme.BorderHighlight * 0.3f,
-                glow, glow ? Theme.Accent * 0.15f : null);
-        }
-
-        private void DrawHeaderPanel(SpriteBatch sb)
-        {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            var headerBg = new Rectangle(8, 6, ControlSize.X - 16, HEADER_HEIGHT - 10);
-            DrawPanel(sb, headerBg, Theme.BgMid);
-
-            sb.Draw(pixel, new Rectangle(20, 10, ControlSize.X - 40, 2), Theme.Accent * 0.85f);
-            sb.Draw(pixel, new Rectangle(30, 12, ControlSize.X - 60, 1), Theme.Accent * 0.25f);
-
-            int sepY = HEADER_HEIGHT - 2;
-            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(20, sepY, (ControlSize.X - 40) / 2, 1), Color.Transparent, Theme.BorderInner);
-            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(ControlSize.X / 2, sepY, (ControlSize.X - 40) / 2, 1), Theme.BorderInner, Color.Transparent);
-        }
-
-        private void DrawFooterPanel(SpriteBatch sb)
-        {
-            var footerRect = new Rectangle(8, ControlSize.Y - FOOTER_HEIGHT + 6, ControlSize.X - 16, FOOTER_HEIGHT - 12);
-            DrawPanel(sb, footerRect, Theme.BgMid);
-        }
-
-        private void DrawDynamicContent(SpriteBatch sb)
-        {
-            if (_font == null) return;
-
-            DrawHeaderTitle(sb);
-            DrawCloseButton(sb);
-            DrawInstructions(sb);
-            DrawEntryRows(sb);
-            DrawFooterStatus(sb);
-        }
-
-        private void DrawHeaderTitle(SpriteBatch sb)
-        {
-            string title = "血色城堡";
-            float scale = FONT_SCALE_TITLE;
-            Vector2 size = _font.MeasureString(title) * scale;
-            Vector2 pos = new((ControlSize.X - size.X) / 2f, (_headerRect.Height - size.Y) / 2f + 4);
-            pos = Translate(pos);
-
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel != null)
+            else if (_remainingMinutes == -2)
             {
-                sb.Draw(pixel, new Rectangle((int)pos.X - 18, (int)pos.Y - 4, (int)size.X + 36, (int)size.Y + 8), Theme.AccentGlow * 0.28f);
+                countdownText = Localization.Loc.IsChinese
+                    ? "当前暂无开放计划"
+                    : "Not scheduled";
+                countdownColor = new Color(180, 182, 188);
             }
-
-            DrawTextWithShadow(sb, title, pos.X, pos.Y, scale, Theme.TextWhite);
-        }
-
-        private void DrawCloseButton(SpriteBatch sb)
-        {
-            Color bg = _closeHovered ? Theme.SlotHover : Theme.SlotBg;
-            var rect = Translate(_closeButtonRect);
-            DrawPanel(sb, rect, bg, _closeHovered);
-
-            string label = "X";
-            float scale = FONT_SCALE_BODY;
-            Vector2 size = _font.MeasureString(label) * scale;
-            Vector2 pos = new(
-                rect.X + (rect.Width - size.X) / 2f,
-                rect.Y + (rect.Height - size.Y) / 2f);
-
-            DrawTextWithShadow(sb, label, pos.X, pos.Y, scale, Theme.TextGold);
-        }
-
-        private void DrawInstructions(SpriteBatch sb)
-        {
-            float x = _instructionRect.X + 10;
-            float y = _instructionRect.Y + 8;
-            var offset = DisplayRectangle.Location;
-            x += offset.X;
-            y += offset.Y;
-            float lineHeight = _font.LineSpacing * FONT_SCALE_SMALL + 2;
-
-            for (int i = 0; i < InstructionLines.Length; i++)
+            else
             {
-                DrawTextWithShadow(sb, InstructionLines[i], x, y + i * lineHeight, FONT_SCALE_SMALL, Theme.TextGray);
+                countdownText = _hasMatchingTicket
+                    ? (Localization.Loc.IsChinese ? $"透明披风 +{_expectedTicketLevel} 已就绪" : $"Cloak +{_expectedTicketLevel} Ready")
+                    : (Localization.Loc.IsChinese ? $"需要透明披风 +{_expectedTicketLevel}" : $"Requires Cloak +{_expectedTicketLevel}");
+                countdownColor = new Color(255, 198, 56);
             }
+
+            var countdownRect = new Rectangle(windowRect.X + 16, windowRect.Y + 114, windowRect.Width - 32, 24);
+            OrnateDraw.TextCentered(sb, countdownText, countdownRect, 13.5f, countdownColor, Alpha, bold: true);
         }
 
-        private void DrawEntryRows(SpriteBatch sb)
+        private void DrawEntryButtons(SpriteBatch sb)
         {
             for (int i = 0; i < ENTRY_COUNT; i++)
             {
                 bool isActive = i == _activeIndex;
-                bool isHover = i == _hoveredIndex;
+                bool isHovered = isActive && i == _hoveredIndex;
+                bool isPressed = isActive && i == _pressedIndex;
+                Rectangle rowRect = Translate(_entryRowRects[i]);
 
-                Color bg = Theme.BgDark;
-                if (isActive) bg = Theme.BgLight;
-                if (isHover && isActive) bg = Theme.SlotHover;
+                // Draw S6 authentic wide carved stone button (newui_btn_empty_big.tga)
+                S6ClassicFrame.DrawBigPillButton(
+                    sb,
+                    rowRect,
+                    text: null,
+                    hovered: isHovered,
+                    pressed: isPressed,
+                    disabled: !isActive,
+                    fontSize: 13.5f,
+                    alpha: Alpha);
 
-                Color borderInner = isActive ? Theme.Accent : Theme.BorderInner;
-                Color borderOuter = isActive ? Theme.AccentDim : Theme.BorderOuter;
+                // Match original S6 typography: eligible tier is bright pure white bold; ineligible tiers are muted gray
+                string label = _entryButtonTexts[i] ?? string.Empty;
+                Color textColor = isActive
+                    ? (isHovered ? new Color(255, 244, 192) : Color.White)
+                    : new Color(162, 165, 172);
+                Rectangle textRect = isPressed
+                    ? new Rectangle(rowRect.X, rowRect.Y + 1, rowRect.Width, rowRect.Height)
+                    : rowRect;
 
-                var rowRect = Translate(_entryRowRects[i]);
-                UiDrawHelper.DrawPanel(sb, rowRect, bg, borderInner, borderOuter, Theme.BorderHighlight * 0.25f, isHover && isActive, Theme.Accent * 0.15f);
-
-                string leftText = _entryLabels[i];
-                string rightText = _entryRanges[i];
-
-                Color leftColor = isActive ? Theme.TextGold : Theme.TextGray;
-                Color rightColor = isActive ? Theme.TextWhite : Theme.TextDark;
-
-                if (isActive && !_hasMatchingTicket)
-                {
-                    rightColor = _hasAnyTicket ? Theme.Warning : Theme.Danger;
-                }
-
-                float scale = FONT_SCALE_BODY;
-                Vector2 leftSize = _font.MeasureString(leftText) * scale;
-                Vector2 rightSize = _font.MeasureString(rightText) * scale;
-
-                float leftX = rowRect.X + 12;
-                float leftY = rowRect.Y + (rowRect.Height - leftSize.Y) / 2f;
-
-                DrawTextWithShadow(sb, leftText, leftX, leftY, scale, leftColor);
-
-                if (isActive)
-                {
-                    string actionText = _hasMatchingTicket ? "[进入]" : "[需门票]";
-                    Color actionColor = _hasMatchingTicket ? Theme.Success : Theme.Warning;
-                    Vector2 actionSize = _font.MeasureString(actionText) * FONT_SCALE_SMALL;
-                    float actionX = rowRect.Right - actionSize.X - 12;
-                    float actionY = rowRect.Y + (rowRect.Height - actionSize.Y) / 2f;
-                    DrawTextWithShadow(sb, actionText, actionX, actionY, FONT_SCALE_SMALL, actionColor);
-
-                    float rightX = actionX - rightSize.X - 10;
-                    float rightY = rowRect.Y + (rowRect.Height - rightSize.Y) / 2f;
-                    DrawTextWithShadow(sb, rightText, rightX, rightY, scale, rightColor);
-                }
-                else
-                {
-                    float rightX = rowRect.Right - rightSize.X - 12;
-                    float rightY = rowRect.Y + (rowRect.Height - rightSize.Y) / 2f;
-                    DrawTextWithShadow(sb, rightText, rightX, rightY, scale, rightColor);
-                }
+                OrnateDraw.TextCentered(sb, label, textRect, 13.5f, textColor, Alpha, bold: isActive);
             }
         }
 
-        private void DrawFooterStatus(SpriteBatch sb)
+        private void DrawBottomBar(SpriteBatch sb, Rectangle windowRect)
         {
-            string gateText = $"当前匹配入口：血色城堡 {_activeIndex + 1} 层";
-            string statusText;
-            Color statusColor;
+            Rectangle exitRect = Translate(_bottomCloseButtonRect);
+            S6ClassicFrame.DrawSquareActionButton(
+                sb,
+                S6ClassicFrame.BtnExit,
+                exitRect,
+                _bottomCloseHovered,
+                _bottomClosePressed,
+                disabled: false,
+                alpha: Alpha);
 
+            // Subtle ticket status indicator on the bottom-right so players know cloak status at a glance
+            string ticketHint;
+            Color hintColor;
             if (_hasMatchingTicket)
             {
-                statusText = $"门票就绪：透明披风 +{_expectedTicketLevel}";
-                statusColor = Theme.Success;
+                ticketHint = Localization.Loc.IsChinese
+                    ? $"透明披风 +{_expectedTicketLevel} 已就绪"
+                    : $"Cloak +{_expectedTicketLevel} Ready";
+                hintColor = new Color(138, 224, 132);
             }
             else if (_hasAnyTicket)
             {
-                statusText = $"门票不匹配：需要 +{_expectedTicketLevel}，当前背包为 +{_foundTicketLevel}";
-                statusColor = Theme.Warning;
+                ticketHint = Localization.Loc.IsChinese
+                    ? $"需 +{_expectedTicketLevel} 披风 (现有 +{_foundTicketLevel})"
+                    : $"Need +{_expectedTicketLevel} (Have +{_foundTicketLevel})";
+                hintColor = new Color(246, 192, 92);
             }
             else
             {
-                statusText = "进入需要携带对应等级的透明披风。";
-                statusColor = Theme.Danger;
+                ticketHint = Localization.Loc.IsChinese
+                    ? $"需携带透明披风 +{_expectedTicketLevel}"
+                    : $"Need Cloak +{_expectedTicketLevel}";
+                hintColor = new Color(196, 162, 136);
             }
 
-            float gateY = _footerRect.Y + 10;
-            float statusY = gateY + _font.LineSpacing * FONT_SCALE_SMALL + 4;
-            float gateX = _footerRect.X + 20;
-            float statusX = gateX;
-            var offset = DisplayRectangle.Location;
-            gateX += offset.X;
-            statusX += offset.X;
-            gateY += offset.Y;
-            statusY += offset.Y;
-
-            DrawTextWithShadow(sb, gateText, gateX, gateY, FONT_SCALE_SMALL, Theme.TextGray);
-            DrawTextWithShadow(sb, statusText, statusX, statusY, FONT_SCALE_SMALL, statusColor);
-        }
-
-        private void DrawTextWithShadow(SpriteBatch sb, string text, float x, float y, float scale, Color color)
-        {
-            sb.DrawString(_font, text, new Vector2(x + 1, y + 1), Color.Black * 0.6f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            sb.DrawString(_font, text, new Vector2(x, y), color, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            var hintRect = new Rectangle(exitRect.Right + 10, exitRect.Y, windowRect.Right - exitRect.Right - 28, exitRect.Height);
+            OrnateDraw.TextCentered(sb, ticketHint, hintRect, 12f, hintColor, Alpha);
         }
 
         // ───────────────────────── Interaction ─────────────────────────
 
         private void UpdateHoverStates(Point mousePos)
         {
-            _closeHovered = Translate(_closeButtonRect).Contains(mousePos);
+            _topCloseHovered = Translate(_topCloseButtonRect).Contains(mousePos);
+            _bottomCloseHovered = Translate(_bottomCloseButtonRect).Contains(mousePos);
             _hoveredIndex = -1;
 
             for (int i = 0; i < ENTRY_COUNT; i++)
@@ -542,9 +367,16 @@ namespace Client.Main.Controls.UI.Game
 
             if (leftJustPressed)
             {
-                if (_closeHovered)
+                if (_topCloseHovered)
                 {
-                    _closePressed = true;
+                    _topClosePressed = true;
+                    _mouseCaptured = true;
+                    return;
+                }
+
+                if (_bottomCloseHovered)
+                {
+                    _bottomClosePressed = true;
                     _mouseCaptured = true;
                     return;
                 }
@@ -559,10 +391,21 @@ namespace Client.Main.Controls.UI.Game
 
             if (leftJustReleased)
             {
-                if (_closePressed)
+                if (_topClosePressed)
                 {
-                    _closePressed = false;
-                    if (_closeHovered)
+                    _topClosePressed = false;
+                    if (_topCloseHovered)
+                    {
+                        CloseWindow();
+                    }
+                    _mouseCaptured = false;
+                    return;
+                }
+
+                if (_bottomClosePressed)
+                {
+                    _bottomClosePressed = false;
+                    if (_bottomCloseHovered)
                     {
                         CloseWindow();
                     }
@@ -588,7 +431,7 @@ namespace Client.Main.Controls.UI.Game
             bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
                                    MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
 
-            if (leftJustPressed && Translate(_headerRect).Contains(mousePos) && !_closeHovered)
+            if (leftJustPressed && Translate(_headerRect).Contains(mousePos) && !_topCloseHovered)
             {
                 _isDragging = true;
                 _dragOffset = new Point(mousePos.X - X, mousePos.Y - Y);
@@ -617,8 +460,6 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            // Like the original (SendBloodCastleEnterRequest(level, 0xFF)) the server finds a suitable
-            // cloak itself when no slot is given and answers with the reason when entering fails.
             var svc = MuGame.Network?.GetCharacterService();
             if (svc != null)
             {
@@ -638,14 +479,20 @@ namespace Client.Main.Controls.UI.Game
             if (_characterState == null) return;
 
             _characterState.InventoryChanged += OnInventoryChanged;
+            _characterState.MiniGameOpeningStateReceived += OnMiniGameOpeningStateReceived;
         }
 
         private void OnInventoryChanged()
         {
-            MuGame.ScheduleOnMainThread(() =>
-            {
-                RefreshEntryOptions();
-            });
+            MuGame.ScheduleOnMainThread(RefreshEntryOptions);
+        }
+
+        private void OnMiniGameOpeningStateReceived(byte type, int minutes, byte users)
+        {
+            if (type != 2) // 2 = Blood Castle
+                return;
+
+            _remainingMinutes = (minutes == 0xFFFF || minutes == 0xFF) ? -2 : minutes;
         }
 
         private void RefreshEntryOptions()
@@ -656,9 +503,7 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            // Determine if we use special level ranges for Dark Lord, Dark, Rage Fighter
             _useSpecialLevels = IsSpecialClass(_characterState.Class);
-
             _activeIndex = ComputeActiveIndex();
             _expectedTicketLevel = (byte)(_activeIndex + 1);
 
@@ -666,14 +511,17 @@ namespace Client.Main.Controls.UI.Game
 
             for (int i = 0; i < ENTRY_COUNT; i++)
             {
-                _entryLabels[i] = $"血色城堡 {i + 1} 层";
                 if (i == ENTRY_COUNT - 1)
                 {
-                    _entryRanges[i] = "大师等级";
+                    _entryButtonTexts[i] = Localization.Loc.IsChinese
+                        ? $"第{i + 1}城堡(大师等级)"
+                        : $"Blood Castle {i + 1} (Master)";
                 }
                 else
                 {
-                    _entryRanges[i] = $"Lv {ranges[i].Min}~{ranges[i].Max}";
+                    _entryButtonTexts[i] = Localization.Loc.IsChinese
+                        ? $"第{i + 1}城堡({ranges[i].Min}-{ranges[i].Max}等级)"
+                        : $"Blood Castle {i + 1} ({ranges[i].Min}-{ranges[i].Max})";
                 }
             }
 
@@ -715,22 +563,15 @@ namespace Client.Main.Controls.UI.Game
             foreach (var item in _characterState.GetInventoryItems())
             {
                 if (item.Key < InventoryControl.InventorySlotOffsetConstant)
-                {
-                    continue; // equipment slots
-                }
+                    continue;
 
                 var data = item.Value;
                 if (data == null || data.Length == 0)
-                {
                     continue;
-                }
 
-                // Invisibility Cloak / Blood Castle Ticket (13,18). The definition lookup understands the
-                // Season 6 extended item format, whose items can be shorter than 6 bytes.
+                // Invisibility Cloak / Blood Castle Ticket (13, 18)
                 if (ItemDatabase.GetItemDefinition(data) is not { Group: 13, Id: 18 })
-                {
                     continue;
-                }
 
                 _hasAnyTicket = true;
                 var details = ItemDatabase.ParseItemDetails(data);
@@ -748,30 +589,21 @@ namespace Client.Main.Controls.UI.Game
         private int ComputeActiveIndex()
         {
             if (_characterState == null)
-            {
                 return 0;
-            }
 
             if (_characterState.MasterLevel > 0 || IsMasterClass(_characterState.Class))
-            {
                 return ENTRY_COUNT - 1;
-            }
 
             int level = _characterState.Level;
-            int result = 0;
-
             var ranges = _useSpecialLevels ? SpecialLevelRanges : NormalLevelRanges;
 
             for (int i = 0; i < ENTRY_COUNT - 1; i++)
             {
                 if (level >= ranges[i].Min && level <= ranges[i].Max)
-                {
-                    result = i;
-                    break;
-                }
+                    return i;
             }
 
-            return result;
+            return 0;
         }
 
         private void SendCloseNpcRequest()
@@ -784,9 +616,6 @@ namespace Client.Main.Controls.UI.Game
         }
 
         private Rectangle Translate(Rectangle rect)
-            => new(DisplayRectangle.X + rect.X, DisplayRectangle.Y + rect.Y, rect.Width, rect.Height);
-
-        private Vector2 Translate(Vector2 pos)
-            => new(pos.X + DisplayRectangle.X, pos.Y + DisplayRectangle.Y);
+            => new(rect.X + DisplayRectangle.X, rect.Y + DisplayRectangle.Y, rect.Width, rect.Height);
     }
 }
