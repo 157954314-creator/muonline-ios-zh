@@ -564,7 +564,7 @@ namespace Client.Main.Objects.Effects
                 Batch.End();
             }
 
-            // 4x4 animated fire impact burst on target hit
+            // Animated fire impact burst on target hit (Explotion01.jpg has 10 valid frames 0..9; cells 10..15 are solid white!)
             if (_explosionTexture != null && Batch.Begin(_explosionTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearClamp))
             {
                 for (int i = 0; i < _impacts.Length; i++)
@@ -573,12 +573,12 @@ namespace Client.Main.Objects.Effects
                     if (!b.Live)
                         continue;
                     float elapsed = MathHelper.Clamp(1f - b.LifeTime / MathF.Max(0.01f, b.MaxLifeTime), 0f, 0.999f);
-                    int frame = (int)(elapsed * 16f);
-                    float u = (frame % 4) * 0.25f;
-                    float v = (frame / 4) * 0.25f;
+                    int frame = Math.Clamp((int)(elapsed * 10f), 0, 9);
+                    float u = (frame % 4) * 0.25f + 0.005f;
+                    float v = (frame / 4) * 0.25f + 0.005f;
                     float size = _explosionTexture.Width * 0.25f * b.Scale * 2.0f;
-                    Vector3 color = ImpactColor * MathHelper.Clamp(1.15f - elapsed * 0.6f, 0.1f, 1f);
-                    Batch.AddSpriteRegion(b.Position, size, size, color, 0f, u, v, 0.25f, 0.25f);
+                    Vector3 color = ImpactColor * MathHelper.Clamp(1.1f - elapsed * 0.55f, 0.1f, 1f);
+                    Batch.AddSpriteRegion(b.Position, size, size, color, 0f, u, v, 0.25f - 0.01f, 0.25f - 0.01f);
                 }
                 Batch.End();
             }
