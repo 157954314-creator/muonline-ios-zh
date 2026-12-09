@@ -1553,6 +1553,7 @@ namespace Client.Main.Controls.UI.Game.Character
             public readonly int StaffMagicPowerPercent;
             public readonly int AdditionalMagicalDamage;
             public readonly int MagicalDamagePercent;
+            public readonly int PassiveCharmDefense;
 
             public EquipmentCombatBonuses(
                 int itemDefense,
@@ -1568,7 +1569,8 @@ namespace Client.Main.Controls.UI.Game.Character
                 int physicalDamagePercent,
                 int staffMagicPowerPercent,
                 int additionalMagicalDamage,
-                int magicalDamagePercent)
+                int magicalDamagePercent,
+                int passiveCharmDefense = 0)
             {
                 ItemDefense = itemDefense;
                 AdditionalDefense = additionalDefense;
@@ -1584,6 +1586,7 @@ namespace Client.Main.Controls.UI.Game.Character
                 StaffMagicPowerPercent = staffMagicPowerPercent;
                 AdditionalMagicalDamage = additionalMagicalDamage;
                 MagicalDamagePercent = magicalDamagePercent;
+                PassiveCharmDefense = passiveCharmDefense;
             }
         }
 
@@ -1722,6 +1725,35 @@ namespace Client.Main.Controls.UI.Game.Character
                 }
             }
 
+            // Passive inventory charms (slots >= 12) take effect automatically while in bag, deduplicated by item id.
+            int passiveCharmDefense = 0;
+            HashSet<short> seenPassiveCharms = null;
+            foreach (var kv in items)
+            {
+                if (kv.Key < 12 || kv.Value == null || kv.Value.Length == 0)
+                    continue;
+
+                var bagDef = ItemDatabase.GetItemDefinition(kv.Value);
+                if (bagDef == null || bagDef.Group != 13 || bagDef.Id is not (128 or 129 or 130 or 132 or 134))
+                    continue;
+
+                if (ItemDatabase.GetItemDurability(kv.Value) <= 0)
+                    continue;
+
+                seenPassiveCharms ??= new HashSet<short>();
+                if (!seenPassiveCharms.Add((short)bagDef.Id))
+                    continue;
+
+                switch (bagDef.Id)
+                {
+                    case 128: additionalPhysicalDamage += 30; break;
+                    case 129: additionalMagicalDamage += 30; break;
+                    case 130: passiveCharmDefense += 30; break;
+                    case 132: passiveCharmDefense += 80; break;
+                    case 134: passiveCharmDefense += 20; break;
+                }
+            }
+
             // Dual-wielding two 1-handed weapons grants 55% of each weapon's damage (110% average) in Season 6.
             int weaponPhysicalMin = physWeaponCount >= 2 ? physMinSum * 55 / 100 : physMinSum;
             int weaponPhysicalMax = physWeaponCount >= 2 ? physMaxSum * 55 / 100 : physMaxSum;
@@ -1788,7 +1820,8 @@ namespace Client.Main.Controls.UI.Game.Character
                 physicalDamagePercent,
                 staffMagicPowerPercent,
                 additionalMagicalDamage,
-                magicalDamagePercent);
+                magicalDamagePercent,
+                passiveCharmDefense);
         }
 
         private readonly struct CharacterInfoSnapshot : IEquatable<CharacterInfoSnapshot>
@@ -2126,7 +2159,7 @@ namespace Client.Main.Controls.UI.Game.Character
                 total += total * equip.FullSetDefenseBonusPercent / 100;
             }
 
-            return total;
+            return total + equip.PassiveCharmDefense;
         }
 
         private static int GetPvPAttackRate(CharacterState state)
@@ -2224,7 +2257,7 @@ namespace Client.Main.Controls.UI.Game.Character
             {
                 total += total * bonusPct / 100;
             }
-            return total;
+            return total + equip.PassiveCharmDefense;
         }
     }
 }

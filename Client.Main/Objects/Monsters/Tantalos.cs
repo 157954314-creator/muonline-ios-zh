@@ -2,6 +2,7 @@
 using Client.Main.Controllers;
 using Client.Main.Controls;
 using Client.Main.Objects.Effects;
+using Joints = Client.Main.Objects.Effects.Joints;
 using Client.Main.Objects.Player;
 using Client.Main.Core.Utilities;
 using Client.Main.Models;
@@ -80,6 +81,35 @@ namespace Client.Main.Objects.Monsters
             Vector3 listenerPosition = ((WalkableWorldControl)World).Walker.Position;
             string sound = MuGame.Random.Next(2) == 0 ? "Sound/jaikan_attack1.wav" : "Sound/jaikan_attack2.wav";
             SoundController.Instance.PlayBufferWithAttenuation(sound, Position, listenerPosition);
+        }
+
+        protected override void OnAttackProgress(in AttackProgress progress)
+        {
+            if (World is not { } world)
+                return;
+
+            if (progress.CrossedFrame(3.5))
+            {
+                MonsterAttackTrailEffect.Spawn(this, progress.Action, 2.5f, 5.5f,
+                    43, 43, new Vector3(1f, 0.45f, 0.15f),
+                    new Vector3(0f, 0f, -20f), new Vector3(0f, 0f, -150f));
+            }
+
+            if (progress.SkillId != BossAttackSkill ||
+                !(progress.CrossedTick(4) || (progress.SkillStarted && progress.Tick >= 4)))
+                return;
+
+            float yaw = MathHelper.ToDegrees(Angle.Z);
+            Joints.SourceProjectileEffect.Spawn(world, Joints.SourceProjectileKind.BossLaserOrange,
+                Position + Vector3.UnitZ * 80f, new Vector3(0f, 0f, yaw));
+
+            if (TryGetAttackTargetPosition(out Vector3 targetPos))
+            {
+                var flame = new FlameEffect(this, targetPos, area: false);
+                flame.ReleaseImmediately();
+                world.Objects.Add(flame);
+                _ = flame.Load();
+            }
         }
 
         public override void OnReceiveDamage()

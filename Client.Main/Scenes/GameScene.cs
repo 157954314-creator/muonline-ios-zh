@@ -1166,6 +1166,13 @@ namespace Client.Main.Scenes
             long notificationsStarted = UpdatePassProfiler.Start();
             _notificationManager?.Update(gameTime);
             _notificationController?.ProcessPending();
+            if (!_initialWorldLoadInProgress
+                && (_loadingView == null || !_loadingView.Visible)
+                && World?.Status == GameControlStatus.Ready
+                && ChatMessageHandler.TryTakePendingOfflineReport(out string pendingOfflineReport))
+            {
+                MessageWindow.Show(pendingOfflineReport);
+            }
             UpdatePassProfiler.AddGameNotifications(notificationsStarted);
 
             long scopeStarted = UpdatePassProfiler.Start();

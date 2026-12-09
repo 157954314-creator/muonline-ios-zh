@@ -27,6 +27,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             RegexOptions.Compiled);
         private static readonly object _lastMsgLock = new();
         private static (DateTime Time, string Text) _lastBlueSystemMessage;
+        private static readonly object _offlineReportLock = new();
+        private static string _pendingOfflineReport;
 
         // ───────────────────────── Constructors ─────────────────────────
         public ChatMessageHandler(ILoggerFactory loggerFactory)
@@ -67,14 +69,35 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 return Task.CompletedTask;
             }
 
+            if (TryParseOfflineReport(stripped, out string formattedOfflineReport))
+            {
+                lock (_offlineReportLock)
+                {
+                    _pendingOfflineReport = formattedOfflineReport;
+                }
+                return Task.CompletedTask;
+            }
+
             if (Client.Main.Controls.UI.Game.XShop.XShopState.TryParseNoticeMessage(stripped, out _, out string xShopMsg))
             {
+                bool isOfflineSummaryLine = xShopMsg.StartsWith("【离线战报】", StringComparison.Ordinal)
+                    || xShopMsg.StartsWith("【打怪状态】", StringComparison.Ordinal);
                 MuGame.ScheduleOnMainThread(() =>
                 {
                     if (MuGame.Instance?.ActiveScene is GameScene gs)
                     {
-                        gs.ShowNotificationMessage(ServerMessage.MessageType.GoldenCenter, xShopMsg);
+                        if (!isOfflineSummaryLine)
+                        {
+                            gs.ShowNotificationMessage(ServerMessage.MessageType.GoldenCenter, xShopMsg);
+                        }
                         gs.ChatLog?.AddMessage("System", xShopMsg, Client.Main.Models.MessageType.System);
+                    }
+                    else
+                    {
+                        lock (_pendingServerMessagesLock)
+                        {
+                            _pendingServerMessages.Add((ServerMessage.MessageType.BlueNormal, xShopMsg));
+                        }
                     }
                 });
                 return Task.CompletedTask;
@@ -347,6 +370,145 @@ namespace Client.Main.Networking.PacketHandling.Handlers
         }
 
         // ───────────────────────── Static API ──────────────────────────
+
+        /// <summary>
+        /// Consumes any queued offline leveling report modal text once GameScene is visible.
+        /// </summary>
+        public static bool TryTakePendingOfflineReport(out string reportText)
+        {
+            lock (_offlineReportLock)
+            {
+                if (string.IsNullOrEmpty(_pendingOfflineReport))
+                {
+                    reportText = null;
+                    return false;
+                }
+
+                reportText = _pendingOfflineReport;
+                _pendingOfflineReport = null;
+                return true;
+            }
+        }
+
+        private static bool TryParseOfflineReport(string raw, out string formatted)
+        {
+            formatted = null;
+            if (string.IsNullOrEmpty(raw) || !raw.StartsWith("[OFFLINE_REPORT]|", StringComparison.Ordinal))
+                return false;
+
+            var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+            var parts = raw.Split('|');
+            for (int i = 1; i < parts.Length; i++)
+            {
+                int eq = parts[i].IndexOf('=');
+                if (eq > 0)
+                {
+                    fields[parts[i].Substring(0, eq)] = parts[i].Substring(eq + 1);
+                }
+            }
+
+            string GetStr(string key, string fallback = "") =>
+                fields.TryGetValue(key, out var val) && !string.IsNullOrEmpty(val) ? val : fallback;
+            long GetLong(string key) =>
+                fields.TryGetValue(key, out var val) && long.TryParse(val, out var n) ? n : 0;
+
+            string charName = GetStr("c", "当前角色");
+            long durSec = Math.Max(0, GetLong("d"));
+            long activeSec = Math.Max(0, GetLong("a"));
+            long kills = Math.Max(0, GetLong("k"));
+            long attacks = Math.Max(0, GetLong("atk"));
+            long totalExp = Math.Max(0, GetLong("exp"));
+            long startLvl = GetLong("sl");
+            long endLvl = GetLong("el");
+            long startMaster = GetLong("sml");
+            long endMaster = GetLong("eml");
+            long zenDelta = GetLong("zen");
+            long loot = Math.Max(0, GetLong("loot"));
+            long idleBeforeEnd = Math.Max(0, GetLong("idle"));
+            long endedAgo = Math.Max(0, GetLong("ago"));
+            string stopReason = GetStr("st", "已结束");
+
+            int activePct = (attacks <= 0 && kills <= 0)
+                ? 0
+                : (durSec < 10 ? 100 : (int)Math.Clamp(Math.Round(activeSec * 100.0 / durSec), 0, 100));
+
+            string combatVerdict;
+            if (attacks <= 0 && kills <= 0)
+            {
+                combatVerdict = "未检测到打怪（请检查挂机技能/范围或怪点）";
+            }
+            else if (activePct >= 85 && idleBeforeEnd < 90)
+            {
+                combatVerdict = $"一直在持续打怪（有效打怪 {FormatDurationCn(activeSec)} / {activePct}%）";
+            }
+            else if (activePct >= 50)
+            {
+                combatVerdict = $"持续打怪中（有效打怪 {FormatDurationCn(activeSec)} / {activePct}%）";
+            }
+            else
+            {
+                combatVerdict = $"仅部分时间打怪（有效打怪 {FormatDurationCn(activeSec)} / {activePct}%）";
+            }
+
+            string levelText;
+            if (endLvl > startLvl)
+                levelText = $"Lv.{startLvl} → {endLvl}（+{endLvl - startLvl}级）";
+            else if (endMaster > startMaster)
+                levelText = $"大师Lv.{startMaster} → {endMaster}（+{endMaster - startMaster}级）";
+            else
+                levelText = endMaster > 0 ? $"大师Lv.{endMaster}" : $"Lv.{endLvl}";
+
+            string expLine = $"获取经验：+{totalExp:N0}（{levelText}）";
+            if (durSec >= 60 && totalExp > 0)
+            {
+                double expPerHour = totalExp * 3600.0 / durSec;
+                expLine += $"\n平均效率：{FormatCompactExp(expPerHour)} / 小时";
+            }
+
+            string zenText = zenDelta >= 0 ? $"+{zenDelta:N0}" : $"{zenDelta:N0}";
+            string stopLine = endedAgo >= 60
+                ? $"结束状态：{stopReason}（约 {FormatDurationCn(endedAgo)} 前结束）"
+                : $"结束状态：{stopReason}";
+
+            var lines = new List<string>
+            {
+                "【离线挂机战报】",
+                $"角色：{charName}   挂机总时长：{FormatDurationCn(durSec)}",
+                expLine,
+                $"打怪状态：{combatVerdict}",
+                $"打怪统计：击杀 {kills:N0} 只   出招 {attacks:N0} 次",
+            };
+
+            if ((attacks > 0 || kills > 0) && idleBeforeEnd >= 120)
+            {
+                lines.Add($"停手提示：结束前约 {FormatDurationCn(idleBeforeEnd)} 未检测到打怪");
+            }
+
+            lines.Add($"金币 / 拾取：{zenText} 金币   拾取 {loot} 件");
+            lines.Add(stopLine);
+
+            formatted = string.Join("\n", lines);
+            return true;
+        }
+
+        private static string FormatDurationCn(long seconds)
+        {
+            if (seconds <= 0) return "0秒";
+            if (seconds < 60) return $"{seconds}秒";
+            if (seconds < 3600) return $"{seconds / 60}分{seconds % 60}秒";
+            long hours = seconds / 3600;
+            long mins = (seconds % 3600) / 60;
+            return mins > 0 ? $"{hours}小时{mins}分" : $"{hours}小时";
+        }
+
+        private static string FormatCompactExp(double expPerHour)
+        {
+            if (expPerHour >= 100_000_000)
+                return $"{expPerHour / 100_000_000.0:F2}亿";
+            if (expPerHour >= 10_000)
+                return $"{expPerHour / 10_000.0:F1}万";
+            return $"{expPerHour:N0}";
+        }
 
         /// <summary>
         /// Retrieves and clears any queued server messages for processing when the scene is ready.

@@ -43,6 +43,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle _showItemsBtnRect;
         private Rectangle _commandBtnRect;
         private Rectangle _chatBtnRect;
+        private Rectangle _collapseBtnRect;
+        private static bool _isCollapsed;
         private bool _hoverSettings;
         private bool _hoverToggle;
         private bool _hoverOffLevel;
@@ -50,6 +52,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _hoverShowItems;
         private bool _hoverCommand;
         private bool _hoverChat;
+        private bool _hoverCollapse;
         private bool _pressSettings;
         private bool _pressToggle;
         private bool _pressOffLevel;
@@ -57,6 +60,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _pressShowItems;
         private bool _pressCommand;
         private bool _pressChat;
+        private bool _pressCollapse;
 
         private const int GapFromLocation = -1; // Seamlessly connect to CurrentLocationControl right edge
 
@@ -97,8 +101,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             if (Status != GameControlStatus.Ready || !Visible)
             {
-                _hoverSettings = _hoverToggle = _hoverOffLevel = _hoverXShop = _hoverShowItems = _hoverCommand = _hoverChat = false;
-                _pressSettings = _pressToggle = _pressOffLevel = _pressXShop = _pressShowItems = _pressCommand = _pressChat = false;
+                _hoverSettings = _hoverToggle = _hoverOffLevel = _hoverXShop = _hoverShowItems = _hoverCommand = _hoverChat = _hoverCollapse = false;
+                _pressSettings = _pressToggle = _pressOffLevel = _pressXShop = _pressShowItems = _pressCommand = _pressChat = _pressCollapse = false;
                 return;
             }
 
@@ -108,29 +112,30 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
             int hitPad = mobile ? 4 : 0;
-            Rectangle settingsHit = new(_settingsBtnRect.X - hitPad, _settingsBtnRect.Y - hitPad, _settingsBtnRect.Width + hitPad * 2, _settingsBtnRect.Height + hitPad * 2);
-            Rectangle toggleHit = new(_toggleBtnRect.X - hitPad, _toggleBtnRect.Y - hitPad, _toggleBtnRect.Width + hitPad * 2, _toggleBtnRect.Height + hitPad * 2);
-            Rectangle offHit = _startOffLevel != null
-                ? new(_offLevelBtnRect.X - hitPad, _offLevelBtnRect.Y - hitPad, _offLevelBtnRect.Width + hitPad * 2, _offLevelBtnRect.Height + hitPad * 2)
-                : Rectangle.Empty;
-            Rectangle xShopHit = _openXShop != null
-                ? new(_xShopBtnRect.X - hitPad, _xShopBtnRect.Y - hitPad, _xShopBtnRect.Width + hitPad * 2, _xShopBtnRect.Height + hitPad * 2)
-                : Rectangle.Empty;
-            Rectangle showItemsHit = new(_showItemsBtnRect.X - hitPad, _showItemsBtnRect.Y - hitPad, _showItemsBtnRect.Width + hitPad * 2, _showItemsBtnRect.Height + hitPad * 2);
-            Rectangle commandHit = new(_commandBtnRect.X - hitPad, _commandBtnRect.Y - hitPad, _commandBtnRect.Width + hitPad * 2, _commandBtnRect.Height + hitPad * 2);
-            Rectangle chatHit = !_chatBtnRect.IsEmpty
-                ? new(_chatBtnRect.X - hitPad, _chatBtnRect.Y - hitPad, _chatBtnRect.Width + hitPad * 2, _chatBtnRect.Height + hitPad * 2)
-                : Rectangle.Empty;
+            Rectangle ExpandHit(Rectangle r) => r.IsEmpty
+                ? Rectangle.Empty
+                : new Rectangle(r.X - hitPad, r.Y - hitPad, r.Width + hitPad * 2, r.Height + hitPad * 2);
 
-            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || showItemsHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
-            _hoverSettings = isTopmostHover && settingsHit.Contains(pos);
-            _hoverToggle = isTopmostHover && toggleHit.Contains(pos);
+            Rectangle collapseHit = ExpandHit(_collapseBtnRect);
+            Rectangle settingsHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_settingsBtnRect);
+            Rectangle toggleHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_toggleBtnRect);
+            Rectangle offHit = !_isCollapsed && _startOffLevel != null ? ExpandHit(_offLevelBtnRect) : Rectangle.Empty;
+            Rectangle xShopHit = !_isCollapsed && _openXShop != null ? ExpandHit(_xShopBtnRect) : Rectangle.Empty;
+            Rectangle showItemsHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_showItemsBtnRect);
+            Rectangle commandHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_commandBtnRect);
+            Rectangle chatHit = !_isCollapsed ? ExpandHit(_chatBtnRect) : Rectangle.Empty;
+
+            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || collapseHit.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || showItemsHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
+            _hoverCollapse = isTopmostHover && !collapseHit.IsEmpty && collapseHit.Contains(pos);
+            _hoverSettings = isTopmostHover && !settingsHit.IsEmpty && settingsHit.Contains(pos);
+            _hoverToggle = isTopmostHover && !toggleHit.IsEmpty && toggleHit.Contains(pos);
             _hoverOffLevel = isTopmostHover && !offHit.IsEmpty && offHit.Contains(pos);
             _hoverXShop = isTopmostHover && !xShopHit.IsEmpty && xShopHit.Contains(pos);
-            _hoverShowItems = isTopmostHover && showItemsHit.Contains(pos);
-            _hoverCommand = isTopmostHover && commandHit.Contains(pos);
+            _hoverShowItems = isTopmostHover && !showItemsHit.IsEmpty && showItemsHit.Contains(pos);
+            _hoverCommand = isTopmostHover && !commandHit.IsEmpty && commandHit.Contains(pos);
             _hoverChat = isTopmostHover && !chatHit.IsEmpty && chatHit.Contains(pos);
             bool down = mouse.LeftButton == ButtonState.Pressed;
+            _pressCollapse = _hoverCollapse && down;
             _pressSettings = _hoverSettings && down;
             _pressToggle = _hoverToggle && down;
             _pressOffLevel = _hoverOffLevel && down;
@@ -145,7 +150,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             if (freshClick)
             {
-                if (_hoverSettings)
+                if (_hoverCollapse)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    _isCollapsed = !_isCollapsed;
+                    SyncLayout();
+                    Scene?.SetMouseInputConsumed();
+                }
+                else if (_hoverSettings)
                 {
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
                     _openSettings();
@@ -204,6 +216,32 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int pad = mobile ? 5 : 3;
             int gap = mobile ? 6 : 4;
             int btnH = Math.Max(20, barHeight - pad * 2);
+            int collapseW = mobile ? (_isCollapsed ? 58 : 50) : (_isCollapsed ? 44 : 38);
+
+            if (_isCollapsed)
+            {
+                int collapsedW = pad * 2 + collapseW;
+                X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 6 : GapFromLocation);
+                Y = mobile
+                    ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 24)
+                    : (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16);
+                ControlSize = new Point(collapsedW, barHeight);
+                ViewSize = ControlSize;
+
+                _locationBar.ExtraRightOffset = collapsedW + (mobile ? 8 : GapFromLocation);
+
+                Rectangle collapsedRect = DisplayRectangle;
+                _collapseBtnRect = new Rectangle(collapsedRect.X + pad, collapsedRect.Y + pad, collapseW, btnH);
+                _settingsBtnRect = Rectangle.Empty;
+                _toggleBtnRect = Rectangle.Empty;
+                _offLevelBtnRect = Rectangle.Empty;
+                _xShopBtnRect = Rectangle.Empty;
+                _showItemsBtnRect = Rectangle.Empty;
+                _commandBtnRect = Rectangle.Empty;
+                _chatBtnRect = Rectangle.Empty;
+                return;
+            }
+
             int settingsW = mobile ? 74 : Math.Max(34, (int)MathF.Round(btnH * (18f / 13f)));
             int toggleW = mobile ? 78 : settingsW;
             int offW = _startOffLevel != null ? (mobile ? 58 : 42) : 0;
@@ -212,7 +250,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int commandW = mobile ? 58 : 42;
             int chatW = mobile ? 58 : 0;
 
-            int width = pad * 2 + settingsW + gap + toggleW + gap + showItemsW + gap + commandW;
+            int width = pad * 2 + settingsW + gap + toggleW + gap + showItemsW + gap + commandW + gap + collapseW;
             if (offW > 0) width += gap + offW;
             if (xShopW > 0) width += gap + xShopW;
             if (chatW > 0) width += gap + chatW;
@@ -250,9 +288,17 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
             _showItemsBtnRect = new Rectangle(nextX + gap, rect.Y + pad, showItemsW, btnH);
             _commandBtnRect = new Rectangle(_showItemsBtnRect.Right + gap, rect.Y + pad, commandW, btnH);
-            _chatBtnRect = chatW > 0
-                ? new Rectangle(_commandBtnRect.Right + gap, rect.Y + pad, chatW, btnH)
-                : Rectangle.Empty;
+            nextX = _commandBtnRect.Right;
+            if (chatW > 0)
+            {
+                _chatBtnRect = new Rectangle(nextX + gap, rect.Y + pad, chatW, btnH);
+                nextX = _chatBtnRect.Right;
+            }
+            else
+            {
+                _chatBtnRect = Rectangle.Empty;
+            }
+            _collapseBtnRect = new Rectangle(nextX + gap, rect.Y + pad, collapseW, btnH);
         }
 
         private Texture2D? EnsureButtonTexture(ref Texture2D? field, string path)
@@ -308,6 +354,25 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
                 bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
                 bool running = _controller.IsRunning;
+
+                if (_isCollapsed)
+                {
+                    DrawLabeledButton(
+                        spriteBatch, pixel, null, _collapseBtnRect,
+                        Localization.Loc.IsChinese ? "展开" : "Open",
+                        _hoverCollapse, _pressCollapse,
+                        topColor: running ? new Color(36, 120, 72) : new Color(68, 56, 38),
+                        botColor: running ? new Color(18, 66, 40) : new Color(34, 28, 18),
+                        borderColor: running ? new Color(98, 242, 148) : new Color(196, 160, 92),
+                        textColor: running ? Color.White : new Color(248, 224, 158),
+                        scaleOverride: mobile ? 0.52f : 0.42f);
+
+                    if (!mobile && _hoverCollapse)
+                    {
+                        DrawTooltip(spriteBatch, pixel, Localization.Loc.IsChinese ? "展开功能栏" : "Expand toolbar", _collapseBtnRect);
+                    }
+                    return;
+                }
 
                 if (mobile)
                 {
@@ -413,8 +478,21 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         scaleOverride: mobile ? 0.54f : 0.42f);
                 }
 
+                if (!_collapseBtnRect.IsEmpty)
+                {
+                    DrawLabeledButton(
+                        spriteBatch, pixel, null, _collapseBtnRect,
+                        Localization.Loc.IsChinese ? "收起" : "Hide",
+                        _hoverCollapse, _pressCollapse,
+                        topColor: new Color(56, 52, 46),
+                        botColor: new Color(28, 26, 22),
+                        borderColor: new Color(152, 134, 96),
+                        textColor: new Color(230, 218, 186),
+                        scaleOverride: mobile ? 0.50f : 0.40f);
+                }
+
                 // Compact hover tooltip directly below the hovered icon (desktop)
-                if (!mobile && (_hoverSettings || _hoverToggle || _hoverOffLevel || _hoverXShop))
+                if (!mobile && (_hoverSettings || _hoverToggle || _hoverOffLevel || _hoverXShop || _hoverCollapse))
                 {
                     string tip = _hoverSettings
                         ? "游戏助手设置 (Z)"
@@ -422,11 +500,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                             ? (running ? "停止挂机 (Home)" : "开始挂机 (Home)")
                             : _hoverOffLevel
                                 ? "开启服务端离线挂机（单机限3号）"
-                                : "打开 X店 · 积分商城 (X)";
+                                : _hoverXShop
+                                    ? "打开 X店 · 积分商城 (X)"
+                                    : "收起功能栏";
                     Rectangle anchor = _hoverSettings ? _settingsBtnRect
                         : _hoverToggle ? _toggleBtnRect
                         : _hoverOffLevel ? _offLevelBtnRect
-                        : _xShopBtnRect;
+                        : _hoverXShop ? _xShopBtnRect
+                        : _collapseBtnRect;
                     DrawTooltip(spriteBatch, pixel, tip, anchor);
                 }
             }

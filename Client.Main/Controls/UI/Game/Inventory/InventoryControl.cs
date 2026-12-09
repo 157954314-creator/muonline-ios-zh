@@ -3829,12 +3829,16 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return SendDropItemAtPlayerTile(item, "当前位置无法扔出或未满足开启条件。");
         }
 
+        private static bool IsPassiveInventoryCharm(InventoryItem item) =>
+            item?.Definition is { Group: 13, Id: 104 or 105 or 128 or 129 or 130 or 132 or 134 };
+
         private static bool IsValuableProtectedItem(InventoryItem item) =>
             item?.Definition != null &&
             (item.Details.IsExcellent ||
              item.Details.IsAncient ||
              item.Details.Level >= 7 ||
              item.Definition.IsJewel() ||
+             IsPassiveInventoryCharm(item) ||
              BmdPreviewRenderer.IsWingOrCape(item.Definition));
 
         private static bool RequiresDropConfirmation(InventoryItem item) =>
@@ -6360,6 +6364,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 bool isCraftingJewel = _hoveredEquipSlot < 0 && _hoveredItem.Definition?.IsCraftingJewel() == true;
                 bool canUse = _hoveredEquipSlot < 0 && CanMobileConsumeItem(_hoveredItem);
                 bool isDropBox = _hoveredEquipSlot < 0 && IsDropRewardBox(_hoveredItem);
+                bool isPassiveCharm = _hoveredEquipSlot < 0 && IsPassiveInventoryCharm(_hoveredItem);
                 byte eqTarget = 0;
                 bool canEquip = _hoveredEquipSlot < 0 && !canUse && !isDropBox && !isJewelUpgrade && !isCraftingJewel && TryResolveTargetEquipSlot(_hoveredItem, out eqTarget);
                 bool willSwap = canEquip && CollectConflictingEquipSlots(_hoveredItem.Definition, eqTarget).Count > 0;
@@ -6385,7 +6390,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                                                     ? "点下方「扔出」或双击扔到地面开启"
                                                     : canEquip
                                                     ? (willSwap ? "点下方「替换」或双击替换" : "点下方「穿戴」或双击穿戴")
-                                                    : "长按拿起拖动";
+                                                    : isPassiveCharm
+                                                        ? "背包内已自动生效，无需穿戴或使用"
+                                                        : "长按拿起拖动";
                 lines.Add((mobileHint, Theme.TextGold));
             }
             const float scale = 0.37f;

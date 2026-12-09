@@ -35,6 +35,33 @@ namespace Client.Main.Controls.UI.Login
         private static readonly Color SavedSlotActiveBg = new(44, 58, 84, 242);
         private static readonly Color SavedSlotDeleteBg = new(115, 36, 36, 228);
 
+        // Refined dark-obsidian & brushed-gold palette for Modern login dialog
+        private static readonly Color PanelBgTop = new(18, 24, 38, 240);
+        private static readonly Color PanelBgBottom = new(9, 13, 22, 248);
+        private static readonly Color HeaderBgTop = new(29, 39, 60, 236);
+        private static readonly Color HeaderBgBottom = new(17, 23, 38, 236);
+        private static readonly Color GoldAccent = new(220, 180, 94, 245);
+        private static readonly Color GoldBorder = new(196, 156, 76, 220);
+        private static readonly Color PanelBorderOuter = new(6, 9, 16, 250);
+        private static readonly Color PanelBorderInner = new(82, 98, 128, 200);
+        private static readonly Color InputBg = new(10, 14, 23, 246);
+        private static readonly Color InputBorder = new(70, 88, 118, 225);
+        private static readonly Color InputBorderFocused = new(226, 186, 98, 245);
+        private static readonly Color LoginBtnTop = new(202, 148, 46, 248);
+        private static readonly Color LoginBtnBottom = new(144, 96, 22, 248);
+        private static readonly Color LoginBtnBorder = new(245, 210, 128, 245);
+        private static readonly Color SecondaryBtnTop = new(48, 60, 84, 240);
+        private static readonly Color SecondaryBtnBottom = new(30, 38, 56, 246);
+        private static readonly Color SecondaryBtnBorder = new(96, 118, 154, 220);
+        private static readonly Color SlotTop = new(26, 33, 50, 234);
+        private static readonly Color SlotBottom = new(17, 22, 35, 240);
+        private static readonly Color SlotBorder = new(66, 82, 110, 205);
+        private static readonly Color SlotActiveTop = new(45, 60, 90, 244);
+        private static readonly Color SlotActiveBottom = new(28, 39, 62, 246);
+        private static readonly Color DeleteBtnTop = new(118, 40, 46, 230);
+        private static readonly Color DeleteBtnBottom = new(82, 24, 30, 238);
+        private static readonly Color DeleteBtnBorder = new(176, 78, 84, 215);
+
         // Properties
         public string ServerName
         {
@@ -176,10 +203,10 @@ namespace Client.Main.Controls.UI.Login
 
             _savedAccountsHeader = new LabelControl
             {
-                Text = Localization.Loc.IsChinese ? "已存账号（点击切换）" : "Saved Accounts (Tap to Switch)",
+                Text = Localization.Loc.IsChinese ? "已存账号 · 点击切换" : "Saved Accounts · Tap to Switch",
                 Align = ControlAlign.HorizontalCenter,
-                FontSize = 13f,
-                TextColor = ModernHudTheme.TextGold,
+                FontSize = 12.5f,
+                TextColor = new Color(204, 178, 122),
                 Visible = false
             };
             Controls.Add(_savedAccountsHeader);
@@ -235,25 +262,25 @@ namespace Client.Main.Controls.UI.Login
             int savedCount = Math.Min(_savedAccounts.Count, MuGame.MaxSavedAccounts);
             bool hasSaved = savedCount > 0;
 
-            int modernHeight = hasSaved ? (276 + savedCount * 38 + 18) : 336;
+            int modernHeight = hasSaved ? (282 + savedCount * 42 - 8 + 24) : 258;
             int classicHeight = hasSaved ? (LoginLayout.PanelHeight + 28 + savedCount * 32 + 8) : LoginLayout.PanelHeight;
 
             ControlSize = classic
                 ? new Point(LoginLayout.PanelWidth, classicHeight)
-                : new Point(hasSaved ? 440 : 420, modernHeight);
+                : new Point(420, modernHeight);
             ViewSize = ControlSize;
 
-            _titleLabel.Y = 18;
-            _titleLabel.FontSize = classic ? 14f : 16f;
-            _serverNameLabel.Y = classic ? LoginLayout.ServerY : (hasSaved ? 62 : 66);
-            _serverNameLabel.FontSize = classic ? 14f : 15.5f;
+            _titleLabel.Y = classic ? 18 : 14;
+            _titleLabel.FontSize = classic ? 14f : 17f;
+            _serverNameLabel.Y = classic ? LoginLayout.ServerY : 60;
+            _serverNameLabel.FontSize = classic ? 14f : 13.5f;
 
-            _serverNameLabel.TextColor = classic ? ModernHudTheme.TextGold : new Color(241, 188, 37);
-            _titleLabel.TextColor = classic ? ModernHudTheme.TextWhite : Color.WhiteSmoke;
-            _userLabel.TextColor = classic ? ModernHudTheme.TextWhite : Color.WhiteSmoke;
-            _passwordLabel.TextColor = classic ? ModernHudTheme.TextWhite : Color.WhiteSmoke;
-            _userInput.TextColor = classic ? ModernHudTheme.TextWhite : Color.White;
-            _passwordInput.TextColor = classic ? ModernHudTheme.TextWhite : Color.White;
+            _serverNameLabel.TextColor = classic ? ModernHudTheme.TextGold : new Color(244, 198, 78);
+            _titleLabel.TextColor = classic ? ModernHudTheme.TextWhite : new Color(248, 236, 206);
+            _userLabel.TextColor = classic ? ModernHudTheme.TextWhite : new Color(216, 222, 234);
+            _passwordLabel.TextColor = classic ? ModernHudTheme.TextWhite : new Color(216, 222, 234);
+            _userInput.TextColor = Color.White;
+            _passwordInput.TextColor = Color.White;
             _userInput.Interactive = true;
             _passwordInput.Interactive = true;
             _switchAccountButton.Text = hasSaved
@@ -262,6 +289,14 @@ namespace Client.Main.Controls.UI.Login
 
             if (classic)
             {
+                _classicOkButton.Text = Localization.Loc.IsChinese ? "登录" : "OK";
+                _classicOkButton.BackgroundColor = ModernHudTheme.Success;
+                _classicOkButton.HoverBackgroundColor = Color.Lerp(ModernHudTheme.Success, Color.White, 0.15f);
+                _classicOkButton.PressedBackgroundColor = Color.Lerp(ModernHudTheme.Success, Color.Black, 0.15f);
+                _switchAccountButton.BackgroundColor = ModernHudTheme.BgLight;
+                _switchAccountButton.HoverBackgroundColor = Color.Lerp(ModernHudTheme.BgLight, Color.White, 0.15f);
+                _switchAccountButton.PressedBackgroundColor = Color.Lerp(ModernHudTheme.BgLight, Color.Black, 0.15f);
+
                 _line1.X = 10;
                 _line1.Y = LoginLayout.LineTopY;
                 _line2.X = 10;
@@ -287,6 +322,7 @@ namespace Client.Main.Controls.UI.Login
                 _classicOkButton.X = LoginLayout.OkX;
                 _classicOkButton.Y = LoginLayout.OkY;
                 _classicOkButton.ViewSize = new Point(LoginLayout.OkWidth, LoginLayout.OkHeight);
+                _classicOkButton.FontSize = 12f;
                 _classicCancelButton.X = LoginLayout.CancelX;
                 _classicCancelButton.Y = LoginLayout.CancelY;
                 _classicCancelButton.ViewSize = new Point(LoginLayout.CancelWidth, LoginLayout.CancelHeight);
@@ -314,99 +350,278 @@ namespace Client.Main.Controls.UI.Login
             }
             else
             {
-                _line1.X = 14;
-                _line1.Y = 48;
-                _line2.X = 14;
-                _line2.Y = hasSaved ? 188 : 206;
-                _userLabel.X = 24;
-                _userLabel.Y = hasSaved ? 104 : 114;
-                _userLabel.ViewSize = new Point(78, 28);
-                _userLabel.FontSize = 15f;
-                _passwordLabel.X = 24;
-                _passwordLabel.Y = hasSaved ? 146 : 160;
-                _passwordLabel.ViewSize = new Point(78, 28);
-                _passwordLabel.FontSize = 15f;
-                _userInput.X = 112;
-                _userInput.Y = hasSaved ? 100 : 110;
-                _passwordInput.X = 112;
-                _passwordInput.Y = hasSaved ? 142 : 156;
-                int inputW = hasSaved ? 294 : 276;
-                _userInput.ViewSize = new Point(inputW, 30);
-                _passwordInput.ViewSize = new Point(inputW, 30);
+                const int padX = 28;
+                const int labelW = 48;
+                const int labelGap = 10;
+                const int inputX = padX + labelW + labelGap; // 86
+                int inputW = ControlSize.X - inputX - padX;  // 306
+                const int inputH = 36;
+
+                _userLabel.X = padX;
+                _userLabel.Y = 102;
+                _userLabel.ViewSize = new Point(labelW, 24);
+                _userLabel.FontSize = 14.5f;
+
+                _passwordLabel.X = padX;
+                _passwordLabel.Y = 148;
+                _passwordLabel.ViewSize = new Point(labelW, 24);
+                _passwordLabel.FontSize = 14.5f;
+
+                _userInput.X = inputX;
+                _userInput.Y = 95;
+                _userInput.ViewSize = new Point(inputW, inputH);
                 _userInput.FontSize = 14.5f;
+                _userInput.Skin = TextFieldSkin.Flat;
+                _userInput.BackgroundColor = InputBg;
+                _userInput.BorderColor = InputBorder;
+                _userInput.BorderThickness = 1;
+
+                _passwordInput.X = inputX;
+                _passwordInput.Y = 141;
+                _passwordInput.ViewSize = new Point(inputW, inputH);
                 _passwordInput.FontSize = 14.5f;
-                _userInput.Skin = TextFieldSkin.NineSlice;
-                _passwordInput.Skin = TextFieldSkin.NineSlice;
+                _passwordInput.Skin = TextFieldSkin.Flat;
+                _passwordInput.BackgroundColor = InputBg;
+                _passwordInput.BorderColor = InputBorder;
+                _passwordInput.BorderThickness = 1;
 
-                if (hasSaved)
+                // Action row: primary gold "登录" + secondary slate "新增账号" / "切换账号", flush with padX
+                int contentW = ControlSize.X - padX * 2; // 364
+                const int btnGap = 12;
+                int loginW = 212;
+                int switchW = contentW - loginW - btnGap; // 140
+                const int btnY = 192;
+                const int btnH = 40;
+
+                _classicOkButton.Text = Localization.Loc.IsChinese ? "登  录" : "Login";
+                _classicOkButton.X = padX;
+                _classicOkButton.Y = btnY;
+                _classicOkButton.ViewSize = new Point(loginW, btnH);
+                _classicOkButton.FontSize = 15.5f;
+                _classicOkButton.TextColor = new Color(255, 250, 236);
+                _classicOkButton.HoverTextColor = Color.White;
+                SetTransparentBackground(_classicOkButton);
+
+                _switchAccountButton.X = padX + loginW + btnGap;
+                _switchAccountButton.Y = btnY;
+                _switchAccountButton.ViewSize = new Point(switchW, btnH);
+                _switchAccountButton.FontSize = 14f;
+                _switchAccountButton.TextColor = new Color(224, 230, 242);
+                _switchAccountButton.HoverTextColor = Color.White;
+                SetTransparentBackground(_switchAccountButton);
+
+                _savedAccountsHeader.Y = 256;
+                _savedAccountsHeader.FontSize = 12.5f;
+
+                const int delW = 56;
+                const int rowGapX = 8;
+                int slotW = contentW - delW - rowGapX; // 300
+                for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
                 {
-                    _okButton.Align = ControlAlign.None;
-                    _okButton.X = 86;
-                    _okButton.Y = 198;
-                    _okButton.ViewSize = new Point(96, 42);
+                    int rowY = 282 + i * 42;
+                    _savedAccountButtons[i].X = padX;
+                    _savedAccountButtons[i].Y = rowY;
+                    _savedAccountButtons[i].ViewSize = new Point(slotW, 34);
+                    _savedAccountButtons[i].FontSize = 13.5f;
+                    SetTransparentBackground(_savedAccountButtons[i]);
 
-                    _switchAccountButton.X = 204;
-                    _switchAccountButton.Y = 199;
-                    _switchAccountButton.ViewSize = new Point(150, 40);
-                    _switchAccountButton.FontSize = 14.5f;
-
-                    _savedAccountsHeader.Y = 250;
-                    _savedAccountsHeader.FontSize = 13f;
-
-                    for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
-                    {
-                        int rowY = 276 + i * 38;
-                        _savedAccountButtons[i].X = 28;
-                        _savedAccountButtons[i].Y = rowY;
-                        _savedAccountButtons[i].ViewSize = new Point(330, 34);
-                        _savedAccountButtons[i].FontSize = 14f;
-
-                        _savedAccountDeleteButtons[i].X = 364;
-                        _savedAccountDeleteButtons[i].Y = rowY;
-                        _savedAccountDeleteButtons[i].ViewSize = new Point(48, 34);
-                        _savedAccountDeleteButtons[i].FontSize = 13f;
-                    }
-                }
-                else
-                {
-                    _okButton.Align = ControlAlign.HorizontalCenter;
-                    _okButton.Y = 222;
-                    _okButton.ViewSize = new Point(96, 44);
-                    _switchAccountButton.X = 100;
-                    _switchAccountButton.Y = 278;
-                    _switchAccountButton.ViewSize = new Point(220, 40);
-                    _switchAccountButton.FontSize = 14.5f;
+                    _savedAccountDeleteButtons[i].X = padX + slotW + rowGapX;
+                    _savedAccountDeleteButtons[i].Y = rowY;
+                    _savedAccountDeleteButtons[i].ViewSize = new Point(delW, 34);
+                    _savedAccountDeleteButtons[i].FontSize = 12.5f;
+                    _savedAccountDeleteButtons[i].TextColor = new Color(246, 224, 224);
+                    _savedAccountDeleteButtons[i].HoverTextColor = Color.White;
+                    SetTransparentBackground(_savedAccountDeleteButtons[i]);
                 }
             }
 
-            _okButton.Visible = !classic;
-            _okButton.Interactive = !classic;
-            _classicOkButton.Visible = classic;
-            _classicOkButton.Interactive = classic;
+            _okButton.Visible = false;
+            _okButton.Interactive = false;
+            _classicOkButton.Visible = true;
+            _classicOkButton.Interactive = true;
             _classicCancelButton.Visible = classic;
             _classicCancelButton.Interactive = classic;
             _switchAccountButton.Visible = true;
             _switchAccountButton.Interactive = true;
             _savedAccountsHeader.Visible = hasSaved;
-            _line1.Visible = !classic;
-            _line2.Visible = !classic;
-            _line1.ViewSize = new Point(Math.Max(1, ControlSize.X - 28), 8);
-            _line2.ViewSize = new Point(Math.Max(1, ControlSize.X - 28), 5);
+            _line1.Visible = false;
+            _line2.Visible = false;
+        }
+
+        private static void SetTransparentBackground(ButtonControl button)
+        {
+            button.BackgroundColor = Color.Transparent;
+            button.HoverBackgroundColor = Color.Transparent;
+            button.PressedBackgroundColor = Color.Transparent;
+        }
+
+        private static void DrawStyledButton(
+            SpriteBatch sprite,
+            ButtonControl button,
+            Color topColor,
+            Color bottomColor,
+            Color borderColor,
+            Color topHighlight,
+            bool showGoldAccentBar = false)
+        {
+            Rectangle rect = button.DisplayRectangle;
+            Color top = topColor;
+            Color bottom = bottomColor;
+            Color border = borderColor;
+
+            if (button.IsMousePressed)
+            {
+                top = Color.Lerp(top, Color.Black, 0.18f);
+                bottom = Color.Lerp(bottom, Color.Black, 0.22f);
+            }
+            else if (button.IsMouseOver)
+            {
+                top = Color.Lerp(top, Color.White, 0.12f);
+                bottom = Color.Lerp(bottom, Color.White, 0.08f);
+                border = Color.Lerp(border, Color.White, 0.2f);
+            }
+
+            UiDrawHelper.DrawVerticalGradient(sprite, rect, top, bottom, maxSteps: 16);
+            UiDrawHelper.DrawBorder(sprite, rect, border, thickness: 1);
+
+            if (rect.Width > 4 && rect.Height > 4)
+            {
+                sprite.Draw(GraphicsManager.Instance.Pixel, new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, 1), topHighlight);
+            }
+
+            if (showGoldAccentBar && rect.Height > 6)
+            {
+                sprite.Draw(GraphicsManager.Instance.Pixel, new Rectangle(rect.X + 1, rect.Y + 2, 3, rect.Height - 4), GoldAccent);
+            }
+        }
+
+        private static void DrawTaperedDivider(SpriteBatch sprite, int x, int y, int width, Color centerColor)
+        {
+            int half = width / 2;
+            Color transparent = new(centerColor.R, centerColor.G, centerColor.B, (byte)0);
+            UiDrawHelper.DrawHorizontalGradient(sprite, new Rectangle(x, y, half, 1), transparent, centerColor, maxSteps: 24);
+            UiDrawHelper.DrawHorizontalGradient(sprite, new Rectangle(x + half, y, width - half, 1), centerColor, transparent, maxSteps: 24);
         }
 
         public override void Draw(GameTime gameTime)
         {
-            if (LoginUiTheme.UseModernLayout)
-            {
-                base.Draw(gameTime);
-                return;
-            }
-
             if (Status != GameControlStatus.Ready || !Visible)
                 return;
 
             SpriteBatch sprite = GraphicsManager.Instance.Sprite;
             Rectangle rect = DisplayRectangle;
+
+            if (LoginUiTheme.UseModernLayout)
+            {
+                // Soft outer ambient shadow
+                sprite.Draw(
+                    GraphicsManager.Instance.Pixel,
+                    new Rectangle(rect.X - 4, rect.Y - 2, rect.Width + 8, rect.Height + 10),
+                    new Color(0, 0, 0, 115));
+
+                // Main obsidian gradient panel + crisp outer/inner frame + brushed gold corner accents
+                UiDrawHelper.DrawVerticalGradient(sprite, rect, PanelBgTop, PanelBgBottom, maxSteps: 32);
+                UiDrawHelper.DrawBorder(sprite, rect, PanelBorderOuter, thickness: 1);
+                if (rect.Width > 4 && rect.Height > 4)
+                {
+                    UiDrawHelper.DrawBorder(
+                        sprite,
+                        new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2),
+                        PanelBorderInner,
+                        thickness: 1);
+                }
+
+                // Subtle header strip
+                Rectangle headerRect = new(rect.X + 2, rect.Y + 2, rect.Width - 4, 46);
+                UiDrawHelper.DrawVerticalGradient(sprite, headerRect, HeaderBgTop, HeaderBgBottom, maxSteps: 16);
+                DrawTaperedDivider(sprite, rect.X + 20, rect.Y + 48, rect.Width - 40, GoldAccent);
+                UiDrawHelper.DrawCornerAccents(sprite, rect, GoldAccent, size: 11, thickness: 2);
+
+                // Subtle pill badge behind server name (dynamically fits server title)
+                int pillW = Math.Clamp(_serverNameLabel.ControlSize.X + 34, 176, rect.Width - 64);
+                const int pillH = 26;
+                Rectangle pillRect = new(rect.X + (rect.Width - pillW) / 2, rect.Y + 55, pillW, pillH);
+                sprite.Draw(GraphicsManager.Instance.Pixel, pillRect, new Color(28, 34, 52, 185));
+                UiDrawHelper.DrawBorder(sprite, pillRect, new Color(188, 152, 74, 145), thickness: 1);
+
+                // Focus-aware input borders
+                _userInput.BorderColor = _userInput.IsFocused ? InputBorderFocused : InputBorder;
+                _passwordInput.BorderColor = _passwordInput.IsFocused ? InputBorderFocused : InputBorder;
+
+                // Styled buttons (chrome drawn here, text drawn by ButtonControl.Draw)
+                DrawStyledButton(
+                    sprite,
+                    _classicOkButton,
+                    LoginBtnTop,
+                    LoginBtnBottom,
+                    LoginBtnBorder,
+                    new Color(255, 236, 178, 130));
+
+                DrawStyledButton(
+                    sprite,
+                    _switchAccountButton,
+                    SecondaryBtnTop,
+                    SecondaryBtnBottom,
+                    SecondaryBtnBorder,
+                    new Color(255, 255, 255, 36));
+
+                if (_savedAccountsHeader.Visible)
+                {
+                    DrawTaperedDivider(sprite, rect.X + 28, rect.Y + 246, rect.Width - 56, new Color(196, 162, 92, 150));
+                }
+
+                string currentUser = (_userInput?.Value ?? string.Empty).Trim();
+                for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+                {
+                    if (_savedAccountButtons[i].Visible)
+                    {
+                        bool isSelected = i < _savedAccounts.Count
+                            && !string.IsNullOrWhiteSpace(currentUser)
+                            && string.Equals(currentUser, _savedAccounts[i].Username, StringComparison.OrdinalIgnoreCase);
+
+                        DrawStyledButton(
+                            sprite,
+                            _savedAccountButtons[i],
+                            isSelected ? SlotActiveTop : SlotTop,
+                            isSelected ? SlotActiveBottom : SlotBottom,
+                            isSelected ? GoldBorder : SlotBorder,
+                            isSelected ? new Color(255, 230, 158, 70) : new Color(255, 255, 255, 24),
+                            showGoldAccentBar: isSelected);
+                    }
+
+                    if (_savedAccountDeleteButtons[i].Visible)
+                    {
+                        DrawStyledButton(
+                            sprite,
+                            _savedAccountDeleteButtons[i],
+                            DeleteBtnTop,
+                            DeleteBtnBottom,
+                            DeleteBtnBorder,
+                            new Color(255, 196, 196, 48));
+                    }
+                }
+
+                _titleLabel.Draw(gameTime);
+                _serverNameLabel.Draw(gameTime);
+                _userLabel.Draw(gameTime);
+                _passwordLabel.Draw(gameTime);
+                _userInput.Draw(gameTime);
+                _passwordInput.Draw(gameTime);
+                _classicOkButton.Draw(gameTime);
+                _switchAccountButton.Draw(gameTime);
+                if (_savedAccountsHeader.Visible)
+                    _savedAccountsHeader.Draw(gameTime);
+                for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+                {
+                    if (_savedAccountButtons[i].Visible)
+                        _savedAccountButtons[i].Draw(gameTime);
+                    if (_savedAccountDeleteButtons[i].Visible)
+                        _savedAccountDeleteButtons[i].Draw(gameTime);
+                }
+
+                return;
+            }
+
             UiDrawHelper.DrawPanel(sprite, rect, ModernHudTheme.BgDark * 0.98f,
                 ModernHudTheme.BorderInner, ModernHudTheme.BorderOuter,
                 ModernHudTheme.BorderHighlight, withGlow: true,
@@ -470,12 +685,21 @@ namespace Client.Main.Controls.UI.Login
                         ? $"{i + 1}. {entry.Username}（当前）"
                         : $"{i + 1}. {entry.Username} (Selected)")
                     : $"{i + 1}. {entry.Username}";
-                accountBtn.BackgroundColor = isSelected ? SavedSlotActiveBg : SavedSlotBg;
-                accountBtn.HoverBackgroundColor = Color.Lerp(accountBtn.BackgroundColor, Color.White, 0.14f);
-                accountBtn.PressedBackgroundColor = Color.Lerp(accountBtn.BackgroundColor, Color.Black, 0.14f);
-                accountBtn.TextColor = isSelected ? ModernHudTheme.TextGold : ModernHudTheme.TextWhite;
-                accountBtn.BorderColor = isSelected ? ModernHudTheme.TextGold : ModernHudTheme.BorderInner;
-                accountBtn.BorderThickness = isSelected ? 2 : 1;
+                if (LoginUiTheme.UseModernLayout)
+                {
+                    SetTransparentBackground(accountBtn);
+                    accountBtn.TextColor = isSelected ? new Color(246, 206, 98) : new Color(224, 230, 240);
+                    accountBtn.HoverTextColor = isSelected ? new Color(255, 224, 128) : Color.White;
+                }
+                else
+                {
+                    accountBtn.BackgroundColor = isSelected ? SavedSlotActiveBg : SavedSlotBg;
+                    accountBtn.HoverBackgroundColor = Color.Lerp(accountBtn.BackgroundColor, Color.White, 0.14f);
+                    accountBtn.PressedBackgroundColor = Color.Lerp(accountBtn.BackgroundColor, Color.Black, 0.14f);
+                    accountBtn.TextColor = isSelected ? ModernHudTheme.TextGold : ModernHudTheme.TextWhite;
+                    accountBtn.BorderColor = isSelected ? ModernHudTheme.TextGold : ModernHudTheme.BorderInner;
+                    accountBtn.BorderThickness = isSelected ? 2 : 1;
+                }
             }
         }
 

@@ -294,18 +294,18 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 {
                     if (existing.Status == GameControlStatus.Ready)
                     {
-                        if (syncToScopeTile && scopeEntry != null && existing.IsAlive())
+                        if (syncToScopeTile && scopeEntry != null && existing.IsAlive() && !existing.IsMoving && !existing.MovementIntent)
                         {
                             var scopeTile = new Vector2(scopeEntry.PositionX, scopeEntry.PositionY);
                             float drift = MathF.Max(
                                 MathF.Abs((int)existing.Location.X - scopeTile.X),
                                 MathF.Abs((int)existing.Location.Y - scopeTile.Y));
 
-                            if (drift > 2.5f)
+                            if (drift > 6.5f)
                             {
                                 existing.ResyncPosition(scopeTile);
                             }
-                            else if (drift > 1.0f && !existing.IsMoving && !existing.MovementIntent)
+                            else if (drift > 1.0f)
                             {
                                 existing.MoveFromServerWalk(scopeTile);
                             }
@@ -1198,15 +1198,16 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                 forceFullVisibilityRebuild: true);
                         }
 
-                        // An idle or heavily drifted walker that is not on the server's tile missed a walk: catch it up.
-                        if (existing.IsAlive())
+                        // Only reconcile idle walkers; never teleport a monster mid-walk because ScopeManager
+                        // stores the final walk destination ahead of visual arrival.
+                        if (existing.IsAlive() && !existing.IsMoving && !existing.MovementIntent)
                         {
                             var scopeTile = new Vector2(npc.PositionX, npc.PositionY);
                             float drift = MathF.Max(MathF.Abs((int)existing.Location.X - scopeTile.X),
                                 MathF.Abs((int)existing.Location.Y - scopeTile.Y));
-                            if (drift > 4.5f)
+                            if (drift > 6.5f)
                                 existing.ResyncPosition(scopeTile);
-                            else if (drift > 1f && !existing.IsMoving && !existing.MovementIntent)
+                            else if (drift > 1f)
                                 existing.MoveFromServerWalk(scopeTile);
                         }
 
@@ -1425,12 +1426,28 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     if (obj is MonsterObject loadedMonster && _scopeManager.GetScopeObjectByMaskedId(maskedId) is NpcScopeObject currentNpc)
                         loadedMonster.IsSummoned = currentNpc.IsSummoned;
 
-                    // Walk / move packets for this id were dropped while it was loading (no walker yet), but the
-                    // scope kept its position: start where the server has it now, not at the spawn packet's tile.
+                    // Walk packets received while assets were loading updated ScopeManager to the walk's
+                    // FINAL destination. Start at the spawn tile and walk smoothly toward it instead of
+                    // teleporting straight onto the player; only snap if the jump exceeds normal walk range.
+                    byte deferredWalkTargetX = targetX;
+                    byte deferredWalkTargetY = targetY;
                     if (_scopeManager.GetScopeObjectByMaskedId(maskedId) is { } latestScope &&
                         (latestScope.PositionX != x || latestScope.PositionY != y))
                     {
-                        obj.Location = new Vector2(latestScope.PositionX, latestScope.PositionY);
+                        float scopeJump = MathF.Max(
+                            MathF.Abs(latestScope.PositionX - x),
+                            MathF.Abs(latestScope.PositionY - y));
+                        if (scopeJump <= 12f && obj is MonsterObject)
+                        {
+                            deferredWalkTargetX = latestScope.PositionX;
+                            deferredWalkTargetY = latestScope.PositionY;
+                        }
+                        else
+                        {
+                            obj.Location = new Vector2(latestScope.PositionX, latestScope.PositionY);
+                            deferredWalkTargetX = latestScope.PositionX;
+                            deferredWalkTargetY = latestScope.PositionY;
+                        }
                     }
 
                     // Check and remove stale objects quickly.
@@ -1479,9 +1496,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                     worldRef.Objects.Add(obj);
 
-                    if ((rawId & 0x8000) != 0 && obj is MonsterObject monster)
+                    if (obj is MonsterObject monster)
                     {
-                        if (obj is ModelObject modelObj &&
+                        bool isFreshSpawn = (rawId & 0x8000) != 0;
+                        if (isFreshSpawn &&
+                            obj is ModelObject modelObj &&
                             modelObj.Model?.Actions != null &&
                             (int)MonsterActionType.Appear < modelObj.Model.Actions.Length &&
                             modelObj.Model.Actions[(int)MonsterActionType.Appear] != null)
@@ -1490,21 +1509,20 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             monster.OnAppearAnimationStart();
                         }
 
-                        // Smooth fade-in eliminates jarring 100%-opacity pop-in when monsters spawn/respawn.
-                        monster.StartSpawnFadeIn();
+                        // Smooth fade-in for both respawns and monsters newly entering scope prevents jarring pop-in.
+                        monster.StartSpawnFadeIn(isFreshSpawn ? 0.40f : 0.25f);
                     }
                     else if (obj is Nightmare nightmare && IsNightmareTeleportSpawn(rawId, type, mapId))
                     {
                         nightmare.PlayTeleport(arriving: true);
                     }
 
-                    // If the monster entered scope mid-walk and no newer walk superseded it, continue walking smoothly.
-                    if ((targetX != x || targetY != y) &&
+                    // If the monster entered scope mid-walk (or started walking while loading), continue walking smoothly.
+                    if ((deferredWalkTargetX != (int)obj.Location.X || deferredWalkTargetY != (int)obj.Location.Y) &&
                         obj is MonsterObject walkingMonster &&
-                        !walkingMonster.IsDead &&
-                        (int)obj.Location.X == x && (int)obj.Location.Y == y)
+                        !walkingMonster.IsDead)
                     {
-                        walkingMonster.MoveFromServerWalk(new Vector2(targetX, targetY));
+                        walkingMonster.MoveFromServerWalk(new Vector2(deferredWalkTargetX, deferredWalkTargetY));
                     }
 
                     insertionCompletion.TrySetResult(true);

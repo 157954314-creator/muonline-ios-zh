@@ -82,7 +82,7 @@ namespace Client.Main.Controls.UI
             int requiredWidth = Math.Max(textWidth, buttonWidth) + 40;
             int finalWidth = Math.Max(minWidth, requiredWidth);
 
-            int requiredHeight = textHeight + buttonHeight + 50;
+            int requiredHeight = textHeight + buttonHeight + (modern ? 78 : 64);
             int finalHeight = Math.Max(minHeight, requiredHeight);
 
             ControlSize = new Point(finalWidth, finalHeight);

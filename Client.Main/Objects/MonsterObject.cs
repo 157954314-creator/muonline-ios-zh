@@ -132,6 +132,7 @@ namespace Client.Main.Objects
             _spawnFadeInTimer = 0f;
             _spawnFadeInDuration = Math.Max(0.12f, duration);
             Alpha = 0.05f;
+            Color = new Color(36, 36, 36, 255);
             InvalidateBuffers(MeshDirtyFlags.Material);
         }
 
@@ -200,16 +201,19 @@ namespace Client.Main.Objects
         {
             bool wasMoving = IsMoving;
 
-            // Smooth spawn fade-in (0.35s) prevents newly spawned/respawned monsters from harshly popping in at 100% opacity.
+            // Smooth spawn fade-in prevents newly spawned/entering-scope monsters from harshly popping in.
             if (_isSpawnFadingIn && !_isFading)
             {
                 _spawnFadeInTimer += (float)gameTime.ElapsedGameTime.TotalSeconds;
                 float p = MathHelper.Clamp(_spawnFadeInTimer / _spawnFadeInDuration, 0f, 1f);
                 Alpha = MathHelper.Lerp(0.05f, 1f, p);
+                byte shade = (byte)Math.Clamp((int)MathF.Round(MathHelper.Lerp(36f, 255f, p)), 36, 255);
+                Color = new Color(shade, shade, shade, (byte)255);
                 InvalidateBuffers(MeshDirtyFlags.Material);
                 if (p >= 1f)
                 {
                     Alpha = 1f;
+                    Color = Color.White;
                     _isSpawnFadingIn = false;
                 }
             }

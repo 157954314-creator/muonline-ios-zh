@@ -195,7 +195,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                     new ShopOption(142, "1天", 9),
                     new ShopOption(143, "7天", 45),
                 }),
-            new(ShopCategory.Utility, "AG光环", "背包内生效：AG 自动回复提升", 13, 104, 0,
+            new(ShopCategory.Utility, "AG光环", "背包内自动生效：最大 AG +100、AG 回复 +5%", 13, 104, 0,
                 new[]
                 {
                     new ShopOption(144, "1天", 12),
@@ -204,35 +204,35 @@ namespace Client.Main.Controls.UI.Game.XShop
                 }),
 
             // === 功能道具 Page 3 (9 cards) ===
-            new(ShopCategory.Utility, "SD光环", "背包内生效：SD 护盾自动回复", 13, 105, 0,
+            new(ShopCategory.Utility, "SD光环", "背包内自动生效：最大 SD +200、SD 回复 +5%", 13, 105, 0,
                 new[]
                 {
                     new ShopOption(146, "1天", 12),
                     new ShopOption(147, "7天", 60),
                     new ShopOption(181, "30天", 180),
                 }),
-            new(ShopCategory.Utility, "橡树护符", "背包内生效：防御力提升", 13, 130, 0,
+            new(ShopCategory.Utility, "橡树护符", "背包内自动生效：防御力 +30", 13, 130, 0,
                 new[]
                 {
                     new ShopOption(148, "1天", 3),
                     new ShopOption(149, "7天", 15),
                     new ShopOption(182, "30天", 45),
                 }),
-            new(ShopCategory.Utility, "金橡树护符", "背包内生效：高额防御与减伤", 13, 132, 0,
+            new(ShopCategory.Utility, "金橡树护符", "背包内自动生效：防御力 +80、减伤 +5%", 13, 132, 0,
                 new[]
                 {
                     new ShopOption(150, "1天", 12),
                     new ShopOption(151, "7天", 60),
                     new ShopOption(183, "30天", 180),
                 }),
-            new(ShopCategory.Utility, "鹰雕像", "背包内生效：攻击力提升", 13, 128, 0,
+            new(ShopCategory.Utility, "神鹰雕像", "背包内自动生效：物理攻击力 +30", 13, 128, 0,
                 new[]
                 {
                     new ShopOption(152, "1天", 8),
                     new ShopOption(153, "7天", 40),
                     new ShopOption(184, "30天", 120),
                 }),
-            new(ShopCategory.Utility, "珊瑚雕像", "背包内生效：魔法攻击力提升", 13, 129, 0,
+            new(ShopCategory.Utility, "山羊雕像", "背包内自动生效：魔法攻击力 +30", 13, 129, 0,
                 new[]
                 {
                     new ShopOption(154, "1天", 8),
@@ -263,7 +263,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 new[] { new ShopOption(165, "×20", 2) }),
             new(ShopCategory.Utility, "精英防护药水×10", "高回复防护盾 SD 药水（10瓶装）", 14, 133, 0,
                 new[] { new ShopOption(166, "×10", 4) }),
-            new(ShopCategory.Utility, "破旧马蹄铁", "背包内生效：攻速 +5、防御 +20、金币掉率 +20%", 13, 134, 0,
+            new(ShopCategory.Utility, "破旧马蹄铁", "背包内自动生效：攻速 +5、防御 +20、金币掉率 +20%", 13, 134, 0,
                 new[]
                 {
                     new ShopOption(167, "1天", 8),

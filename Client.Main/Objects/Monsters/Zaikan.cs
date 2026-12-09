@@ -61,5 +61,26 @@ namespace Client.Main.Objects.Monsters
             SetActionSpeed(MonsterActionType.Shock, 0.50f * 0.4f);
             SetActionSpeed(MonsterActionType.Die, 0.55f);
         }
+
+        protected override void OnAttackProgress(in AttackProgress progress)
+        {
+            if (World is not { } world || progress.SkillId != BossAttackSkill)
+                return;
+
+            if (progress.SkillStarted)
+                MonsterMagicCircleEffect.SpawnForAttack(this);
+
+            if (progress.CrossedTick(4) || (progress.SkillStarted && progress.Tick >= 4))
+            {
+                InfernoEffect.SpawnMonsterAttack(this);
+                if (TryGetAttackTargetPosition(out Vector3 targetPos))
+                {
+                    var flame = new FlameEffect(this, targetPos, area: false);
+                    flame.ReleaseImmediately();
+                    world.Objects.Add(flame);
+                    _ = flame.Load();
+                }
+            }
+        }
     }
 }

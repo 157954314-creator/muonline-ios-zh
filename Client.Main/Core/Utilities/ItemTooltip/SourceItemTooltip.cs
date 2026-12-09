@@ -1405,19 +1405,51 @@ public sealed partial class SourceItemTooltip
         TextBold[TextNum] = false;
         TextNum++;
     }
-    else if (ip.Type == ITEM_HELPER + 104)
+    else if (ip.Type == ITEM_HELPER + 104 || ip.Type == ITEM_HELPER + 105
+        || ip.Type == ITEM_HELPER + 128 || ip.Type == ITEM_HELPER + 129
+        || ip.Type == ITEM_HELPER + 130 || ip.Type == ITEM_HELPER + 132
+        || ip.Type == ITEM_HELPER + 134)
     {
-        swprintf(TextNum, GlobalText[2968]);
-        TextListColor[TextNum] = TEXT_COLOR_BLUE;
-        TextBold[TextNum] = false;
-        TextNum++;
-    }
-    else if (ip.Type == ITEM_HELPER + 105)
-    {
-        swprintf(TextNum, GlobalText[2969]);
-        TextListColor[TextNum] = TEXT_COLOR_BLUE;
-        TextBold[TextNum] = false;
-        TextNum++;
+        bool zh = Localization.Loc.IsChinese;
+        void AddCharmLine(string text, int color)
+        {
+            if (TextNum >= MAX_TEXT) return;
+            TextList[TextNum] = text;
+            TextListColor[TextNum] = color;
+            TextBold[TextNum] = false;
+            TextNum++;
+        }
+
+        switch (ip.Type - ITEM_HELPER)
+        {
+            case 104:
+                AddCharmLine(zh ? "最大 AG +100" : "Max AG +100", TEXT_COLOR_BLUE);
+                AddCharmLine(zh ? "AG 自动回复 +5%" : "AG Recovery +5%", TEXT_COLOR_BLUE);
+                break;
+            case 105:
+                AddCharmLine(zh ? "最大 SD +200" : "Max SD +200", TEXT_COLOR_BLUE);
+                AddCharmLine(zh ? "SD 自动回复 +5%" : "SD Recovery +5%", TEXT_COLOR_BLUE);
+                break;
+            case 128:
+                AddCharmLine(zh ? "物理攻击力 +30" : "Physical Attack +30", TEXT_COLOR_BLUE);
+                break;
+            case 129:
+                AddCharmLine(zh ? "魔法攻击力 +30" : "Wizardry Damage +30", TEXT_COLOR_BLUE);
+                break;
+            case 130:
+                AddCharmLine(zh ? "防御力 +30" : "Defense +30", TEXT_COLOR_BLUE);
+                break;
+            case 132:
+                AddCharmLine(zh ? "防御力 +80" : "Defense +80", TEXT_COLOR_BLUE);
+                AddCharmLine(zh ? "受到伤害减少 5%" : "Damage Received -5%", TEXT_COLOR_BLUE);
+                break;
+            case 134:
+                AddCharmLine(zh ? "攻击速度 +5" : "Attack Speed +5", TEXT_COLOR_BLUE);
+                AddCharmLine(zh ? "防御力 +20" : "Defense +20", TEXT_COLOR_BLUE);
+                AddCharmLine(zh ? "金币掉率 +20%" : "Zen Drop Rate +20%", TEXT_COLOR_BLUE);
+                break;
+        }
+        AddCharmLine(zh ? "放入背包即自动生效（无需穿戴/使用）" : "Passive in inventory (no equip/use needed)", TEXT_COLOR_GREEN);
     }
     else if (ip.Type == ITEM_HELPER + 103)
     {

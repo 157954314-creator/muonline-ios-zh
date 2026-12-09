@@ -2,6 +2,7 @@
 using Client.Main.Controllers;
 using Client.Main.Controls;
 using Client.Main.Objects.Effects;
+using Joints = Client.Main.Objects.Effects.Joints;
 using Client.Main.Models;
 using Microsoft.Xna.Framework;
 using System;
@@ -75,6 +76,36 @@ namespace Client.Main.Objects.Monsters
             base.OnPerformAttack(attackType);
             Vector3 listenerPosition = ((WalkableWorldControl)World).Walker.Position;
             SoundController.Instance.PlayBufferWithAttenuation("Sound/death_attack1.wav", Position, listenerPosition); // Sound 155
+        }
+
+        protected override void OnAttackProgress(in AttackProgress progress)
+        {
+            if (World is not { } world || progress.SkillId != EnergyBallAttackSkill)
+                return;
+
+            if (!(progress.CrossedTick(4) || (progress.SkillStarted && progress.Tick >= 4)))
+                return;
+
+            float yaw = MathHelper.ToDegrees(Angle.Z);
+            Vector3 origin = Position + Vector3.UnitZ * 100f;
+            Joints.SourceProjectileEffect.Spawn(world, Joints.SourceProjectileKind.BossLaser, origin, new Vector3(0f, 0f, yaw));
+            PlayAttackSound("Sound/sAquaFlash.wav");
+
+            if (TryGetAttackTarget(out var target))
+            {
+                Vector3 TargetPos() => target.WorldPosition.Translation;
+                Matrix[] bones = GetBoneTransforms();
+                foreach (int boneIndex in new[] { 62, 77 })
+                {
+                    Vector3 handOrigin = bones != null && boneIndex < bones.Length
+                        ? (bones[boneIndex] * WorldPosition).Translation
+                        : origin;
+                    var bolt = Joints.SourceJointEffect.LaserSwarm(handOrigin, TargetPos, scale: 28f, redTint: false);
+                    bolt.LightTint = new Vector3(0.45f, 0.78f, 1f);
+                    world.Objects.Add(bolt);
+                    _ = bolt.Load();
+                }
+            }
         }
 
         public override void OnReceiveDamage()
