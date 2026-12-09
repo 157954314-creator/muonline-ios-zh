@@ -1,4 +1,6 @@
 using System;
+using System.Threading.Tasks;
+using Client.Main.Content;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
@@ -13,28 +15,44 @@ using Microsoft.Xna.Framework.Input.Touch;
 namespace Client.Main.Controls.UI.Game.Hud
 {
     /// <summary>
-    /// Floating dark-fantasy NPC interaction prompt anchored above the nearest interactive NPC's head
-    /// whenever the hero approaches within 4.5 tiles.
-    /// Designed so both mobile/touch and PC players can tap one clear bubble directly over the NPC.
+    /// Floating S6 carved-stone NPC interaction prompt anchored above the nearest interactive NPC's head
+    /// whenever the hero approaches within 3.5 tiles.
+    /// Styled with authentic MU Season 6 dark granite + silver filigree border (Interface/message_back.tga)
+    /// matching the classic dragon login dialog.
     /// </summary>
     public sealed class NearbyNpcPromptControl : UIControl
     {
         private const float InteractRadiusTiles = 3.5f;
         private const double ScanIntervalMs = 120.0;
-        private const int MinWidth = 148;
-        private const int MaxWidth = 280;
-        private const int PromptHeight = 38;
+        private const int MinWidth = 164;
+        private const int MaxWidth = 316;
+        private const int PromptHeight = 46;
         private const float HeadOffsetZ = 56f;
         private const float FallbackWorldHeightZ = 185f;
 
+        // Interface/message_back.OZT unpadded art bounds (OZTReader POT-pads 352x113 into 512x128)
+        private const string FrameTexturePath = "Interface/message_back.tga";
+        private const int FrameSrcW = 352;
+        private const int FrameSrcH = 113;
+        private const int SliceSrcL = 58;
+        private const int SliceSrcR = 58;
+        private const int SliceSrcT = 34;
+        private const int SliceSrcB = 24;
+        private const int SliceDstL = 30;
+        private const int SliceDstR = 30;
+        private const int SliceDstT = 18;
+        private const int SliceDstB = 13;
+
         private NPCObject _nearestNpc;
+        private string _prefixText = string.Empty;
+        private string _npcNameText = string.Empty;
         private string _promptText = string.Empty;
+        private Texture2D _frameTexture;
+        private bool _frameLoadRequested;
         private double _lastScanMs;
         private bool _pressed;
         private int _activeTouchId = -1;
         private Point _lastTouchPos;
-        private int _pointerTipX = -1;
-        private bool _isAnchoredAboveNpc;
 
         public NearbyNpcPromptControl()
         {
@@ -46,12 +64,33 @@ namespace Client.Main.Controls.UI.Game.Hud
             RepositionFallback();
         }
 
+        public override async Task Load()
+        {
+            await base.Load();
+            await EnsureFrameTextureLoadedAsync();
+        }
+
+        private async Task EnsureFrameTextureLoadedAsync()
+        {
+            if (_frameTexture != null || _frameLoadRequested)
+                return;
+
+            _frameLoadRequested = true;
+            try
+            {
+                await TextureLoader.Instance.Prepare(FrameTexturePath);
+                _frameTexture = TextureLoader.Instance.GetTexture2D(FrameTexturePath);
+            }
+            catch
+            {
+                _frameTexture = null;
+            }
+        }
+
         private void RepositionFallback()
         {
             X = (UiScaler.VirtualSize.X - ViewSize.X) / 2;
             Y = UiScaler.VirtualSize.Y - 176;
-            _pointerTipX = -1;
-            _isAnchoredAboveNpc = false;
         }
 
         private void RepositionAboveNpc()
@@ -95,8 +134,6 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             X = Math.Clamp(vp.X - ViewSize.X / 2, 12, maxX);
             Y = Math.Clamp(vp.Y - ViewSize.Y - 10, 14, maxY);
-            _pointerTipX = Math.Clamp(vp.X, X + 18, X + ViewSize.X - 18);
-            _isAnchoredAboveNpc = true;
         }
 
         protected override void OnScreenSizeChanged()
@@ -134,16 +171,18 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (_nearestNpc != null)
                 {
                     string npcName = string.IsNullOrWhiteSpace(_nearestNpc.DisplayName)
-                        ? (Localization.Loc.IsChinese ? "NPC" : "NPC")
+                        ? "NPC"
                         : _nearestNpc.DisplayName;
-                    _promptText = Localization.Loc.IsChinese ? $"对话：{npcName}" : $"Talk: {npcName}";
+                    _prefixText = Localization.Loc.IsChinese ? "对话：" : "Talk: ";
+                    _npcNameText = npcName;
+                    _promptText = _prefixText + _npcNameText;
 
                     SpriteFont font = GraphicsManager.GetUiFont(14f, out float scale) ?? GraphicsManager.Instance?.Font;
                     int desiredW = MinWidth;
                     if (font != null)
                     {
                         float textW = font.MeasureString(_promptText).X * scale;
-                        desiredW = Math.Clamp((int)MathF.Ceiling(textW) + 46, MinWidth, MaxWidth);
+                        desiredW = Math.Clamp((int)MathF.Ceiling(textW) + 64, MinWidth, MaxWidth);
                     }
                     if (ViewSize.X != desiredW)
                     {
@@ -345,41 +384,115 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (sb == null || pixel == null)
                 return;
 
-            Rectangle rect = DisplayRectangle;
-            float pulse = 0.85f + 0.15f * MathF.Sin((float)gameTime.TotalGameTime.TotalSeconds * 3.5f);
-            Color bg = _pressed ? new Color(36, 28, 16, 240) : new Color(16, 18, 26, 225);
-            Color borderOuter = new Color(92, 68, 26, 245);
-            Color borderGold = new Color(238, 192, 82) * pulse;
-
-            UiDrawHelper.DrawPanel(sb, rect, bg, borderGold, borderOuter, borderGold * 0.6f, withGlow: true, glowColor: ModernHudTheme.AccentGlow * 0.45f);
-
-            // Downward speech-bubble pointer anchored toward the NPC's head
-            if (_isAnchoredAboveNpc && _pointerTipX >= rect.X + 12 && _pointerTipX <= rect.Right - 12)
+            if (_frameTexture == null)
             {
-                int tipX = _pointerTipX;
-                int baseY = rect.Bottom;
-                sb.Draw(pixel, new Rectangle(tipX - 6, baseY - 1, 12, 2), bg);
-                sb.Draw(pixel, new Rectangle(tipX - 5, baseY + 1, 10, 2), borderGold);
-                sb.Draw(pixel, new Rectangle(tipX - 4, baseY + 1, 8, 2), bg);
-                sb.Draw(pixel, new Rectangle(tipX - 3, baseY + 3, 6, 2), borderGold);
-                sb.Draw(pixel, new Rectangle(tipX - 2, baseY + 3, 4, 2), bg);
-                sb.Draw(pixel, new Rectangle(tipX - 1, baseY + 5, 2, 2), borderGold);
+                _frameTexture = TextureLoader.Instance.GetTexture2D(FrameTexturePath);
+                if (_frameTexture == null && !_frameLoadRequested)
+                {
+                    _ = EnsureFrameTextureLoadedAsync();
+                }
             }
 
-            // Subtle gold diamond accent on left side
-            int dot = 8;
-            sb.Draw(pixel, new Rectangle(rect.X + 14, rect.Y + (rect.Height - dot) / 2, dot, dot), borderGold);
+            Rectangle rect = DisplayRectangle;
+            if (_pressed)
+            {
+                rect.Y += 1;
+            }
+
+            // Soft drop shadow so the carved stone plaque stands out cleanly against both snow and dark ground
+            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height), Color.Black * 0.48f);
+
+            if (_frameTexture != null && !_frameTexture.IsDisposed)
+            {
+                float pulse = _pressed ? 0.88f : (0.94f + 0.06f * MathF.Sin((float)gameTime.TotalGameTime.TotalSeconds * 3.0f));
+                Color tint = _pressed
+                    ? new Color(215, 206, 192, 248)
+                    : new Color(
+                        (byte)Math.Clamp((int)(255 * pulse), 220, 255),
+                        (byte)Math.Clamp((int)(255 * pulse), 220, 255),
+                        (byte)Math.Clamp((int)(255 * pulse), 220, 255),
+                        (byte)248);
+
+                DrawNineSliceStoneFrame(sb, _frameTexture, rect, tint);
+            }
+            else
+            {
+                // Fallback dark granite + metallic silver bevel while texture prepares
+                Color bg = _pressed ? new Color(28, 28, 32, 240) : new Color(22, 23, 27, 236);
+                Color outerBorder = new Color(18, 19, 22, 250);
+                Color silverBorder = new Color(168, 174, 184, 235);
+                UiDrawHelper.DrawPanel(sb, rect, bg, silverBorder, outerBorder, silverBorder * 0.45f, withGlow: false);
+            }
 
             SpriteFont font = GraphicsManager.GetUiFont(14f, out float scale) ?? GraphicsManager.Instance?.Font;
             if (font != null)
             {
-                Vector2 sz = font.MeasureString(_promptText) * scale;
-                Vector2 pos = new(rect.X + 30 + (rect.Width - 38 - sz.X) * 0.5f, rect.Y + (rect.Height - sz.Y) * 0.5f);
-                sb.DrawString(font, _promptText, pos + new Vector2(1f, 1f), Color.Black * 0.85f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                sb.DrawString(font, _promptText, pos, new Color(255, 232, 162), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                Vector2 totalSz = font.MeasureString(_promptText) * scale;
+                Vector2 prefixSz = font.MeasureString(_prefixText) * scale;
+                // Optical vertical center inside the carved stone frame (top bezel 18px vs bottom 13px -> +2px)
+                float startX = rect.X + (rect.Width - totalSz.X) * 0.5f;
+                float startY = rect.Y + (rect.Height - totalSz.Y) * 0.5f + 2f;
+
+                Vector2 prefixPos = new(startX, startY);
+                Vector2 namePos = new(startX + prefixSz.X, startY);
+
+                Color shadow = Color.Black * 0.90f;
+                Color prefixColor = _pressed ? new Color(195, 200, 210) : new Color(224, 228, 236);
+                Color nameColor = _pressed ? new Color(235, 198, 112) : new Color(255, 226, 146);
+
+                sb.DrawString(font, _prefixText, prefixPos + new Vector2(1f, 1f), shadow, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                sb.DrawString(font, _prefixText, prefixPos, prefixColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+
+                sb.DrawString(font, _npcNameText, namePos + new Vector2(1f, 1f), shadow, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                sb.DrawString(font, _npcNameText, namePos, nameColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
             }
 
             base.Draw(gameTime);
+        }
+
+        private static void DrawNineSliceStoneFrame(SpriteBatch sb, Texture2D tex, Rectangle dst, Color tint)
+        {
+            int sw = Math.Min(FrameSrcW, tex.Width);
+            int sh = Math.Min(FrameSrcH, tex.Height);
+
+            int sl = Math.Min(SliceSrcL, sw / 2);
+            int sr = Math.Min(SliceSrcR, sw - sl);
+            int st = Math.Min(SliceSrcT, sh / 2);
+            int sbH = Math.Min(SliceSrcB, sh - st);
+            int smw = Math.Max(1, sw - sl - sr);
+            int smh = Math.Max(1, sh - st - sbH);
+
+            int dl = Math.Min(SliceDstL, dst.Width / 2);
+            int dr = Math.Min(SliceDstR, dst.Width - dl);
+            int dt = Math.Min(SliceDstT, dst.Height / 2);
+            int db = Math.Min(SliceDstB, dst.Height - dt);
+            int dmw = Math.Max(0, dst.Width - dl - dr);
+            int dmh = Math.Max(0, dst.Height - dt - db);
+
+            int x0 = dst.X;
+            int x1 = dst.X + dl;
+            int x2 = dst.X + dst.Width - dr;
+            int y0 = dst.Y;
+            int y1 = dst.Y + dt;
+            int y2 = dst.Y + dst.Height - db;
+
+            // Top row (ornate silver corners + carved double bezel)
+            sb.Draw(tex, new Rectangle(x0, y0, dl, dt), new Rectangle(0, 0, sl, st), tint);
+            if (dmw > 0) sb.Draw(tex, new Rectangle(x1, y0, dmw, dt), new Rectangle(sl, 0, smw, st), tint);
+            sb.Draw(tex, new Rectangle(x2, y0, dr, dt), new Rectangle(sw - sr, 0, sr, st), tint);
+
+            // Middle row (dark granite stone cavity + metallic side borders)
+            if (dmh > 0)
+            {
+                sb.Draw(tex, new Rectangle(x0, y1, dl, dmh), new Rectangle(0, st, sl, smh), tint);
+                if (dmw > 0) sb.Draw(tex, new Rectangle(x1, y1, dmw, dmh), new Rectangle(sl, st, smw, smh), tint);
+                sb.Draw(tex, new Rectangle(x2, y1, dr, dmh), new Rectangle(sw - sr, st, sr, smh), tint);
+            }
+
+            // Bottom row (ornate silver bottom corners + carved bottom border)
+            sb.Draw(tex, new Rectangle(x0, y2, dl, db), new Rectangle(0, sh - sbH, sl, sbH), tint);
+            if (dmw > 0) sb.Draw(tex, new Rectangle(x1, y2, dmw, db), new Rectangle(sl, sh - sbH, smw, sbH), tint);
+            sb.Draw(tex, new Rectangle(x2, y2, dr, db), new Rectangle(sw - sr, sh - sbH, sr, sbH), tint);
         }
     }
 }
