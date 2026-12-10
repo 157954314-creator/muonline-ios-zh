@@ -753,20 +753,24 @@ namespace Client.Main.Objects
             if (World == null || !this.IsAlive())
                 return;
 
+            float sourceDrift = 0f;
             if (source.HasValue)
             {
                 Vector2 s = source.Value;
-                float drift = MathF.Max(MathF.Abs((int)Location.X - s.X), MathF.Abs((int)Location.Y - s.Y));
-                if (drift > 2.5f)
+                sourceDrift = MathF.Max(MathF.Abs((int)Location.X - s.X), MathF.Abs((int)Location.Y - s.Y));
+                float hardSnapThreshold = this is MonsterObject ? 6.5f : 2.5f;
+                if (sourceDrift > hardSnapThreshold)
                 {
-                    // Large desync: snap cleanly to the authoritative start tile instead of sliding diagonally
-                    // across multiple tiles to catch up.
+                    // True teleport / severe desync: snap cleanly to the authoritative start tile instead of
+                    // walking across the map from an obsolete position.
                     Location = s;
                     SnapToTerrainHeight(updateCamera: false);
+                    sourceDrift = 0f;
                 }
-                else if (drift > ServerWalkResyncTiles && this is not MonsterObject)
+                else if (sourceDrift > ServerWalkResyncTiles && this is not MonsterObject)
                 {
                     Location = s;
+                    sourceDrift = 0f;
                 }
             }
 
@@ -779,7 +783,7 @@ namespace Client.Main.Objects
             CancelPendingPathRequest();
 
             List<Vector2> path;
-            if (serverPath is { Count: > 0 })
+            if (serverPath is { Count: > 0 } && sourceDrift <= 1.5f)
             {
                 path = serverPath;
             }

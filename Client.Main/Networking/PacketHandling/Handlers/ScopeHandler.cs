@@ -370,15 +370,17 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     {
                         if (existing.Status == GameControlStatus.Ready)
                         {
-                            if (existing.IsAlive())
+                            // Only reconcile idle walkers; never teleport a monster mid-walk because ScopeManager
+                            // stores the final walk destination ahead of visual arrival.
+                            if (existing.IsAlive() && !existing.IsMoving && !existing.MovementIntent)
                             {
                                 var scopeTile = new Vector2(npc.PositionX, npc.PositionY);
                                 float drift = MathF.Max(
                                     MathF.Abs((int)existing.Location.X - scopeTile.X),
                                     MathF.Abs((int)existing.Location.Y - scopeTile.Y));
-                                if (drift > 2.5f)
+                                if (drift > 6.5f)
                                     existing.ResyncPosition(scopeTile);
-                                else if (drift > 1.0f && !existing.IsMoving && !existing.MovementIntent)
+                                else if (drift > 1.0f)
                                     existing.MoveFromServerWalk(scopeTile);
                             }
 
