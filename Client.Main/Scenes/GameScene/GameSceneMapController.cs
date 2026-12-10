@@ -517,7 +517,7 @@ namespace Client.Main.Scenes
                 _scene.Controls.Add(_currentMapNameControl);
             }
 
-            _currentMapNameControl.ShowMapName(_scene.World.Name);
+            _currentMapNameControl.ShowMapName(_scene.World.MapId, _scene.World.Name);
             _currentMapNameControl.BringToFront();
             _chatLog?.BringToFront();
             _chatInput?.BringToFront();

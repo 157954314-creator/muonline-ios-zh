@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Text;
+using System.Threading.Tasks;
+using Client.Main.Content;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Ornate;
@@ -11,16 +13,18 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Client.Main.Controls.UI.Game.Map
 {
     /// <summary>
-    /// S6-inspired translucent map title shown briefly upon entering/warping to a map:
-    /// soft tapered mist backdrop, expanding antique-gold hairlines, spaced calligraphic title,
-    /// and smooth fade-in / hold / fade-out choreography.
+    /// Authentic MU Season 6 map title banner shown briefly upon entering/warping to a map.
+    /// Uses the original localized calligraphy & emblem OZT artwork in Local/Chs/ImgsMapName/*.OZT
+    /// (with exact non-POT source cropping) and gracefully falls back to a clean golden title for maps
+    /// that do not have an OZT banner.
     /// </summary>
     public class MapNameControl : GameControl
     {
-        private const float FadeInSeconds = 0.45f;
-        private const float HoldSeconds = 1.90f;
-        private const float FadeOutSeconds = 0.85f;
+        private const float FadeInSeconds = 0.42f;
+        private const float HoldSeconds = 2.10f;
+        private const float FadeOutSeconds = 0.88f;
         private const float TotalSeconds = FadeInSeconds + HoldSeconds + FadeOutSeconds;
+        private const float MaxArtWaitSeconds = 0.35f;
 
         private const int BaseTopY = 122;
         private const int BandHeight = 52;
@@ -31,9 +35,16 @@ namespace Client.Main.Controls.UI.Game.Map
         private static readonly Color DiamondBright = new(255, 236, 178);
 
         private float _displayTimer = TotalSeconds;
+        private float _artWaitTimer;
         private float _revealProgress;
         private string _text = string.Empty;
         private string _displayText = string.Empty;
+
+        private string _artPath;
+        private Rectangle _artSrcRect;
+        private Texture2D _artTexture;
+        private bool _artLoadPending;
+        private int _loadGeneration;
 
         public MapNameControl()
         {
@@ -54,13 +65,118 @@ namespace Client.Main.Controls.UI.Game.Map
             }
         }
 
-        public void ShowMapName(string mapName)
+        public void ShowMapName(string mapName) => ShowMapName(ushort.MaxValue, mapName);
+
+        public void ShowMapName(ushort mapId, string mapName)
         {
             _displayTimer = 0f;
+            _artWaitTimer = 0f;
             _revealProgress = 0f;
             Alpha = 0f;
             Visible = true;
             LabelText = mapName;
+
+            int gen = ++_loadGeneration;
+            _artTexture = null;
+            _artLoadPending = false;
+
+            if (Localization.Loc.IsChinese && TryGetS6MapArt(mapId, out string path, out Rectangle srcRect))
+            {
+                _artPath = path;
+                _artSrcRect = srcRect;
+
+                var cached = TextureLoader.Instance?.GetTexture2D(path);
+                if (cached != null && !cached.IsDisposed)
+                {
+                    _artTexture = cached;
+                }
+                else if (TextureLoader.Instance != null)
+                {
+                    _artLoadPending = true;
+                    _ = LoadMapArtAsync(path, gen);
+                }
+            }
+            else
+            {
+                _artPath = null;
+                _artSrcRect = Rectangle.Empty;
+            }
+        }
+
+        private async Task LoadMapArtAsync(string path, int generation)
+        {
+            try
+            {
+                var tex = await TextureLoader.Instance.PrepareAndGetTexture(path);
+                if (generation == _loadGeneration)
+                {
+                    _artTexture = tex != null && !tex.IsDisposed ? tex : null;
+                    _artLoadPending = false;
+                }
+            }
+            catch
+            {
+                if (generation == _loadGeneration)
+                {
+                    _artTexture = null;
+                    _artLoadPending = false;
+                }
+            }
+        }
+
+        private static bool TryGetS6MapArt(ushort mapId, out string path, out Rectangle srcRect)
+        {
+            // Exact filenames verified inside Data.zip (Local/Chs/ImgsMapName/*.OZT).
+            // All classic banners are 166x90 (padded by OZTReader into 256x128 POT); Santa Village is 162x74.
+            string file = mapId switch
+            {
+                0 => "Local/Chs/ImgsMapName/lorencia.OZT",
+                1 => "Local/Chs/ImgsMapName/dungeun.OZT",
+                2 => "Local/Chs/ImgsMapName/devias.OZT",
+                3 => "Local/Chs/ImgsMapName/noria.OZT",
+                4 => "Local/Chs/ImgsMapName/losttower.OZT",
+                6 => "Local/Chs/ImgsMapName/stadium.OZT",
+                7 => "Local/Chs/ImgsMapName/atlans.OZT",
+                8 => "Local/Chs/ImgsMapName/tarcan.OZT",
+                9 or 32 => "Local/Chs/ImgsMapName/devilsquare.OZT",
+                10 => "Local/Chs/ImgsMapName/Icarus.OZT",
+                (>= 11 and <= 17) or 52 => "Local/Chs/ImgsMapName/bloodcastle.OZT",
+                (>= 18 and <= 23) or 53 => "Local/Chs/ImgsMapName/chaoscastle.OZT",
+                >= 24 and <= 29 => "Local/Chs/ImgsMapName/Kalima.OZT",
+                30 => "Local/Chs/ImgsMapName/loren.OZT",
+                31 => "Local/Chs/ImgsMapName/ordeal.OZT",
+                33 => "Local/Chs/ImgsMapName/aida.OZT",
+                34 => "Local/Chs/ImgsMapName/crywolffortress.OZT",
+                36 => "Local/Chs/ImgsMapName/lostkalima.OZT",
+                37 or 38 or 39 => "Local/Chs/ImgsMapName/kantru.OZT",
+                41 => "Local/Chs/ImgsMapName/BalgasBarrack.OZT",
+                42 => "Local/Chs/ImgsMapName/BalgasRefuge.OZT",
+                >= 45 and <= 49 => "Local/Chs/ImgsMapName/IllusionTemple.OZT",
+                50 or 51 => "Local/Chs/ImgsMapName/Elbeland.OZT",
+                56 => "Local/Chs/ImgsMapName/SwampOfCalmness.OZT",
+                57 => "Local/Chs/ImgsMapName/mapname_raklion.OZT",
+                58 => "Local/Chs/ImgsMapName/mapname_raklionboss.OZT",
+                62 => "Local/Chs/ImgsMapName/santatown.OZT",
+                63 => "Local/Chs/ImgsMapName/pkfield.OZT",
+                64 => "Local/Chs/ImgsMapName/duelarena.OZT",
+                >= 65 and <= 68 => "Local/Chs/ImgsMapName/Doppelganger.OZT",
+                >= 69 and <= 72 => "Local/Chs/ImgsMapName/EmpireGuardian.OZT",
+                79 => "Local/Chs/ImgsMapName/MapName_MarketRolen.OZT",
+                80 or 81 => "Local/Chs/ImgsMapName/mapname_karutan.ozt",
+                91 or 92 => "Interface/MapName_Akeron.OZT",
+                _ => null
+            };
+
+            if (file == null)
+            {
+                path = null;
+                srcRect = Rectangle.Empty;
+                return false;
+            }
+
+            path = file;
+            srcRect = mapId == 62 ? new Rectangle(0, 0, 162, 74) : new Rectangle(0, 0, 166, 90);
+            return true;
         }
 
         public override void Update(GameTime gameTime)
@@ -69,7 +185,26 @@ namespace Client.Main.Controls.UI.Game.Map
             if (!Visible)
                 return;
 
-            _displayTimer += (float)gameTime.ElapsedGameTime.TotalSeconds;
+            float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+
+            // Briefly hold timer while async OZT artwork finishes decoding (typically <15ms) so we never flash fallback text.
+            if (_artLoadPending && _artWaitTimer < MaxArtWaitSeconds)
+            {
+                _artWaitTimer += dt;
+                if (_artTexture == null && !string.IsNullOrEmpty(_artPath))
+                {
+                    var ready = TextureLoader.Instance?.GetTexture2D(_artPath);
+                    if (ready != null && !ready.IsDisposed)
+                    {
+                        _artTexture = ready;
+                        _artLoadPending = false;
+                    }
+                }
+                if (_artLoadPending)
+                    return;
+            }
+
+            _displayTimer += dt;
             if (_displayTimer >= TotalSeconds)
             {
                 Alpha = 0f;
@@ -98,12 +233,38 @@ namespace Client.Main.Controls.UI.Game.Map
 
         public override void Draw(GameTime gameTime)
         {
-            if (Status != GameControlStatus.Ready || !Visible || Alpha <= 0.01f || _displayText.Length == 0)
+            if (Status != GameControlStatus.Ready || !Visible || Alpha <= 0.01f)
                 return;
 
             var sb = GraphicsManager.Instance.Sprite;
             var pixel = GraphicsManager.Instance.Pixel;
             if (pixel == null)
+                return;
+
+            // Render authentic S6 localized calligraphy & emblem OZT banner directly over the 3D scene
+            if (_artTexture != null && !_artTexture.IsDisposed && _artSrcRect.Width > 0 && _artSrcRect.Height > 0)
+            {
+                using (new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
+                           transform: UiScaler.SpriteTransform))
+                {
+                    float artScale = Math.Clamp(UiScaler.VirtualSize.Y / 510f, 1.25f, 1.70f);
+                    int drawW = (int)MathF.Round(_artSrcRect.Width * artScale);
+                    int drawH = (int)MathF.Round(_artSrcRect.Height * artScale);
+                    int drawX = (UiScaler.VirtualSize.X - drawW) / 2;
+                    int drawY = (int)MathF.Round(UiScaler.VirtualSize.Y * 0.25f);
+
+                    var clampedSrc = new Rectangle(
+                        0,
+                        0,
+                        Math.Min(_artSrcRect.Width, _artTexture.Width),
+                        Math.Min(_artSrcRect.Height, _artTexture.Height));
+
+                    sb.Draw(_artTexture, new Rectangle(drawX, drawY, drawW, drawH), clampedSrc, Color.White * Alpha);
+                }
+                return;
+            }
+
+            if (_displayText.Length == 0)
                 return;
 
             using (new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
