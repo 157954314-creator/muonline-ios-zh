@@ -25,14 +25,15 @@ namespace Client.Main.Controls.UI.Game.Market
     /// Uses X-Shop points with 5% seller tax (min 1 pt), direct-to-bag delivery with automatic
     /// mailbox fallback, real 3D BMD item previews, and authentic S6 item tooltips.
     /// </summary>
-    public sealed class MarketWindow : UIControl
+    public sealed partial class MarketWindow : UIControl
     {
         private enum MarketTab
         {
-            Browse = 0,
-            Sell = 1,
-            MyStall = 2,
-            Mailbox = 3,
+            Stock = 0,
+            Browse = 1,
+            Sell = 2,
+            MyStall = 3,
+            Mailbox = 4,
         }
 
         private sealed class BagSellEntry
@@ -43,6 +44,7 @@ namespace Client.Main.Controls.UI.Game.Market
             public string BagLabel;
             public string OptionSummary;
             public Color TitleColor;
+            public bool IsStockCommodity;
         }
 
         private static readonly (string Key, string Label)[] s_categories =
@@ -73,8 +75,8 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private Point _lastViewport;
         private int _lastSafeInset = -1;
-        private MarketTab _activeTab = MarketTab.Browse;
-        private bool _myStallShowHistory;
+        private MarketTab _activeTab = MarketTab.Stock;
+        private int _myStallSubTab; // 0 = 装备在售, 1 = 股市挂单, 2 = 成交记录
 
         // Browse filter & pagination state
         private int _categoryIdx;
@@ -126,7 +128,7 @@ namespace Client.Main.Controls.UI.Game.Market
         private Rectangle _headerRect;
         private Rectangle _refreshBtnRect;
         private Rectangle _closeBtnRect;
-        private readonly Rectangle[] _tabRects = new Rectangle[4];
+        private readonly Rectangle[] _tabRects = new Rectangle[5];
         private Rectangle _leftPaneRect;
         private Rectangle _rightPaneRect;
         private readonly Rectangle[] _catRects = new Rectangle[7];
@@ -134,6 +136,7 @@ namespace Client.Main.Controls.UI.Game.Market
         private Rectangle _searchBtnRect;
         private Rectangle _searchClearRect;
         private Rectangle _subActiveRect;
+        private Rectangle _subStockRect;
         private Rectangle _subHistoryRect;
         private readonly Rectangle[] _cardRects = new Rectangle[CardsPerPage];
         private Rectangle _prevPageRect;
@@ -156,6 +159,7 @@ namespace Client.Main.Controls.UI.Game.Market
         private bool _hoverNext;
         private bool _hoverAction;
         private bool _hoverSubActive;
+        private bool _hoverSubStock;
         private bool _hoverSubHistory;
 
         public MarketWindow()
@@ -186,6 +190,8 @@ namespace Client.Main.Controls.UI.Game.Market
             _priceField.TextColor = new Color(255, 226, 126);
             _priceField.EnterKeyPressed += (_, _) => _priceField.OnBlur();
             Controls.Add(_priceField);
+
+            InitializeStockFields();
 
             UpdateResponsiveBounds(force: true);
             ComputeLayoutRects();
@@ -249,13 +255,18 @@ namespace Client.Main.Controls.UI.Game.Market
                 _pendingRefreshAfterAuth = true;
                 SetStatus("正在连接全服交易行...", isError: false, seconds: 5);
                 MarketClient.RequestAuthTokenFromServer(force: true);
-                // Also fetch public browse listings right away so players see items instantly.
-                _ = RefreshCurrentTabAsync();
+                // Fetch public board & current tab right away so players see live quotes immediately.
+                _ = FetchStockBoardAsync();
+                if (_activeTab != MarketTab.Stock)
+                    _ = RefreshCurrentTabAsync();
             }
             else
             {
                 MarketClient.RequestAuthTokenFromServer(force: false);
-                _ = RefreshCurrentTabAsync();
+                _ = FetchStockBoardAsync();
+                _ = FetchMyStockOrdersAsync();
+                if (_activeTab != MarketTab.Stock)
+                    _ = RefreshCurrentTabAsync();
             }
         }
 
@@ -267,6 +278,7 @@ namespace Client.Main.Controls.UI.Game.Market
             _priceField.Visible = false;
             _searchField.OnBlur();
             _priceField.OnBlur();
+            HideStockFields();
         }
 
         private void SetStatus(string message, bool isError, double seconds = 4.5)
@@ -306,8 +318,10 @@ namespace Client.Main.Controls.UI.Game.Market
                 if (def == null)
                     continue;
 
-                // Skip quest-only items
+                // Skip quest-only items and all X-Shop catalog items
                 if (def.Group == 14 && def.Id is 23 or 24 or 25 or 26 or 65 or 66 or 67 or 68)
+                    continue;
+                if (MarketClient.IsXShopItem(def.Group, def.Id))
                     continue;
 
                 var details = ItemDatabase.ParseItemDetails(raw);
@@ -330,6 +344,7 @@ namespace Client.Main.Controls.UI.Game.Market
                     BagLabel = bagLabel,
                     OptionSummary = summary,
                     TitleColor = titleCol,
+                    IsStockCommodity = MarketClient.IsStockCommodityItem(def, details),
                 });
             }
 
@@ -369,6 +384,12 @@ namespace Client.Main.Controls.UI.Game.Market
         {
             switch (_activeTab)
             {
+                case MarketTab.Stock:
+                    MuGame.ScheduleOnMainThread(RebuildBagEntries);
+                    await FetchStockBoardAsync().ConfigureAwait(false);
+                    if (MarketClient.HasToken)
+                        await FetchMyStockOrdersAsync().ConfigureAwait(false);
+                    break;
                 case MarketTab.Browse:
                     await FetchBrowseAsync().ConfigureAwait(false);
                     break;
@@ -380,6 +401,8 @@ namespace Client.Main.Controls.UI.Game.Market
                 case MarketTab.MyStall:
                 case MarketTab.Mailbox:
                     await FetchMyAsync().ConfigureAwait(false);
+                    if (MarketClient.HasToken)
+                        await FetchMyStockOrdersAsync().ConfigureAwait(false);
                     break;
             }
         }
@@ -673,23 +696,24 @@ namespace Client.Main.Controls.UI.Game.Market
             Rectangle r = DisplayRectangle;
             int pad = 12;
 
-            // Header bar (42px)
-            _headerRect = new Rectangle(r.X + pad, r.Y + 8, r.Width - pad * 2, 36);
-            _closeBtnRect = new Rectangle(_headerRect.Right - 34, _headerRect.Y + 3, 32, 30);
-            _refreshBtnRect = new Rectangle(_closeBtnRect.X - 66, _headerRect.Y + 3, 60, 30);
+            // Header bar (34px) + live ticker strip (22px)
+            _headerRect = new Rectangle(r.X + pad, r.Y + 6, r.Width - pad * 2, 34);
+            _closeBtnRect = new Rectangle(_headerRect.Right - 34, _headerRect.Y + 2, 32, 28);
+            _refreshBtnRect = new Rectangle(_closeBtnRect.X - 66, _headerRect.Y + 2, 60, 28);
+            _tickerBarRect = new Rectangle(r.X + pad, _headerRect.Bottom + 4, r.Width - pad * 2, 22);
 
-            // Top 4 mode tabs (34px)
-            int tabY = _headerRect.Bottom + 6;
-            int tabH = 34;
+            // Top 5 mode tabs (30px)
+            int tabY = _tickerBarRect.Bottom + 5;
+            int tabH = 30;
             int tabGap = 6;
-            int tabW = Math.Min(138, (r.Width - pad * 2 - tabGap * 3) / 4);
-            for (int i = 0; i < 4; i++)
+            int tabW = Math.Min(132, (r.Width - pad * 2 - tabGap * 4) / 5);
+            for (int i = 0; i < 5; i++)
             {
                 _tabRects[i] = new Rectangle(r.X + pad + i * (tabW + tabGap), tabY, tabW, tabH);
             }
 
-            int bodyTop = tabY + tabH + 8;
-            int bodyH = Math.Max(220, r.Bottom - bodyTop - 10);
+            int bodyTop = tabY + tabH + 6;
+            int bodyH = Math.Max(220, r.Bottom - bodyTop - 8);
             int rightW = Math.Clamp((int)(r.Width * 0.35f), 255, 345);
             int leftW = Math.Max(360, r.Width - pad * 2 - rightW - 10);
 
@@ -717,9 +741,10 @@ namespace Client.Main.Controls.UI.Game.Market
             _searchBtnRect = new Rectangle(_searchClearRect.X - 52, searchY, 48, searchH);
             int searchFieldW = Math.Max(120, _searchBtnRect.X - (_leftPaneRect.X + 6) - 6);
 
-            // Sub-tabs for MyStall
-            _subActiveRect = new Rectangle(_leftPaneRect.X + 6, filterY, 130, filterH);
-            _subHistoryRect = new Rectangle(_subActiveRect.Right + 8, filterY, 120, filterH);
+            // Sub-tabs for MyStall (3 sub-tabs: 装备在售 / 股市挂单 / 成交记录)
+            _subActiveRect = new Rectangle(_leftPaneRect.X + 6, filterY, 118, filterH);
+            _subStockRect = new Rectangle(_subActiveRect.Right + 6, filterY, 118, filterH);
+            _subHistoryRect = new Rectangle(_subStockRect.Right + 6, filterY, 108, filterH);
 
             // Cards grid inside left pane
             int gridTop = _activeTab == MarketTab.Browse
@@ -756,11 +781,13 @@ namespace Client.Main.Controls.UI.Game.Market
             _actionBtnRect = new Rectangle(_rightPaneRect.X + 12, _rightPaneRect.Bottom - actionH - 10, _rightPaneRect.Width - 24, actionH);
 
             int priceBoxReserve = _activeTab == MarketTab.Sell ? 104 : 56;
+            bool selIsStock = _activeTab == MarketTab.Sell && _selectedBagIdx >= 0 && _selectedBagIdx < _bagEntries.Count && _bagEntries[_selectedBagIdx].IsStockCommodity;
+            int tooltipTop = _rightPaneRect.Y + (selIsStock ? 96 : 72);
             _tooltipAreaRect = new Rectangle(
                 _rightPaneRect.X + 10,
-                _rightPaneRect.Y + 72,
+                tooltipTop,
                 _rightPaneRect.Width - 20,
-                Math.Max(76, _actionBtnRect.Y - priceBoxReserve - (_rightPaneRect.Y + 72)));
+                Math.Max(64, _actionBtnRect.Y - priceBoxReserve - tooltipTop));
 
             // Input box rects (drawn with OrnateWidgets.InputFrame + placeholder text)
             _searchBoxRect = new Rectangle(_leftPaneRect.X + 6, searchY, searchFieldW, searchH);
@@ -791,6 +818,8 @@ namespace Client.Main.Controls.UI.Game.Market
                 _priceField.ViewSize = new Point(Math.Max(60, _priceBoxRect.Width - 42), _priceBoxRect.Height);
                 _priceField.ControlSize = _priceField.ViewSize;
             }
+
+            ComputeStockLayoutRects(r, pad, bodyTop, bodyH);
         }
 
         public override void Update(GameTime gameTime)
@@ -868,7 +897,9 @@ namespace Client.Main.Controls.UI.Game.Market
             _hoverNext = overWin && _nextPageRect.Contains(pos);
             _hoverAction = overWin && _actionBtnRect.Contains(pos);
             _hoverSubActive = overWin && _activeTab == MarketTab.MyStall && _subActiveRect.Contains(pos);
+            _hoverSubStock = overWin && _activeTab == MarketTab.MyStall && _subStockRect.Contains(pos);
             _hoverSubHistory = overWin && _activeTab == MarketTab.MyStall && _subHistoryRect.Contains(pos);
+            UpdateStockHover(pos, overWin);
 
             if (overWin)
             {
@@ -885,7 +916,8 @@ namespace Client.Main.Controls.UI.Game.Market
                     }
                 }
 
-                bool hasCardGrid = _activeTab != MarketTab.MyStall || !_myStallShowHistory;
+                bool hasCardGrid = _activeTab is MarketTab.Browse or MarketTab.Sell or MarketTab.Mailbox
+                    || (_activeTab == MarketTab.MyStall && _myStallSubTab == 0);
                 if (hasCardGrid)
                 {
                     for (int i = 0; i < _cardRects.Length; i++)
@@ -914,38 +946,50 @@ namespace Client.Main.Controls.UI.Game.Market
             if (leftPressed && overWin)
             {
                 // Let child TextFieldControls handle clicks inside their own frames (including padding / unit suffix)
-                bool clickedSearchField = _searchField.Visible && (_searchBoxRect.Contains(pos) || _searchField.DisplayRectangle.Contains(pos));
-                bool clickedPriceField = _priceField.Visible && (_priceBoxRect.Contains(pos) || _priceField.DisplayRectangle.Contains(pos));
-                if (clickedSearchField)
-                {
-                    if (!_searchField.IsFocused)
-                        Scene?.FocusControlIfInteractive(_searchField);
-                    Scene?.SetMouseInputConsumed();
-                }
-                else if (clickedPriceField)
-                {
-                    if (!_priceField.IsFocused)
-                        Scene?.FocusControlIfInteractive(_priceField);
-                    Scene?.SetMouseInputConsumed();
-                }
-                else
+                if (TryFocusStockInputOnPress(pos))
                 {
                     if (_searchField.IsFocused) _searchField.OnBlur();
                     if (_priceField.IsFocused) _priceField.OnBlur();
-                    Scene?.SetMouseInputConsumed();
-                    HandleClick();
+                }
+                else
+                {
+                    bool clickedSearchField = _searchField.Visible && (_searchBoxRect.Contains(pos) || _searchField.DisplayRectangle.Contains(pos));
+                    bool clickedPriceField = _priceField.Visible && (_priceBoxRect.Contains(pos) || _priceField.DisplayRectangle.Contains(pos));
+                    if (clickedSearchField)
+                    {
+                        if (!_searchField.IsFocused)
+                            Scene?.FocusControlIfInteractive(_searchField);
+                        BlurStockInputs();
+                        Scene?.SetMouseInputConsumed();
+                    }
+                    else if (clickedPriceField)
+                    {
+                        if (!_priceField.IsFocused)
+                            Scene?.FocusControlIfInteractive(_priceField);
+                        BlurStockInputs();
+                        Scene?.SetMouseInputConsumed();
+                    }
+                    else
+                    {
+                        if (_searchField.IsFocused) _searchField.OnBlur();
+                        if (_priceField.IsFocused) _priceField.OnBlur();
+                        BlurStockInputs();
+                        Scene?.SetMouseInputConsumed();
+                        HandleClick(pos);
+                    }
                 }
             }
             else if (overWin && (leftDown || leftReleased))
             {
                 bool overTextField = (_searchField.Visible && (_searchBoxRect.Contains(pos) || _searchField.DisplayRectangle.Contains(pos)))
-                    || (_priceField.Visible && (_priceBoxRect.Contains(pos) || _priceField.DisplayRectangle.Contains(pos)));
+                    || (_priceField.Visible && (_priceBoxRect.Contains(pos) || _priceField.DisplayRectangle.Contains(pos)))
+                    || IsPointerOverStockInput(pos);
                 if (!overTextField)
                     Scene?.SetMouseInputConsumed();
             }
         }
 
-        private void HandleClick()
+        private void HandleClick(Point pos)
         {
             if (_hoverClose)
             {
@@ -957,9 +1001,14 @@ namespace Client.Main.Controls.UI.Game.Market
             if (_hoverRefresh)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                _ = RefreshCurrentTabAsync();
+                _ = FetchStockBoardAsync();
+                if (_activeTab != MarketTab.Stock)
+                    _ = RefreshCurrentTabAsync();
                 return;
             }
+
+            if (HandleTickerBarClick(pos))
+                return;
 
             if (_hoverTab >= 0)
             {
@@ -971,6 +1020,12 @@ namespace Client.Main.Controls.UI.Game.Market
                     _tooltipScrollOffset = 0;
                     _ = RefreshCurrentTabAsync();
                 }
+                return;
+            }
+
+            if (_activeTab == MarketTab.Stock)
+            {
+                HandleStockClick();
                 return;
             }
 
@@ -1077,6 +1132,17 @@ namespace Client.Main.Controls.UI.Game.Market
                     return;
                 }
 
+                if (_hoverJumpToStock && _selectedBagIdx >= 0 && _selectedBagIdx < _bagEntries.Count && _bagEntries[_selectedBagIdx].IsStockCommodity)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    var e = _bagEntries[_selectedBagIdx];
+                    string sym = $"{e.Item.Definition.Group}:{e.Item.Definition.Id}:{e.Item.Level}";
+                    _activeTab = MarketTab.Stock;
+                    SelectStockSymbol(sym, sellMode: true);
+                    _ = FetchStockBoardAsync();
+                    return;
+                }
+
                 if (_hoverAction)
                 {
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
@@ -1089,18 +1155,26 @@ namespace Client.Main.Controls.UI.Game.Market
                 if (_hoverSubActive)
                 {
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                    _myStallShowHistory = false;
+                    _myStallSubTab = 0;
+                    return;
+                }
+
+                if (_hoverSubStock)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    _myStallSubTab = 1;
+                    _ = FetchMyStockOrdersAsync();
                     return;
                 }
 
                 if (_hoverSubHistory)
                 {
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                    _myStallShowHistory = true;
+                    _myStallSubTab = 2;
                     return;
                 }
 
-                if (!_myStallShowHistory)
+                if (_myStallSubTab == 0)
                 {
                     int start = (_myPage - 1) * CardsPerPage;
                     if (_hoverCard >= 0 && start + _hoverCard < _myActiveListings.Count)
@@ -1121,6 +1195,14 @@ namespace Client.Main.Controls.UI.Game.Market
                         PromptCancelListing(_myActiveListings[_selectedMyIdx]);
                         return;
                     }
+                }
+                else if (_myStallSubTab == 1)
+                {
+                    if (HandleMyStockOrderClick(pos))
+                        return;
+                    if (_hoverPrev && _myStockOrderPage > 1) { _myStockOrderPage--; return; }
+                    int maxPg = Math.Max(1, (_myStockOrders.Count + MyStockOrdersPerPage - 1) / MyStockOrdersPerPage);
+                    if (_hoverNext && _myStockOrderPage < maxPg) { _myStockOrderPage++; return; }
                 }
                 else
                 {
@@ -1182,7 +1264,7 @@ namespace Client.Main.Controls.UI.Game.Market
                 // Header bar
                 sb.Draw(pixel, _headerRect, new Color(26, 22, 18) * (0.95f * Alpha));
                 sb.Draw(pixel, new Rectangle(_headerRect.X, _headerRect.Bottom - 1, _headerRect.Width, 1), new Color(168, 134, 72) * (0.7f * Alpha));
-                OrnateDraw.TextLeft(sb, "全服交易行 · 积分拍卖", new Rectangle(_headerRect.X + 10, _headerRect.Y, 260, _headerRect.Height), 15.5f, new Color(255, 224, 138), Alpha, bold: true);
+                OrnateDraw.TextLeft(sb, "全服交易行 · 积分股市", new Rectangle(_headerRect.X + 10, _headerRect.Y, 260, _headerRect.Height), 15f, new Color(255, 224, 138), Alpha, bold: true);
 
                 // Points display
                 int pts = GetDisplayPoints();
@@ -1191,23 +1273,28 @@ namespace Client.Main.Controls.UI.Game.Market
                 OrnateDraw.TextRight(sb, ptsText, ptsRect, 14f, new Color(255, 214, 102), Alpha, bold: true);
 
                 // Refresh & Close buttons
-                DrawButton(sb, pixel, _refreshBtnRect, _isBusy ? "同步..." : "刷新", _hoverRefresh, accent: false);
+                DrawButton(sb, pixel, _refreshBtnRect, _isBusy || _stockBusy ? "同步..." : "刷新", _hoverRefresh, accent: false);
                 DrawButton(sb, pixel, _closeBtnRect, "×", _hoverClose, danger: true);
 
-                // 4 Main Tabs
+                // Live Market Ticker Strip (clickable!)
+                DrawTickerBar(sb, pixel);
+
+                // 5 Main Tabs
                 int mailCnt = MarketClient.MailboxCount;
+                int myTotalCnt = _myActiveListings.Count + _myStockOrders.Count;
                 string[] tabLabels =
                 {
-                    "交易大厅",
+                    "大盘股市",
+                    "装备大厅",
                     "我要上架",
-                    $"我的摊位 ({_myActiveListings.Count})",
+                    $"我的摊位 ({myTotalCnt})",
                     mailCnt > 0 ? $"待领箱 ({mailCnt})" : "待领箱",
                 };
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < 5; i++)
                 {
                     bool active = (int)_activeTab == i;
                     bool hovered = _hoverTab == i;
-                    bool highlightBadge = i == 3 && mailCnt > 0 && !active;
+                    bool highlightBadge = i == 4 && mailCnt > 0 && !active;
                     Color bg = active
                         ? new Color(78, 58, 24)
                         : (hovered ? new Color(42, 40, 48) : new Color(24, 26, 34));
@@ -1219,31 +1306,38 @@ namespace Client.Main.Controls.UI.Game.Market
                         : (highlightBadge ? new Color(255, 172, 118) : new Color(204, 206, 214));
                     sb.Draw(pixel, _tabRects[i], bg * (0.95f * Alpha));
                     UiDrawHelper.DrawBorder(sb, _tabRects[i], border * Alpha, active ? 2 : 1);
-                    OrnateDraw.TextCentered(sb, tabLabels[i], _tabRects[i], 13f, fg, Alpha, bold: active || highlightBadge);
+                    OrnateDraw.TextCentered(sb, tabLabels[i], _tabRects[i], 12.5f, fg, Alpha, bold: active || highlightBadge);
                 }
 
-                // Left & right pane containers
-                sb.Draw(pixel, _leftPaneRect, new Color(12, 14, 20) * (0.92f * Alpha));
-                UiDrawHelper.DrawBorder(sb, _leftPaneRect, new Color(74, 68, 56) * (0.85f * Alpha), 1);
-
-                sb.Draw(pixel, _rightPaneRect, new Color(14, 16, 22) * (0.94f * Alpha));
-                UiDrawHelper.DrawBorder(sb, _rightPaneRect, new Color(110, 92, 60) * (0.85f * Alpha), 1);
-
-                // Tab contents
-                switch (_activeTab)
+                if (_activeTab == MarketTab.Stock)
                 {
-                    case MarketTab.Browse:
-                        DrawBrowseTab(sb, pixel);
-                        break;
-                    case MarketTab.Sell:
-                        DrawSellTab(sb, pixel);
-                        break;
-                    case MarketTab.MyStall:
-                        DrawMyStallTab(sb, pixel);
-                        break;
-                    case MarketTab.Mailbox:
-                        DrawMailboxTab(sb, pixel);
-                        break;
+                    DrawStockTab(sb, pixel);
+                }
+                else
+                {
+                    // Left & right pane containers for Equipment / Sell / MyStall / Mailbox
+                    sb.Draw(pixel, _leftPaneRect, new Color(12, 14, 20) * (0.92f * Alpha));
+                    UiDrawHelper.DrawBorder(sb, _leftPaneRect, new Color(74, 68, 56) * (0.85f * Alpha), 1);
+
+                    sb.Draw(pixel, _rightPaneRect, new Color(14, 16, 22) * (0.94f * Alpha));
+                    UiDrawHelper.DrawBorder(sb, _rightPaneRect, new Color(110, 92, 60) * (0.85f * Alpha), 1);
+
+                    // Tab contents
+                    switch (_activeTab)
+                    {
+                        case MarketTab.Browse:
+                            DrawBrowseTab(sb, pixel);
+                            break;
+                        case MarketTab.Sell:
+                            DrawSellTab(sb, pixel);
+                            break;
+                        case MarketTab.MyStall:
+                            DrawMyStallTab(sb, pixel);
+                            break;
+                        case MarketTab.Mailbox:
+                            DrawMailboxTab(sb, pixel);
+                            break;
+                    }
                 }
 
                 // Status toast bar (bottom overlay inside window if active)
@@ -1363,6 +1457,11 @@ namespace Client.Main.Controls.UI.Game.Market
                 var sel = _bagEntries[_selectedBagIdx];
                 DrawInspectorPanel(sb, pixel, $"B:{sel.Slot}:{sel.Title}", sel.Item, sel.Title, sel.TitleColor, $"位置：{sel.BagLabel}");
 
+                if (sel.IsStockCommodity)
+                {
+                    DrawButton(sb, pixel, _jumpToStockBtnRect, "标准品：去「大盘股市」挂卖 / 一键秒卖 →", _hoverJumpToStock, emerald: true, fontSize: 11.5f);
+                }
+
                 string digits = new string((_priceField.Value ?? string.Empty).Where(char.IsDigit).ToArray());
                 int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out int price);
                 bool invalidPrice = !string.IsNullOrEmpty(_priceField.Value) && (price < 2 || price > 1_000_000);
@@ -1403,10 +1502,17 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private void DrawMyStallTab(SpriteBatch sb, Texture2D pixel)
         {
-            DrawSubTabButton(sb, pixel, _subActiveRect, $"在售商品 ({_myActiveListings.Count}/{_maxListings})", !_myStallShowHistory, _hoverSubActive);
-            DrawSubTabButton(sb, pixel, _subHistoryRect, $"成交记录 ({_myHistory.Count})", _myStallShowHistory, _hoverSubHistory);
+            DrawSubTabButton(sb, pixel, _subActiveRect, $"装备在售 ({_myActiveListings.Count}/{_maxListings})", _myStallSubTab == 0, _hoverSubActive);
+            DrawSubTabButton(sb, pixel, _subStockRect, $"股市挂单 ({_myStockOrders.Count})", _myStallSubTab == 1, _hoverSubStock);
+            DrawSubTabButton(sb, pixel, _subHistoryRect, $"成交记录 ({_myHistory.Count})", _myStallSubTab == 2, _hoverSubHistory);
 
-            if (!_myStallShowHistory)
+            if (_myStallSubTab == 1)
+            {
+                DrawMyStockOrdersSubTab(sb, pixel);
+                return;
+            }
+
+            if (_myStallSubTab == 0)
             {
                 int totalPages = Math.Max(1, (_myActiveListings.Count + CardsPerPage - 1) / CardsPerPage);
                 int start = (_myPage - 1) * CardsPerPage;
