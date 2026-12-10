@@ -48,7 +48,7 @@ namespace Client.Main.Controls.UI.Game.Character
             public int Index;
             public string Value = string.Empty;
             public string Added = string.Empty;
-            public readonly List<(string Text, Color Color)> Details = new();
+            public readonly List<(string Text, Color Color, string BonusSuffix)> Details = new();
             public Rectangle HeaderLocal;
             public Rectangle PlusLocal;
             public int DetailLineHeight;
@@ -59,6 +59,8 @@ namespace Client.Main.Controls.UI.Game.Character
         private readonly Rectangle[] _ornateStepLocals = new Rectangle[4];
         private readonly Rectangle[] _s6BottomBtnLocals = new Rectangle[4];
         private Rectangle _s6SummaryTableLocal;
+        private Rectangle _ornateCharmBannerLocal;
+        private string _ornateCharmBannerText = string.Empty;
         private string _ornateName = string.Empty, _ornateClass = string.Empty;
         private string _ornateLevel = string.Empty, _ornatePoints = string.Empty;
         private string _ornateExp = string.Empty;
@@ -143,9 +145,16 @@ namespace Client.Main.Controls.UI.Game.Character
             }
 
             _ornateCards.Clear();
+            bool hasCharmBanner = !string.IsNullOrEmpty(s.PassiveCharmSummaryText);
+            _ornateCharmBannerText = hasCharmBanner
+                ? (zh ? $"生效光环: {s.PassiveCharmSummaryText}" : $"Auras: {s.PassiveCharmSummaryText}")
+                : string.Empty;
+
             int statCount = s.IsDarkLordFamily ? 5 : 4;
-            int detailLineH = s.IsDarkLordFamily ? 17 : (_ornateHasLevelUpPoints ? 19 : 21);
-            int blockGap = s.IsDarkLordFamily ? 5 : (_ornateHasLevelUpPoints ? 8 : 11);
+            int detailLineH = s.IsDarkLordFamily ? (hasCharmBanner ? 16 : 17) : (_ornateHasLevelUpPoints ? 18 : 20);
+            int blockGap = s.IsDarkLordFamily ? (hasCharmBanner ? 3 : 5) : (_ornateHasLevelUpPoints ? 6 : 9);
+
+            string BonusTag(int v) => v > 0 ? $" (+{v})" : string.Empty;
 
             for (int i = 0; i < statCount; i++)
             {
@@ -164,32 +173,58 @@ namespace Client.Main.Controls.UI.Game.Character
                     case 0:
                         if (s.HasPhysicalDamage)
                         {
-                            card.Details.Add((zh ? $"攻击力(率): {s.PhysicalMin}~{s.PhysicalMax} ({s.PvMAttackRate})" : $"Attack Damage: {s.PhysicalMin}~{s.PhysicalMax} ({s.PvMAttackRate})", DetailTextColor));
-                            card.Details.Add((zh ? $"PK攻击率: {s.PvPAttackRate}" : $"PvP Attack Rate: {s.PvPAttackRate}", DetailTextColor));
+                            card.Details.Add((
+                                zh ? $"攻击力(率): {s.PhysicalMin}~{s.PhysicalMax} ({s.PvMAttackRate})" : $"Attack Damage: {s.PhysicalMin}~{s.PhysicalMax} ({s.PvMAttackRate})",
+                                DetailTextColor,
+                                BonusTag(s.BuffDamageBonus)));
+                            card.Details.Add((zh ? $"PK攻击率: {s.PvPAttackRate}" : $"PvP Attack Rate: {s.PvPAttackRate}", DetailTextColor, string.Empty));
                         }
                         else
                         {
-                            card.Details.Add((zh ? $"攻击成功率: {s.PvMAttackRate}" : $"Attack Rate: {s.PvMAttackRate}", DetailTextColor));
-                            card.Details.Add((zh ? $"PK攻击率: {s.PvPAttackRate}" : $"PvP Attack Rate: {s.PvPAttackRate}", DetailTextColor));
+                            card.Details.Add((zh ? $"攻击成功率: {s.PvMAttackRate}" : $"Attack Rate: {s.PvMAttackRate}", DetailTextColor, string.Empty));
+                            card.Details.Add((zh ? $"PK攻击率: {s.PvPAttackRate}" : $"PvP Attack Rate: {s.PvPAttackRate}", DetailTextColor, string.Empty));
                         }
                         break;
                     case 1:
-                        card.Details.Add((zh ? $"防御力: {s.Defense}" : $"Defense: {s.Defense}", DetailTextColor));
-                        card.Details.Add((zh ? $"攻击速度: {s.AttackSpeed}" : $"Attack Speed: {s.AttackSpeed}", new Color(216, 152, 255)));
-                        card.Details.Add((zh ? $"防御率: {s.PvMDefenseRate}  (PK {s.PvPDefenseRate})" : $"Defense Rate: {s.PvMDefenseRate} (PvP {s.PvPDefenseRate})", DetailTextColor));
+                        card.Details.Add((
+                            zh ? $"防御力: {s.Defense}" : $"Defense: {s.Defense}",
+                            DetailTextColor,
+                            BonusTag(s.BuffDefenseBonus)));
+                        string speedLabel = s.HasMagicalDamage
+                            ? (zh ? $"攻/魔速: {s.AttackSpeed} / {s.MagicSpeed}" : $"Atk/Mag Spd: {s.AttackSpeed}/{s.MagicSpeed}")
+                            : (zh ? $"攻击速度: {s.AttackSpeed}" : $"Attack Speed: {s.AttackSpeed}");
+                        card.Details.Add((speedLabel, new Color(216, 152, 255), BonusTag(s.BuffSpeedBonus)));
+                        card.Details.Add((zh ? $"防御率: {s.PvMDefenseRate}  (PK {s.PvPDefenseRate})" : $"Defense Rate: {s.PvMDefenseRate} (PvP {s.PvPDefenseRate})", DetailTextColor, string.Empty));
                         break;
                     case 2:
-                        card.Details.Add((zh ? $"生命值(HP): {s.CurrentHealth} / {s.MaxHealth}" : $"Health (HP): {s.CurrentHealth} / {s.MaxHealth}", DetailTextColor));
-                        card.Details.Add((zh ? $"防护值(SD): {s.CurrentShield} / {s.MaxShield}" : $"Shield (SD): {s.CurrentShield} / {s.MaxShield}", DetailTextColor));
+                        card.Details.Add((
+                            zh ? $"生命值(HP): {s.CurrentHealth} / {s.MaxHealth}" : $"Health (HP): {s.CurrentHealth} / {s.MaxHealth}",
+                            DetailTextColor,
+                            BonusTag(s.BuffMaxHpBonus)));
+                        card.Details.Add((
+                            zh ? $"防护值(SD): {s.CurrentShield} / {s.MaxShield}" : $"Shield (SD): {s.CurrentShield} / {s.MaxShield}",
+                            DetailTextColor,
+                            BonusTag(s.CharmMaxSdBonus)));
                         break;
                     case 3:
-                        card.Details.Add((zh ? $"魔法值(MP): {s.CurrentMana} / {s.MaxMana}" : $"Mana (MP): {s.CurrentMana} / {s.MaxMana}", DetailTextColor));
+                        card.Details.Add((
+                            zh ? $"魔法值(MP): {s.CurrentMana} / {s.MaxMana}" : $"Mana (MP): {s.CurrentMana} / {s.MaxMana}",
+                            DetailTextColor,
+                            BonusTag(s.BuffMaxMpBonus)));
                         if (s.HasMagicalDamage)
-                            card.Details.Add((zh ? $"魔法攻击力: {s.MagicalMin} ~ {s.MagicalMax}" : $"Wizardry: {s.MagicalMin} ~ {s.MagicalMax}", DetailTextColor));
-                        card.Details.Add((zh ? $"技能值(AG): {s.CurrentAbility} / {s.MaxAbility}" : $"Ability (AG): {s.CurrentAbility} / {s.MaxAbility}", DetailTextColor));
+                        {
+                            card.Details.Add((
+                                zh ? $"魔法攻击力: {s.MagicalMin} ~ {s.MagicalMax}" : $"Wizardry: {s.MagicalMin} ~ {s.MagicalMax}",
+                                DetailTextColor,
+                                BonusTag(s.BuffMagicBonus)));
+                        }
+                        card.Details.Add((
+                            zh ? $"技能值(AG): {s.CurrentAbility} / {s.MaxAbility}" : $"Ability (AG): {s.CurrentAbility} / {s.MaxAbility}",
+                            DetailTextColor,
+                            BonusTag(s.CharmMaxAgBonus)));
                         break;
                     case 4:
-                        card.Details.Add((zh ? "统率加成: 宠物与团队光环" : "Command: Pet & Party Bonus", DetailTextColor));
+                        card.Details.Add((zh ? "统率加成: 宠物与团队光环" : "Command: Pet & Party Bonus", DetailTextColor, string.Empty));
                         break;
                 }
 
@@ -214,6 +249,11 @@ namespace Client.Main.Controls.UI.Game.Character
             {
                 _s6BottomBtnLocals[i] = new Rectangle(bStartX + i * (bW + bGap), bY, bW, bH);
             }
+
+            // Compact active-charm banner cleanly tucked above the 4 bottom buttons whenever passive charms are active
+            _ornateCharmBannerLocal = hasCharmBanner
+                ? new Rectangle(16, Math.Min(y + 2, bY - 28), OrnateWidth - 32, 22)
+                : Rectangle.Empty;
 
             var size = new Point(OrnateWidth, OrnateHeight);
             if (ControlSize != size)
@@ -486,6 +526,20 @@ namespace Client.Main.Controls.UI.Game.Character
             for (int c = 0; c < _ornateCards.Count; c++)
                 DrawS6StatBlock(sb, _ornateCards[c], alpha);
 
+            // 4b. Active passive-charm summary strip showing hidden/recovery bonuses when any charm is active in bag
+            if (!_ornateCharmBannerLocal.IsEmpty && !string.IsNullOrEmpty(_ornateCharmBannerText))
+            {
+                Rectangle banner = OrnateAt(_ornateCharmBannerLocal);
+                var px = GraphicsManager.Instance?.Pixel;
+                if (px != null)
+                {
+                    sb.Draw(px, banner, new Color(10, 28, 18, 215) * alpha);
+                    UiDrawHelper.DrawBorder(sb, banner, new Color(86, 214, 132) * (0.72f * alpha), 1);
+                }
+                string clipped = FitBannerText(_ornateCharmBannerText, 10.5f, banner.Width - 10);
+                OrnateDraw.TextCentered(sb, clipped, banner, 10.5f, AddedColor, alpha, bold: true);
+            }
+
             // 5. Bottom 4 authentic S6 square icon buttons (Exit, Quest, Pet, Master)
             Texture2D[] btnTex =
             {
@@ -536,11 +590,29 @@ namespace Client.Main.Controls.UI.Game.Character
             int y = hdr.Bottom + 4;
             for (int i = 0; i < card.Details.Count; i++)
             {
-                var (text, color) = card.Details[i];
+                var (text, color, bonusSuffix) = card.Details[i];
                 var row = new Rectangle(hdr.X + 10, y, hdr.Width - 16, card.DetailLineHeight);
                 OrnateDraw.TextLeft(sb, text, row, 12.5f, color, alpha);
+                if (!string.IsNullOrEmpty(bonusSuffix))
+                {
+                    float baseW = OrnateDraw.Measure(text, 12.5f).X;
+                    int bx = row.X + (int)MathF.Ceiling(baseW);
+                    int bw = Math.Max(10, row.Right - bx);
+                    OrnateDraw.TextLeft(sb, bonusSuffix, new Rectangle(bx, row.Y, bw, row.Height), 12.5f, AddedColor, alpha, bold: true);
+                }
                 y += card.DetailLineHeight;
             }
+        }
+
+        private static string FitBannerText(string text, float fontSize, int maxWidth)
+        {
+            if (string.IsNullOrEmpty(text) || OrnateDraw.Measure(text, fontSize).X <= maxWidth)
+                return text;
+
+            int len = text.Length;
+            while (len > 4 && OrnateDraw.Measure(text[..len] + "…", fontSize).X > maxWidth)
+                len--;
+            return len > 4 ? text[..len] + "…" : text;
         }
 
         private static void DrawOrnateStepPill(SpriteBatch sb, Rectangle rect, string label, bool hovered, bool selected, float alpha)

@@ -1554,6 +1554,13 @@ namespace Client.Main.Controls.UI.Game.Character
             public readonly int AdditionalMagicalDamage;
             public readonly int MagicalDamagePercent;
             public readonly int PassiveCharmDefense;
+            public readonly int PassiveCharmPhysicalDamage;
+            public readonly int PassiveCharmMagicalDamage;
+            public readonly int PassiveCharmSpeed;
+            public readonly int PassiveCharmMaxSd;
+            public readonly int PassiveCharmMaxAg;
+            public readonly int SpecialEquipSpeed;
+            public readonly string PassiveCharmSummaryText;
 
             public EquipmentCombatBonuses(
                 int itemDefense,
@@ -1570,7 +1577,14 @@ namespace Client.Main.Controls.UI.Game.Character
                 int staffMagicPowerPercent,
                 int additionalMagicalDamage,
                 int magicalDamagePercent,
-                int passiveCharmDefense = 0)
+                int passiveCharmDefense = 0,
+                int passiveCharmPhysicalDamage = 0,
+                int passiveCharmMagicalDamage = 0,
+                int passiveCharmSpeed = 0,
+                int passiveCharmMaxSd = 0,
+                int passiveCharmMaxAg = 0,
+                int specialEquipSpeed = 0,
+                string passiveCharmSummaryText = "")
             {
                 ItemDefense = itemDefense;
                 AdditionalDefense = additionalDefense;
@@ -1587,6 +1601,13 @@ namespace Client.Main.Controls.UI.Game.Character
                 AdditionalMagicalDamage = additionalMagicalDamage;
                 MagicalDamagePercent = magicalDamagePercent;
                 PassiveCharmDefense = passiveCharmDefense;
+                PassiveCharmPhysicalDamage = passiveCharmPhysicalDamage;
+                PassiveCharmMagicalDamage = passiveCharmMagicalDamage;
+                PassiveCharmSpeed = passiveCharmSpeed;
+                PassiveCharmMaxSd = passiveCharmMaxSd;
+                PassiveCharmMaxAg = passiveCharmMaxAg;
+                SpecialEquipSpeed = specialEquipSpeed;
+                PassiveCharmSummaryText = passiveCharmSummaryText ?? string.Empty;
             }
         }
 
@@ -1621,6 +1642,7 @@ namespace Client.Main.Controls.UI.Game.Character
             int staffMagicPowerPercent = 0;
             int additionalMagicalDamage = 0;
             int magicalDamagePercent = 0;
+            int specialEquipSpeed = 0;
 
             int physWeaponCount = 0;
             int physMinSum = 0;
@@ -1690,6 +1712,12 @@ namespace Client.Main.Controls.UI.Game.Character
                     }
                 }
 
+                // Special equipped speed rings/pets (e.g., Wizard's Ring / Battle Flag Ring 13:20 grants +10 Attack & Magic Speed)
+                if (durability > 0 && def.Group == 13 && def.Id == 20 && (ip.Level == 0 || ip.Level == 3))
+                {
+                    specialEquipSpeed += 10;
+                }
+
                 // Aggregate Jewel of Life / Excellent / Wing special options computed by SourceItemAttributes.
                 int specialCount = Math.Min(ip.SpecialNum, SourceItem.MAX_ITEM_SPECIAL);
                 for (int k = 0; k < specialCount; k++)
@@ -1725,34 +1753,11 @@ namespace Client.Main.Controls.UI.Game.Character
                 }
             }
 
-            // Passive inventory charms (slots >= 12) take effect automatically while in bag, deduplicated by item id.
-            int passiveCharmDefense = 0;
-            HashSet<short> seenPassiveCharms = null;
-            foreach (var kv in items)
-            {
-                if (kv.Key < 12 || kv.Value == null || kv.Value.Length == 0)
-                    continue;
-
-                var bagDef = ItemDatabase.GetItemDefinition(kv.Value);
-                if (bagDef == null || bagDef.Group != 13 || bagDef.Id is not (128 or 129 or 130 or 132 or 134))
-                    continue;
-
-                if (ItemDatabase.GetItemDurability(kv.Value) <= 0)
-                    continue;
-
-                seenPassiveCharms ??= new HashSet<short>();
-                if (!seenPassiveCharms.Add((short)bagDef.Id))
-                    continue;
-
-                switch (bagDef.Id)
-                {
-                    case 128: additionalPhysicalDamage += 30; break;
-                    case 129: additionalMagicalDamage += 30; break;
-                    case 130: passiveCharmDefense += 30; break;
-                    case 132: passiveCharmDefense += 80; break;
-                    case 134: passiveCharmDefense += 20; break;
-                }
-            }
+            // Passive inventory charms (slots 12..203) take effect automatically while in bag, deduplicated by item id.
+            var charmSummary = PassiveCharmHelper.Analyze(state);
+            additionalPhysicalDamage += charmSummary.PhysicalDamageBonus;
+            additionalMagicalDamage += charmSummary.MagicalDamageBonus;
+            int passiveCharmDefense = charmSummary.DefenseBonus;
 
             // Dual-wielding two 1-handed weapons grants 55% of each weapon's damage (110% average) in Season 6.
             int weaponPhysicalMin = physWeaponCount >= 2 ? physMinSum * 55 / 100 : physMinSum;
@@ -1821,7 +1826,14 @@ namespace Client.Main.Controls.UI.Game.Character
                 staffMagicPowerPercent,
                 additionalMagicalDamage,
                 magicalDamagePercent,
-                passiveCharmDefense);
+                passiveCharmDefense,
+                charmSummary.PhysicalDamageBonus,
+                charmSummary.MagicalDamageBonus,
+                charmSummary.SpeedBonus,
+                charmSummary.MaxSdBonus,
+                charmSummary.MaxAgBonus,
+                specialEquipSpeed,
+                charmSummary.CompactSummaryText);
         }
 
         private readonly struct CharacterInfoSnapshot : IEquatable<CharacterInfoSnapshot>
@@ -1859,21 +1871,28 @@ namespace Client.Main.Controls.UI.Game.Character
                 UsedNegativeFruitPoints = state.UsedNegativeFruitPoints;
                 MaxNegativeFruitPoints = state.MaxNegativeFruitPoints;
 
-                var (buffDmg, buffDef) = GetActiveBuffBonuses(state);
-                BuffDamageBonus = buffDmg;
-                BuffDefenseBonus = buffDef;
+                var (buffDmg, buffDef, buffMagic, buffSpeed, buffMaxHp, buffMaxMp) = GetActiveBuffBonuses(state);
+                BuffDamageBonus = buffDmg + equip.PassiveCharmPhysicalDamage;
+                BuffDefenseBonus = buffDef + equip.PassiveCharmDefense;
+                BuffMagicBonus = buffMagic + equip.PassiveCharmMagicalDamage;
+                BuffSpeedBonus = buffSpeed + equip.PassiveCharmSpeed + equip.SpecialEquipSpeed;
+                BuffMaxHpBonus = buffMaxHp;
+                BuffMaxMpBonus = buffMaxMp;
+                CharmMaxSdBonus = equip.PassiveCharmMaxSd;
+                CharmMaxAgBonus = equip.PassiveCharmMaxAg;
+                PassiveCharmSummaryText = equip.PassiveCharmSummaryText;
 
                 var phys = GetPhysicalDamage(state, equip);
                 PhysicalMin = phys.min + buffDmg;
                 PhysicalMax = phys.max + buffDmg;
 
                 var magic = GetMagicalDamage(state, equip);
-                MagicalMin = magic.min;
-                MagicalMax = magic.max;
+                MagicalMin = magic.min + buffMagic;
+                MagicalMax = magic.max + buffMagic;
 
-                // Use AttackSpeed from CharacterState which includes equipment bonuses
-                // (weapon speed, excellent options, wizard ring, etc.)
+                // Use AttackSpeed & MagicSpeed directly from server-pushed CharacterState (includes weapons, rings, charms, scrolls)
                 AttackSpeed = state.AttackSpeed;
+                MagicSpeed = state.MagicSpeed;
 
                 // Include both base stat formulas and all equipped armor/weapon/shield/wing/option bonuses.
                 Defense = GetDefense(state, equip) + buffDef;
@@ -1923,7 +1942,15 @@ namespace Client.Main.Controls.UI.Game.Character
             public readonly int BuffDamageBonus;
             public readonly int MagicalMin;
             public readonly int MagicalMax;
+            public readonly int BuffMagicBonus;
             public readonly int AttackSpeed;
+            public readonly int MagicSpeed;
+            public readonly int BuffSpeedBonus;
+            public readonly int BuffMaxHpBonus;
+            public readonly int BuffMaxMpBonus;
+            public readonly int CharmMaxSdBonus;
+            public readonly int CharmMaxAgBonus;
+            public readonly string PassiveCharmSummaryText;
             public readonly int Defense;
             public readonly int BuffDefenseBonus;
             public readonly int PvPAttackRate;
@@ -1993,7 +2020,15 @@ namespace Client.Main.Controls.UI.Game.Character
                        BuffDamageBonus == other.BuffDamageBonus &&
                        MagicalMin == other.MagicalMin &&
                        MagicalMax == other.MagicalMax &&
+                       BuffMagicBonus == other.BuffMagicBonus &&
                        AttackSpeed == other.AttackSpeed &&
+                       MagicSpeed == other.MagicSpeed &&
+                       BuffSpeedBonus == other.BuffSpeedBonus &&
+                       BuffMaxHpBonus == other.BuffMaxHpBonus &&
+                       BuffMaxMpBonus == other.BuffMaxMpBonus &&
+                       CharmMaxSdBonus == other.CharmMaxSdBonus &&
+                       CharmMaxAgBonus == other.CharmMaxAgBonus &&
+                       string.Equals(PassiveCharmSummaryText, other.PassiveCharmSummaryText, StringComparison.Ordinal) &&
                        Defense == other.Defense &&
                        BuffDefenseBonus == other.BuffDefenseBonus &&
                        PvPAttackRate == other.PvPAttackRate &&
@@ -2101,13 +2136,17 @@ namespace Client.Main.Controls.UI.Game.Character
             return (min, max);
         }
 
-        private static (int damageBonus, int defenseBonus) GetActiveBuffBonuses(CharacterState state)
+        private static (int damageBonus, int defenseBonus, int magicBonus, int speedBonus, int maxHpBonus, int maxMpBonus) GetActiveBuffBonuses(CharacterState state)
         {
             if (state == null || state.Id == 0)
-                return (0, 0);
+                return (0, 0, 0, 0, 0, 0);
 
             int damageBonus = 0;
             int defenseBonus = 0;
+            int magicBonus = 0;
+            int speedBonus = 0;
+            int maxHpBonus = 0;
+            int maxMpBonus = 0;
 
             if (state.HasActiveBuff((byte)BuffEffectId.GreaterDamage, state.Id))
             {
@@ -2125,7 +2164,16 @@ namespace Client.Main.Controls.UI.Game.Character
                 defenseBonus += 50 + (state.Level / 5);
             }
 
-            return (damageBonus, defenseBonus);
+            // Cash-shop scroll buffs & Soul Potion
+            if (state.HasActiveBuff(44, state.Id)) speedBonus += 15;   // Scroll of Quickness
+            if (state.HasActiveBuff(11, state.Id)) speedBonus += 20;   // Potion of Soul
+            if (state.HasActiveBuff(45, state.Id)) defenseBonus += 60; // Scroll of Defense
+            if (state.HasActiveBuff(46, state.Id)) damageBonus += 30;  // Scroll of Wrath
+            if (state.HasActiveBuff(47, state.Id)) magicBonus += 30;   // Scroll of Wizardry
+            if (state.HasActiveBuff(48, state.Id)) maxHpBonus += 200;  // Scroll of Health
+            if (state.HasActiveBuff(49, state.Id)) maxMpBonus += 300;  // Scroll of Mana
+
+            return (damageBonus, defenseBonus, magicBonus, speedBonus, maxHpBonus, maxMpBonus);
         }
 
         private static int GetDefense(CharacterState state, in EquipmentCombatBonuses equip)

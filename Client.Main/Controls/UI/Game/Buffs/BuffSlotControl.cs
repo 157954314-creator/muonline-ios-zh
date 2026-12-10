@@ -231,7 +231,10 @@ namespace Client.Main.Controls.UI.Game.Buffs
 
             Rectangle rect = DisplayRectangle;
 
-            spriteBatch.Draw(pixel, rect, ModernHudTheme.BorderOuter * Alpha);
+            Color frameBorder = _buff?.IsPassiveCharm == true
+                ? new Color(86, 232, 138)
+                : ModernHudTheme.BorderOuter;
+            spriteBatch.Draw(pixel, rect, frameBorder * Alpha);
 
             Rectangle inner = new(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
             spriteBatch.Draw(pixel, inner, ModernHudTheme.SlotBg * Alpha);
@@ -267,6 +270,11 @@ namespace Client.Main.Controls.UI.Game.Buffs
         private static string FormatBuffTime(ActiveBuffState buff)
         {
             bool zh = Localization.Loc.IsChinese;
+            if (buff.IsPassiveCharm)
+            {
+                return zh ? "背包内自动生效（移出即失效）" : "Active in inventory (remove to disable)";
+            }
+
             var remaining = buff.GetRemainingTime(DateTime.UtcNow);
             if (remaining.HasValue)
             {
@@ -317,17 +325,19 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 Math.Max(1, rect.Width - 4), barHeight);
 
             // Color based on buff type
-            Color barColor = _buff.EffectId switch
-            {
-                1 => new Color(255, 60, 40),   // Greater Damage - red
-                2 => new Color(40, 200, 60),   // Greater Defense - green
-                3 => new Color(180, 95, 255),  // Elf Soldier - violet
-                4 => new Color(40, 80, 255),   // Soul Barrier - blue
-                8 => new Color(255, 200, 40),  // Swell Life - gold
-                5 => new Color(255, 150, 40),  // Critical Damage - orange
-                81 => new Color(200, 60, 255), // Berserker - purple
-                _ => new Color(160, 160, 160)  // default gray
-            };
+            Color barColor = _buff.IsPassiveCharm
+                ? new Color(82, 236, 138)
+                : _buff.EffectId switch
+                {
+                    1 => new Color(255, 60, 40),   // Greater Damage - red
+                    2 => new Color(40, 200, 60),   // Greater Defense - green
+                    3 => new Color(180, 95, 255),  // Elf Soldier - violet
+                    4 => new Color(40, 80, 255),   // Soul Barrier - blue
+                    8 => new Color(255, 200, 40),  // Swell Life - gold
+                    5 => new Color(255, 150, 40),  // Critical Damage - orange
+                    81 => new Color(200, 60, 255), // Berserker - purple
+                    _ => new Color(160, 160, 160)  // default gray
+                };
 
             spriteBatch.Draw(pixel, barRect, ModernHudTheme.BorderOuter * Alpha);
             float ratio = 1f;

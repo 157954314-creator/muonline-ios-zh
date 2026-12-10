@@ -30,6 +30,8 @@ public sealed class ItemTooltipContext
     public long? PersonalShopPrice;
     /// <summary>true when the hovered item is worn (FindItemByKey == NULL in the original).</summary>
     public bool IsEquipped;
+    /// <summary>When hovering a bag item in InventoryControl, its server slot index (12..203); null for Vault/Shop/Trade.</summary>
+    public byte? InventorySlot;
     /// <summary>Dark Horse / Dark Raven pet info received from the server (0xA9 PetInfo), or null.</summary>
     public SourcePetInfo PetInfo;
     /// <summary>NPC repair shop open (g_pNPCShop->IsRepairShop()); otherwise inventory self-repair.</summary>
@@ -1449,7 +1451,29 @@ public sealed partial class SourceItemTooltip
                 AddCharmLine(zh ? "金币掉率 +20%" : "Zen Drop Rate +20%", TEXT_COLOR_BLUE);
                 break;
         }
-        AddCharmLine(zh ? "放入背包即自动生效（无需穿戴/使用）" : "Passive in inventory (no equip/use needed)", TEXT_COLOR_GREEN);
+        var charmStatus = PassiveCharmHelper.GetStatus(
+            Context.Character ?? MuGame.Network?.GetCharacterState(),
+            13,
+            ip.Type - ITEM_HELPER,
+            (byte)Math.Clamp(ip.Durability, 0, 255),
+            isInInventory: Context.Type == ItemTooltipType.Inventory && Context.InventorySlot.HasValue && !Context.IsEquipped,
+            inventorySlot: Context.InventorySlot);
+
+        switch (charmStatus)
+        {
+            case PassiveCharmStatus.Active:
+                AddCharmLine(zh ? "● 当前状态：已生效（角色属性已实时加成）" : "● Status: Active (stats applied live)", TEXT_COLOR_GREEN);
+                break;
+            case PassiveCharmStatus.DuplicateInBag:
+                AddCharmLine(zh ? "○ 当前状态：同款已生效，此件不重复叠加" : "○ Status: Duplicate (only 1 per type active)", TEXT_COLOR_YELLOW);
+                break;
+            case PassiveCharmStatus.Expired:
+                AddCharmLine(zh ? "○ 当前状态：耐久为 0，当前未生效" : "○ Status: Inactive (0 durability)", TEXT_COLOR_RED);
+                break;
+            default:
+                AddCharmLine(zh ? "○ 当前状态：未生效（放入背包即可自动激活）" : "○ Status: Inactive (place in inventory to activate)", TEXT_COLOR_YELLOW);
+                break;
+        }
     }
     else if (ip.Type == ITEM_HELPER + 103)
     {

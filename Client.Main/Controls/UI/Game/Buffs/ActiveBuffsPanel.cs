@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Client.Main.Controls.UI.Game.Map;
 using Client.Main.Core.Client;
+using Client.Main.Core.Utilities;
 using Client.Main.Controllers;
 using Client.Main.Helpers;
 using Client.Main.Models;
@@ -58,6 +59,7 @@ namespace Client.Main.Controls.UI.Game.Buffs
             }
 
             _characterState.ActiveBuffsChanged += OnActiveBuffsChanged;
+            _characterState.InventoryChanged += OnActiveBuffsChanged;
 
             RefreshViewportScale(force: true);
             UpdateBuffDisplay();
@@ -118,6 +120,7 @@ namespace Client.Main.Controls.UI.Game.Buffs
         public override void Dispose()
         {
             _characterState.ActiveBuffsChanged -= OnActiveBuffsChanged;
+            _characterState.InventoryChanged -= OnActiveBuffsChanged;
             base.Dispose();
         }
 
@@ -161,9 +164,30 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 .Where(b => BuffIconAtlas.ShouldRender(b.EffectId))
                 .ToList();
 
-            var activeBuffs = OrderLikeReferenceClient(sortedBuffs)
-                .Take(MaxVisibleBuffs)
-                .ToList();
+            var activeBuffs = OrderLikeReferenceClient(sortedBuffs).ToList();
+
+            // Append active passive inventory charms (SD/AG Auras, Figurines, Oak Charms, Worn Horseshoe)
+            // so players immediately see them light up in the top buff bar and vanish if moved to vault.
+            var charmSummary = PassiveCharmHelper.Analyze(_characterState);
+            if (charmSummary.HasAny)
+            {
+                bool zh = Localization.Loc.IsChinese;
+                for (int i = 0; i < charmSummary.ActiveCharms.Count; i++)
+                {
+                    var charm = charmSummary.ActiveCharms[i];
+                    activeBuffs.Add(new ActiveBuffState
+                    {
+                        EffectId = charm.IconEffectId,
+                        IsPassiveCharm = true,
+                        ActivatedAt = DateTime.UtcNow,
+                        Name = zh ? $"{charm.Name}（背包生效中）" : $"{charm.Name} (Active)",
+                        ValueText = charm.DetailText
+                    });
+                }
+            }
+
+            if (activeBuffs.Count > MaxVisibleBuffs)
+                activeBuffs.RemoveRange(MaxVisibleBuffs, activeBuffs.Count - MaxVisibleBuffs);
 
             _visibleBuffCount = activeBuffs.Count;
 

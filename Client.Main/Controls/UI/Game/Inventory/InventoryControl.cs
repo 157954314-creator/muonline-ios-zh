@@ -5655,6 +5655,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var pixel = GraphicsManager.Instance.Pixel;
 
             // Cache items count and iterate without creating a copy
+            var activeCharmSlots = PassiveCharmHelper.Analyze(_networkManager?.GetCharacterState()).ActiveSlots;
             int itemCount = _items.Count;
             for (int i = 0; i < itemCount; i++)
             {
@@ -5718,6 +5719,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     ItemGridRenderHelper.DrawItemLevelBadge(spriteBatch, pixel, font, itemRect, item.Details.Level,
                                        ItemGridRenderHelper.GetUpgradeLevelColor,
                                        ItemGridRenderHelper.GetUpgradeLevelBadgeBg(item.Details.Level));
+                }
+
+                // Active passive charm indicator: crisp emerald rim + tiny "效" corner badge so players see it is live
+                if (activeCharmSlots.Contains(itemSlotIndex))
+                {
+                    UiDrawHelper.DrawBorder(spriteBatch, itemRect, new Color(82, 238, 136) * (0.92f * Alpha), 1);
+                    var badgeRect = new Rectangle(itemRect.Right - 14, itemRect.Y + 1, 13, 13);
+                    spriteBatch.Draw(pixel, badgeRect, new Color(10, 44, 22, 230) * Alpha);
+                    UiDrawHelper.DrawBorder(spriteBatch, badgeRect, new Color(104, 246, 152) * Alpha, 1);
+                    OrnateDraw.TextCentered(spriteBatch, Localization.Loc.IsChinese ? "效" : "ON",
+                        badgeRect, 8.5f, new Color(172, 255, 198), Alpha, bold: true);
                 }
 
                 // Highlight damaged repairable items in repair mode so players spot what to tap immediately
@@ -6336,6 +6348,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 Type = Core.Utilities.ItemTooltip.ItemTooltipType.Inventory,
                 NpcShopOpen = NpcShopControl.IsOpen,
                 IsEquipped = _hoveredEquipSlot >= 0,
+                InventorySlot = _hoveredEquipSlot >= 0 ? null : BagGridToServerSlot(_hoveredItem.GridPosition),
                 PetInfo = GetPetInfo(_hoveredItem),
             };
             // Self repair (inventory repair button): TOOLTIP_TYPE_REPAIR -> RenderRepairInfo; otherwise RenderItemInfo.
@@ -6391,9 +6404,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
                                                     : canEquip
                                                     ? (willSwap ? "点下方「替换」或双击替换" : "点下方「穿戴」或双击穿戴")
                                                     : isPassiveCharm
-                                                        ? "背包内已自动生效，无需穿戴或使用"
+                                                        ? GetPassiveCharmMobileHint(_hoveredItem, _hoveredEquipSlot < 0 ? BagGridToServerSlot(_hoveredItem.GridPosition) : null)
                                                         : "长按拿起拖动";
-                lines.Add((mobileHint, Theme.TextGold));
+                Color hintColor = isPassiveCharm && _hoveredEquipSlot < 0 &&
+                                  PassiveCharmHelper.GetStatus(_networkManager?.GetCharacterState(),
+                                      _hoveredItem.Definition.Group, _hoveredItem.Definition.Id, _hoveredItem.Durability,
+                                      true, BagGridToServerSlot(_hoveredItem.GridPosition)) == PassiveCharmStatus.Active
+                    ? new Color(118, 244, 148)
+                    : Theme.TextGold;
+                lines.Add((mobileHint, hintColor));
             }
             const float scale = 0.37f;
             const int lineSpacing = 3;
@@ -6598,6 +6617,25 @@ namespace Client.Main.Controls.UI.Game.Inventory
             _pickedFromEquipSlot = -1;
             _itemDragMoved = false;
             _mobileJewelTapMode = false;
+        }
+
+        private string GetPassiveCharmMobileHint(InventoryItem item, byte? bagSlot)
+        {
+            var status = PassiveCharmHelper.GetStatus(
+                _networkManager?.GetCharacterState(),
+                item.Definition.Group,
+                item.Definition.Id,
+                item.Durability,
+                bagSlot.HasValue,
+                bagSlot);
+
+            return status switch
+            {
+                PassiveCharmStatus.Active => "● 当前已生效（打开角色属性 C 可直接看到绿色加成）",
+                PassiveCharmStatus.DuplicateInBag => "○ 同款光环已生效，此件不重复叠加",
+                PassiveCharmStatus.Expired => "○ 耐久为 0，当前未生效",
+                _ => "○ 放入背包即可自动生效"
+            };
         }
 
         private int GetUnlockedBagExtensionCount()

@@ -76,6 +76,9 @@ namespace Client.Main.Core.Client
         /// </summary>
         public bool DurationFromServer { get; set; }
 
+        /// <summary>True when this virtual buff entry represents a passive charm active in the character's inventory.</summary>
+        public bool IsPassiveCharm { get; set; }
+
         public TimeSpan? GetRemainingTime(DateTime now)
         {
             if (!ExpiresAt.HasValue)
