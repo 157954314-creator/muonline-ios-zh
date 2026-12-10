@@ -76,8 +76,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
         public static int Rows => IsSeason6 ? Hud.InventoryLayout.GridRows : 8;
         internal const int InventorySlotOffsetConstant = 12;
         internal const int InventoryExt1SlotOffset = 76;
-        internal const int InventoryExt2SlotOffset = 108;
-        internal const int InventoryExtRows = 4;
+        internal const int InventoryExt2SlotOffset = 140;
+        internal const int InventoryExtRows = 8;
 
         // ═══════════════════════════════════════════════════════════════
         // MODERN DARK THEME
@@ -244,7 +244,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _footerLeftButtonRect;
         private Rectangle _footerRightButtonRect;
         private int _mobilePage; // 0 = 背包格 (Bag), 1 = 装备栏 (Equipment)
-        private int _bagSection; // 0 = 主背包 (12..75, 8x8), 1 = 扩展背包1 (76..107, 8x4), 2 = 扩展背包2 (108..139, 8x4)
+        private int _bagSection; // 0 = 主背包 (12..75, 8x8), 1 = 扩展背包1 (76..139, 8x8), 2 = 扩展背包2 (140..203, 8x8)
         private int _pickedFromBagSection = -1;
         private int _hoveredBagTabIndex = -1; // 0..2 = bag sections, 3 = mobile equip tab
         private Rectangle _mobileTabBagRect;
@@ -2053,8 +2053,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     UiDrawHelper.DrawBorder(spriteBatch, inactiveRect, new Color(96, 84, 62) * (0.6f * alpha), 1);
 
                     string extTitle = zh
-                        ? $"扩展背包 {_bagSection}（32 格 · 8×4）"
-                        : $"Expanded Bag {_bagSection} (32 slots · 8x4)";
+                        ? $"扩展背包 {_bagSection}（64 格 · 8×8）"
+                        : $"Expanded Bag {_bagSection} (64 slots · 8x8)";
                     string extHint = zh
                         ? "拖拽到上方页签可快速跨背包移动"
                         : "Drag items onto bag tabs to move between bags";

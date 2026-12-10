@@ -135,7 +135,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 }),
             new(ShopCategory.Utility, "洗点卷轴", "安全区内右键使用，重置已分配属性点", 14, 140, 0,
                 new[] { new ShopOption(100, "永久", 90) }),
-            new(ShopCategory.Utility, "魔法背包", "右键使用，永久开启额外背包扩展页（最多2页）", 14, 162, 0,
+            new(ShopCategory.Utility, "魔法背包", "右键使用，永久开启 64 格扩展背包（与主包同大，最多 2 页）", 14, 162, 0,
                 new[] { new ShopOption(101, "永久", 90) }),
             new(ShopCategory.Utility, "仓库扩展", "右键使用，永久开启额外个人仓库扩展页", 14, 163, 0,
                 new[] { new ShopOption(102, "永久", 150) }),
