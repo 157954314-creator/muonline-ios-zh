@@ -509,7 +509,10 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             if (!_isDragging)
             {
-                Align = ControlAlign.HorizontalCenter;
+                // Compute X and Y directly instead of deferring horizontal centering to GameControl.AlignControl()
+                // on the next Update() tick — otherwise Frame 1 draws at X=0 (flush left) and jumps to center on Frame 2.
+                Align = ControlAlign.None;
+                X = Math.Max(0, (virt.X - w) / 2);
                 int freeY = Math.Max(0, virt.Y - bottomReserve - h);
                 Y = Math.Max(topMargin, freeY / 2);
             }
@@ -530,7 +533,9 @@ namespace Client.Main.Controls.UI.Game.XShop
             if (!IsUsable(s_texBack))
                 _ = EnsureShopTexturesLoadedAsync();
 
+            _isDragging = false;
             UpdateResponsiveBounds(force: true);
+            ComputeLayoutRects();
             Visible = true;
             _modalCard = null;
             _ignoreClickUntilRelease = true;
