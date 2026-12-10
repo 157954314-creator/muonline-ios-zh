@@ -140,6 +140,8 @@ namespace Client.Main.Controls.UI.Game.Market
         private Rectangle _nextPageRect;
         private Rectangle _actionBtnRect;
         private Rectangle _tooltipAreaRect;
+        private Rectangle _searchBoxRect;
+        private Rectangle _priceBoxRect;
 
         // Hover states
         private int _hoverTab = -1;
@@ -180,7 +182,9 @@ namespace Client.Main.Controls.UI.Game.Market
             _priceField.Label = "上架定价（积分）";
             _priceField.Placeholder = "输入积分价格(最低2)";
             _priceField.Visible = false;
-            OrnateWidgets.StyleTextField(_priceField, 13f);
+            OrnateWidgets.StyleTextField(_priceField, 13.5f);
+            _priceField.TextColor = new Color(255, 226, 126);
+            _priceField.EnterKeyPressed += (_, _) => _priceField.OnBlur();
             Controls.Add(_priceField);
 
             UpdateResponsiveBounds(force: true);
@@ -751,21 +755,30 @@ namespace Client.Main.Controls.UI.Game.Market
             int actionH = 38;
             _actionBtnRect = new Rectangle(_rightPaneRect.X + 12, _rightPaneRect.Bottom - actionH - 10, _rightPaneRect.Width - 24, actionH);
 
-            int priceBoxReserve = _activeTab == MarketTab.Sell ? 106 : 56;
+            int priceBoxReserve = _activeTab == MarketTab.Sell ? 104 : 56;
             _tooltipAreaRect = new Rectangle(
                 _rightPaneRect.X + 10,
                 _rightPaneRect.Y + 72,
                 _rightPaneRect.Width - 20,
-                Math.Max(80, _actionBtnRect.Y - priceBoxReserve - (_rightPaneRect.Y + 72)));
+                Math.Max(76, _actionBtnRect.Y - priceBoxReserve - (_rightPaneRect.Y + 72)));
+
+            // Input box rects (drawn with OrnateWidgets.InputFrame + placeholder text)
+            _searchBoxRect = new Rectangle(_leftPaneRect.X + 6, searchY, searchFieldW, searchH);
+            int priceLabelW = 48;
+            _priceBoxRect = new Rectangle(
+                _rightPaneRect.X + 12 + priceLabelW,
+                _actionBtnRect.Y - 94,
+                Math.Max(90, _rightPaneRect.Width - 24 - priceLabelW),
+                32);
 
             // Position child TextFields in local coordinates relative to DisplayRectangle
             bool showSearch = Visible && _activeTab == MarketTab.Browse;
             _searchField.Visible = showSearch;
             if (showSearch)
             {
-                _searchField.X = (_leftPaneRect.X + 6) - r.X;
-                _searchField.Y = searchY - r.Y;
-                _searchField.ViewSize = new Point(searchFieldW, searchH);
+                _searchField.X = (_searchBoxRect.X + 4) - r.X;
+                _searchField.Y = _searchBoxRect.Y - r.Y;
+                _searchField.ViewSize = new Point(Math.Max(60, _searchBoxRect.Width - 8), _searchBoxRect.Height);
                 _searchField.ControlSize = _searchField.ViewSize;
             }
 
@@ -773,10 +786,9 @@ namespace Client.Main.Controls.UI.Game.Market
             _priceField.Visible = showPrice;
             if (showPrice)
             {
-                int priceFieldY = _actionBtnRect.Y - 96;
-                _priceField.X = (_rightPaneRect.X + 12) - r.X;
-                _priceField.Y = priceFieldY - r.Y;
-                _priceField.ViewSize = new Point(_rightPaneRect.Width - 24, 32);
+                _priceField.X = (_priceBoxRect.X + 4) - r.X;
+                _priceField.Y = _priceBoxRect.Y - r.Y;
+                _priceField.ViewSize = new Point(Math.Max(60, _priceBoxRect.Width - 42), _priceBoxRect.Height);
                 _priceField.ControlSize = _priceField.ViewSize;
             }
         }
@@ -901,19 +913,33 @@ namespace Client.Main.Controls.UI.Game.Market
 
             if (leftPressed && overWin)
             {
-                // Let child TextFieldControls handle clicks inside their own rects
-                bool clickedSearchField = _searchField.Visible && _searchField.DisplayRectangle.Contains(pos);
-                bool clickedPriceField = _priceField.Visible && _priceField.DisplayRectangle.Contains(pos);
-                if (!clickedSearchField && !clickedPriceField)
+                // Let child TextFieldControls handle clicks inside their own frames (including padding / unit suffix)
+                bool clickedSearchField = _searchField.Visible && (_searchBoxRect.Contains(pos) || _searchField.DisplayRectangle.Contains(pos));
+                bool clickedPriceField = _priceField.Visible && (_priceBoxRect.Contains(pos) || _priceField.DisplayRectangle.Contains(pos));
+                if (clickedSearchField)
                 {
+                    if (!_searchField.IsFocused)
+                        Scene?.FocusControlIfInteractive(_searchField);
+                    Scene?.SetMouseInputConsumed();
+                }
+                else if (clickedPriceField)
+                {
+                    if (!_priceField.IsFocused)
+                        Scene?.FocusControlIfInteractive(_priceField);
+                    Scene?.SetMouseInputConsumed();
+                }
+                else
+                {
+                    if (_searchField.IsFocused) _searchField.OnBlur();
+                    if (_priceField.IsFocused) _priceField.OnBlur();
                     Scene?.SetMouseInputConsumed();
                     HandleClick();
                 }
             }
             else if (overWin && (leftDown || leftReleased))
             {
-                bool overTextField = (_searchField.Visible && _searchField.DisplayRectangle.Contains(pos))
-                    || (_priceField.Visible && _priceField.DisplayRectangle.Contains(pos));
+                bool overTextField = (_searchField.Visible && (_searchBoxRect.Contains(pos) || _searchField.DisplayRectangle.Contains(pos)))
+                    || (_priceField.Visible && (_priceBoxRect.Contains(pos) || _priceField.DisplayRectangle.Contains(pos)));
                 if (!overTextField)
                     Scene?.SetMouseInputConsumed();
             }
@@ -1254,6 +1280,15 @@ namespace Client.Main.Controls.UI.Game.Market
             DrawButton(sb, pixel, _searchBtnRect, "搜索", _hoverSearchBtn, accent: true);
             DrawButton(sb, pixel, _searchClearRect, "清", _hoverSearchClear, accent: false);
 
+            // Search input recessed frame + placeholder
+            OrnateWidgets.InputFrame(sb, _searchBoxRect, _searchField.IsFocused, false, Alpha);
+            if (string.IsNullOrEmpty(_searchField.Value))
+            {
+                OrnateDraw.TextLeft(sb, "搜索装备名 / 词条...",
+                    new Rectangle(_searchBoxRect.X + 8, _searchBoxRect.Y, _searchBoxRect.Width - 14, _searchBoxRect.Height),
+                    12f, new Color(136, 142, 158), Alpha);
+            }
+
             // Listing cards
             if (_browseItems.Count == 0)
             {
@@ -1330,12 +1365,28 @@ namespace Client.Main.Controls.UI.Game.Market
 
                 string digits = new string((_priceField.Value ?? string.Empty).Where(char.IsDigit).ToArray());
                 int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out int price);
+                bool invalidPrice = !string.IsNullOrEmpty(_priceField.Value) && (price < 2 || price > 1_000_000);
                 int fee = price >= 2 ? MarketClient.ComputeFee(price) : 0;
                 int net = price >= 2 ? Math.Max(0, price - fee) : 0;
 
-                int infoY = _actionBtnRect.Y - 58;
+                // Price label + recessed gold-rimmed input frame + placeholder + unit suffix
+                Rectangle priceLabelRect = new(_rightPaneRect.X + 12, _priceBoxRect.Y, 46, _priceBoxRect.Height);
+                OrnateDraw.TextLeft(sb, "售价：", priceLabelRect, 13f, new Color(255, 224, 136), Alpha, bold: true);
+
+                OrnateWidgets.InputFrame(sb, _priceBoxRect, _priceField.IsFocused, invalidPrice, Alpha);
+                if (string.IsNullOrEmpty(_priceField.Value))
+                {
+                    OrnateDraw.TextLeft(sb, "点此输入积分 (≥2)",
+                        new Rectangle(_priceBoxRect.X + 8, _priceBoxRect.Y, _priceBoxRect.Width - 46, _priceBoxRect.Height),
+                        12f, new Color(142, 148, 164), Alpha);
+                }
+                OrnateDraw.TextRight(sb, "积分",
+                    new Rectangle(_priceBoxRect.Right - 40, _priceBoxRect.Y, 34, _priceBoxRect.Height),
+                    12f, new Color(220, 190, 114), Alpha);
+
+                int infoY = _actionBtnRect.Y - 56;
                 Rectangle feeRow = new(_rightPaneRect.X + 12, infoY, _rightPaneRect.Width - 24, 22);
-                Rectangle netRow = new(_rightPaneRect.X + 12, infoY + 24, _rightPaneRect.Width - 24, 24);
+                Rectangle netRow = new(_rightPaneRect.X + 12, infoY + 23, _rightPaneRect.Width - 24, 24);
                 OrnateDraw.TextLeft(sb, "手续费 (5%, 最低1)：", feeRow, 12f, new Color(196, 198, 208), Alpha);
                 OrnateDraw.TextRight(sb, price >= 2 ? $"-{fee:N0} 积分" : "--", feeRow, 12.5f, new Color(245, 152, 132), Alpha);
                 OrnateDraw.TextLeft(sb, "成交实得：", netRow, 12.5f, new Color(216, 212, 196), Alpha);
