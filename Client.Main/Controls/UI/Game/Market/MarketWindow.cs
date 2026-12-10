@@ -1917,7 +1917,7 @@ namespace Client.Main.Controls.UI.Game.Market
             if (state == null)
                 return 0;
             var items = state.GetInventoryItems();
-            int hash = items.Count * 397;
+            int hash = items.Count * 397 ^ (int)state.InventoryZen;
             foreach (var kv in items)
             {
                 if (kv.Key < 12 || kv.Key >= 204 || kv.Value == null)

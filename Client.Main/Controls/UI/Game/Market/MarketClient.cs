@@ -572,12 +572,14 @@ namespace Client.Main.Controls.UI.Game.Market
         public static string ResolveStockDisplayName(StockTickerDto t)
         {
             if (t == null) return string.Empty;
+            if (t.Group == 14 && t.Number == 15 && t.Level == 0)
+                return "1000万金币";
+            if (t.Group == 13 && t.Number == 14 && t.Level == 1)
+                return "国王卷轴";
             var def = ItemDatabase.GetItemDefinition(t.Group, t.Number, t.Level);
             if (def != null && !string.IsNullOrWhiteSpace(def.Name))
             {
                 string nm = def.Name;
-                if (t.Group == 13 && t.Number == 14 && t.Level == 1)
-                    return "国王卷轴";
                 return t.Level > 0 && !nm.Contains($"+{t.Level}") ? $"{nm} +{t.Level}" : nm;
             }
             return t.ItemName;

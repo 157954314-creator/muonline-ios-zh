@@ -40,7 +40,7 @@ namespace Client.Main.Controls.UI.Game.Market
         private int _stockSortIdx;
         private int _stockPage = 1;
         private List<StockTickerDto> _stockBoard = new();
-        private string _selectedSymbolKey = "14:13:0";
+        private string _selectedSymbolKey = "14:15:0";
         private StockDetailResponse _stockDetail;
         private List<StockOrderDto> _myStockOrders = new();
         private int _myStockOrderPage = 1;
@@ -563,6 +563,12 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private int CountLocalBagCommodity(byte group, short number, byte level)
         {
+            if (group == 14 && number == 15 && level == 0)
+            {
+                uint zen = MuGame.Network?.GetCharacterState()?.InventoryZen ?? 0;
+                return (int)Math.Min(int.MaxValue, zen / 10_000_000UL);
+            }
+
             int count = 0;
             for (int i = 0; i < _bagEntries.Count; i++)
             {
@@ -861,7 +867,8 @@ namespace Client.Main.Controls.UI.Game.Market
             {
                 var s = _stockBoard[i];
                 string nm = MarketClient.ResolveStockDisplayName(s);
-                if (nm.Length > 4) nm = nm[..4];
+                if (s.Group == 14 && s.Number == 15 && s.Level == 0) nm = "金币";
+                else if (nm.Length > 4) nm = nm[..4];
 
                 string priceStr = s.LastPrice > 0 ? $"{s.LastPrice}" : (s.BestAsk > 0 ? $"卖{s.BestAsk}" : "--");
                 string pctStr = s.LastPrice > 0 && s.Open24hPrice > 0
@@ -1054,9 +1061,13 @@ namespace Client.Main.Controls.UI.Game.Market
 
             string dispName = MarketClient.ResolveStockDisplayName(ticker);
             int bagCnt = GetSelectedStockBagCount();
+            bool isZenTicker = ticker.Group == 14 && ticker.Number == 15 && ticker.Level == 0;
             int tx = icoBox.Right + 8;
             OrnateDraw.TextLeft(sb, dispName, new Rectangle(tx, _stockHeaderRect.Y + 2, 160, 22), 14f, new Color(255, 236, 162), Alpha, bold: true);
-            OrnateDraw.TextLeft(sb, $"背包可卖：{bagCnt} 件 · 24H量：{ticker.Volume24h:N0}", new Rectangle(tx, _stockHeaderRect.Y + 23, 210, 18), 11f, new Color(178, 176, 168), Alpha);
+            string subInfo = isZenTicker
+                ? $"可卖：{bagCnt} 份（{(MuGame.Network?.GetCharacterState()?.InventoryZen ?? 0):N0} 金）· 24H量：{ticker.Volume24h:N0}"
+                : $"背包可卖：{bagCnt} 件 · 24H量：{ticker.Volume24h:N0}";
+            OrnateDraw.TextLeft(sb, subInfo, new Rectangle(tx, _stockHeaderRect.Y + 23, 255, 18), 11f, new Color(178, 176, 168), Alpha);
 
             // Big live price + 24H pct on the right
             Color pCol = ticker.ChangePercent24h > 0 ? StockUpColor : (ticker.ChangePercent24h < 0 ? StockDownColor : new Color(255, 224, 122));
