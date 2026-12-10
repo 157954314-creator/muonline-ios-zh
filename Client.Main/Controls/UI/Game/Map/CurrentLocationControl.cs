@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Threading.Tasks;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Core.Client;
@@ -24,6 +25,8 @@ namespace Client.Main.Controls.UI.Game.Map
         private string _mapName = string.Empty;
         private string? _lastSizedMapName;
         private Rectangle _warpBadgeRect;
+        private bool _warpHovered;
+        private bool _warpPressed;
 
         private float _mapScale = 0.55f;
         private float _coordsScale = 0.48f;
@@ -75,6 +78,12 @@ namespace Client.Main.Controls.UI.Game.Map
             RefreshLayout();
         }
 
+        public override async Task Load()
+        {
+            await base.Load();
+            await S6ClassicFrame.EnsureLoadedAsync();
+        }
+
         public override void Update(GameTime gameTime)
         {
             base.Update(gameTime);
@@ -88,7 +97,9 @@ namespace Client.Main.Controls.UI.Game.Map
                 bool hitTarget = IsMobile
                     ? DisplayRectangle.Contains(mouse.Position)
                     : (_warpBadgeRect.Width > 0 && _warpBadgeRect.Contains(mouse.Position));
-                if (IsMouseOver && hitTarget &&
+                _warpHovered = IsMouseOver && hitTarget;
+                _warpPressed = _warpHovered && mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed;
+                if (_warpHovered &&
                     mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed &&
                     prev.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released)
                 {
@@ -96,6 +107,11 @@ namespace Client.Main.Controls.UI.Game.Map
                     (Scene as Client.Main.Scenes.GameScene)?.MoveCommandWindow?.ToggleVisibility();
                     Scene?.SetMouseInputConsumed();
                 }
+            }
+            else
+            {
+                _warpHovered = false;
+                _warpPressed = false;
             }
         }
 
@@ -227,26 +243,45 @@ namespace Client.Main.Controls.UI.Game.Map
 
             Rectangle rect = DisplayRectangle;
 
-            spriteBatch.Draw(pixel, rect, ModernHudTheme.BorderOuter);
+            // Grounded drop shadow + authentic S6 dark carved-granite bar frame
+            spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height),
+                Color.Black * (0.42f * Alpha));
+            spriteBatch.Draw(pixel, rect, new Color(10, 10, 12, 245) * Alpha);
 
             var inner = new Rectangle(rect.X + 1, rect.Y + 1,
                 Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
-            UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
-                ModernHudTheme.BgDark, ModernHudTheme.BgDarkest);
 
-            spriteBatch.Draw(pixel,
-                new Rectangle(inner.X + 1, inner.Y, Math.Max(1, inner.Width - 2), 1),
-                ModernHudTheme.Accent * 0.6f * Alpha);
+            var stoneTex = S6ClassicFrame.Back;
+            if (stoneTex != null && !stoneTex.IsDisposed)
+            {
+                int srcW = Math.Min(stoneTex.Width, Math.Max(64, inner.Width));
+                int srcH = Math.Min(stoneTex.Height, Math.Max(28, inner.Height * 2));
+                spriteBatch.Draw(stoneTex, inner, new Rectangle(0, 0, srcW, srcH),
+                    new Color(74, 72, 76, 240) * Alpha);
+                UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
+                    new Color(14, 14, 18, 125) * Alpha,
+                    new Color(6, 6, 8, 170) * Alpha);
+            }
+            else
+            {
+                UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
+                    new Color(28, 27, 30, 238) * Alpha,
+                    new Color(14, 14, 16, 244) * Alpha);
+            }
 
+            // Brushed dark-iron bevel & subtle antique-gold top hairline
+            UiDrawHelper.DrawBorder(spriteBatch, inner, new Color(106, 96, 76, 225) * Alpha, 1);
             spriteBatch.Draw(pixel,
-                new Rectangle(inner.X, inner.Y + 1, inner.Width, 1),
-                ModernHudTheme.BorderInner * 0.3f * Alpha);
+                new Rectangle(inner.X + 1, inner.Y + 1, Math.Max(1, inner.Width - 2), 1),
+                new Color(214, 180, 112) * (0.36f * Alpha));
+            spriteBatch.Draw(pixel,
+                new Rectangle(inner.X + 1, inner.Bottom - 2, Math.Max(1, inner.Width - 2), 1),
+                Color.Black * (0.55f * Alpha));
 
             float wScale = Math.Max(0.82f, ViewSize.X / (float)BaseWidth);
             int padX = IsMobile ? PadX : ScaleValue(PadX, wScale);
 
-            // Draw prominent golden "传送" pill badge on the right side of the location bar on mobile,
-            // matching the exact button size (74x36) of the adjacent MuHelper Setup/Start buttons.
+            // Authentic S6 carved stone plaque "传送" button matching the adjacent MuHelper stone plaques
             int rightContentEdge = rect.Right - padX;
             if (IsMobile)
             {
@@ -261,17 +296,38 @@ namespace Client.Main.Controls.UI.Game.Map
                     badgeW,
                     badgeH);
 
-                UiDrawHelper.DrawVerticalGradient(spriteBatch, _warpBadgeRect,
-                    new Color(204, 142, 34, 240) * Alpha,
-                    new Color(128, 76, 14, 240) * Alpha);
-                UiDrawHelper.DrawBorder(spriteBatch, _warpBadgeRect, new Color(255, 220, 108) * Alpha, 1);
+                Rectangle drawRect = _warpPressed
+                    ? new Rectangle(_warpBadgeRect.X, _warpBadgeRect.Y + 1, _warpBadgeRect.Width, _warpBadgeRect.Height)
+                    : _warpBadgeRect;
 
-                float bx = _warpBadgeRect.X + (_warpBadgeRect.Width - badgeTextSize.X) * 0.5f;
-                float by = _warpBadgeRect.Y + (_warpBadgeRect.Height - badgeTextSize.Y) * 0.5f;
+                var stoneBtnTex = S6ClassicFrame.BtnSmallPill;
+                if (stoneBtnTex != null && !stoneBtnTex.IsDisposed)
+                {
+                    int frame = _warpPressed ? 2 : (_warpHovered ? 1 : 0);
+                    var src = new Rectangle(0, frame * S6ClassicFrame.SmallPillH, S6ClassicFrame.SmallPillW, S6ClassicFrame.SmallPillH);
+                    Color stoneTint = _warpPressed
+                        ? new Color(218, 184, 120)
+                        : _warpHovered
+                            ? new Color(255, 240, 194)
+                            : new Color(248, 218, 154);
+                    spriteBatch.Draw(stoneBtnTex, drawRect, src, stoneTint * Alpha);
+                    UiDrawHelper.DrawBorder(spriteBatch, drawRect,
+                        (_warpHovered ? new Color(252, 218, 128) : new Color(204, 166, 90)) * (0.82f * Alpha), 1);
+                }
+                else
+                {
+                    UiDrawHelper.DrawVerticalGradient(spriteBatch, drawRect,
+                        new Color(66, 54, 34, 240) * Alpha,
+                        new Color(34, 28, 18, 244) * Alpha);
+                    UiDrawHelper.DrawBorder(spriteBatch, drawRect, new Color(204, 166, 90) * Alpha, 1);
+                }
+
+                float bx = drawRect.X + (drawRect.Width - badgeTextSize.X) * 0.5f;
+                float by = drawRect.Y + (drawRect.Height - badgeTextSize.Y) * 0.5f;
                 spriteBatch.DrawString(_font, badgeText, new Vector2(bx + 1f, by + 1f),
-                    new Color(24, 12, 4, 220) * Alpha, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
+                    new Color(14, 10, 6, 235) * Alpha, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
                 spriteBatch.DrawString(_font, badgeText, new Vector2(bx, by),
-                    Color.White * Alpha, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
+                    new Color(255, 238, 184) * Alpha, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
 
                 rightContentEdge = _warpBadgeRect.X - 8;
             }
@@ -286,9 +342,9 @@ namespace Client.Main.Controls.UI.Game.Map
             float coordsY = rect.Y + (rect.Height - coordsSize.Y) / 2f;
 
             spriteBatch.DrawString(_font, coords, new Vector2(coordsX + 1, coordsY + 1),
-                Color.Black * 0.6f * Alpha, 0f, Vector2.Zero, _coordsScale, SpriteEffects.None, 0f);
+                Color.Black * 0.78f * Alpha, 0f, Vector2.Zero, _coordsScale, SpriteEffects.None, 0f);
             spriteBatch.DrawString(_font, coords, new Vector2(coordsX, coordsY),
-                ModernHudTheme.TextGray * Alpha, 0f, Vector2.Zero, _coordsScale, SpriteEffects.None, 0f);
+                new Color(210, 206, 194) * Alpha, 0f, Vector2.Zero, _coordsScale, SpriteEffects.None, 0f);
 
             int separatorGap = ScaleValue(6, wScale);
             int mapMaxWidth = Math.Max(1, (int)(coordsX - rect.X - padX - separatorGap));
@@ -301,13 +357,17 @@ namespace Client.Main.Controls.UI.Game.Map
                 float mapY = rect.Y + (rect.Height - mapSize.Y) / 2f;
 
                 spriteBatch.DrawString(_font, clippedMap, new Vector2(mapX + 1, mapY + 1),
-                    Color.Black * 0.6f * Alpha, 0f, Vector2.Zero, _mapScale, SpriteEffects.None, 0f);
+                    Color.Black * 0.82f * Alpha, 0f, Vector2.Zero, _mapScale, SpriteEffects.None, 0f);
                 spriteBatch.DrawString(_font, clippedMap, new Vector2(mapX, mapY),
-                    ModernHudTheme.TextGold * Alpha, 0f, Vector2.Zero, _mapScale, SpriteEffects.None, 0f);
+                    new Color(248, 218, 136) * Alpha, 0f, Vector2.Zero, _mapScale, SpriteEffects.None, 0f);
             }
 
-            UiDrawHelper.DrawCornerAccents(spriteBatch, rect,
-                ModernHudTheme.Accent * 0.3f * Alpha, size: 6, thickness: 1);
+            // Subtle antique-bronze corner rivets (2x2px)
+            Color rivet = new Color(196, 164, 102) * (0.68f * Alpha);
+            spriteBatch.Draw(pixel, new Rectangle(inner.X + 1, inner.Y + 1, 2, 2), rivet);
+            spriteBatch.Draw(pixel, new Rectangle(inner.Right - 3, inner.Y + 1, 2, 2), rivet);
+            spriteBatch.Draw(pixel, new Rectangle(inner.X + 1, inner.Bottom - 3, 2, 2), rivet);
+            spriteBatch.Draw(pixel, new Rectangle(inner.Right - 3, inner.Bottom - 3, 2, 2), rivet);
         }
 
         private static int ScaleValue(int value, float scale)

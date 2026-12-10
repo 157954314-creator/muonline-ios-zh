@@ -89,6 +89,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         public override async Task Load()
         {
             await base.Load();
+            await S6ClassicFrame.EnsureLoadedAsync();
             _setupTex = await TextureLoader.Instance.PrepareAndGetTexture(SetupTexturePath);
             _startTex = await TextureLoader.Instance.PrepareAndGetTexture(StartTexturePath);
             _stopTex = await TextureLoader.Instance.PrepareAndGetTexture(StopTexturePath);
@@ -335,36 +336,77 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     spriteBatch,
                     SpriteSortMode.Deferred,
                     BlendState.AlphaBlend,
-                    SamplerState.PointClamp,
+                    SamplerState.LinearClamp,
                     transform: UiScaler.SpriteTransform);
             }
 
             try
             {
                 Rectangle rect = DisplayRectangle;
-
-                // Seamless continuation of CurrentLocationControl bar (no gap, continuous top/bottom/right border)
-                spriteBatch.Draw(pixel, rect, ModernHudTheme.BorderOuter);
-                var inner = new Rectangle(rect.X, rect.Y + 1, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 2));
-                UiDrawHelper.DrawVerticalGradient(spriteBatch, inner, ModernHudTheme.BgDark, ModernHudTheme.BgDarkest);
-                // Continuous top gold accent line
-                spriteBatch.Draw(pixel, new Rectangle(inner.X, inner.Y, Math.Max(1, inner.Width - 1), 1), ModernHudTheme.Accent * 0.6f * Alpha);
-                // Subtle inner vertical divider separating coordinates from helper icons
-                spriteBatch.Draw(pixel, new Rectangle(rect.X, inner.Y + 3, 1, Math.Max(1, inner.Height - 6)), ModernHudTheme.BorderInner * 0.45f * Alpha);
-
                 bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+
+                // Grounded drop shadow + authentic S6 carved dark-granite bar frame matching CurrentLocationControl
+                spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height),
+                    Color.Black * (0.42f * Alpha));
+                spriteBatch.Draw(pixel, rect, new Color(10, 10, 12, 245) * Alpha);
+
+                var inner = mobile
+                    ? new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2))
+                    : new Rectangle(rect.X, rect.Y + 1, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 2));
+
+                var stoneTex = S6ClassicFrame.Back;
+                if (stoneTex != null && !stoneTex.IsDisposed)
+                {
+                    int srcW = Math.Min(stoneTex.Width, Math.Max(64, inner.Width));
+                    int srcH = Math.Min(stoneTex.Height, Math.Max(28, inner.Height * 2));
+                    spriteBatch.Draw(stoneTex, inner, new Rectangle(0, 0, srcW, srcH),
+                        new Color(74, 72, 76, 240) * Alpha);
+                    UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
+                        new Color(14, 14, 18, 125) * Alpha,
+                        new Color(6, 6, 8, 170) * Alpha);
+                }
+                else
+                {
+                    UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
+                        new Color(28, 27, 30, 238) * Alpha,
+                        new Color(14, 14, 16, 244) * Alpha);
+                }
+
+                UiDrawHelper.DrawBorder(spriteBatch, inner, new Color(106, 96, 76, 225) * Alpha, 1);
+                spriteBatch.Draw(pixel,
+                    new Rectangle(inner.X + 1, inner.Y + 1, Math.Max(1, inner.Width - 2), 1),
+                    new Color(214, 180, 112) * (0.36f * Alpha));
+                spriteBatch.Draw(pixel,
+                    new Rectangle(inner.X + 1, inner.Bottom - 2, Math.Max(1, inner.Width - 2), 1),
+                    Color.Black * (0.55f * Alpha));
+
+                if (mobile)
+                {
+                    Color rivet = new Color(196, 164, 102) * (0.68f * Alpha);
+                    spriteBatch.Draw(pixel, new Rectangle(inner.X + 1, inner.Y + 1, 2, 2), rivet);
+                    spriteBatch.Draw(pixel, new Rectangle(inner.Right - 3, inner.Y + 1, 2, 2), rivet);
+                    spriteBatch.Draw(pixel, new Rectangle(inner.X + 1, inner.Bottom - 3, 2, 2), rivet);
+                    spriteBatch.Draw(pixel, new Rectangle(inner.Right - 3, inner.Bottom - 3, 2, 2), rivet);
+                }
+                else
+                {
+                    spriteBatch.Draw(pixel,
+                        new Rectangle(rect.X, inner.Y + 3, 1, Math.Max(1, inner.Height - 6)),
+                        new Color(120, 108, 86) * (0.48f * Alpha));
+                }
+
                 bool running = _controller.IsRunning;
 
                 if (_isCollapsed)
                 {
-                    DrawLabeledButton(
+                    DrawStoneButton(
                         spriteBatch, pixel, null, _collapseBtnRect,
                         Localization.Loc.IsChinese ? "展开" : "Open",
                         _hoverCollapse, _pressCollapse,
-                        topColor: running ? new Color(36, 120, 72) : new Color(68, 56, 38),
-                        botColor: running ? new Color(18, 66, 40) : new Color(34, 28, 18),
-                        borderColor: running ? new Color(98, 242, 148) : new Color(196, 160, 92),
-                        textColor: running ? Color.White : new Color(248, 224, 158),
+                        stoneTint: running ? new Color(172, 240, 188) : new Color(246, 218, 156),
+                        rimColor: running ? new Color(102, 228, 142) : new Color(204, 166, 90),
+                        textColor: running ? Color.White : new Color(255, 238, 184),
+                        indicatorDot: running ? new Color(102, 242, 146) : null,
                         scaleOverride: mobile ? 0.52f : 0.42f);
 
                     if (!mobile && _hoverCollapse)
@@ -374,27 +416,40 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     return;
                 }
 
+                // Restrained S6 carved stone palette (all buttons share authentic newui_btn_empty_small.tga texture)
+                Color neutralStone = new(218, 214, 208);
+                Color neutralRim = new(124, 116, 102);
+                Color neutralText = new(234, 228, 214);
+
+                Color goldStone = new(248, 218, 154);
+                Color goldRim = new(204, 166, 90);
+                Color goldText = new(255, 238, 184);
+
+                Color activeGoldStone = new(255, 232, 174);
+                Color activeGoldRim = new(246, 204, 104);
+                Color activeGoldText = new(255, 246, 208);
+                Color activeGoldDot = new(255, 216, 108);
+
                 if (mobile)
                 {
-                    DrawLabeledButton(
+                    DrawStoneButton(
                         spriteBatch, pixel, setupTex, _settingsBtnRect,
                         Localization.Loc.IsChinese ? "设置" : "Set",
                         _hoverSettings, _pressSettings,
-                        topColor: new Color(64, 52, 34),
-                        botColor: new Color(30, 24, 16),
-                        borderColor: new Color(176, 140, 74),
-                        textColor: new Color(246, 218, 148));
+                        stoneTint: neutralStone,
+                        rimColor: neutralRim,
+                        textColor: neutralText);
 
-                    DrawLabeledButton(
+                    DrawStoneButton(
                         spriteBatch, pixel, running ? stopTex : startTex, _toggleBtnRect,
                         running
                             ? (Localization.Loc.IsChinese ? "停止" : "Stop")
                             : (Localization.Loc.IsChinese ? "挂机" : "Auto"),
                         _hoverToggle, _pressToggle,
-                        topColor: running ? new Color(36, 132, 74) : new Color(172, 92, 24),
-                        botColor: running ? new Color(18, 72, 40) : new Color(96, 46, 12),
-                        borderColor: running ? new Color(98, 242, 148) : new Color(242, 182, 86),
-                        textColor: Color.White);
+                        stoneTint: running ? new Color(172, 240, 188) : goldStone,
+                        rimColor: running ? new Color(102, 228, 142) : goldRim,
+                        textColor: running ? Color.White : goldText,
+                        indicatorDot: running ? new Color(102, 242, 146) : null);
                 }
                 else
                 {
@@ -416,78 +471,75 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 // Offline-leveling & X-Shop quick buttons (both mobile and desktop)
                 if (_startOffLevel != null && !_offLevelBtnRect.IsEmpty)
                 {
-                    DrawLabeledButton(
+                    DrawStoneButton(
                         spriteBatch, pixel, null, _offLevelBtnRect,
                         "离线", _hoverOffLevel, _pressOffLevel,
-                        topColor: new Color(34, 98, 158),
-                        botColor: new Color(18, 54, 96),
-                        borderColor: new Color(118, 202, 255),
-                        textColor: Color.White,
+                        stoneTint: new Color(204, 216, 232),
+                        rimColor: new Color(148, 174, 204),
+                        textColor: new Color(224, 236, 248),
                         scaleOverride: mobile ? 0.54f : 0.42f);
                 }
                 if (_openXShop != null && !_xShopBtnRect.IsEmpty)
                 {
-                    DrawLabeledButton(
+                    DrawStoneButton(
                         spriteBatch, pixel, null, _xShopBtnRect,
                         "X店", _hoverXShop, _pressXShop,
-                        topColor: new Color(162, 114, 24),
-                        botColor: new Color(96, 62, 10),
-                        borderColor: new Color(255, 224, 122),
-                        textColor: new Color(255, 246, 206),
+                        stoneTint: goldStone,
+                        rimColor: goldRim,
+                        textColor: goldText,
                         scaleOverride: mobile ? 0.54f : 0.42f);
                 }
                 if (!_showItemsBtnRect.IsEmpty)
                 {
                     bool showItems = Objects.DroppedItemObject.ShowGroundItemNames;
-                    DrawLabeledButton(
+                    DrawStoneButton(
                         spriteBatch, pixel, null, _showItemsBtnRect,
                         Localization.Loc.IsChinese ? "显物" : "Items",
                         _hoverShowItems, _pressShowItems,
-                        topColor: showItems ? new Color(36, 132, 74) : new Color(54, 62, 78),
-                        botColor: showItems ? new Color(18, 72, 40) : new Color(30, 36, 46),
-                        borderColor: showItems ? new Color(98, 242, 148) : new Color(138, 154, 182),
-                        textColor: showItems ? Color.White : new Color(220, 228, 240),
+                        stoneTint: showItems ? activeGoldStone : neutralStone,
+                        rimColor: showItems ? activeGoldRim : neutralRim,
+                        textColor: showItems ? activeGoldText : neutralText,
+                        indicatorDot: showItems ? activeGoldDot : null,
                         scaleOverride: mobile ? 0.54f : 0.42f);
                 }
 
                 if (!_commandBtnRect.IsEmpty)
                 {
                     bool cmdOpen = (Scene as Scenes.GameScene)?.CommandWindow?.Visible == true;
-                    DrawLabeledButton(
+                    DrawStoneButton(
                         spriteBatch, pixel, null, _commandBtnRect,
                         Localization.Loc.IsChinese ? "交互" : "Social",
                         _hoverCommand, _pressCommand,
-                        topColor: cmdOpen ? new Color(138, 92, 32) : new Color(76, 56, 98),
-                        botColor: cmdOpen ? new Color(82, 52, 16) : new Color(44, 30, 60),
-                        borderColor: cmdOpen ? new Color(255, 212, 118) : new Color(182, 152, 224),
-                        textColor: Color.White,
+                        stoneTint: cmdOpen ? activeGoldStone : neutralStone,
+                        rimColor: cmdOpen ? activeGoldRim : neutralRim,
+                        textColor: cmdOpen ? activeGoldText : neutralText,
+                        indicatorDot: cmdOpen ? activeGoldDot : null,
                         scaleOverride: mobile ? 0.54f : 0.42f);
                 }
 
                 if (!_chatBtnRect.IsEmpty)
                 {
                     bool chatOpen = (Scene as Scenes.GameScene)?.ChatInput?.Visible == true;
-                    DrawLabeledButton(
+                    DrawStoneButton(
                         spriteBatch, pixel, null, _chatBtnRect,
                         Localization.Loc.IsChinese ? "聊天" : "Chat",
                         _hoverChat, _pressChat,
-                        topColor: chatOpen ? new Color(36, 128, 138) : new Color(42, 78, 112),
-                        botColor: chatOpen ? new Color(20, 74, 82) : new Color(24, 46, 68),
-                        borderColor: chatOpen ? new Color(128, 240, 255) : new Color(136, 186, 232),
-                        textColor: Color.White,
+                        stoneTint: chatOpen ? activeGoldStone : neutralStone,
+                        rimColor: chatOpen ? activeGoldRim : neutralRim,
+                        textColor: chatOpen ? activeGoldText : neutralText,
+                        indicatorDot: chatOpen ? activeGoldDot : null,
                         scaleOverride: mobile ? 0.54f : 0.42f);
                 }
 
                 if (!_collapseBtnRect.IsEmpty)
                 {
-                    DrawLabeledButton(
+                    DrawStoneButton(
                         spriteBatch, pixel, null, _collapseBtnRect,
                         Localization.Loc.IsChinese ? "收起" : "Hide",
                         _hoverCollapse, _pressCollapse,
-                        topColor: new Color(56, 52, 46),
-                        botColor: new Color(28, 26, 22),
-                        borderColor: new Color(152, 134, 96),
-                        textColor: new Color(230, 218, 186),
+                        stoneTint: new Color(196, 192, 184),
+                        rimColor: new Color(112, 104, 92),
+                        textColor: new Color(210, 204, 190),
                         scaleOverride: mobile ? 0.50f : 0.40f);
                 }
 
@@ -517,18 +569,44 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
         }
 
-        private void DrawLabeledButton(
+        private void DrawStoneButton(
             SpriteBatch sb, Texture2D pixel, Texture2D? tex, Rectangle dest, string label,
-            bool hover, bool pressed, Color topColor, Color botColor, Color borderColor, Color textColor,
-            float scaleOverride = 0.56f)
+            bool hover, bool pressed, Color stoneTint, Color rimColor, Color textColor,
+            Color? indicatorDot = null, float scaleOverride = 0.56f)
         {
             if (pressed)
                 dest.Y += 1;
 
-            Color top = hover ? Color.Lerp(topColor, Color.White, 0.16f) : topColor;
-            Color bot = hover ? Color.Lerp(botColor, Color.White, 0.12f) : botColor;
-            UiDrawHelper.DrawVerticalGradient(sb, dest, top * Alpha, bot * Alpha, 8);
-            UiDrawHelper.DrawBorder(sb, dest, (hover ? Color.White : borderColor) * Alpha);
+            var stoneBtnTex = S6ClassicFrame.BtnSmallPill;
+            if (stoneBtnTex != null && !stoneBtnTex.IsDisposed)
+            {
+                int frame = pressed ? 2 : (hover ? 1 : 0);
+                var src = new Rectangle(0, frame * S6ClassicFrame.SmallPillH, S6ClassicFrame.SmallPillW, S6ClassicFrame.SmallPillH);
+                Color tint = pressed
+                    ? Color.Lerp(stoneTint, Color.Black, 0.12f)
+                    : hover
+                        ? Color.Lerp(stoneTint, Color.White, 0.20f)
+                        : stoneTint;
+                sb.Draw(stoneBtnTex, dest, src, tint * Alpha);
+
+                float rimAlpha = indicatorDot.HasValue ? 0.90f : (hover ? 0.88f : 0.62f);
+                Color rim = hover ? Color.Lerp(rimColor, new Color(255, 236, 178), 0.45f) : rimColor;
+                UiDrawHelper.DrawBorder(sb, dest, rim * (rimAlpha * Alpha), 1);
+            }
+            else
+            {
+                Color top = hover ? new Color(64, 58, 48) : new Color(46, 44, 42);
+                Color bot = hover ? new Color(36, 32, 26) : new Color(24, 23, 24);
+                UiDrawHelper.DrawVerticalGradient(sb, dest, top * Alpha, bot * Alpha, 6);
+                UiDrawHelper.DrawBorder(sb, dest, (hover ? new Color(246, 214, 134) : rimColor) * Alpha);
+            }
+
+            if (indicatorDot.HasValue)
+            {
+                var dotRect = new Rectangle(dest.Right - 7, dest.Y + 4, 4, 4);
+                sb.Draw(pixel, new Rectangle(dotRect.X - 1, dotRect.Y - 1, 6, 6), Color.Black * (0.55f * Alpha));
+                sb.Draw(pixel, dotRect, indicatorDot.Value * Alpha);
+            }
 
             int textX = dest.X + 4;
             if (tex != null && tex.Width >= 18 && tex.Height >= 39)
@@ -547,7 +625,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 Vector2 sz = _font.MeasureString(label) * scale;
                 int availW = Math.Max(10, dest.Right - textX - 4);
                 var pos = new Vector2(textX + Math.Max(0, (availW - sz.X) * 0.5f), dest.Center.Y - sz.Y * 0.5f);
-                sb.DrawString(_font, label, pos + Vector2.One, Color.Black * (0.85f * Alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                sb.DrawString(_font, label, pos + Vector2.One, Color.Black * (0.88f * Alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
                 sb.DrawString(_font, label, pos, textColor * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
             }
         }
