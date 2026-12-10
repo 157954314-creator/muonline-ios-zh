@@ -304,27 +304,35 @@ namespace Client.Main.Scenes
 
         public void ClearObjectTracking()
         {
-            if (_scene.World?.Objects != null)
+            if (_scene.World != null)
             {
-                var objectsToRemove = new List<WorldObject>();
-
-                foreach (var obj in _scene.World.Objects.ToList())
+                // Only remove/recycle dynamic scope objects (remote walkers + dropped items) here.
+                // Removing all static map placements one-by-one via World.Objects.Remove is O(N^2)
+                // (e.g. Noria has 10,139 objects -> >5s main-thread ANR on Android when warping out).
+                // WorldControl.Dispose() already disposes all remaining static map objects in O(N).
+                var remoteWalkers = _scene.World.Walkers
+                    .Where(w => w != null && !ReferenceEquals(w, _scene.Hero))
+                    .ToList();
+                foreach (var walker in remoteWalkers)
                 {
-                    if (obj == _scene.Hero) continue;
-
-                    objectsToRemove.Add(obj);
+                    _scene.World.RemoveObject(walker);
+                    if (walker.Status != Models.GameControlStatus.Disposed)
+                        walker.Dispose();
                 }
 
-                foreach (var obj in objectsToRemove)
+                var drops = _scene.World.DroppedItems
+                    .Where(d => d != null)
+                    .ToList();
+                foreach (var drop in drops)
                 {
-                    _scene.World.Objects.Remove(obj);
-                    if (obj is DroppedItemObject drop)
-                        drop.Recycle();
-                    else
-                        obj.Dispose();
+                    _scene.World.RemoveObject(drop);
+                    drop.Recycle();
                 }
 
-                _logger?.LogDebug("ClearObjectTracking: Removed {Count} objects from previous map", objectsToRemove.Count);
+                _logger?.LogDebug(
+                    "ClearObjectTracking: Removed {WalkerCount} remote walkers and {DropCount} dropped items from previous map",
+                    remoteWalkers.Count,
+                    drops.Count);
             }
 
             _activePlayerIds.Clear();
