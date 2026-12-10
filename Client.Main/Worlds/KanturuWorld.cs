@@ -80,7 +80,12 @@ namespace Client.Main.Worlds
             }
             Walker.MoveTargetPosition = Walker.TargetPosition;
             Walker.Position = Walker.TargetPosition;
-            
+
+            // World38/TileGrass02.OZT is a leftover Devias snow-grass sprite while Layer1=1 is bare dirt
+            // (including the suspension bridge at X:183..199, Y:36..41). Only render Kanturu's real weed
+            // grass on Layer1=0 (TileGrass01.OZT).
+            Terrain.ConfigureGrass(1f, 0);
+
             base.AfterLoad();
         }
 
