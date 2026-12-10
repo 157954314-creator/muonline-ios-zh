@@ -1523,7 +1523,7 @@ namespace Client.Main.Controls.UI.Game.Market
                 OrnateWidgets.InputFrame(sb, _priceBoxRect, _priceField.IsFocused, invalidPrice, Alpha);
                 if (string.IsNullOrEmpty(_priceField.Value))
                 {
-                    OrnateDraw.TextLeft(sb, "点此输入积分 (≥2)",
+                    OrnateDraw.TextLeft(sb, "点此输入积分 (>=2)",
                         new Rectangle(_priceBoxRect.X + 8, _priceBoxRect.Y, _priceBoxRect.Width - 46, _priceBoxRect.Height),
                         12f, new Color(142, 148, 164), Alpha);
                 }

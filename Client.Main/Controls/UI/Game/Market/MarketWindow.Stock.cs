@@ -19,8 +19,8 @@ namespace Client.Main.Controls.UI.Game.Market
         private static readonly (string Key, string Label)[] s_stockSorts =
         {
             ("hot", "热门"),
-            ("gainers", "涨幅▲"),
-            ("losers", "跌幅▼"),
+            ("gainers", "涨幅↑"),
+            ("losers", "跌幅↓"),
             ("volume", "成交量"),
             ("bag", "我持有"),
         };
@@ -643,7 +643,7 @@ namespace Client.Main.Controls.UI.Game.Market
                     int fee = gross <= int.MaxValue ? MarketClient.ComputeFee((int)gross) : (int)Math.Ceiling(gross * 0.05);
                     long net = Math.Max(0L, gross - fee);
                     RequestDialog.Show(
-                        $"确认限价挂卖【{dispName}】×{qty}？\n委托单价：{price:N0} 积分（总价 {gross:N0}）\n预计成交实得：{net:N0} 积分（已扣 5% 税）\n（若盘口已有 ≥{price:N0} 的求购单将瞬间成交！）",
+                        $"确认限价挂卖【{dispName}】×{qty}？\n委托单价：{price:N0} 积分（总价 {gross:N0}）\n预计成交实得：{net:N0} 积分（已扣 5% 税）\n（若盘口已有 >={price:N0} 的求购单将瞬间成交！）",
                         onAccept: () => _ = ExecuteStockOrderAsync(isSell: true, ticker, dispName, price, qty, marketOrder: false),
                         acceptText: "确认挂卖",
                         rejectText: "取消");
@@ -676,7 +676,7 @@ namespace Client.Main.Controls.UI.Game.Market
                     }
 
                     RequestDialog.Show(
-                        $"确认限价求购【{dispName}】×{qty}？\n求购单价：{price:N0} 积分\n需冻结积分：{freeze:N0} 积分\n（若盘口已有 ≤{price:N0} 的卖单将按更低卖价立刻成交并退还差价；随时撤单全额退积分！）",
+                        $"确认限价求购【{dispName}】×{qty}？\n求购单价：{price:N0} 积分\n需冻结积分：{freeze:N0} 积分\n（若盘口已有 <={price:N0} 的卖单将按更低卖价立刻成交并退还差价；随时撤单全额退积分！）",
                         onAccept: () => _ = ExecuteStockOrderAsync(isSell: false, ticker, dispName, price, qty, marketOrder: false),
                         acceptText: "确认求购",
                         rejectText: "取消");
@@ -872,7 +872,7 @@ namespace Client.Main.Controls.UI.Game.Market
 
                 string priceStr = s.LastPrice > 0 ? $"{s.LastPrice}" : (s.BestAsk > 0 ? $"卖{s.BestAsk}" : "--");
                 string pctStr = s.LastPrice > 0 && s.Open24hPrice > 0
-                    ? (s.ChangePercent24h > 0 ? $"▲+{s.ChangePercent24h:0.#}%" : (s.ChangePercent24h < 0 ? $"▼{s.ChangePercent24h:0.#}%" : "0%"))
+                    ? (s.ChangePercent24h > 0 ? $"↑+{s.ChangePercent24h:0.#}%" : (s.ChangePercent24h < 0 ? $"↓{s.ChangePercent24h:0.#}%" : "0%"))
                     : string.Empty;
 
                 Color col = s.ChangePercent24h > 0 ? StockUpColor : (s.ChangePercent24h < 0 ? StockDownColor : new Color(236, 214, 148));
@@ -1073,7 +1073,7 @@ namespace Client.Main.Controls.UI.Game.Market
             Color pCol = ticker.ChangePercent24h > 0 ? StockUpColor : (ticker.ChangePercent24h < 0 ? StockDownColor : new Color(255, 224, 122));
             string bigPrice = ticker.LastPrice > 0 ? $"{ticker.LastPrice:N0} 积分" : "暂无成交";
             string pctText = ticker.LastPrice > 0
-                ? (ticker.ChangePercent24h > 0 ? $"▲ +{ticker.ChangePercent24h:0.##}%" : (ticker.ChangePercent24h < 0 ? $"▼ {ticker.ChangePercent24h:0.##}%" : "— 0.0%"))
+                ? (ticker.ChangePercent24h > 0 ? $"↑ +{ticker.ChangePercent24h:0.##}%" : (ticker.ChangePercent24h < 0 ? $"↓ {ticker.ChangePercent24h:0.##}%" : "— 0.0%"))
                 : (ticker.BestAsk > 0 ? $"卖一 {ticker.BestAsk:N0}" : "欢迎挂单开盘");
             OrnateDraw.TextRight(sb, bigPrice, new Rectangle(_stockHeaderRect.Right - 150, _stockHeaderRect.Y + 2, 142, 22), 14.5f, pCol, Alpha, bold: true);
             OrnateDraw.TextRight(sb, pctText, new Rectangle(_stockHeaderRect.Right - 150, _stockHeaderRect.Y + 23, 142, 18), 11f, pCol, Alpha, bold: ticker.ChangePercent24h != 0);
