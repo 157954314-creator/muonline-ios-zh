@@ -301,6 +301,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 {
                     if (controls[i] is { Visible: true } c &&
                         (c is Client.Main.Controls.UI.Game.XShop.XShopWindow ||
+                         c is Client.Main.Controls.UI.Game.Market.MarketWindow ||
                          c is Client.Main.Controls.UI.Game.PauseMenu.PauseMenuControl))
                         return false;
                 }

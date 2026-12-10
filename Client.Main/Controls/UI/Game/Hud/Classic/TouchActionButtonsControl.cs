@@ -366,7 +366,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                     controls[i] is Friends.MessengerWindowBase ||
                     controls[i] is MoveCommandWindow ||
                     controls[i] is Skills.SkillSelectionPanel ||
-                    controls[i] is XShop.XShopWindow)
+                    controls[i] is XShop.XShopWindow ||
+                    controls[i] is Market.MarketWindow)
                     return true;
             }
 

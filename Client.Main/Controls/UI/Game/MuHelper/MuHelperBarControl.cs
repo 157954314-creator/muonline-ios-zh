@@ -31,6 +31,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private readonly Action _openSettings;
         private readonly Action? _startOffLevel;
         private readonly Action? _openXShop;
+        private readonly Action? _openMarket;
 
         private Texture2D? _setupTex;
         private Texture2D? _startTex;
@@ -41,6 +42,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle _toggleBtnRect;
         private Rectangle _offLevelBtnRect;
         private Rectangle _xShopBtnRect;
+        private Rectangle _marketBtnRect;
         private Rectangle _showItemsBtnRect;
         private Rectangle _commandBtnRect;
         private Rectangle _chatBtnRect;
@@ -50,6 +52,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _hoverToggle;
         private bool _hoverOffLevel;
         private bool _hoverXShop;
+        private bool _hoverMarket;
         private bool _hoverShowItems;
         private bool _hoverCommand;
         private bool _hoverChat;
@@ -58,6 +61,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _pressToggle;
         private bool _pressOffLevel;
         private bool _pressXShop;
+        private bool _pressMarket;
         private bool _pressShowItems;
         private bool _pressCommand;
         private bool _pressChat;
@@ -78,6 +82,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             "Emblems/hud_stop",
             "Emblems/hud_offline",
             "Emblems/hud_xshop",
+            "Emblems/hud_market",
             "Emblems/hud_items",
             "Emblems/hud_chat"
         };
@@ -87,13 +92,15 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             CurrentLocationControl locationBar,
             Action openSettings,
             Action? startOffLevel = null,
-            Action? openXShop = null)
+            Action? openXShop = null,
+            Action? openMarket = null)
         {
             _controller = controller;
             _locationBar = locationBar;
             _openSettings = openSettings;
             _startOffLevel = startOffLevel;
             _openXShop = openXShop;
+            _openMarket = openMarket;
 
             AutoViewSize = false;
             Interactive = true;
@@ -121,8 +128,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             if (Status != GameControlStatus.Ready || !Visible)
             {
-                _hoverSettings = _hoverToggle = _hoverOffLevel = _hoverXShop = _hoverShowItems = _hoverCommand = _hoverChat = _hoverCollapse = false;
-                _pressSettings = _pressToggle = _pressOffLevel = _pressXShop = _pressShowItems = _pressCommand = _pressChat = _pressCollapse = false;
+                _hoverSettings = _hoverToggle = _hoverOffLevel = _hoverXShop = _hoverMarket = _hoverShowItems = _hoverCommand = _hoverChat = _hoverCollapse = false;
+                _pressSettings = _pressToggle = _pressOffLevel = _pressXShop = _pressMarket = _pressShowItems = _pressCommand = _pressChat = _pressCollapse = false;
                 return;
             }
 
@@ -141,16 +148,18 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Rectangle toggleHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_toggleBtnRect);
             Rectangle offHit = !_isCollapsed && _startOffLevel != null ? ExpandHit(_offLevelBtnRect) : Rectangle.Empty;
             Rectangle xShopHit = !_isCollapsed && _openXShop != null ? ExpandHit(_xShopBtnRect) : Rectangle.Empty;
+            Rectangle marketHit = !_isCollapsed && _openMarket != null ? ExpandHit(_marketBtnRect) : Rectangle.Empty;
             Rectangle showItemsHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_showItemsBtnRect);
             Rectangle commandHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_commandBtnRect);
             Rectangle chatHit = !_isCollapsed ? ExpandHit(_chatBtnRect) : Rectangle.Empty;
 
-            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || collapseHit.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || showItemsHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
+            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || collapseHit.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || marketHit.Contains(pos) || showItemsHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
             _hoverCollapse = isTopmostHover && !collapseHit.IsEmpty && collapseHit.Contains(pos);
             _hoverSettings = isTopmostHover && !settingsHit.IsEmpty && settingsHit.Contains(pos);
             _hoverToggle = isTopmostHover && !toggleHit.IsEmpty && toggleHit.Contains(pos);
             _hoverOffLevel = isTopmostHover && !offHit.IsEmpty && offHit.Contains(pos);
             _hoverXShop = isTopmostHover && !xShopHit.IsEmpty && xShopHit.Contains(pos);
+            _hoverMarket = isTopmostHover && !marketHit.IsEmpty && marketHit.Contains(pos);
             _hoverShowItems = isTopmostHover && !showItemsHit.IsEmpty && showItemsHit.Contains(pos);
             _hoverCommand = isTopmostHover && !commandHit.IsEmpty && commandHit.Contains(pos);
             _hoverChat = isTopmostHover && !chatHit.IsEmpty && chatHit.Contains(pos);
@@ -160,6 +169,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _pressToggle = _hoverToggle && down;
             _pressOffLevel = _hoverOffLevel && down;
             _pressXShop = _hoverXShop && down;
+            _pressMarket = _hoverMarket && down;
             _pressShowItems = _hoverShowItems && down;
             _pressCommand = _hoverCommand && down;
             _pressChat = _hoverChat && down;
@@ -199,6 +209,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 {
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
                     _openXShop();
+                    Scene?.SetMouseInputConsumed();
+                }
+                else if (_hoverMarket && _openMarket != null)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    _openMarket();
                     Scene?.SetMouseInputConsumed();
                 }
                 else if (_hoverShowItems)
@@ -257,6 +273,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 _toggleBtnRect = Rectangle.Empty;
                 _offLevelBtnRect = Rectangle.Empty;
                 _xShopBtnRect = Rectangle.Empty;
+                _marketBtnRect = Rectangle.Empty;
                 _showItemsBtnRect = Rectangle.Empty;
                 _commandBtnRect = Rectangle.Empty;
                 _chatBtnRect = Rectangle.Empty;
@@ -267,6 +284,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int toggleW = mobile ? MobileMedallionSize : settingsW;
             int offW = _startOffLevel != null ? (mobile ? MobileMedallionSize : 42) : 0;
             int xShopW = _openXShop != null ? (mobile ? MobileMedallionSize : 42) : 0;
+            int marketW = _openMarket != null ? (mobile ? MobileMedallionSize : 42) : 0;
             int showItemsW = mobile ? MobileMedallionSize : 42;
             int commandW = mobile ? MobileMedallionSize : 42;
             int chatW = mobile ? MobileMedallionSize : 0;
@@ -274,6 +292,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int width = pad * 2 + settingsW + gap + toggleW + gap + showItemsW + gap + commandW + gap + collapseW;
             if (offW > 0) width += gap + offW;
             if (xShopW > 0) width += gap + xShopW;
+            if (marketW > 0) width += gap + marketW;
             if (chatW > 0) width += gap + chatW;
 
             X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 4 : GapFromLocation);
@@ -307,6 +326,15 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             else
             {
                 _xShopBtnRect = Rectangle.Empty;
+            }
+            if (marketW > 0)
+            {
+                _marketBtnRect = new Rectangle(nextX + gap, btnY, marketW, btnH);
+                nextX = _marketBtnRect.Right;
+            }
+            else
+            {
+                _marketBtnRect = Rectangle.Empty;
             }
             _showItemsBtnRect = new Rectangle(nextX + gap, btnY, showItemsW, btnH);
             _commandBtnRect = new Rectangle(_showItemsBtnRect.Right + gap, btnY, commandW, btnH);
@@ -442,6 +470,16 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                             idleLabelColor: new Color(255, 232, 168));
                     }
 
+                    if (_openMarket != null && !_marketBtnRect.IsEmpty)
+                    {
+                        bool hasMail = Market.MarketClient.MailboxCount > 0;
+                        DrawMedallionButton(spriteBatch, pixel, _marketBtnRect, "hud_market",
+                            "交易", _hoverMarket, _pressMarket, active: hasMail,
+                            activeGlowColor: new Color(255, 188, 92),
+                            activeLabelColor: new Color(255, 236, 152),
+                            idleLabelColor: new Color(255, 224, 150));
+                    }
+
                     if (!_showItemsBtnRect.IsEmpty)
                     {
                         DrawMedallionButton(spriteBatch, pixel, _showItemsBtnRect, "hud_items",
@@ -510,6 +548,17 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         stoneTint: goldStone,
                         rimColor: goldRim,
                         textColor: goldText,
+                        scaleOverride: 0.42f);
+                }
+                if (_openMarket != null && !_marketBtnRect.IsEmpty)
+                {
+                    DrawStoneButton(
+                        spriteBatch, pixel, null, _marketBtnRect,
+                        "交易", _hoverMarket, _pressMarket,
+                        stoneTint: goldStone,
+                        rimColor: goldRim,
+                        textColor: goldText,
+                        indicatorDot: Market.MarketClient.MailboxCount > 0 ? activeGoldDot : null,
                         scaleOverride: 0.42f);
                 }
                 if (!_showItemsBtnRect.IsEmpty)

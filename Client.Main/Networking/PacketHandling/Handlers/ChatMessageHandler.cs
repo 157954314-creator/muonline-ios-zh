@@ -47,6 +47,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
             // Intercept mobile X-Shop silent state sync & structured status notices before chat rendering.
             // OpenMU Season 6 ShowMessagePlugIn prepends "000000000" to every ServerMessage, so check stripped text.
+            if (Client.Main.Controls.UI.Game.Market.MarketClient.TryApplyTokenMessage(stripped))
+            {
+                return Task.CompletedTask;
+            }
+
             if (Client.Main.Controls.UI.Game.XShop.XShopState.TryApplySyncMessage(stripped))
             {
                 if (Client.Main.Controls.UI.Game.XShop.XShopState.TryConsumeStorageSync(out byte invExt, out bool vaultExt))

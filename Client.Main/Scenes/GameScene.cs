@@ -104,6 +104,7 @@ namespace Client.Main.Scenes
         private MuHelperBarControl _muHelperBar;
         private MuHelperWindow _muHelperWindow;
         private Controls.UI.Game.XShop.XShopWindow _xShopWindow;
+        private Controls.UI.Game.Market.MarketWindow _marketWindow;
         private PartyWindow _partyWindow;
         private CommandWindow _commandWindow;
         private Client.Main.Effects.BuffEffectController _buffEffectController;
@@ -613,12 +614,14 @@ namespace Client.Main.Scenes
             _muHelper = new MuHelperController(this, characterState);
             _muHelperWindow = new MuHelperWindow(_muHelper);
             _xShopWindow = new Controls.UI.Game.XShop.XShopWindow(_muHelper);
+            _marketWindow = new Controls.UI.Game.Market.MarketWindow();
             _muHelperBar = new MuHelperBarControl(
                 _muHelper,
                 _currentLocationControl,
                 openSettings: () => _muHelperWindow.Toggle(),
                 startOffLevel: () => _xShopWindow.PromptStartOfflineLeveling(),
-                openXShop: () => _xShopWindow.Toggle());
+                openXShop: () => _xShopWindow.Toggle(),
+                openMarket: () => _marketWindow.Toggle());
             _equipmentDurabilityHud.TopBarBottomProvider = () =>
                 Math.Max(
                     _currentLocationControl?.DisplayRectangle.Bottom ?? 0,
@@ -626,6 +629,7 @@ namespace Client.Main.Scenes
             Controls.Add(_muHelperBar);
             Controls.Add(_muHelperWindow);
             Controls.Add(_xShopWindow);
+            Controls.Add(_marketWindow);
 
             _partyWindow = new PartyWindow();
             Controls.Add(_partyWindow);
@@ -1492,6 +1496,8 @@ namespace Client.Main.Scenes
                     _ = MuGame.Network?.SendClientReadyAfterMapChangeAsync();
                     Client.Main.Controls.UI.Game.XShop.XShopState.Reset();
                     Client.Main.Controls.UI.Game.XShop.XShopWindow.RequestSyncFromServer();
+                    Client.Main.Controls.UI.Game.Market.MarketClient.Reset();
+                    Client.Main.Controls.UI.Game.Market.MarketClient.RequestAuthTokenFromServer(force: true);
                 }
                 return;
             }
