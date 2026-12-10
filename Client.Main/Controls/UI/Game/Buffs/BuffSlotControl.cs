@@ -4,7 +4,9 @@ using System.Threading.Tasks;
 using Client.Main.Content;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
+using Client.Main.Controls.UI.Game.Inventory;
 using Client.Main.Core.Client;
+using Client.Main.Core.Utilities;
 using Client.Main.Controllers;
 using Client.Main.Helpers;
 using Client.Main.Models;
@@ -21,9 +23,13 @@ namespace Client.Main.Controls.UI.Game.Buffs
         private ActiveBuffState? _buff;
         private Texture2D? _iconTexture;
         private Rectangle _iconSource;
+        private Texture2D? _charmPreviewTexture;
+        private ItemDefinition? _charmDefinition;
         private bool _showTooltip;
         private DateTime _pinnedTooltipUntilUtc = DateTime.MinValue;
         private string? _pendingTexturePath;
+
+        private const int CharmPreviewCacheSize = 64;
 
         public static readonly int DefaultSlotWidth = BuffIconAtlas.IconWidth + 4;
         public static readonly int DefaultSlotHeight = BuffIconAtlas.IconHeight + 6;
@@ -86,6 +92,11 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 return;
             }
 
+            if (_buff.IsPassiveCharm)
+            {
+                EnsureCharmPreviewCached();
+            }
+
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
             {
                 var mouse = MuGame.Instance.UiMouseState;
@@ -132,6 +143,13 @@ namespace Client.Main.Controls.UI.Game.Buffs
 
             if (_buff == null)
             {
+                return;
+            }
+
+            if (_buff.IsPassiveCharm)
+            {
+                DrawCharmIcon(spriteBatch);
+                DrawCharmBadge(spriteBatch);
                 return;
             }
 
@@ -231,13 +249,34 @@ namespace Client.Main.Controls.UI.Game.Buffs
 
             Rectangle rect = DisplayRectangle;
 
-            Color frameBorder = _buff?.IsPassiveCharm == true
-                ? new Color(86, 232, 138)
-                : ModernHudTheme.BorderOuter;
-            spriteBatch.Draw(pixel, rect, frameBorder * Alpha);
+            if (_buff?.IsPassiveCharm == true)
+            {
+                // Ornate dark-gold double frame for backpack passive charms (visually distinct from skill buffs).
+                spriteBatch.Draw(pixel, rect, new Color(214, 172, 78) * Alpha);
 
-            Rectangle inner = new(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
-            spriteBatch.Draw(pixel, inner, ModernHudTheme.SlotBg * Alpha);
+                Rectangle inner = new(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
+                UiDrawHelper.DrawVerticalGradient(
+                    spriteBatch,
+                    inner,
+                    new Color(34, 27, 18, 244) * Alpha,
+                    new Color(14, 12, 16, 250) * Alpha);
+
+                // Subtle inner warm-gold bevel highlight + corner dots
+                if (inner.Width > 2 && inner.Height > 2)
+                {
+                    Color innerGold = new Color(245, 212, 124, 95) * Alpha;
+                    spriteBatch.Draw(pixel, new Rectangle(inner.X, inner.Y, inner.Width, 1), innerGold);
+                    spriteBatch.Draw(pixel, new Rectangle(inner.X, inner.Bottom - 1, inner.Width, 1), innerGold);
+                    spriteBatch.Draw(pixel, new Rectangle(inner.X, inner.Y, 1, inner.Height), innerGold);
+                    spriteBatch.Draw(pixel, new Rectangle(inner.Right - 1, inner.Y, 1, inner.Height), innerGold);
+                }
+                return;
+            }
+
+            spriteBatch.Draw(pixel, rect, ModernHudTheme.BorderOuter * Alpha);
+
+            Rectangle defaultInner = new(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
+            spriteBatch.Draw(pixel, defaultInner, ModernHudTheme.SlotBg * Alpha);
         }
 
         private void DrawIcon(SpriteBatch spriteBatch)
@@ -261,6 +300,138 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 drawHeight);
 
             spriteBatch.Draw(_iconTexture!, iconRect, _iconSource, Color.White * Alpha);
+        }
+
+        private void EnsureCharmPreviewCached()
+        {
+            if (_buff == null || !_buff.IsPassiveCharm)
+            {
+                return;
+            }
+
+            if (_charmDefinition == null && _buff.CharmItemId > 0)
+            {
+                _charmDefinition = ItemDatabase.GetItemDefinition(_buff.CharmItemGroup, _buff.CharmItemId);
+            }
+
+            if (_charmDefinition == null)
+            {
+                return;
+            }
+
+            if (_charmPreviewTexture != null && !_charmPreviewTexture.IsDisposed)
+            {
+                return;
+            }
+
+            string? texPath = _charmDefinition.TexturePath;
+            if (!string.IsNullOrWhiteSpace(texPath) && texPath.EndsWith(".bmd", StringComparison.OrdinalIgnoreCase))
+            {
+                _charmPreviewTexture =
+                    BmdPreviewRenderer.TryGetCachedPreview(_charmDefinition, CharmPreviewCacheSize, CharmPreviewCacheSize)
+                    ?? BmdPreviewRenderer.GetPreview(_charmDefinition, CharmPreviewCacheSize, CharmPreviewCacheSize);
+            }
+            else if (!string.IsNullOrWhiteSpace(texPath))
+            {
+                _charmPreviewTexture = TextureLoader.Instance.GetTexture2D(texPath);
+                if (_charmPreviewTexture == null && !string.Equals(_pendingTexturePath, texPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    _pendingTexturePath = texPath;
+                    string pathToLoad = texPath;
+                    _ = Task.Run(async () =>
+                    {
+                        try { await TextureLoader.Instance.PrepareAndGetTexture(pathToLoad).ConfigureAwait(false); }
+                        catch { }
+                        finally
+                        {
+                            if (string.Equals(_pendingTexturePath, pathToLoad, StringComparison.OrdinalIgnoreCase))
+                                _pendingTexturePath = null;
+                        }
+                    });
+                }
+            }
+        }
+
+        private void DrawCharmIcon(SpriteBatch spriteBatch)
+        {
+            var tex = _charmPreviewTexture;
+            if ((tex == null || tex.IsDisposed) && _charmDefinition != null)
+            {
+                string? texPath = _charmDefinition.TexturePath;
+                if (!string.IsNullOrWhiteSpace(texPath) && texPath.EndsWith(".bmd", StringComparison.OrdinalIgnoreCase))
+                {
+                    tex = BmdPreviewRenderer.TryGetCachedPreview(_charmDefinition, CharmPreviewCacheSize, CharmPreviewCacheSize);
+                    _charmPreviewTexture = tex;
+                }
+            }
+
+            if (tex == null || tex.IsDisposed)
+            {
+                return;
+            }
+
+            Rectangle rect = DisplayRectangle;
+            int pad = 2;
+            int availW = Math.Max(4, rect.Width - pad * 2);
+            int availH = Math.Max(4, rect.Height - pad * 2 - 4); // bias slightly upward to leave breathing room for corner badge
+
+            float fit = MathF.Min(availW / (float)tex.Width, availH / (float)tex.Height);
+            int drawW = Math.Max(4, (int)MathF.Round(tex.Width * fit));
+            int drawH = Math.Max(4, (int)MathF.Round(tex.Height * fit));
+
+            var iconRect = new Rectangle(
+                rect.X + (rect.Width - drawW) / 2,
+                rect.Y + pad + (availH - drawH) / 2,
+                drawW,
+                drawH);
+
+            spriteBatch.Draw(tex, iconRect, Color.White * Alpha);
+        }
+
+        private void DrawCharmBadge(SpriteBatch spriteBatch)
+        {
+            if (_buff == null || string.IsNullOrEmpty(_buff.CharmBadge))
+            {
+                return;
+            }
+
+            var pixel = GraphicsManager.Instance.Pixel;
+            var font = GraphicsManager.Instance.SmallFont ?? GraphicsManager.Instance.Font;
+            if (pixel == null || font == null)
+            {
+                return;
+            }
+
+            Rectangle rect = DisplayRectangle;
+            string badge = _buff.CharmBadge;
+            float baseScale = GraphicsManager.Instance.SmallFont != null ? 0.56f : 0.34f;
+            Vector2 measured = font.MeasureString(badge) * baseScale;
+
+            int maxBadgeW = Math.Max(10, rect.Width - 4);
+            if (measured.X > maxBadgeW - 4 && measured.X > 0.01f)
+            {
+                float shrink = (maxBadgeW - 4) / measured.X;
+                baseScale *= shrink;
+                measured = font.MeasureString(badge) * baseScale;
+            }
+
+            int pillW = Math.Clamp((int)MathF.Ceiling(measured.X) + 4, 12, rect.Width - 2);
+            int pillH = Math.Clamp((int)MathF.Ceiling(measured.Y) + 1, 9, Math.Max(10, rect.Height / 2));
+
+            var pillRect = new Rectangle(
+                rect.Right - pillW - 1,
+                rect.Bottom - pillH - 1,
+                pillW,
+                pillH);
+
+            spriteBatch.Draw(pixel, pillRect, new Color(12, 10, 8, 222) * Alpha);
+            spriteBatch.Draw(pixel, new Rectangle(pillRect.X, pillRect.Y, pillRect.Width, 1), new Color(218, 178, 86, 175) * Alpha);
+
+            var textPos = new Vector2(
+                pillRect.X + (pillRect.Width - measured.X) * 0.5f,
+                pillRect.Y + (pillRect.Height - measured.Y) * 0.5f);
+
+            spriteBatch.DrawString(font, badge, textPos, new Color(255, 226, 138) * Alpha, 0f, Vector2.Zero, baseScale, SpriteEffects.None, 0f);
         }
 
         /// <summary>
@@ -354,10 +525,28 @@ namespace Client.Main.Controls.UI.Game.Buffs
         private void RefreshIconTexture()
         {
             _iconTexture = null;
+            _charmPreviewTexture = null;
+            _charmDefinition = null;
 
             if (_buff == null)
             {
                 _pendingTexturePath = null;
+                return;
+            }
+
+            if (_buff.IsPassiveCharm)
+            {
+                _pendingTexturePath = null;
+                if (_buff.CharmItemId > 0)
+                {
+                    _charmDefinition = ItemDatabase.GetItemDefinition(_buff.CharmItemGroup, _buff.CharmItemId);
+                    if (_charmDefinition != null &&
+                        !string.IsNullOrWhiteSpace(_charmDefinition.TexturePath) &&
+                        _charmDefinition.TexturePath.EndsWith(".bmd", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _charmPreviewTexture = BmdPreviewRenderer.TryGetCachedPreview(_charmDefinition, CharmPreviewCacheSize, CharmPreviewCacheSize);
+                    }
+                }
                 return;
             }
 

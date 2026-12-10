@@ -79,6 +79,15 @@ namespace Client.Main.Core.Client
         /// <summary>True when this virtual buff entry represents a passive charm active in the character's inventory.</summary>
         public bool IsPassiveCharm { get; set; }
 
+        /// <summary>Item group (e.g. 13) used to render the actual 3D item icon for passive inventory charms.</summary>
+        public byte CharmItemGroup { get; set; }
+
+        /// <summary>Item id (e.g. 104, 105, 128..134) used to render the actual 3D item icon for passive inventory charms.</summary>
+        public short CharmItemId { get; set; }
+
+        /// <summary>Compact corner badge label (e.g. "SD", "AG", "攻") drawn on passive inventory charm slots.</summary>
+        public string CharmBadge { get; set; } = string.Empty;
+
         public TimeSpan? GetRemainingTime(DateTime now)
         {
             if (!ExpiresAt.HasValue)

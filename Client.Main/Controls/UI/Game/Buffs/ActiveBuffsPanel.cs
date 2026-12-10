@@ -29,6 +29,7 @@ namespace Client.Main.Controls.UI.Game.Buffs
         private int _slotHeight = BuffSlotControl.DefaultSlotHeight;
         private int _spacing = 3;
         private int _visibleBuffCount;
+        private Rectangle _charmDividerLocalRect = Rectangle.Empty;
 
         private Point _lastVirtualSize = Point.Zero;
 
@@ -110,11 +111,38 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 {
                     controls[i].Draw(gameTime);
                 }
+
+                DrawCharmDivider(spriteBatch);
             }
             finally
             {
                 scope?.Dispose();
             }
+        }
+
+        private void DrawCharmDivider(SpriteBatch spriteBatch)
+        {
+            if (_charmDividerLocalRect.IsEmpty)
+            {
+                return;
+            }
+
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null)
+            {
+                return;
+            }
+
+            Rectangle panelRect = DisplayRectangle;
+            int x = panelRect.X + _charmDividerLocalRect.X;
+            int y = panelRect.Y + _charmDividerLocalRect.Y;
+            int h = _charmDividerLocalRect.Height;
+
+            // Subtle dark shadow + crisp warm-gold vertical divider separating active skill buffs from backpack charms.
+            spriteBatch.Draw(pixel, new Rectangle(x - 1, y, 3, h), new Color(10, 12, 16, 175) * Alpha);
+            spriteBatch.Draw(pixel, new Rectangle(x, y + 1, 1, Math.Max(1, h - 2)), new Color(218, 178, 86, 225) * Alpha);
+            // Small top/bottom gold diamond accents
+            spriteBatch.Draw(pixel, new Rectangle(x - 1, y + h / 2 - 1, 3, 3), new Color(245, 214, 126, 240) * Alpha);
         }
 
         public override void Dispose()
@@ -165,9 +193,10 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 .ToList();
 
             var activeBuffs = OrderLikeReferenceClient(sortedBuffs).ToList();
+            int skillBuffCount = activeBuffs.Count;
 
             // Append active passive inventory charms (SD/AG Auras, Figurines, Oak Charms, Worn Horseshoe)
-            // so players immediately see them light up in the top buff bar and vanish if moved to vault.
+            // using their actual 3D item icons + gold frames so players never confuse them with class skills.
             var charmSummary = PassiveCharmHelper.Analyze(_characterState);
             if (charmSummary.HasAny)
             {
@@ -179,6 +208,9 @@ namespace Client.Main.Controls.UI.Game.Buffs
                     {
                         EffectId = charm.IconEffectId,
                         IsPassiveCharm = true,
+                        CharmItemGroup = 13,
+                        CharmItemId = charm.ItemId,
+                        CharmBadge = charm.BadgeText,
                         ActivatedAt = DateTime.UtcNow,
                         Name = zh ? $"{charm.Name}（背包生效中）" : $"{charm.Name} (Active)",
                         ValueText = charm.DetailText
@@ -190,6 +222,15 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 activeBuffs.RemoveRange(MaxVisibleBuffs, activeBuffs.Count - MaxVisibleBuffs);
 
             _visibleBuffCount = activeBuffs.Count;
+            _charmDividerLocalRect = Rectangle.Empty;
+
+            bool hasBothGroups = skillBuffCount > 0 && _visibleBuffCount > skillBuffCount;
+            int dividerRow = hasBothGroups ? skillBuffCount / BuffsPerRow : -1;
+            int dividerCol = hasBothGroups ? skillBuffCount % BuffsPerRow : 0;
+            int dividerExtraGap = (hasBothGroups && dividerCol > 0) ? Math.Max(7, _spacing + 5) : 0;
+
+            int maxRight = 0;
+            int maxBottom = 0;
 
             for (int i = 0; i < _buffSlots.Count; i++)
             {
@@ -203,10 +244,30 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 int row = i / BuffsPerRow;
                 int col = i % BuffsPerRow;
 
-                _buffSlots[i].X = col * (_slotWidth + _spacing);
-                _buffSlots[i].Y = row * (_slotHeight + _spacing);
+                int x = col * (_slotWidth + _spacing);
+                if (dividerExtraGap > 0 && i >= skillBuffCount && row == dividerRow)
+                {
+                    x += dividerExtraGap;
+                }
+
+                int y = row * (_slotHeight + _spacing);
+
+                _buffSlots[i].X = x;
+                _buffSlots[i].Y = y;
                 _buffSlots[i].Buff = activeBuffs[i];
                 _buffSlots[i].Visible = true;
+
+                if (x + _slotWidth > maxRight) maxRight = x + _slotWidth;
+                if (y + _slotHeight > maxBottom) maxBottom = y + _slotHeight;
+            }
+
+            if (dividerExtraGap > 0)
+            {
+                int prevRight = (dividerCol - 1) * (_slotWidth + _spacing) + _slotWidth;
+                int nextLeft = dividerCol * (_slotWidth + _spacing) + dividerExtraGap;
+                int divX = prevRight + (nextLeft - prevRight) / 2;
+                int divY = dividerRow * (_slotHeight + _spacing) + 3;
+                _charmDividerLocalRect = new Rectangle(divX, divY, 2, Math.Max(8, _slotHeight - 6));
             }
 
             if (_visibleBuffCount <= 0)
@@ -216,13 +277,7 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 return;
             }
 
-            int rows = (_visibleBuffCount + BuffsPerRow - 1) / BuffsPerRow;
-            int cols = Math.Min(_visibleBuffCount, BuffsPerRow);
-
-            int width = cols * _slotWidth + (cols - 1) * _spacing;
-            int height = rows * _slotHeight + (rows - 1) * _spacing;
-
-            ControlSize = new Point(Math.Max(1, width), Math.Max(1, height));
+            ControlSize = new Point(Math.Max(1, maxRight), Math.Max(1, maxBottom));
             ViewSize = ControlSize;
 
             UpdateAnchorPosition();

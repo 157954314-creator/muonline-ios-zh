@@ -20,15 +20,17 @@ namespace Client.Main.Core.Utilities
         public readonly short ItemId;
         public readonly byte Slot;
         public readonly byte IconEffectId;
+        public readonly string BadgeText;
         public readonly string Name;
         public readonly string ShortTag;
         public readonly string DetailText;
 
-        public ActivePassiveCharm(short itemId, byte slot, byte iconEffectId, string name, string shortTag, string detailText)
+        public ActivePassiveCharm(short itemId, byte slot, byte iconEffectId, string badgeText, string name, string shortTag, string detailText)
         {
             ItemId = itemId;
             Slot = slot;
             IconEffectId = iconEffectId;
+            BadgeText = badgeText;
             Name = name;
             ShortTag = shortTag;
             DetailText = detailText;
@@ -144,6 +146,7 @@ namespace Client.Main.Core.Utilities
                     case 104:
                         ag += 100;
                         activeList.Add(new ActivePassiveCharm(id, slot, 7,
+                            "AG",
                             zh ? "AG光环" : "AG Aura",
                             zh ? "AG光环(AG+100/回+5%)" : "AG+100/+5%",
                             zh ? "最大 AG +100 · AG 自动回复 +5%" : "Max AG +100, AG Recovery +5%"));
@@ -151,6 +154,7 @@ namespace Client.Main.Core.Utilities
                     case 105:
                         sd += 200;
                         activeList.Add(new ActivePassiveCharm(id, slot, 4,
+                            "SD",
                             zh ? "SD光环" : "SD Aura",
                             zh ? "SD光环(SD+200/回+5%)" : "SD+200/+5%",
                             zh ? "最大 SD +200 · SD 自动回复 +5%" : "Max SD +200, SD Recovery +5%"));
@@ -158,6 +162,7 @@ namespace Client.Main.Core.Utilities
                     case 128:
                         phys += 30;
                         activeList.Add(new ActivePassiveCharm(id, slot, 46,
+                            zh ? "攻" : "ATK",
                             zh ? "神鹰雕像" : "Hawk Figurine",
                             zh ? "神鹰(物攻+30)" : "Phys+30",
                             zh ? "物理攻击力 +30" : "Physical Attack +30"));
@@ -165,6 +170,7 @@ namespace Client.Main.Core.Utilities
                     case 129:
                         magic += 30;
                         activeList.Add(new ActivePassiveCharm(id, slot, 47,
+                            zh ? "魔" : "WIZ",
                             zh ? "山羊雕像" : "Goat Figurine",
                             zh ? "山羊(魔攻+30)" : "Wiz+30",
                             zh ? "魔法攻击力 +30" : "Wizardry Damage +30"));
@@ -172,6 +178,7 @@ namespace Client.Main.Core.Utilities
                     case 130:
                         def += 30;
                         activeList.Add(new ActivePassiveCharm(id, slot, 45,
+                            zh ? "防" : "DEF",
                             zh ? "橡树护符" : "Oak Charm",
                             zh ? "橡树(防+30)" : "Def+30",
                             zh ? "防御力 +30" : "Defense +30"));
@@ -179,6 +186,7 @@ namespace Client.Main.Core.Utilities
                     case 132:
                         def += 80;
                         activeList.Add(new ActivePassiveCharm(id, slot, 2,
+                            zh ? "护" : "GD",
                             zh ? "黄金橡树护符" : "Golden Oak Charm",
                             zh ? "金橡(防+80/减伤5%)" : "Def+80/-5%Dmg",
                             zh ? "防御力 +80 · 受到伤害减少 5%" : "Defense +80, Damage Received -5%"));
@@ -187,6 +195,7 @@ namespace Client.Main.Core.Utilities
                         spd += 5;
                         def += 20;
                         activeList.Add(new ActivePassiveCharm(id, slot, 44,
+                            zh ? "速" : "SPD",
                             zh ? "旧马蹄铁" : "Worn Horseshoe",
                             zh ? "马蹄(速+5/防+20/掉钱+20%)" : "Spd+5/Def+20/Zen+20%",
                             zh ? "攻击速度 +5 · 防御力 +20 · 金币掉率 +20%" : "Speed +5, Defense +20, Zen +20%"));
