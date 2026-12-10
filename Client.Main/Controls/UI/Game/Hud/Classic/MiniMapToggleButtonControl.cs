@@ -4,6 +4,7 @@ using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Game.Map;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Graphics;
 using Client.Main.Models;
 using Microsoft.Xna.Framework;
@@ -19,8 +20,9 @@ namespace Client.Main.Controls.UI.Game.Hud
     public sealed class MiniMapToggleButtonControl : UIControl
     {
         private readonly MiniMapControl _miniMap;
-        private const int BtnWidth = 76;
-        private const int BtnHeight = 32;
+        private const int BtnWidth = 48;
+        private const int BtnHeight = 48;
+        private static readonly string[] OrnatePreload = { "Emblems/hud_map" };
         private bool _pressed;
         private bool _hovered;
 
@@ -38,6 +40,7 @@ namespace Client.Main.Controls.UI.Game.Hud
         {
             await base.Load();
             await S6ClassicFrame.EnsureLoadedAsync();
+            await OrnateAssets.PreloadAsync(OrnatePreload);
         }
 
         private void Reposition()
@@ -118,52 +121,49 @@ namespace Client.Main.Controls.UI.Game.Hud
                 ? new Rectangle(rect.X, rect.Y + 1, rect.Width, rect.Height)
                 : rect;
 
-            // Grounded drop shadow + authentic S6 carved stone plaque matching the top HUD bar
-            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height),
-                Color.Black * (0.42f * Alpha));
-
-            var stoneBtnTex = S6ClassicFrame.BtnSmallPill;
-            if (stoneBtnTex != null && !stoneBtnTex.IsDisposed)
+            if (active || _hovered)
             {
-                int frame = _pressed ? 2 : (_hovered ? 1 : 0);
-                var src = new Rectangle(0, frame * S6ClassicFrame.SmallPillH, S6ClassicFrame.SmallPillW, S6ClassicFrame.SmallPillH);
-                Color tint = active
-                    ? new Color(255, 232, 174)
-                    : _hovered
-                        ? new Color(246, 236, 212)
-                        : new Color(224, 218, 206);
-                sb.Draw(stoneBtnTex, drawRect, src, tint * Alpha);
+                Rectangle glow = drawRect;
+                glow.Inflate(5, 5);
+                UiDrawHelper.DrawVerticalGradient(sb, glow,
+                    new Color(255, 206, 102) * ((active ? 0.32f : 0.20f) * Alpha),
+                    new Color(255, 152, 54) * (0.04f * Alpha), 6);
+            }
 
-                Color rim = active
-                    ? new Color(246, 204, 104) * (0.92f * Alpha)
-                    : (_hovered ? new Color(218, 184, 114) * (0.85f * Alpha) : new Color(138, 126, 102) * (0.72f * Alpha));
-                UiDrawHelper.DrawBorder(sb, drawRect, rim, 1);
+            Texture2D mapEmblem = OrnateAssets.Emblem("hud_map");
+            if (mapEmblem != null && !mapEmblem.IsDisposed)
+            {
+                Color tint = _pressed
+                    ? new Color(205, 194, 178)
+                    : active || _hovered
+                        ? Color.White
+                        : new Color(234, 226, 212);
+                sb.Draw(mapEmblem, drawRect, tint * Alpha);
 
                 if (active)
                 {
-                    var dotRect = new Rectangle(drawRect.Right - 7, drawRect.Y + 4, 4, 4);
-                    sb.Draw(pixel, new Rectangle(dotRect.X - 1, dotRect.Y - 1, 6, 6), Color.Black * (0.55f * Alpha));
-                    sb.Draw(pixel, dotRect, new Color(255, 216, 108) * Alpha);
+                    var dot = new Rectangle(drawRect.Right - 7, drawRect.Y + 3, 5, 5);
+                    sb.Draw(pixel, new Rectangle(dot.X - 1, dot.Y - 1, 7, 7), Color.Black * (0.65f * Alpha));
+                    sb.Draw(pixel, dot, new Color(255, 216, 108) * Alpha);
                 }
             }
             else
             {
-                Color bg = active ? new Color(54, 44, 28, 236) : new Color(28, 26, 28, 232);
+                Color bg = active ? new Color(54, 44, 28, 236) : new Color(28, 24, 20, 232);
                 Color border = active || _pressed
                     ? new Color(246, 204, 104)
-                    : new Color(148, 134, 104, 225);
+                    : new Color(156, 122, 68, 225);
                 UiDrawHelper.DrawPanel(sb, drawRect, bg, border, new Color(10, 10, 12, 240), border * 0.55f);
             }
 
-            string label = Localization.Loc.IsChinese ? "小地图" : "Map";
-            SpriteFont font = GraphicsManager.GetUiFont(13f, out float scale) ?? GraphicsManager.Instance?.Font;
-            if (font != null)
-            {
-                Vector2 sz = font.MeasureString(label) * scale;
-                Vector2 pos = new(drawRect.X + (drawRect.Width - sz.X) * 0.5f, drawRect.Y + (drawRect.Height - sz.Y) * 0.5f);
-                sb.DrawString(font, label, pos + new Vector2(1f, 1f), Color.Black * (0.88f * Alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                sb.DrawString(font, label, pos, (active ? new Color(255, 244, 198) : new Color(234, 228, 214)) * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            }
+            // Crisp micro 2-char caption at lower rim matching top HUD medallions
+            string label = Localization.Loc.IsChinese ? "地图" : "Map";
+            var pill = new Rectangle(drawRect.Center.X - 18, drawRect.Bottom - 12, 36, 13);
+            sb.Draw(pixel, pill, new Color(10, 7, 5, 210) * Alpha);
+            UiDrawHelper.DrawBorder(sb, pill,
+                (active ? new Color(250, 208, 106) * 0.88f : new Color(164, 128, 72) * 0.65f) * Alpha, 1);
+            OrnateDraw.TextCentered(sb, label, new Rectangle(pill.X, pill.Y - 1, pill.Width, pill.Height + 1),
+                9.5f, active ? new Color(255, 242, 184) : new Color(238, 226, 198), Alpha, bold: active);
 
             base.Draw(gameTime);
         }

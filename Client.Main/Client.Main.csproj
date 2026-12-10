@@ -93,6 +93,9 @@
     <EmbeddedResource Include="Data\S6\socketitem_eng.bmd" />
     <EmbeddedResource Include="Data\bmd_blending_config.json" />
     <EmbeddedResource Include="Data\Localization\zh-Hans\*.json" />
+    <EmbeddedResource Include="Assets\Interface\Ornate\Emblems\hud_*.webp">
+      <LogicalName>BundledUi/Interface/Ornate/Emblems/%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

@@ -3,6 +3,7 @@ using System;
 using System.Threading.Tasks;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Core.Client;
 using Client.Main.Core.Utilities;
 using Client.Main.Controllers;
@@ -37,6 +38,13 @@ namespace Client.Main.Controls.UI.Game.Map
         private const int BaseHeight = 28;
         private const int PadX = 10;
         private const int PadY = 5;
+        private const int OrnateTrayPadding = 16;
+        private const int MobileBarHeight = 52;
+        private const int MobileWarpMedallionSize = 40;
+
+        // Matches ModernBottomHud.Frame.cs Hud/bar (1024x142) ornate carved tray proportions
+        private static readonly PlateLayout OrnateBarLayout = new(0.275f, 0.915f, 0.06f, 0.31f, 0.40f, 0.41f, 0.59f);
+        private static readonly string[] OrnatePreload = { "Hud/bar", "Emblems/hud_warp" };
 
         private bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
@@ -82,6 +90,7 @@ namespace Client.Main.Controls.UI.Game.Map
         {
             await base.Load();
             await S6ClassicFrame.EnsureLoadedAsync();
+            await OrnateAssets.PreloadAsync(OrnatePreload);
         }
 
         public override void Update(GameTime gameTime)
@@ -175,13 +184,13 @@ namespace Client.Main.Controls.UI.Game.Map
                 ? Math.Clamp(MathF.Min(scaleX, scaleY), 0.90f, 1.20f)
                 : Math.Clamp(MathF.Min(scaleX, scaleY), 0.82f, 1.35f);
 
-            X = ScaleValue(IsSeason6 ? 16 : BaseX, scale) + UiScaler.SafeInsetLeft + (IsMobile ? 6 : 0);
-            Y = ScaleValue(IsSeason6 ? 26 : (IsMobile ? 28 : 16), scale);
+            X = ScaleValue(IsSeason6 ? 16 : BaseX, scale) + UiScaler.SafeInsetLeft + (IsMobile ? 4 : 0);
+            Y = ScaleValue(IsSeason6 ? 26 : (IsMobile ? 22 : 16), scale);
 
             _mapScale = Math.Clamp((IsSeason6 ? 0.90f : 0.86f) * scale, 0.74f, 1.05f);
             _coordsScale = Math.Clamp((IsSeason6 ? 0.80f : 0.76f) * scale, 0.66f, 0.95f);
 
-            int height = IsMobile ? 46 : ScaleValue(IsSeason6 ? 32 : BaseHeight, scale);
+            int height = IsMobile ? MobileBarHeight : ScaleValue(IsSeason6 ? 32 : BaseHeight, scale);
             int width = ComputeCompactWidth(scale);
 
             ControlSize = new Point(width, height);
@@ -209,11 +218,8 @@ namespace Client.Main.Controls.UI.Game.Map
 
             if (IsMobile)
             {
-                string badgeText = Localization.Loc.IsChinese ? "传送" : "Warp";
-                float badgeScale = Math.Max(_coordsScale, 0.85f);
-                int badgeW = Math.Max(74, (int)MathF.Ceiling(_font.MeasureString(badgeText).X * badgeScale) + 16);
-                int desiredW = padX + mapW + mapCoordsGap + coordsW + 8 + badgeW + 5;
-                return Math.Clamp(desiredW, 224, 336);
+                int desiredW = OrnateTrayPadding + mapW + mapCoordsGap + coordsW + 10 + MobileWarpMedallionSize + OrnateTrayPadding;
+                return Math.Clamp(desiredW, 214, 326);
             }
             else
             {
@@ -243,93 +249,73 @@ namespace Client.Main.Controls.UI.Game.Map
 
             Rectangle rect = DisplayRectangle;
 
-            // Grounded drop shadow + authentic S6 dark carved-granite bar frame
-            spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height),
-                Color.Black * (0.42f * Alpha));
-            spriteBatch.Draw(pixel, rect, new Color(10, 10, 12, 245) * Alpha);
-
-            var inner = new Rectangle(rect.X + 1, rect.Y + 1,
-                Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
-
-            var stoneTex = S6ClassicFrame.Back;
-            if (stoneTex != null && !stoneTex.IsDisposed)
+            Texture2D? ornateBar = OrnateAssets.Get("Hud/bar");
+            if (ornateBar != null)
             {
-                int srcW = Math.Min(stoneTex.Width, Math.Max(64, inner.Width));
-                int srcH = Math.Min(stoneTex.Height, Math.Max(28, inner.Height * 2));
-                spriteBatch.Draw(stoneTex, inner, new Rectangle(0, 0, srcW, srcH),
-                    new Color(74, 72, 76, 240) * Alpha);
-                UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
-                    new Color(14, 14, 18, 125) * Alpha,
-                    new Color(6, 6, 8, 170) * Alpha);
+                // Soft shadow behind the winged bronze-gold ornate tray for crisp contrast over bright terrain
+                spriteBatch.Draw(pixel, new Rectangle(rect.X + 10, rect.Y + 6, Math.Max(1, rect.Width - 20), Math.Max(1, rect.Height - 10)),
+                    Color.Black * (0.36f * Alpha));
+                OrnateDraw.Plate(spriteBatch, ornateBar, OrnateBarLayout, rect, false, Color.White * Alpha, overhang: 1f);
             }
             else
             {
-                UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
-                    new Color(28, 27, 30, 238) * Alpha,
-                    new Color(14, 14, 16, 244) * Alpha);
+                spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height), Color.Black * (0.42f * Alpha));
+                spriteBatch.Draw(pixel, rect, new Color(10, 10, 12, 245) * Alpha);
+                var fallbackInner = new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
+                UiDrawHelper.DrawVerticalGradient(spriteBatch, fallbackInner, new Color(28, 24, 20, 238) * Alpha, new Color(12, 10, 9, 244) * Alpha);
+                UiDrawHelper.DrawBorder(spriteBatch, fallbackInner, new Color(148, 114, 62, 230) * Alpha, 1);
             }
 
-            // Brushed dark-iron bevel & subtle antique-gold top hairline
-            UiDrawHelper.DrawBorder(spriteBatch, inner, new Color(106, 96, 76, 225) * Alpha, 1);
-            spriteBatch.Draw(pixel,
-                new Rectangle(inner.X + 1, inner.Y + 1, Math.Max(1, inner.Width - 2), 1),
-                new Color(214, 180, 112) * (0.36f * Alpha));
-            spriteBatch.Draw(pixel,
-                new Rectangle(inner.X + 1, inner.Bottom - 2, Math.Max(1, inner.Width - 2), 1),
-                Color.Black * (0.55f * Alpha));
-
             float wScale = Math.Max(0.82f, ViewSize.X / (float)BaseWidth);
-            int padX = IsMobile ? PadX : ScaleValue(PadX, wScale);
+            int padX = IsMobile ? OrnateTrayPadding : ScaleValue(PadX, wScale);
 
-            // Authentic S6 carved stone plaque "传送" button matching the adjacent MuHelper stone plaques
+            // Ornate circular bronze-gold "传送" medallion + crisp micro-label matching ModernBottomHud emblems
             int rightContentEdge = rect.Right - padX;
             if (IsMobile)
             {
-                string badgeText = Localization.Loc.IsChinese ? "传送" : "Warp";
-                float badgeScale = Math.Max(_coordsScale, 0.85f);
-                Vector2 badgeTextSize = _font!.MeasureString(badgeText) * badgeScale;
-                int badgeW = Math.Max(74, (int)MathF.Ceiling(badgeTextSize.X) + 16);
-                int badgeH = Math.Min(36, Math.Max(24, rect.Height - 10));
+                int medSize = Math.Min(MobileWarpMedallionSize, Math.Max(28, rect.Height - 10));
                 _warpBadgeRect = new Rectangle(
-                    rect.Right - badgeW - 5,
-                    rect.Y + (rect.Height - badgeH) / 2,
-                    badgeW,
-                    badgeH);
+                    rect.Right - OrnateTrayPadding - medSize,
+                    rect.Y + (rect.Height - medSize) / 2,
+                    medSize,
+                    medSize);
 
                 Rectangle drawRect = _warpPressed
                     ? new Rectangle(_warpBadgeRect.X, _warpBadgeRect.Y + 1, _warpBadgeRect.Width, _warpBadgeRect.Height)
                     : _warpBadgeRect;
 
-                var stoneBtnTex = S6ClassicFrame.BtnSmallPill;
-                if (stoneBtnTex != null && !stoneBtnTex.IsDisposed)
+                if (_warpHovered)
                 {
-                    int frame = _warpPressed ? 2 : (_warpHovered ? 1 : 0);
-                    var src = new Rectangle(0, frame * S6ClassicFrame.SmallPillH, S6ClassicFrame.SmallPillW, S6ClassicFrame.SmallPillH);
-                    Color stoneTint = _warpPressed
-                        ? new Color(218, 184, 120)
-                        : _warpHovered
-                            ? new Color(255, 240, 194)
-                            : new Color(248, 218, 154);
-                    spriteBatch.Draw(stoneBtnTex, drawRect, src, stoneTint * Alpha);
-                    UiDrawHelper.DrawBorder(spriteBatch, drawRect,
-                        (_warpHovered ? new Color(252, 218, 128) : new Color(204, 166, 90)) * (0.82f * Alpha), 1);
+                    Rectangle glow = drawRect;
+                    glow.Inflate(4, 4);
+                    UiDrawHelper.DrawVerticalGradient(spriteBatch, glow,
+                        new Color(255, 202, 102) * (0.26f * Alpha),
+                        new Color(255, 152, 54) * (0.06f * Alpha), 6);
+                }
+
+                Texture2D? warpEmblem = OrnateAssets.Emblem("hud_warp");
+                if (warpEmblem != null)
+                {
+                    Color tint = _warpPressed ? new Color(210, 196, 174) : (_warpHovered ? Color.White : new Color(242, 234, 218));
+                    spriteBatch.Draw(warpEmblem, drawRect, tint * Alpha);
                 }
                 else
                 {
                     UiDrawHelper.DrawVerticalGradient(spriteBatch, drawRect,
-                        new Color(66, 54, 34, 240) * Alpha,
-                        new Color(34, 28, 18, 244) * Alpha);
-                    UiDrawHelper.DrawBorder(spriteBatch, drawRect, new Color(204, 166, 90) * Alpha, 1);
+                        new Color(72, 56, 30, 240) * Alpha,
+                        new Color(32, 24, 14, 244) * Alpha);
+                    UiDrawHelper.DrawBorder(spriteBatch, drawRect, new Color(216, 176, 94) * Alpha, 1);
                 }
 
-                float bx = drawRect.X + (drawRect.Width - badgeTextSize.X) * 0.5f;
-                float by = drawRect.Y + (drawRect.Height - badgeTextSize.Y) * 0.5f;
-                spriteBatch.DrawString(_font, badgeText, new Vector2(bx + 1f, by + 1f),
-                    new Color(14, 10, 6, 235) * Alpha, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
-                spriteBatch.DrawString(_font, badgeText, new Vector2(bx, by),
-                    new Color(255, 238, 184) * Alpha, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
+                // Micro 2-char label anchored cleanly along the bottom rim of the medallion
+                string badgeText = Localization.Loc.IsChinese ? "传送" : "Warp";
+                var pillRect = new Rectangle(drawRect.Center.X - 17, drawRect.Bottom - 12, 34, 13);
+                spriteBatch.Draw(pixel, pillRect, new Color(10, 7, 5, 205) * Alpha);
+                UiDrawHelper.DrawBorder(spriteBatch, pillRect, new Color(168, 132, 72) * (0.65f * Alpha), 1);
+                OrnateDraw.TextCentered(spriteBatch, badgeText, new Rectangle(pillRect.X, pillRect.Y - 1, pillRect.Width, pillRect.Height + 1),
+                    9.5f, new Color(255, 234, 174), Alpha, bold: true);
 
-                rightContentEdge = _warpBadgeRect.X - 8;
+                rightContentEdge = _warpBadgeRect.X - 10;
             }
             else
             {
@@ -342,9 +328,9 @@ namespace Client.Main.Controls.UI.Game.Map
             float coordsY = rect.Y + (rect.Height - coordsSize.Y) / 2f;
 
             spriteBatch.DrawString(_font, coords, new Vector2(coordsX + 1, coordsY + 1),
-                Color.Black * 0.78f * Alpha, 0f, Vector2.Zero, _coordsScale, SpriteEffects.None, 0f);
+                Color.Black * 0.82f * Alpha, 0f, Vector2.Zero, _coordsScale, SpriteEffects.None, 0f);
             spriteBatch.DrawString(_font, coords, new Vector2(coordsX, coordsY),
-                new Color(210, 206, 194) * Alpha, 0f, Vector2.Zero, _coordsScale, SpriteEffects.None, 0f);
+                new Color(220, 212, 196) * Alpha, 0f, Vector2.Zero, _coordsScale, SpriteEffects.None, 0f);
 
             int separatorGap = ScaleValue(6, wScale);
             int mapMaxWidth = Math.Max(1, (int)(coordsX - rect.X - padX - separatorGap));
@@ -357,17 +343,10 @@ namespace Client.Main.Controls.UI.Game.Map
                 float mapY = rect.Y + (rect.Height - mapSize.Y) / 2f;
 
                 spriteBatch.DrawString(_font, clippedMap, new Vector2(mapX + 1, mapY + 1),
-                    Color.Black * 0.82f * Alpha, 0f, Vector2.Zero, _mapScale, SpriteEffects.None, 0f);
+                    Color.Black * 0.85f * Alpha, 0f, Vector2.Zero, _mapScale, SpriteEffects.None, 0f);
                 spriteBatch.DrawString(_font, clippedMap, new Vector2(mapX, mapY),
-                    new Color(248, 218, 136) * Alpha, 0f, Vector2.Zero, _mapScale, SpriteEffects.None, 0f);
+                    new Color(250, 218, 134) * Alpha, 0f, Vector2.Zero, _mapScale, SpriteEffects.None, 0f);
             }
-
-            // Subtle antique-bronze corner rivets (2x2px)
-            Color rivet = new Color(196, 164, 102) * (0.68f * Alpha);
-            spriteBatch.Draw(pixel, new Rectangle(inner.X + 1, inner.Y + 1, 2, 2), rivet);
-            spriteBatch.Draw(pixel, new Rectangle(inner.Right - 3, inner.Y + 1, 2, 2), rivet);
-            spriteBatch.Draw(pixel, new Rectangle(inner.X + 1, inner.Bottom - 3, 2, 2), rivet);
-            spriteBatch.Draw(pixel, new Rectangle(inner.Right - 3, inner.Bottom - 3, 2, 2), rivet);
         }
 
         private static int ScaleValue(int value, float scale)

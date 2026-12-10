@@ -6,6 +6,7 @@ using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Game.Map;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Helpers;
 using Client.Main.Models;
 using Microsoft.Xna.Framework;
@@ -63,6 +64,25 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _pressCollapse;
 
         private const int GapFromLocation = -1; // Seamlessly connect to CurrentLocationControl right edge
+        private const int MobileTrayHeight = 52;
+        private const int MobileTrayPadding = 16;
+        private const int MobileMedallionSize = 40;
+        private const int MobileMedallionGap = 4;
+
+        // Matches ModernBottomHud.Frame.cs Hud/bar (1024x142) ornate carved tray proportions
+        private static readonly PlateLayout OrnateBarLayout = new(0.275f, 0.915f, 0.06f, 0.31f, 0.40f, 0.41f, 0.59f);
+        private static readonly string[] OrnatePreload =
+        {
+            "Hud/bar",
+            "Emblems/settings",
+            "Emblems/friends",
+            "Emblems/hud_auto",
+            "Emblems/hud_stop",
+            "Emblems/hud_offline",
+            "Emblems/hud_xshop",
+            "Emblems/hud_items",
+            "Emblems/hud_chat"
+        };
 
         public MuHelperBarControl(
             MuHelperController controller,
@@ -90,6 +110,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         {
             await base.Load();
             await S6ClassicFrame.EnsureLoadedAsync();
+            await OrnateAssets.PreloadAsync(OrnatePreload);
             _setupTex = await TextureLoader.Instance.PrepareAndGetTexture(SetupTexturePath);
             _startTex = await TextureLoader.Instance.PrepareAndGetTexture(StartTexturePath);
             _stopTex = await TextureLoader.Instance.PrepareAndGetTexture(StopTexturePath);
@@ -211,28 +232,29 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         {
             Rectangle loc = _locationBar.DisplayRectangle;
             bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
-            int baseLocHeight = loc.Height > 0 ? loc.Height : 28;
-            int barHeight = mobile ? 46 : Math.Max(30, baseLocHeight);
+            int baseLocHeight = loc.Height > 0 ? loc.Height : (mobile ? MobileTrayHeight : 28);
+            int barHeight = mobile ? MobileTrayHeight : Math.Max(30, baseLocHeight);
 
-            int pad = mobile ? 5 : 3;
-            int gap = mobile ? 6 : 4;
-            int btnH = Math.Max(20, barHeight - pad * 2);
-            int collapseW = mobile ? (_isCollapsed ? 58 : 50) : (_isCollapsed ? 44 : 38);
+            int pad = mobile ? MobileTrayPadding : 3;
+            int gap = mobile ? MobileMedallionGap : 4;
+            int btnH = mobile ? MobileMedallionSize : Math.Max(20, barHeight - pad * 2);
+            int btnYOffset = (barHeight - btnH) / 2;
+            int collapseW = mobile ? (_isCollapsed ? 42 : 28) : (_isCollapsed ? 44 : 38);
 
             if (_isCollapsed)
             {
                 int collapsedW = pad * 2 + collapseW;
-                X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 6 : GapFromLocation);
+                X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 4 : GapFromLocation);
                 Y = mobile
-                    ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 24)
+                    ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 22)
                     : (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16);
                 ControlSize = new Point(collapsedW, barHeight);
                 ViewSize = ControlSize;
 
-                _locationBar.ExtraRightOffset = collapsedW + (mobile ? 8 : GapFromLocation);
+                _locationBar.ExtraRightOffset = collapsedW + (mobile ? 6 : GapFromLocation);
 
                 Rectangle collapsedRect = DisplayRectangle;
-                _collapseBtnRect = new Rectangle(collapsedRect.X + pad, collapsedRect.Y + pad, collapseW, btnH);
+                _collapseBtnRect = new Rectangle(collapsedRect.X + pad, collapsedRect.Y + btnYOffset, collapseW, btnH);
                 _settingsBtnRect = Rectangle.Empty;
                 _toggleBtnRect = Rectangle.Empty;
                 _offLevelBtnRect = Rectangle.Empty;
@@ -243,35 +265,36 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return;
             }
 
-            int settingsW = mobile ? 74 : Math.Max(34, (int)MathF.Round(btnH * (18f / 13f)));
-            int toggleW = mobile ? 78 : settingsW;
-            int offW = _startOffLevel != null ? (mobile ? 58 : 42) : 0;
-            int xShopW = _openXShop != null ? (mobile ? 58 : 42) : 0;
-            int showItemsW = mobile ? 58 : 42;
-            int commandW = mobile ? 58 : 42;
-            int chatW = mobile ? 58 : 0;
+            int settingsW = mobile ? MobileMedallionSize : Math.Max(34, (int)MathF.Round(btnH * (18f / 13f)));
+            int toggleW = mobile ? MobileMedallionSize : settingsW;
+            int offW = _startOffLevel != null ? (mobile ? MobileMedallionSize : 42) : 0;
+            int xShopW = _openXShop != null ? (mobile ? MobileMedallionSize : 42) : 0;
+            int showItemsW = mobile ? MobileMedallionSize : 42;
+            int commandW = mobile ? MobileMedallionSize : 42;
+            int chatW = mobile ? MobileMedallionSize : 0;
 
             int width = pad * 2 + settingsW + gap + toggleW + gap + showItemsW + gap + commandW + gap + collapseW;
             if (offW > 0) width += gap + offW;
             if (xShopW > 0) width += gap + xShopW;
             if (chatW > 0) width += gap + chatW;
 
-            X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 6 : GapFromLocation);
+            X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 4 : GapFromLocation);
             Y = mobile
-                ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 24)
+                ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 22)
                 : (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16);
             ControlSize = new Point(width, barHeight);
             ViewSize = ControlSize;
 
-            _locationBar.ExtraRightOffset = width + (mobile ? 8 : GapFromLocation);
+            _locationBar.ExtraRightOffset = width + (mobile ? 6 : GapFromLocation);
 
             Rectangle rect = DisplayRectangle;
-            _settingsBtnRect = new Rectangle(rect.X + pad, rect.Y + pad, settingsW, btnH);
-            _toggleBtnRect = new Rectangle(_settingsBtnRect.Right + gap, rect.Y + pad, toggleW, btnH);
+            int btnY = rect.Y + btnYOffset;
+            _settingsBtnRect = new Rectangle(rect.X + pad, btnY, settingsW, btnH);
+            _toggleBtnRect = new Rectangle(_settingsBtnRect.Right + gap, btnY, toggleW, btnH);
             int nextX = _toggleBtnRect.Right;
             if (offW > 0)
             {
-                _offLevelBtnRect = new Rectangle(nextX + gap, rect.Y + pad, offW, btnH);
+                _offLevelBtnRect = new Rectangle(nextX + gap, btnY, offW, btnH);
                 nextX = _offLevelBtnRect.Right;
             }
             else
@@ -280,26 +303,26 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
             if (xShopW > 0)
             {
-                _xShopBtnRect = new Rectangle(nextX + gap, rect.Y + pad, xShopW, btnH);
+                _xShopBtnRect = new Rectangle(nextX + gap, btnY, xShopW, btnH);
                 nextX = _xShopBtnRect.Right;
             }
             else
             {
                 _xShopBtnRect = Rectangle.Empty;
             }
-            _showItemsBtnRect = new Rectangle(nextX + gap, rect.Y + pad, showItemsW, btnH);
-            _commandBtnRect = new Rectangle(_showItemsBtnRect.Right + gap, rect.Y + pad, commandW, btnH);
+            _showItemsBtnRect = new Rectangle(nextX + gap, btnY, showItemsW, btnH);
+            _commandBtnRect = new Rectangle(_showItemsBtnRect.Right + gap, btnY, commandW, btnH);
             nextX = _commandBtnRect.Right;
             if (chatW > 0)
             {
-                _chatBtnRect = new Rectangle(nextX + gap, rect.Y + pad, chatW, btnH);
+                _chatBtnRect = new Rectangle(nextX + gap, btnY, chatW, btnH);
                 nextX = _chatBtnRect.Right;
             }
             else
             {
                 _chatBtnRect = Rectangle.Empty;
             }
-            _collapseBtnRect = new Rectangle(nextX + gap, rect.Y + pad, collapseW, btnH);
+            _collapseBtnRect = new Rectangle(nextX + gap, btnY, collapseW, btnH);
         }
 
         private Texture2D? EnsureButtonTexture(ref Texture2D? field, string path)
@@ -345,130 +368,138 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 Rectangle rect = DisplayRectangle;
                 bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
-                // Grounded drop shadow + authentic S6 carved dark-granite bar frame matching CurrentLocationControl
-                spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height),
-                    Color.Black * (0.42f * Alpha));
-                spriteBatch.Draw(pixel, rect, new Color(10, 10, 12, 245) * Alpha);
-
-                var inner = mobile
-                    ? new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2))
-                    : new Rectangle(rect.X, rect.Y + 1, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 2));
-
-                var stoneTex = S6ClassicFrame.Back;
-                if (stoneTex != null && !stoneTex.IsDisposed)
+                Texture2D? ornateBar = OrnateAssets.Get("Hud/bar");
+                if (mobile && ornateBar != null)
                 {
-                    int srcW = Math.Min(stoneTex.Width, Math.Max(64, inner.Width));
-                    int srcH = Math.Min(stoneTex.Height, Math.Max(28, inner.Height * 2));
-                    spriteBatch.Draw(stoneTex, inner, new Rectangle(0, 0, srcW, srcH),
-                        new Color(74, 72, 76, 240) * Alpha);
-                    UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
-                        new Color(14, 14, 18, 125) * Alpha,
-                        new Color(6, 6, 8, 170) * Alpha);
+                    spriteBatch.Draw(pixel, new Rectangle(rect.X + 10, rect.Y + 6, Math.Max(1, rect.Width - 20), Math.Max(1, rect.Height - 10)),
+                        Color.Black * (0.36f * Alpha));
+                    OrnateDraw.Plate(spriteBatch, ornateBar, OrnateBarLayout, rect, false, Color.White * Alpha, overhang: 1f);
                 }
                 else
                 {
+                    spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height),
+                        Color.Black * (0.42f * Alpha));
+                    spriteBatch.Draw(pixel, rect, new Color(10, 10, 12, 245) * Alpha);
+                    var inner = mobile
+                        ? new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2))
+                        : new Rectangle(rect.X, rect.Y + 1, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 2));
                     UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
-                        new Color(28, 27, 30, 238) * Alpha,
-                        new Color(14, 14, 16, 244) * Alpha);
-                }
-
-                UiDrawHelper.DrawBorder(spriteBatch, inner, new Color(106, 96, 76, 225) * Alpha, 1);
-                spriteBatch.Draw(pixel,
-                    new Rectangle(inner.X + 1, inner.Y + 1, Math.Max(1, inner.Width - 2), 1),
-                    new Color(214, 180, 112) * (0.36f * Alpha));
-                spriteBatch.Draw(pixel,
-                    new Rectangle(inner.X + 1, inner.Bottom - 2, Math.Max(1, inner.Width - 2), 1),
-                    Color.Black * (0.55f * Alpha));
-
-                if (mobile)
-                {
-                    Color rivet = new Color(196, 164, 102) * (0.68f * Alpha);
-                    spriteBatch.Draw(pixel, new Rectangle(inner.X + 1, inner.Y + 1, 2, 2), rivet);
-                    spriteBatch.Draw(pixel, new Rectangle(inner.Right - 3, inner.Y + 1, 2, 2), rivet);
-                    spriteBatch.Draw(pixel, new Rectangle(inner.X + 1, inner.Bottom - 3, 2, 2), rivet);
-                    spriteBatch.Draw(pixel, new Rectangle(inner.Right - 3, inner.Bottom - 3, 2, 2), rivet);
-                }
-                else
-                {
-                    spriteBatch.Draw(pixel,
-                        new Rectangle(rect.X, inner.Y + 3, 1, Math.Max(1, inner.Height - 6)),
-                        new Color(120, 108, 86) * (0.48f * Alpha));
+                        new Color(28, 24, 20, 238) * Alpha,
+                        new Color(12, 10, 9, 244) * Alpha);
+                    UiDrawHelper.DrawBorder(spriteBatch, inner, new Color(148, 114, 62, 230) * Alpha, 1);
                 }
 
                 bool running = _controller.IsRunning;
 
                 if (_isCollapsed)
                 {
-                    DrawStoneButton(
-                        spriteBatch, pixel, null, _collapseBtnRect,
-                        Localization.Loc.IsChinese ? "展开" : "Open",
-                        _hoverCollapse, _pressCollapse,
-                        stoneTint: running ? new Color(172, 240, 188) : new Color(246, 218, 156),
-                        rimColor: running ? new Color(102, 228, 142) : new Color(204, 166, 90),
-                        textColor: running ? Color.White : new Color(255, 238, 184),
-                        indicatorDot: running ? new Color(102, 242, 146) : null,
-                        scaleOverride: mobile ? 0.52f : 0.42f);
-
-                    if (!mobile && _hoverCollapse)
+                    if (mobile)
                     {
-                        DrawTooltip(spriteBatch, pixel, Localization.Loc.IsChinese ? "展开功能栏" : "Expand toolbar", _collapseBtnRect);
+                        DrawCollapseButton(spriteBatch, pixel, _collapseBtnRect, expanded: false, running: running,
+                            hover: _hoverCollapse, pressed: _pressCollapse);
+                    }
+                    else
+                    {
+                        DrawStoneButton(
+                            spriteBatch, pixel, null, _collapseBtnRect,
+                            Localization.Loc.IsChinese ? "展开" : "Open",
+                            _hoverCollapse, _pressCollapse,
+                            stoneTint: running ? new Color(172, 240, 188) : new Color(246, 218, 156),
+                            rimColor: running ? new Color(102, 228, 142) : new Color(204, 166, 90),
+                            textColor: running ? Color.White : new Color(255, 238, 184),
+                            indicatorDot: running ? new Color(102, 242, 146) : null,
+                            scaleOverride: 0.42f);
+
+                        if (_hoverCollapse)
+                        {
+                            DrawTooltip(spriteBatch, pixel, Localization.Loc.IsChinese ? "展开功能栏" : "Expand toolbar", _collapseBtnRect);
+                        }
                     }
                     return;
                 }
 
-                // Restrained S6 carved stone palette (all buttons share authentic newui_btn_empty_small.tga texture)
+                if (mobile)
+                {
+                    bool showItems = Objects.DroppedItemObject.ShowGroundItemNames;
+                    bool cmdOpen = (Scene as Scenes.GameScene)?.CommandWindow?.Visible == true;
+                    bool chatOpen = (Scene as Scenes.GameScene)?.ChatInput?.Visible == true;
+
+                    DrawMedallionButton(spriteBatch, pixel, _settingsBtnRect, "settings",
+                        Localization.Loc.IsChinese ? "设置" : "Set",
+                        _hoverSettings, _pressSettings, active: false);
+
+                    DrawMedallionButton(spriteBatch, pixel, _toggleBtnRect, running ? "hud_stop" : "hud_auto",
+                        running
+                            ? (Localization.Loc.IsChinese ? "停止" : "Stop")
+                            : (Localization.Loc.IsChinese ? "挂机" : "Auto"),
+                        _hoverToggle, _pressToggle, active: running,
+                        activeGlowColor: new Color(92, 236, 142),
+                        activeLabelColor: new Color(164, 255, 192));
+
+                    if (_startOffLevel != null && !_offLevelBtnRect.IsEmpty)
+                    {
+                        DrawMedallionButton(spriteBatch, pixel, _offLevelBtnRect, "hud_offline",
+                            "离线", _hoverOffLevel, _pressOffLevel, active: false,
+                            idleLabelColor: new Color(224, 236, 250));
+                    }
+
+                    if (_openXShop != null && !_xShopBtnRect.IsEmpty)
+                    {
+                        DrawMedallionButton(spriteBatch, pixel, _xShopBtnRect, "hud_xshop",
+                            "X店", _hoverXShop, _pressXShop, active: false,
+                            idleLabelColor: new Color(255, 232, 168));
+                    }
+
+                    if (!_showItemsBtnRect.IsEmpty)
+                    {
+                        DrawMedallionButton(spriteBatch, pixel, _showItemsBtnRect, "hud_items",
+                            Localization.Loc.IsChinese ? "显物" : "Item",
+                            _hoverShowItems, _pressShowItems, active: showItems);
+                    }
+
+                    if (!_commandBtnRect.IsEmpty)
+                    {
+                        DrawMedallionButton(spriteBatch, pixel, _commandBtnRect, "friends",
+                            Localization.Loc.IsChinese ? "交互" : "Soc",
+                            _hoverCommand, _pressCommand, active: cmdOpen);
+                    }
+
+                    if (!_chatBtnRect.IsEmpty)
+                    {
+                        DrawMedallionButton(spriteBatch, pixel, _chatBtnRect, "hud_chat",
+                            Localization.Loc.IsChinese ? "聊天" : "Chat",
+                            _hoverChat, _pressChat, active: chatOpen);
+                    }
+
+                    if (!_collapseBtnRect.IsEmpty)
+                    {
+                        DrawCollapseButton(spriteBatch, pixel, _collapseBtnRect, expanded: true, running: running,
+                            hover: _hoverCollapse, pressed: _pressCollapse);
+                    }
+                    return;
+                }
+
+                // Desktop layout preserved cleanly
                 Color neutralStone = new(218, 214, 208);
                 Color neutralRim = new(124, 116, 102);
                 Color neutralText = new(234, 228, 214);
-
                 Color goldStone = new(248, 218, 154);
                 Color goldRim = new(204, 166, 90);
                 Color goldText = new(255, 238, 184);
-
                 Color activeGoldStone = new(255, 232, 174);
                 Color activeGoldRim = new(246, 204, 104);
                 Color activeGoldText = new(255, 246, 208);
                 Color activeGoldDot = new(255, 216, 108);
 
-                if (mobile)
+                DrawSpriteButton(spriteBatch, pixel, setupTex, _settingsBtnRect, _hoverSettings, _pressSettings, new Color(75, 75, 78));
+                Texture2D? playTex = running ? stopTex : startTex;
+                Color fallbackColor = running ? new Color(40, 140, 75) : new Color(185, 96, 18);
+                DrawSpriteButton(spriteBatch, pixel, playTex, _toggleBtnRect, _hoverToggle, _pressToggle, fallbackColor);
+                if (running)
                 {
-                    DrawStoneButton(
-                        spriteBatch, pixel, setupTex, _settingsBtnRect,
-                        Localization.Loc.IsChinese ? "设置" : "Set",
-                        _hoverSettings, _pressSettings,
-                        stoneTint: neutralStone,
-                        rimColor: neutralRim,
-                        textColor: neutralText);
-
-                    DrawStoneButton(
-                        spriteBatch, pixel, running ? stopTex : startTex, _toggleBtnRect,
-                        running
-                            ? (Localization.Loc.IsChinese ? "停止" : "Stop")
-                            : (Localization.Loc.IsChinese ? "挂机" : "Auto"),
-                        _hoverToggle, _pressToggle,
-                        stoneTint: running ? new Color(172, 240, 188) : goldStone,
-                        rimColor: running ? new Color(102, 228, 142) : goldRim,
-                        textColor: running ? Color.White : goldText,
-                        indicatorDot: running ? new Color(102, 242, 146) : null);
-                }
-                else
-                {
-                    // Left button: Settings (Wrench)
-                    DrawSpriteButton(spriteBatch, pixel, setupTex, _settingsBtnRect, _hoverSettings, _pressSettings, new Color(75, 75, 78));
-
-                    // Right button: Start (Orange Play) / Stop
-                    Texture2D? playTex = running ? stopTex : startTex;
-                    Color fallbackColor = running ? new Color(40, 140, 75) : new Color(185, 96, 18);
-                    DrawSpriteButton(spriteBatch, pixel, playTex, _toggleBtnRect, _hoverToggle, _pressToggle, fallbackColor);
-
-                    // Subtle green active rim when running
-                    if (running)
-                    {
-                        UiDrawHelper.DrawBorder(spriteBatch, _toggleBtnRect, new Color(90, 240, 140) * 0.9f);
-                    }
+                    UiDrawHelper.DrawBorder(spriteBatch, _toggleBtnRect, new Color(90, 240, 140) * 0.9f);
                 }
 
-                // Offline-leveling & X-Shop quick buttons (both mobile and desktop)
                 if (_startOffLevel != null && !_offLevelBtnRect.IsEmpty)
                 {
                     DrawStoneButton(
@@ -477,7 +508,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         stoneTint: new Color(204, 216, 232),
                         rimColor: new Color(148, 174, 204),
                         textColor: new Color(224, 236, 248),
-                        scaleOverride: mobile ? 0.54f : 0.42f);
+                        scaleOverride: 0.42f);
                 }
                 if (_openXShop != null && !_xShopBtnRect.IsEmpty)
                 {
@@ -487,7 +518,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         stoneTint: goldStone,
                         rimColor: goldRim,
                         textColor: goldText,
-                        scaleOverride: mobile ? 0.54f : 0.42f);
+                        scaleOverride: 0.42f);
                 }
                 if (!_showItemsBtnRect.IsEmpty)
                 {
@@ -500,7 +531,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         rimColor: showItems ? activeGoldRim : neutralRim,
                         textColor: showItems ? activeGoldText : neutralText,
                         indicatorDot: showItems ? activeGoldDot : null,
-                        scaleOverride: mobile ? 0.54f : 0.42f);
+                        scaleOverride: 0.42f);
                 }
 
                 if (!_commandBtnRect.IsEmpty)
@@ -514,21 +545,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         rimColor: cmdOpen ? activeGoldRim : neutralRim,
                         textColor: cmdOpen ? activeGoldText : neutralText,
                         indicatorDot: cmdOpen ? activeGoldDot : null,
-                        scaleOverride: mobile ? 0.54f : 0.42f);
-                }
-
-                if (!_chatBtnRect.IsEmpty)
-                {
-                    bool chatOpen = (Scene as Scenes.GameScene)?.ChatInput?.Visible == true;
-                    DrawStoneButton(
-                        spriteBatch, pixel, null, _chatBtnRect,
-                        Localization.Loc.IsChinese ? "聊天" : "Chat",
-                        _hoverChat, _pressChat,
-                        stoneTint: chatOpen ? activeGoldStone : neutralStone,
-                        rimColor: chatOpen ? activeGoldRim : neutralRim,
-                        textColor: chatOpen ? activeGoldText : neutralText,
-                        indicatorDot: chatOpen ? activeGoldDot : null,
-                        scaleOverride: mobile ? 0.54f : 0.42f);
+                        scaleOverride: 0.42f);
                 }
 
                 if (!_collapseBtnRect.IsEmpty)
@@ -540,7 +557,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         stoneTint: new Color(196, 192, 184),
                         rimColor: new Color(112, 104, 92),
                         textColor: new Color(210, 204, 190),
-                        scaleOverride: mobile ? 0.50f : 0.40f);
+                        scaleOverride: 0.40f);
                 }
 
                 // Compact hover tooltip directly below the hovered icon (desktop)
@@ -566,6 +583,90 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             finally
             {
                 scope?.Dispose();
+            }
+        }
+
+        private void DrawMedallionButton(
+            SpriteBatch sb, Texture2D pixel, Rectangle dest, string emblemName, string microLabel,
+            bool hover, bool pressed, bool active,
+            Color? activeGlowColor = null, Color? activeLabelColor = null, Color? idleLabelColor = null)
+        {
+            Rectangle drawRect = pressed ? new Rectangle(dest.X, dest.Y + 1, dest.Width, dest.Height) : dest;
+            Color glowCol = activeGlowColor ?? new Color(255, 204, 102);
+
+            if (active || hover)
+            {
+                Rectangle glow = drawRect;
+                glow.Inflate(4, 4);
+                UiDrawHelper.DrawVerticalGradient(sb, glow,
+                    glowCol * ((active ? 0.30f : 0.20f) * Alpha),
+                    glowCol * (0.04f * Alpha), 6);
+            }
+
+            Texture2D? emblem = OrnateAssets.Emblem(emblemName);
+            if (emblem != null)
+            {
+                Color tint = pressed
+                    ? new Color(205, 194, 178)
+                    : active || hover
+                        ? Color.White
+                        : new Color(230, 222, 208);
+                sb.Draw(emblem, drawRect, tint * Alpha);
+            }
+            else
+            {
+                UiDrawHelper.DrawVerticalGradient(sb, drawRect,
+                    new Color(44, 34, 24, 236) * Alpha,
+                    new Color(18, 14, 10, 244) * Alpha);
+                UiDrawHelper.DrawBorder(sb, drawRect, new Color(172, 134, 72) * Alpha, 1);
+            }
+
+            if (active)
+            {
+                var dot = new Rectangle(drawRect.Right - 6, drawRect.Y + 2, 5, 5);
+                sb.Draw(pixel, new Rectangle(dot.X - 1, dot.Y - 1, 7, 7), Color.Black * (0.65f * Alpha));
+                sb.Draw(pixel, dot, glowCol * Alpha);
+            }
+
+            // Crisp micro 2-char label along lower rim of medallion (Plan 1: medallion + micro-caption)
+            var pill = new Rectangle(drawRect.Center.X - 17, drawRect.Bottom - 12, 34, 13);
+            sb.Draw(pixel, pill, new Color(10, 7, 5, 205) * Alpha);
+            Color pillRim = active ? glowCol * (0.85f * Alpha) : new Color(156, 122, 68) * (0.58f * Alpha);
+            UiDrawHelper.DrawBorder(sb, pill, pillRim, 1);
+
+            Color labelColor = active
+                ? (activeLabelColor ?? new Color(255, 240, 182))
+                : (idleLabelColor ?? new Color(238, 226, 198));
+            OrnateDraw.TextCentered(sb, microLabel, new Rectangle(pill.X, pill.Y - 1, pill.Width, pill.Height + 1),
+                9.5f, labelColor, Alpha, bold: active);
+        }
+
+        private void DrawCollapseButton(
+            SpriteBatch sb, Texture2D pixel, Rectangle dest, bool expanded, bool running, bool hover, bool pressed)
+        {
+            Rectangle drawRect = pressed
+                ? new Rectangle(dest.X, dest.Y + 1, dest.Width, dest.Height)
+                : dest;
+            // Compact vertical antique-bronze clasp inside the ornate tray
+            var clasp = new Rectangle(drawRect.X + 1, drawRect.Y + 4, Math.Max(18, drawRect.Width - 2), Math.Max(22, drawRect.Height - 8));
+
+            Color top = hover ? new Color(68, 52, 32) : (running && !expanded ? new Color(28, 86, 52) : new Color(36, 28, 20));
+            Color bot = hover ? new Color(34, 24, 14) : (running && !expanded ? new Color(14, 48, 28) : new Color(16, 12, 9));
+            UiDrawHelper.DrawVerticalGradient(sb, clasp, top * Alpha, bot * Alpha, 6);
+
+            Color rim = running && !expanded
+                ? new Color(104, 238, 148)
+                : (hover ? new Color(246, 208, 122) : new Color(158, 122, 68));
+            UiDrawHelper.DrawBorder(sb, clasp, rim * (0.85f * Alpha), 1);
+
+            string glyph = expanded ? "«" : (Localization.Loc.IsChinese ? "展开" : "»");
+            OrnateDraw.TextCentered(sb, glyph, clasp, expanded ? 14f : 10.5f,
+                running && !expanded ? new Color(180, 255, 202) : new Color(246, 224, 168), Alpha, bold: true);
+
+            if (running && !expanded)
+            {
+                var dot = new Rectangle(clasp.Right - 6, clasp.Y + 3, 4, 4);
+                sb.Draw(pixel, dot, new Color(102, 246, 148) * Alpha);
             }
         }
 
