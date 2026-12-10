@@ -241,10 +241,12 @@ namespace Client.Main.Controls.UI.Game.Map
             if (pixel == null)
                 return;
 
-            // Render authentic S6 localized calligraphy & emblem OZT banner directly over the 3D scene
+            // Render authentic S6 localized calligraphy & emblem OZT banner directly over the 3D scene.
+            // OZTReader outputs straight (non-premultiplied) RGBA where transparent margins may be (255,255,255,0),
+            // so BlendState.NonPremultiplied + straight-alpha Color is mandatory to prevent white blocks.
             if (_artTexture != null && !_artTexture.IsDisposed && _artSrcRect.Width > 0 && _artSrcRect.Height > 0)
             {
-                using (new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp,
+                using (new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.LinearClamp,
                            transform: UiScaler.SpriteTransform))
                 {
                     float artScale = Math.Clamp(UiScaler.VirtualSize.Y / 510f, 1.25f, 1.70f);
@@ -259,7 +261,7 @@ namespace Client.Main.Controls.UI.Game.Map
                         Math.Min(_artSrcRect.Width, _artTexture.Width),
                         Math.Min(_artSrcRect.Height, _artTexture.Height));
 
-                    sb.Draw(_artTexture, new Rectangle(drawX, drawY, drawW, drawH), clampedSrc, Color.White * Alpha);
+                    sb.Draw(_artTexture, new Rectangle(drawX, drawY, drawW, drawH), clampedSrc, new Color(1f, 1f, 1f, Alpha));
                 }
                 return;
             }
