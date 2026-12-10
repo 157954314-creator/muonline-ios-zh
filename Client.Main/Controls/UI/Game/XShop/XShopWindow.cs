@@ -928,6 +928,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     _rightTabIndex = 0;
+                    _selectedCardIndex = -1;
                     return;
                 }
 
@@ -942,6 +943,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     _storagePageIndex--;
+                    _selectedCardIndex = -1;
                     return;
                 }
 
@@ -949,6 +951,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 {
                     SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
                     _storagePageIndex++;
+                    _selectedCardIndex = -1;
                     return;
                 }
 
@@ -1010,6 +1013,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                         DateTime now = DateTime.UtcNow;
                         bool doubleTap = idx == _lastCardTapIdx && (now - _lastCardTapTime).TotalMilliseconds <= 420;
                         _selectedCardIndex = idx;
+                        _rightTabIndex = 0;
                         _lastCardTapIdx = idx;
                         _lastCardTapTime = now;
                         if (doubleTap)
@@ -1113,6 +1117,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                     if (_recentPurchases.Count > 24)
                         _recentPurchases.RemoveAt(_recentPurchases.Count - 1);
                     _storagePageIndex = 0;
+                    _selectedCardIndex = -1;
                 }
 
                 _pendingBuyDisplayName = null;
@@ -1347,11 +1352,12 @@ namespace Client.Main.Controls.UI.Game.XShop
             OrnateDraw.TextCentered(sb, "礼物盒", _giftTabRect, 12f,
                 _rightTabIndex == 1 ? new Color(255, 232, 165) : new Color(180, 180, 184), Alpha, bold: _rightTabIndex == 1);
 
-            // Column Header ("物品名" | "时间")
+            // Column Header ("物品说明" | "价格" when inspecting an item, otherwise "物品名" | "时间")
+            bool showingCardInfo = _rightTabIndex == 0 && GetFocusedCard() != null;
             Rectangle colNameRect = S(r, 486f, 144f, 102f, 14f);
             Rectangle colTimeRect = S(r, 588f, 144f, 42f, 14f);
-            OrnateDraw.TextCentered(sb, _rightTabIndex == 0 ? "物品名" : "状态", colNameRect, 11.5f, new Color(228, 224, 214), Alpha);
-            OrnateDraw.TextCentered(sb, _rightTabIndex == 0 ? "时间" : "说明", colTimeRect, 11.5f, new Color(228, 224, 214), Alpha);
+            OrnateDraw.TextCentered(sb, _rightTabIndex == 0 ? (showingCardInfo ? "物品说明" : "物品名") : "状态", colNameRect, 11.5f, new Color(228, 224, 214), Alpha);
+            OrnateDraw.TextCentered(sb, _rightTabIndex == 0 ? (showingCardInfo ? "价格" : "时间") : "说明", colTimeRect, 11.5f, new Color(228, 224, 214), Alpha);
 
             // Storage / Gift Box List Content Area
             Rectangle listBody = S(r, 488f, 160f, 140f, 194f);
@@ -1403,7 +1409,29 @@ namespace Client.Main.Controls.UI.Game.XShop
             var (noticeText, noticeOk, recentNotice) = XShopState.GetRecentNotice();
             int y = body.Y + 6;
 
-            if (_recentPurchases.Count > 0)
+            ShopCardEntry previewCard = GetFocusedCard();
+            if (previewCard != null)
+            {
+                float tSz = OrnateDraw.FitSize(previewCard.Title, 13f, body.Width - 12, 10.5f);
+                OrnateDraw.Text(sb, previewCard.Title, new Vector2(body.X + 6, y), tSz, new Color(255, 226, 134), Alpha, bold: true);
+                y += 24;
+                y = DrawWrappedOrnate(sb, previewCard.Description, body.X + 6, y, body.Width - 12, 11.5f, new Color(220, 224, 232), 18);
+                y += 8;
+                for (int i = 0; i < previewCard.Options.Length; i++)
+                {
+                    var o = previewCard.Options[i];
+                    Rectangle optRow = new(body.X + 6, y, body.Width - 12, 20);
+                    OrnateDraw.TextLeft(sb, $"· {o.DurationLabel}", optRow, 11.5f, new Color(194, 218, 236), Alpha);
+                    OrnateDraw.TextRight(sb, $"{o.Price:N0} 积分", optRow, 11.5f, new Color(252, 218, 114), Alpha, bold: true);
+                    y += 22;
+                }
+                if (_recentPurchases.Count > 0 && !recentNotice && y + 20 <= body.Bottom)
+                {
+                    Rectangle hintRect = new(body.X + 4, body.Bottom - 20, body.Width - 8, 18);
+                    OrnateDraw.TextCentered(sb, "点「仓库」查看已购记录", hintRect, 10.5f, new Color(152, 158, 170), Alpha);
+                }
+            }
+            else if (_recentPurchases.Count > 0)
             {
                 int start = _storagePageIndex * StorageItemsPerPage;
                 int count = Math.Min(StorageItemsPerPage, Math.Max(0, _recentPurchases.Count - start));
@@ -1420,29 +1448,9 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
             else
             {
-                ShopCardEntry previewCard = GetFocusedCard();
-                if (previewCard != null)
-                {
-                    float tSz = OrnateDraw.FitSize(previewCard.Title, 13f, body.Width - 12, 10.5f);
-                    OrnateDraw.Text(sb, previewCard.Title, new Vector2(body.X + 6, y), tSz, new Color(255, 226, 134), Alpha, bold: true);
-                    y += 24;
-                    y = DrawWrappedOrnate(sb, previewCard.Description, body.X + 6, y, body.Width - 12, 11.5f, new Color(220, 224, 232), 18);
-                    y += 8;
-                    for (int i = 0; i < previewCard.Options.Length; i++)
-                    {
-                        var o = previewCard.Options[i];
-                        Rectangle optRow = new(body.X + 6, y, body.Width - 12, 20);
-                        OrnateDraw.TextLeft(sb, $"· {o.DurationLabel}", optRow, 11.5f, new Color(194, 218, 236), Alpha);
-                        OrnateDraw.TextRight(sb, $"{o.Price:N0} 积分", optRow, 11.5f, new Color(252, 218, 114), Alpha, bold: true);
-                        y += 22;
-                    }
-                }
-                else
-                {
-                    y = DrawWrappedOrnate(sb, "购买道具后将直接发放至角色背包，无需手动提取。", body.X + 6, y + 6, body.Width - 12, 12f, new Color(188, 192, 200), 20);
-                    y += 10;
-                    DrawWrappedOrnate(sb, "轻点商品查看说明，双击或点「购买」即可选购时长。", body.X + 6, y, body.Width - 12, 11.5f, new Color(156, 160, 170), 19);
-                }
+                y = DrawWrappedOrnate(sb, "购买道具后将直接发放至角色背包，无需手动提取。", body.X + 6, y + 6, body.Width - 12, 12f, new Color(188, 192, 200), 20);
+                y += 10;
+                DrawWrappedOrnate(sb, "轻点商品查看说明，双击或点「购买」即可选购时长。", body.X + 6, y, body.Width - 12, 11.5f, new Color(156, 160, 170), 19);
             }
 
             if (recentNotice)
@@ -1610,17 +1618,20 @@ namespace Client.Main.Controls.UI.Game.XShop
 
         private ShopCardEntry GetFocusedCard()
         {
-            if (_hoverCard >= 0)
+            if (!IsMobile)
             {
-                int idx = _pageIndex * ItemsPerPage + _hoverCard;
-                if (idx >= 0 && idx < _filteredCards.Count)
-                    return _filteredCards[idx];
-            }
-            if (_hoverBuy >= 0)
-            {
-                int idx = _pageIndex * ItemsPerPage + _hoverBuy;
-                if (idx >= 0 && idx < _filteredCards.Count)
-                    return _filteredCards[idx];
+                if (_hoverCard >= 0)
+                {
+                    int idx = _pageIndex * ItemsPerPage + _hoverCard;
+                    if (idx >= 0 && idx < _filteredCards.Count)
+                        return _filteredCards[idx];
+                }
+                if (_hoverBuy >= 0)
+                {
+                    int idx = _pageIndex * ItemsPerPage + _hoverBuy;
+                    if (idx >= 0 && idx < _filteredCards.Count)
+                        return _filteredCards[idx];
+                }
             }
             if (_selectedCardIndex >= 0 && _selectedCardIndex < _filteredCards.Count)
                 return _filteredCards[_selectedCardIndex];
