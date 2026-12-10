@@ -119,6 +119,8 @@ namespace Client.Main.Controls.UI.Game.Market
         private bool _ignoreClickUntilRelease;
         private bool _isDragging;
         private Point _dragOffset;
+        private int _lastBagFingerprint;
+        private Rectangle _toastRect;
 
         // Embedded TextFields (using native Android compact bar on mobile!)
         private readonly TextFieldControl _searchField;
@@ -265,6 +267,7 @@ namespace Client.Main.Controls.UI.Game.Market
                 MarketClient.RequestAuthTokenFromServer(force: false);
                 _ = FetchStockBoardAsync();
                 _ = FetchMyStockOrdersAsync();
+                _ = FetchMyAsync();
                 if (_activeTab != MarketTab.Stock)
                     _ = RefreshCurrentTabAsync();
             }
@@ -840,7 +843,16 @@ namespace Client.Main.Controls.UI.Game.Market
                 {
                     _pendingRefreshAfterAuth = false;
                     _ = RefreshCurrentTabAsync();
+                    _ = FetchMyAsync();
                 }
+            }
+
+            // Live-sync bag list & stock bag counts whenever TCP ItemAppear/ItemRemoved packets arrive
+            int bagFp = ComputeBagFingerprint();
+            if (bagFp != _lastBagFingerprint)
+            {
+                _lastBagFingerprint = bagFp;
+                RebuildBagEntries();
             }
 
             // Do not process input underneath RequestDialog
@@ -998,12 +1010,19 @@ namespace Client.Main.Controls.UI.Game.Market
                 return;
             }
 
+            // Dismiss floating top toast cleanly on tap without triggering controls underneath
+            if (!string.IsNullOrEmpty(_statusMessage) && DateTime.UtcNow <= _statusUntilUtc && _toastRect.Contains(pos))
+            {
+                _statusMessage = string.Empty;
+                return;
+            }
+
             if (_hoverRefresh)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                _ = FetchStockBoardAsync();
+                _ = RefreshCurrentTabAsync();
                 if (_activeTab != MarketTab.Stock)
-                    _ = RefreshCurrentTabAsync();
+                    _ = FetchStockBoardAsync();
                 return;
             }
 
@@ -1254,23 +1273,35 @@ namespace Client.Main.Controls.UI.Game.Market
                 DepthStencilState.None, transform: UiScaler.SpriteTransform))
             {
                 // Soft backdrop dim
-                sb.Draw(pixel, new Rectangle(0, 0, UiScaler.VirtualSize.X, Math.Max(0, UiScaler.VirtualSize.Y - 50)), Color.Black * (0.48f * Alpha));
+                sb.Draw(pixel, new Rectangle(0, 0, UiScaler.VirtualSize.X, Math.Max(0, UiScaler.VirtualSize.Y - 50)), Color.Black * (0.56f * Alpha));
 
-                // Outer obsidian stone panel + antique gold double border
-                sb.Draw(pixel, r, new Color(16, 18, 24) * (0.96f * Alpha));
-                UiDrawHelper.DrawBorder(sb, r, new Color(168, 134, 72) * Alpha, 2);
-                UiDrawHelper.DrawBorder(sb, new Rectangle(r.X + 3, r.Y + 3, r.Width - 6, r.Height - 6), new Color(72, 60, 40) * (0.75f * Alpha), 1);
+                // Flagship MU Dark-Fantasy Ornate Window (stone tile, drop shadow, ambient gold lighting, metallic border & sculpted corners)
+                OrnateDraw.Window(sb, r, Alpha);
 
-                // Header bar
-                sb.Draw(pixel, _headerRect, new Color(26, 22, 18) * (0.95f * Alpha));
-                sb.Draw(pixel, new Rectangle(_headerRect.X, _headerRect.Bottom - 1, _headerRect.Width, 1), new Color(168, 134, 72) * (0.7f * Alpha));
-                OrnateDraw.TextLeft(sb, "全服交易行 · 积分股市", new Rectangle(_headerRect.X + 10, _headerRect.Y, 260, _headerRect.Height), 15f, new Color(255, 224, 138), Alpha, bold: true);
+                // Header bar with warm obsidian-to-bronze metallic gradient & gold hairline
+                UiDrawHelper.DrawVerticalGradient(sb, _headerRect, new Color(46, 36, 22) * (0.96f * Alpha), new Color(22, 18, 16) * (0.96f * Alpha), 10);
+                UiDrawHelper.DrawBorder(sb, _headerRect, new Color(158, 124, 66) * (0.85f * Alpha), 1);
+                sb.Draw(pixel, new Rectangle(_headerRect.X + 1, _headerRect.Y + 1, _headerRect.Width - 2, 1), new Color(236, 198, 118) * (0.38f * Alpha));
 
-                // Points display
+                // Left golden medallion emblem + title
+                int titleOffsetX = 12;
+                Texture2D emblemTex = TextureLoader.Instance.GetTexture2D("BundledUi/Interface/Ornate/Emblems/hud_market.webp");
+                if (emblemTex != null && !emblemTex.IsDisposed)
+                {
+                    int emSz = _headerRect.Height - 6;
+                    sb.Draw(emblemTex, new Rectangle(_headerRect.X + 6, _headerRect.Y + 3, emSz, emSz), Color.White * Alpha);
+                    titleOffsetX = emSz + 12;
+                }
+                OrnateDraw.TextLeft(sb, "全服交易行 · 积分股市", new Rectangle(_headerRect.X + titleOffsetX, _headerRect.Y, 270, _headerRect.Height), 15f, new Color(255, 232, 152), Alpha, bold: true);
+
+                // Glowing antique-gold Points balance pill
                 int pts = GetDisplayPoints();
                 string ptsText = $"积分：{pts:N0}";
-                Rectangle ptsRect = new(_refreshBtnRect.X - 180, _headerRect.Y, 170, _headerRect.Height);
-                OrnateDraw.TextRight(sb, ptsText, ptsRect, 14f, new Color(255, 214, 102), Alpha, bold: true);
+                int pillW = Math.Clamp((int)Math.Ceiling(OrnateDraw.Measure(ptsText, 13.5f).X) + 26, 118, 196);
+                Rectangle ptsPill = new(_refreshBtnRect.X - pillW - 10, _headerRect.Y + 3, pillW, _headerRect.Height - 6);
+                UiDrawHelper.DrawVerticalGradient(sb, ptsPill, new Color(56, 42, 18) * Alpha, new Color(28, 22, 14) * Alpha, 8);
+                UiDrawHelper.DrawBorder(sb, ptsPill, new Color(214, 174, 88) * (0.88f * Alpha), 1);
+                OrnateDraw.TextCentered(sb, ptsText, ptsPill, 13.5f, new Color(255, 224, 112), Alpha, bold: true);
 
                 // Refresh & Close buttons
                 DrawButton(sb, pixel, _refreshBtnRect, _isBusy || _stockBusy ? "同步..." : "刷新", _hoverRefresh, accent: false);
@@ -1279,7 +1310,7 @@ namespace Client.Main.Controls.UI.Game.Market
                 // Live Market Ticker Strip (clickable!)
                 DrawTickerBar(sb, pixel);
 
-                // 5 Main Tabs
+                // 5 Main Metallic Tabs with gold crown highlight on active tab
                 int mailCnt = MarketClient.MailboxCount;
                 int myTotalCnt = _myActiveListings.Count + _myStockOrders.Count;
                 string[] tabLabels =
@@ -1295,18 +1326,26 @@ namespace Client.Main.Controls.UI.Game.Market
                     bool active = (int)_activeTab == i;
                     bool hovered = _hoverTab == i;
                     bool highlightBadge = i == 4 && mailCnt > 0 && !active;
-                    Color bg = active
-                        ? new Color(78, 58, 24)
-                        : (hovered ? new Color(42, 40, 48) : new Color(24, 26, 34));
-                    Color border = active
-                        ? new Color(240, 198, 106)
-                        : (highlightBadge ? new Color(236, 128, 86) : new Color(86, 82, 74));
+                    Rectangle tr = _tabRects[i];
+                    if (active)
+                    {
+                        UiDrawHelper.DrawVerticalGradient(sb, tr, new Color(118, 86, 32) * (0.98f * Alpha), new Color(62, 44, 18) * (0.98f * Alpha), 8);
+                        UiDrawHelper.DrawBorder(sb, tr, new Color(246, 206, 112) * Alpha, 2);
+                        sb.Draw(pixel, new Rectangle(tr.X + 4, tr.Y + 1, tr.Width - 8, 2), new Color(255, 236, 158) * Alpha);
+                    }
+                    else
+                    {
+                        Color topC = hovered ? new Color(52, 48, 56) : (highlightBadge ? new Color(66, 36, 26) : new Color(32, 34, 44));
+                        Color botC = hovered ? new Color(30, 28, 36) : new Color(18, 20, 28);
+                        UiDrawHelper.DrawVerticalGradient(sb, tr, topC * (0.95f * Alpha), botC * (0.95f * Alpha), 8);
+                        Color border = highlightBadge ? new Color(240, 134, 88) : (hovered ? new Color(152, 128, 84) : new Color(84, 76, 66));
+                        UiDrawHelper.DrawBorder(sb, tr, border * Alpha, 1);
+                    }
+
                     Color fg = active
-                        ? new Color(255, 236, 168)
-                        : (highlightBadge ? new Color(255, 172, 118) : new Color(204, 206, 214));
-                    sb.Draw(pixel, _tabRects[i], bg * (0.95f * Alpha));
-                    UiDrawHelper.DrawBorder(sb, _tabRects[i], border * Alpha, active ? 2 : 1);
-                    OrnateDraw.TextCentered(sb, tabLabels[i], _tabRects[i], 12.5f, fg, Alpha, bold: active || highlightBadge);
+                        ? new Color(255, 242, 184)
+                        : (highlightBadge ? new Color(255, 182, 124) : new Color(206, 208, 218));
+                    OrnateDraw.TextCentered(sb, tabLabels[i], tr, 12.5f, fg, Alpha, bold: active || highlightBadge);
                 }
 
                 if (_activeTab == MarketTab.Stock)
@@ -1315,12 +1354,12 @@ namespace Client.Main.Controls.UI.Game.Market
                 }
                 else
                 {
-                    // Left & right pane containers for Equipment / Sell / MyStall / Mailbox
-                    sb.Draw(pixel, _leftPaneRect, new Color(12, 14, 20) * (0.92f * Alpha));
-                    UiDrawHelper.DrawBorder(sb, _leftPaneRect, new Color(74, 68, 56) * (0.85f * Alpha), 1);
+                    // Left & right recessed obsidian wells with ornate bronze-gold borders
+                    OrnateDraw.Inset(sb, _leftPaneRect, Alpha, 0.56f);
+                    UiDrawHelper.DrawBorder(sb, _leftPaneRect, new Color(110, 88, 52) * (0.85f * Alpha), 1);
 
-                    sb.Draw(pixel, _rightPaneRect, new Color(14, 16, 22) * (0.94f * Alpha));
-                    UiDrawHelper.DrawBorder(sb, _rightPaneRect, new Color(110, 92, 60) * (0.85f * Alpha), 1);
+                    OrnateDraw.Inset(sb, _rightPaneRect, Alpha, 0.52f);
+                    UiDrawHelper.DrawBorder(sb, _rightPaneRect, new Color(148, 118, 66) * (0.9f * Alpha), 1);
 
                     // Tab contents
                     switch (_activeTab)
@@ -1340,14 +1379,23 @@ namespace Client.Main.Controls.UI.Game.Market
                     }
                 }
 
-                // Status toast bar (bottom overlay inside window if active)
+                // Non-blocking floating top status toast (never covers action buttons or pagination; tap to dismiss)
                 if (!string.IsNullOrEmpty(_statusMessage) && DateTime.UtcNow <= _statusUntilUtc)
                 {
-                    Rectangle toast = new(r.X + 18, r.Bottom - 36, r.Width - 36, 28);
-                    sb.Draw(pixel, toast, new Color(10, 12, 18) * (0.95f * Alpha));
-                    UiDrawHelper.DrawBorder(sb, toast, (_statusIsError ? new Color(230, 98, 92) : new Color(96, 220, 142)) * Alpha, 1);
-                    OrnateDraw.TextCentered(sb, _statusMessage, toast, 12.5f,
-                        _statusIsError ? new Color(255, 142, 132) : new Color(132, 248, 168), Alpha, bold: true);
+                    int tw = Math.Clamp((int)Math.Ceiling(OrnateDraw.Measure(_statusMessage, 12f).X) + 34, 240, r.Width - 60);
+                    _toastRect = new Rectangle(r.Center.X - tw / 2, _headerRect.Bottom + 4, tw, 28);
+                    Rectangle shadow = new(_toastRect.X + 2, _toastRect.Y + 3, _toastRect.Width, _toastRect.Height);
+                    sb.Draw(pixel, shadow, Color.Black * (0.65f * Alpha));
+                    UiDrawHelper.DrawVerticalGradient(sb, _toastRect,
+                        (_statusIsError ? new Color(72, 22, 24) : new Color(18, 54, 34)) * (0.97f * Alpha),
+                        (_statusIsError ? new Color(42, 14, 16) : new Color(12, 34, 22)) * (0.97f * Alpha), 8);
+                    UiDrawHelper.DrawBorder(sb, _toastRect, (_statusIsError ? new Color(242, 108, 102) : new Color(102, 232, 152)) * Alpha, 1);
+                    OrnateDraw.TextCentered(sb, _statusMessage, _toastRect, 12f,
+                        _statusIsError ? new Color(255, 178, 170) : new Color(164, 255, 192), Alpha, bold: true);
+                }
+                else
+                {
+                    _toastRect = Rectangle.Empty;
                 }
             }
 
@@ -1634,17 +1682,21 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private void DrawListingCard(SpriteBatch sb, Texture2D pixel, Rectangle rect, MarketListingDto item, bool selected, bool hovered)
         {
-            Color bg = selected ? new Color(48, 40, 26) : (hovered ? new Color(30, 34, 44) : new Color(20, 23, 31));
-            Color border = selected
-                ? new Color(255, 212, 108)
-                : (item.IsAncient ? new Color(92, 200, 224) : (item.ExcellentCount > 0 ? new Color(84, 196, 116) : new Color(68, 68, 78)));
-            sb.Draw(pixel, rect, bg * (0.94f * Alpha));
+            Color topBg = selected ? new Color(72, 56, 26) : (hovered ? new Color(36, 40, 52) : new Color(24, 27, 37));
+            Color botBg = selected ? new Color(40, 32, 18) : new Color(15, 17, 24);
+            Color rarityStripe = item.IsAncient
+                ? new Color(96, 228, 255)
+                : (item.ExcellentCount > 0 ? new Color(92, 224, 132) : (item.Level >= 7 ? new Color(248, 206, 108) : new Color(120, 112, 98)));
+            Color border = selected ? new Color(252, 212, 112) : (hovered ? new Color(138, 118, 82) : new Color(68, 66, 74));
+
+            UiDrawHelper.DrawVerticalGradient(sb, rect, topBg * (0.95f * Alpha), botBg * (0.95f * Alpha), 10);
             UiDrawHelper.DrawBorder(sb, rect, border * Alpha, selected ? 2 : 1);
+            sb.Draw(pixel, new Rectangle(rect.X + 1, rect.Y + 3, 3, rect.Height - 6), rarityStripe * (selected ? Alpha : 0.72f * Alpha));
 
             int iconSz = Math.Min(rect.Height - 12, 48);
-            Rectangle iconBox = new(rect.X + 6, rect.Y + (rect.Height - iconSz) / 2, iconSz, iconSz);
-            sb.Draw(pixel, iconBox, new Color(10, 12, 16) * Alpha);
-            UiDrawHelper.DrawBorder(sb, iconBox, border * (0.6f * Alpha), 1);
+            Rectangle iconBox = new(rect.X + 8, rect.Y + (rect.Height - iconSz) / 2, iconSz, iconSz);
+            sb.Draw(pixel, iconBox, new Color(9, 11, 16) * Alpha);
+            UiDrawHelper.DrawBorder(sb, iconBox, (selected ? new Color(216, 178, 96) : rarityStripe) * (0.68f * Alpha), 1);
 
             var preview = GetOrBuildPreview($"L:{item.Id}", item.ItemBytesBase64, item.Group, item.Number, item.Durability, item.Level);
             DrawItemPreview(sb, preview, new Rectangle(iconBox.X + 2, iconBox.Y + 2, iconBox.Width - 4, iconBox.Height - 4));
@@ -1661,20 +1713,23 @@ namespace Client.Main.Controls.UI.Game.Market
             string seller = ClipText(item.IsMine ? "我的摊位" : item.SellerCharacter, 11f, Math.Max(40, tw - 78));
             OrnateDraw.TextLeft(sb, seller, new Rectangle(tx, botY, tw - 70, 18), 11f,
                 item.IsMine ? new Color(134, 234, 168) : new Color(148, 154, 168), Alpha);
-            OrnateDraw.TextRight(sb, $"{item.PricePoints:N0} 积分", new Rectangle(tx, botY, tw, 18), 12.5f, new Color(255, 214, 102), Alpha, bold: true);
+            OrnateDraw.TextRight(sb, $"{item.PricePoints:N0} 积分", new Rectangle(tx, botY, tw, 18), 12.5f, new Color(255, 218, 108), Alpha, bold: true);
         }
 
         private void DrawBagCard(SpriteBatch sb, Texture2D pixel, Rectangle rect, BagSellEntry entry, bool selected, bool hovered)
         {
-            Color bg = selected ? new Color(48, 40, 26) : (hovered ? new Color(30, 34, 44) : new Color(20, 23, 31));
-            Color border = selected ? new Color(255, 212, 108) : new Color(72, 72, 82);
-            sb.Draw(pixel, rect, bg * (0.94f * Alpha));
+            Color topBg = selected ? new Color(72, 56, 26) : (hovered ? new Color(36, 40, 52) : new Color(24, 27, 37));
+            Color botBg = selected ? new Color(40, 32, 18) : new Color(15, 17, 24);
+            Color border = selected ? new Color(252, 212, 112) : (hovered ? new Color(138, 118, 82) : new Color(68, 66, 74));
+
+            UiDrawHelper.DrawVerticalGradient(sb, rect, topBg * (0.95f * Alpha), botBg * (0.95f * Alpha), 10);
             UiDrawHelper.DrawBorder(sb, rect, border * Alpha, selected ? 2 : 1);
+            sb.Draw(pixel, new Rectangle(rect.X + 1, rect.Y + 3, 3, rect.Height - 6), entry.TitleColor * (selected ? Alpha : 0.65f * Alpha));
 
             int iconSz = Math.Min(rect.Height - 12, 48);
-            Rectangle iconBox = new(rect.X + 6, rect.Y + (rect.Height - iconSz) / 2, iconSz, iconSz);
-            sb.Draw(pixel, iconBox, new Color(10, 12, 16) * Alpha);
-            UiDrawHelper.DrawBorder(sb, iconBox, border * (0.6f * Alpha), 1);
+            Rectangle iconBox = new(rect.X + 8, rect.Y + (rect.Height - iconSz) / 2, iconSz, iconSz);
+            sb.Draw(pixel, iconBox, new Color(9, 11, 16) * Alpha);
+            UiDrawHelper.DrawBorder(sb, iconBox, border * (0.65f * Alpha), 1);
             DrawItemPreview(sb, entry.Item, new Rectangle(iconBox.X + 2, iconBox.Y + 2, iconBox.Width - 4, iconBox.Height - 4));
 
             int tx = iconBox.Right + 8;
@@ -1682,20 +1737,24 @@ namespace Client.Main.Controls.UI.Game.Market
             string title = ClipText(entry.Title, 12.5f, tw);
             OrnateDraw.TextLeft(sb, title, new Rectangle(tx, rect.Y + 6, tw, 20), 12.5f, entry.TitleColor, Alpha, bold: true);
             OrnateDraw.TextLeft(sb, ClipText(entry.OptionSummary, 11f, tw), new Rectangle(tx, rect.Y + 27, tw, 17), 11f, new Color(150, 200, 236), Alpha);
-            OrnateDraw.TextLeft(sb, entry.BagLabel, new Rectangle(tx, rect.Bottom - 20, tw, 16), 10.5f, new Color(156, 162, 176), Alpha);
+            OrnateDraw.TextLeft(sb, entry.IsStockCommodity ? $"{entry.BagLabel} · 可上股市" : entry.BagLabel, new Rectangle(tx, rect.Bottom - 20, tw, 16), 10.5f,
+                entry.IsStockCommodity ? new Color(134, 224, 166) : new Color(156, 162, 176), Alpha);
         }
 
         private void DrawMailboxCard(SpriteBatch sb, Texture2D pixel, Rectangle rect, MarketMailboxDto mail, bool selected, bool hovered)
         {
-            Color bg = selected ? new Color(32, 48, 38) : (hovered ? new Color(30, 34, 44) : new Color(20, 23, 31));
-            Color border = selected ? new Color(118, 240, 162) : new Color(76, 98, 86);
-            sb.Draw(pixel, rect, bg * (0.94f * Alpha));
+            Color topBg = selected ? new Color(34, 64, 46) : (hovered ? new Color(34, 42, 46) : new Color(22, 26, 34));
+            Color botBg = selected ? new Color(20, 38, 28) : new Color(14, 17, 24);
+            Color border = selected ? new Color(122, 244, 166) : new Color(76, 108, 92);
+
+            UiDrawHelper.DrawVerticalGradient(sb, rect, topBg * (0.95f * Alpha), botBg * (0.95f * Alpha), 10);
             UiDrawHelper.DrawBorder(sb, rect, border * Alpha, selected ? 2 : 1);
+            sb.Draw(pixel, new Rectangle(rect.X + 1, rect.Y + 3, 3, rect.Height - 6), new Color(114, 236, 160) * (selected ? Alpha : 0.65f * Alpha));
 
             int iconSz = Math.Min(rect.Height - 12, 48);
-            Rectangle iconBox = new(rect.X + 6, rect.Y + (rect.Height - iconSz) / 2, iconSz, iconSz);
-            sb.Draw(pixel, iconBox, new Color(10, 12, 16) * Alpha);
-            UiDrawHelper.DrawBorder(sb, iconBox, border * (0.6f * Alpha), 1);
+            Rectangle iconBox = new(rect.X + 8, rect.Y + (rect.Height - iconSz) / 2, iconSz, iconSz);
+            sb.Draw(pixel, iconBox, new Color(9, 11, 16) * Alpha);
+            UiDrawHelper.DrawBorder(sb, iconBox, border * (0.65f * Alpha), 1);
 
             var preview = GetOrBuildPreview($"X:{mail.Id}", mail.ItemBytesBase64, mail.Group, mail.Number, mail.Durability, mail.Level);
             DrawItemPreview(sb, preview, new Rectangle(iconBox.X + 2, iconBox.Y + 2, iconBox.Width - 4, iconBox.Height - 4));
@@ -1705,7 +1764,7 @@ namespace Client.Main.Controls.UI.Game.Market
             string title = ClipText(MarketClient.GetLocalizedItemTitle(preview, mail.ItemName, mail.Level, preview?.Details.IsAncient ?? false, preview?.Details.IsExcellent == true ? (byte)1 : (byte)0), 12.5f, tw);
             OrnateDraw.TextLeft(sb, title, new Rectangle(tx, rect.Y + 5, tw, 20), 12.5f, new Color(255, 228, 146), Alpha, bold: true);
             OrnateDraw.TextLeft(sb, ClipText(mail.OptionSummary, 11f, tw), new Rectangle(tx, rect.Y + 26, tw, 17), 11f, new Color(150, 200, 236), Alpha);
-            string tag = mail.Reason == "purchase" ? "交易行购入" : "下架退回";
+            string tag = mail.Reason is "purchase" or "stock_buy" ? "交易行购入" : "撤单/下架退回";
             OrnateDraw.TextLeft(sb, $"{tag} · {MarketClient.FormatTimestamp(mail.CreatedAtUnix)}", new Rectangle(tx, rect.Bottom - 20, tw, 16), 10.5f, new Color(138, 224, 168), Alpha);
         }
 
@@ -1780,11 +1839,13 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private void DrawSubTabButton(SpriteBatch sb, Texture2D pixel, Rectangle rect, string label, bool active, bool hovered)
         {
-            Color bg = active ? new Color(66, 52, 24) : (hovered ? new Color(38, 40, 48) : new Color(22, 24, 32));
-            Color bd = active ? new Color(230, 188, 98) : new Color(76, 76, 86);
-            sb.Draw(pixel, rect, bg * Alpha);
+            if (active)
+                UiDrawHelper.DrawVerticalGradient(sb, rect, new Color(104, 76, 28) * Alpha, new Color(58, 42, 18) * Alpha, 8);
+            else
+                UiDrawHelper.DrawVerticalGradient(sb, rect, (hovered ? new Color(46, 46, 56) : new Color(28, 30, 40)) * Alpha, new Color(18, 20, 28) * Alpha, 8);
+            Color bd = active ? new Color(238, 198, 106) : (hovered ? new Color(128, 114, 82) : new Color(76, 74, 82));
             UiDrawHelper.DrawBorder(sb, rect, bd * Alpha, 1);
-            OrnateDraw.TextCentered(sb, label, rect, 12f, active ? new Color(255, 232, 152) : new Color(196, 200, 210), Alpha, bold: active);
+            OrnateDraw.TextCentered(sb, label, rect, 12f, active ? new Color(255, 238, 168) : new Color(198, 202, 212), Alpha, bold: active);
         }
 
         private void DrawButton(
@@ -1799,41 +1860,74 @@ namespace Client.Main.Controls.UI.Game.Market
             bool disabled = false,
             float fontSize = 12.5f)
         {
-            Color bg, bd, fg;
+            Color topBg, botBg, bd, fg, sheen;
             if (disabled)
             {
-                bg = new Color(24, 26, 32);
+                topBg = new Color(28, 30, 38);
+                botBg = new Color(18, 20, 26);
                 bd = new Color(56, 58, 66);
                 fg = new Color(108, 112, 122);
+                sheen = Color.Transparent;
             }
             else if (danger)
             {
-                bg = hovered ? new Color(138, 48, 44) : new Color(102, 34, 34);
-                bd = new Color(212, 116, 108);
+                topBg = hovered ? new Color(168, 56, 52) : new Color(132, 42, 40);
+                botBg = hovered ? new Color(110, 34, 34) : new Color(84, 24, 26);
+                bd = hovered ? new Color(246, 142, 134) : new Color(210, 112, 104);
                 fg = Color.White;
+                sheen = new Color(255, 190, 184) * 0.32f;
             }
             else if (emerald)
             {
-                bg = hovered ? new Color(36, 128, 76) : new Color(26, 98, 58);
-                bd = new Color(118, 232, 158);
+                topBg = hovered ? new Color(42, 152, 92) : new Color(30, 118, 70);
+                botBg = hovered ? new Color(24, 98, 58) : new Color(18, 76, 46);
+                bd = hovered ? new Color(148, 248, 184) : new Color(108, 216, 148);
                 fg = Color.White;
+                sheen = new Color(196, 255, 218) * 0.30f;
             }
             else if (accent)
             {
-                bg = hovered ? new Color(168, 124, 46) : new Color(132, 96, 34);
-                bd = new Color(242, 206, 122);
+                topBg = hovered ? new Color(196, 148, 54) : new Color(158, 116, 38);
+                botBg = hovered ? new Color(128, 92, 30) : new Color(98, 70, 22);
+                bd = hovered ? new Color(255, 228, 148) : new Color(236, 196, 106);
                 fg = Color.White;
+                sheen = new Color(255, 244, 196) * 0.36f;
             }
             else
             {
-                bg = hovered ? new Color(52, 56, 68) : new Color(34, 38, 48);
-                bd = new Color(110, 112, 126);
-                fg = new Color(232, 232, 238);
+                topBg = hovered ? new Color(64, 62, 72) : new Color(42, 44, 54);
+                botBg = hovered ? new Color(36, 38, 48) : new Color(24, 26, 34);
+                bd = hovered ? new Color(162, 138, 92) : new Color(104, 100, 96);
+                fg = hovered ? new Color(255, 244, 212) : new Color(228, 228, 236);
+                sheen = new Color(224, 216, 198) * 0.16f;
             }
 
-            sb.Draw(pixel, rect, bg * Alpha);
+            UiDrawHelper.DrawVerticalGradient(sb, rect, topBg * Alpha, botBg * Alpha, 8);
             UiDrawHelper.DrawBorder(sb, rect, bd * Alpha, 1);
+            if (!disabled && rect.Height >= 16)
+            {
+                sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 1, Math.Max(0, rect.Width - 4), 1), sheen * Alpha);
+            }
             OrnateDraw.TextCentered(sb, label, rect, fontSize, fg, Alpha, bold: accent || danger || emerald);
+        }
+
+        private static int ComputeBagFingerprint()
+        {
+            var state = MuGame.Network?.GetCharacterState();
+            if (state == null)
+                return 0;
+            var items = state.GetInventoryItems();
+            int hash = items.Count * 397;
+            foreach (var kv in items)
+            {
+                if (kv.Key < 12 || kv.Key >= 204 || kv.Value == null)
+                    continue;
+                int b0 = kv.Value.Length > 0 ? kv.Value[0] : 0;
+                int b1 = kv.Value.Length > 1 ? kv.Value[1] : 0;
+                int b2 = kv.Value.Length > 2 ? kv.Value[2] : 0;
+                hash ^= ((kv.Key << 16) ^ (b0 << 8) ^ b1 ^ (b2 << 4)) * 31;
+            }
+            return hash;
         }
 
         private InventoryItem GetOrBuildPreview(string key, string base64, byte group, short number, byte dur, byte level)

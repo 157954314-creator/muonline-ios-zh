@@ -60,6 +60,7 @@ namespace Client.Main.Controls.UI.Game.Market
         private readonly Rectangle[] _stockRowRects = new Rectangle[StockRowsPerPage];
         private Rectangle _stockPrevRect;
         private Rectangle _stockNextRect;
+        private int _visibleBookLevels = 5;
 
         // Right stock detail rects
         private Rectangle _stockHeaderRect;
@@ -193,22 +194,26 @@ namespace Client.Main.Controls.UI.Game.Market
             _stockChartRect = new Rectangle(_stockBookRect.Right + 8, midTop, chartW, chartH);
             _stockTapeRect = new Rectangle(_stockChartRect.X, _stockChartRect.Bottom + 5, chartW, Math.Max(50, midH - chartH - 5));
 
-            // 5 ask rows (top half) + 22px center spread + 5 bid rows (bottom half)
+            // Adaptive 5-level (or 3-level on short viewports) asks + center spread + bids (zero overflow!)
             int bookInnerTop = _stockBookRect.Y + 20;
-            int bookInnerH = Math.Max(100, _stockBookRect.Height - 24);
+            int bookInnerH = Math.Max(90, _stockBookRect.Height - 24);
             int midBarH = 22;
-            int halfH = Math.Max(40, (bookInnerH - midBarH) / 2);
-            int lvlH = Math.Max(14, halfH / 5);
+            _visibleBookLevels = bookInnerH >= (midBarH + 10 * 14) ? 5 : 3;
+            int halfH = Math.Max(36, (bookInnerH - midBarH) / 2);
+            int lvlH = Math.Max(12, halfH / _visibleBookLevels);
             for (int i = 0; i < 5; i++)
             {
-                // Visual order: Ask5 at top (i=0 -> asks[4]), Ask1 just above center (i=4 -> asks[0])
-                _askLevelRects[i] = new Rectangle(_stockBookRect.X + 4, bookInnerTop + i * lvlH, _stockBookRect.Width - 8, lvlH - 1);
+                _askLevelRects[i] = i < _visibleBookLevels
+                    ? new Rectangle(_stockBookRect.X + 4, bookInnerTop + i * lvlH, _stockBookRect.Width - 8, lvlH - 1)
+                    : Rectangle.Empty;
             }
 
-            int bidStartY = bookInnerTop + lvlH * 5 + midBarH;
+            int bidStartY = bookInnerTop + lvlH * _visibleBookLevels + midBarH;
             for (int i = 0; i < 5; i++)
             {
-                _bidLevelRects[i] = new Rectangle(_stockBookRect.X + 4, bidStartY + i * lvlH, _stockBookRect.Width - 8, lvlH - 1);
+                _bidLevelRects[i] = i < _visibleBookLevels
+                    ? new Rectangle(_stockBookRect.X + 4, bidStartY + i * lvlH, _stockBookRect.Width - 8, lvlH - 1)
+                    : Rectangle.Empty;
             }
 
             // Trade ticket controls
@@ -298,7 +303,7 @@ namespace Client.Main.Controls.UI.Game.Market
                 if (_stockRowRects[i].Contains(pos)) { _hoverStockRow = i; break; }
             }
 
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < _visibleBookLevels; i++)
             {
                 if (_askLevelRects[i].Contains(pos)) { _hoverAskIdx = i; break; }
                 if (_bidLevelRects[i].Contains(pos)) { _hoverBidIdx = i; break; }
@@ -380,10 +385,14 @@ namespace Client.Main.Controls.UI.Game.Market
         {
             if (string.IsNullOrWhiteSpace(symbolKey))
                 return;
+            bool changed = !string.Equals(_selectedSymbolKey, symbolKey, StringComparison.Ordinal);
             _selectedSymbolKey = symbolKey;
             if (sellMode.HasValue)
                 _stockSellMode = sellMode.Value;
-            _stockQtyField.Value = "1";
+            if (changed && _stockPriceField != null)
+                _stockPriceField.Value = string.Empty;
+            if (_stockQtyField != null)
+                _stockQtyField.Value = "1";
             _ = FetchStockDetailAsync(_selectedSymbolKey);
         }
 
@@ -425,10 +434,10 @@ namespace Client.Main.Controls.UI.Game.Market
                 return;
             }
 
-            // Click on Ask1..Ask5 or Bid1..Bid5 -> auto-fill price input!
+            // Click on Ask1..AskN or Bid1..BidN -> auto-fill price input!
             if (_hoverAskIdx >= 0 && _stockDetail?.Asks != null)
             {
-                int askIdx = 4 - _hoverAskIdx; // top row = Ask5 (idx 4), bottom ask row = Ask1 (idx 0)
+                int askIdx = (_visibleBookLevels - 1) - _hoverAskIdx;
                 if (askIdx >= 0 && askIdx < _stockDetail.Asks.Count)
                 {
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
@@ -624,9 +633,9 @@ namespace Client.Main.Controls.UI.Game.Market
                 }
                 else
                 {
-                    int gross = price * qty;
-                    int fee = MarketClient.ComputeFee(gross);
-                    int net = Math.Max(0, gross - fee);
+                    long gross = (long)price * qty;
+                    int fee = gross <= int.MaxValue ? MarketClient.ComputeFee((int)gross) : (int)Math.Ceiling(gross * 0.05);
+                    long net = Math.Max(0L, gross - fee);
                     RequestDialog.Show(
                         $"确认限价挂卖【{dispName}】×{qty}？\n委托单价：{price:N0} 积分（总价 {gross:N0}）\n预计成交实得：{net:N0} 积分（已扣 5% 税）\n（若盘口已有 ≥{price:N0} 的求购单将瞬间成交！）",
                         onAccept: () => _ = ExecuteStockOrderAsync(isSell: true, ticker, dispName, price, qty, marketOrder: false),
@@ -831,19 +840,21 @@ namespace Client.Main.Controls.UI.Game.Market
         private void DrawTickerBar(SpriteBatch sb, Texture2D pixel)
         {
             _tickerChipRects.Clear();
-            sb.Draw(pixel, _tickerBarRect, new Color(11, 13, 19) * (0.96f * Alpha));
-            UiDrawHelper.DrawBorder(sb, _tickerBarRect, new Color(82, 70, 46) * (0.8f * Alpha), 1);
+            OrnateDraw.Inset(sb, _tickerBarRect, Alpha, 0.58f);
+            UiDrawHelper.DrawBorder(sb, _tickerBarRect, new Color(118, 94, 52) * (0.72f * Alpha), 1);
 
-            Rectangle tagRect = new(_tickerBarRect.X + 4, _tickerBarRect.Y + 2, 66, _tickerBarRect.Height - 4);
-            sb.Draw(pixel, tagRect, new Color(68, 52, 22) * Alpha);
-            OrnateDraw.TextCentered(sb, "实时大盘", tagRect, 10.5f, new Color(255, 226, 138), Alpha, bold: true);
+            Rectangle tagRect = new(_tickerBarRect.X + 3, _tickerBarRect.Y + 2, 70, _tickerBarRect.Height - 4);
+            UiDrawHelper.DrawVerticalGradient(sb, tagRect, new Color(108, 78, 30) * Alpha, new Color(62, 44, 18) * Alpha, 6);
+            UiDrawHelper.DrawBorder(sb, tagRect, new Color(214, 174, 92) * (0.85f * Alpha), 1);
+            OrnateDraw.TextCentered(sb, "实时大盘", tagRect, 10.5f, new Color(255, 236, 164), Alpha, bold: true);
 
             if (_stockBoard.Count == 0)
             {
-                OrnateDraw.TextLeft(sb, "正在同步全服大盘行情...", new Rectangle(tagRect.Right + 8, _tickerBarRect.Y, _tickerBarRect.Width - 80, _tickerBarRect.Height), 11f, new Color(148, 154, 168), Alpha);
+                OrnateDraw.TextLeft(sb, "正在同步全服大盘行情...", new Rectangle(tagRect.Right + 8, _tickerBarRect.Y, _tickerBarRect.Width - 84, _tickerBarRect.Height), 11f, new Color(148, 154, 168), Alpha);
                 return;
             }
 
+            Point mousePos = MuGame.Instance.UiMouseState.Position;
             int x = tagRect.Right + 8;
             int rightLimit = _tickerBarRect.Right - 6;
             for (int i = 0; i < _stockBoard.Count && x < rightLimit - 95; i++)
@@ -857,45 +868,56 @@ namespace Client.Main.Controls.UI.Game.Market
                     ? (s.ChangePercent24h > 0 ? $"▲+{s.ChangePercent24h:0.#}%" : (s.ChangePercent24h < 0 ? $"▼{s.ChangePercent24h:0.#}%" : "0%"))
                     : string.Empty;
 
-                Color col = s.ChangePercent24h > 0 ? StockUpColor : (s.ChangePercent24h < 0 ? StockDownColor : new Color(230, 210, 146));
+                Color col = s.ChangePercent24h > 0 ? StockUpColor : (s.ChangePercent24h < 0 ? StockDownColor : new Color(236, 214, 148));
                 string chip = string.IsNullOrEmpty(pctStr) ? $"{nm} {priceStr}" : $"{nm} {priceStr} {pctStr}";
                 int w = Math.Min(rightLimit - x, (int)Math.Ceiling(OrnateDraw.Measure(chip, 11f).X) + 12);
                 if (w < 60) break;
 
-                Rectangle chipRect = new(x, _tickerBarRect.Y + 1, w, _tickerBarRect.Height - 2);
+                Rectangle chipRect = new(x, _tickerBarRect.Y + 2, w, _tickerBarRect.Height - 4);
                 bool active = _activeTab == MarketTab.Stock && s.SymbolKey == _selectedSymbolKey;
+                bool hov = chipRect.Contains(mousePos);
                 if (active)
-                    sb.Draw(pixel, chipRect, new Color(56, 46, 26) * (0.9f * Alpha));
+                {
+                    sb.Draw(pixel, chipRect, new Color(74, 56, 24) * (0.92f * Alpha));
+                    UiDrawHelper.DrawBorder(sb, chipRect, new Color(218, 178, 96) * (0.75f * Alpha), 1);
+                }
+                else if (hov)
+                {
+                    sb.Draw(pixel, chipRect, new Color(46, 42, 34) * (0.8f * Alpha));
+                }
+
                 OrnateDraw.TextCentered(sb, chip, chipRect, 11f, col, Alpha, bold: active);
                 _tickerChipRects.Add((chipRect, s.SymbolKey));
 
                 x += w + 4;
                 if (x < rightLimit - 10)
-                    sb.Draw(pixel, new Rectangle(x - 2, _tickerBarRect.Y + 5, 1, _tickerBarRect.Height - 10), new Color(64, 62, 70) * Alpha);
+                    sb.Draw(pixel, new Rectangle(x - 2, _tickerBarRect.Y + 5, 1, _tickerBarRect.Height - 10), new Color(86, 74, 52) * (0.7f * Alpha));
             }
         }
 
         private void DrawStockTab(SpriteBatch sb, Texture2D pixel)
         {
-            // Left & right pane shells
-            sb.Draw(pixel, _stockLeftPaneRect, new Color(12, 14, 20) * (0.93f * Alpha));
-            UiDrawHelper.DrawBorder(sb, _stockLeftPaneRect, new Color(74, 68, 56) * (0.85f * Alpha), 1);
+            // Left & right recessed obsidian wells with ornate bronze-gold borders
+            OrnateDraw.Inset(sb, _stockLeftPaneRect, Alpha, 0.56f);
+            UiDrawHelper.DrawBorder(sb, _stockLeftPaneRect, new Color(110, 88, 52) * (0.85f * Alpha), 1);
 
-            sb.Draw(pixel, _stockRightPaneRect, new Color(14, 16, 22) * (0.95f * Alpha));
-            UiDrawHelper.DrawBorder(sb, _stockRightPaneRect, new Color(118, 96, 62) * (0.9f * Alpha), 1);
+            OrnateDraw.Inset(sb, _stockRightPaneRect, Alpha, 0.52f);
+            UiDrawHelper.DrawBorder(sb, _stockRightPaneRect, new Color(148, 118, 66) * (0.9f * Alpha), 1);
 
             // --- Left Pane: Sort Pills & Market Board ---
             for (int i = 0; i < s_stockSorts.Length; i++)
             {
                 bool active = i == _stockSortIdx;
                 bool hov = i == _hoverStockSort;
-                Color bg = active ? new Color(72, 56, 26) : (hov ? new Color(40, 42, 52) : new Color(24, 26, 34));
-                Color bd = active ? new Color(230, 188, 98) : new Color(74, 74, 84);
-                sb.Draw(pixel, _stockSortRects[i], bg * Alpha);
+                if (active)
+                    UiDrawHelper.DrawVerticalGradient(sb, _stockSortRects[i], new Color(102, 74, 28) * Alpha, new Color(62, 44, 18) * Alpha, 8);
+                else
+                    UiDrawHelper.DrawVerticalGradient(sb, _stockSortRects[i], (hov ? new Color(48, 46, 56) : new Color(30, 32, 42)) * Alpha, new Color(20, 22, 30) * Alpha, 8);
+                Color bd = active ? new Color(238, 196, 104) : (hov ? new Color(132, 112, 76) : new Color(76, 72, 68));
                 UiDrawHelper.DrawBorder(sb, _stockSortRects[i], bd * Alpha, 1);
                 Color fg = active
-                    ? new Color(255, 232, 152)
-                    : (i == 1 ? StockUpColor : (i == 2 ? StockDownColor : new Color(204, 208, 218)));
+                    ? new Color(255, 238, 174)
+                    : (i == 1 ? StockUpColor : (i == 2 ? StockDownColor : new Color(206, 208, 218)));
                 OrnateDraw.TextCentered(sb, s_stockSorts[i].Label, _stockSortRects[i], 11.5f, fg, Alpha, bold: active);
             }
 
@@ -903,9 +925,9 @@ namespace Client.Main.Controls.UI.Game.Market
             int colY = _stockSortRects[0].Bottom + 3;
             int lx = _stockLeftPaneRect.X + 8;
             int lw = _stockLeftPaneRect.Width - 16;
-            OrnateDraw.TextLeft(sb, "标的 / 持有", new Rectangle(lx, colY, lw / 2, 16), 10.5f, new Color(140, 146, 160), Alpha);
-            OrnateDraw.TextRight(sb, "最新/卖一", new Rectangle(lx + lw - 134, colY, 64, 16), 10.5f, new Color(140, 146, 160), Alpha);
-            OrnateDraw.TextRight(sb, "24H涨跌", new Rectangle(lx + lw - 66, colY, 66, 16), 10.5f, new Color(140, 146, 160), Alpha);
+            OrnateDraw.TextLeft(sb, "标的 / 持有", new Rectangle(lx, colY, lw / 2, 16), 10.5f, new Color(172, 158, 128), Alpha);
+            OrnateDraw.TextRight(sb, "最新/卖一", new Rectangle(lx + lw - 134, colY, 64, 16), 10.5f, new Color(172, 158, 128), Alpha);
+            OrnateDraw.TextRight(sb, "24H涨跌", new Rectangle(lx + lw - 66, colY, 66, 16), 10.5f, new Color(172, 158, 128), Alpha);
 
             int start = (_stockPage - 1) * StockRowsPerPage;
             int totalPages = Math.Max(1, (_stockBoard.Count + StockRowsPerPage - 1) / StockRowsPerPage);
@@ -922,16 +944,25 @@ namespace Client.Main.Controls.UI.Game.Market
                     bool sel = s.SymbolKey == _selectedSymbolKey;
                     bool hov = i == _hoverStockRow;
 
-                    Color bg = sel ? new Color(46, 38, 24) : (hov ? new Color(28, 32, 42) : new Color(19, 22, 30));
-                    Color bd = sel ? new Color(242, 202, 106) : new Color(54, 56, 68);
-                    sb.Draw(pixel, row, bg * (0.95f * Alpha));
+                    if (sel)
+                        UiDrawHelper.DrawVerticalGradient(sb, row, new Color(70, 54, 26) * (0.96f * Alpha), new Color(40, 32, 18) * (0.96f * Alpha), 8);
+                    else
+                        UiDrawHelper.DrawVerticalGradient(sb, row, (hov ? new Color(36, 38, 48) : new Color(23, 25, 34)) * (0.94f * Alpha), new Color(16, 18, 26) * (0.94f * Alpha), 8);
+
+                    Color bd = sel ? new Color(244, 202, 108) : (hov ? new Color(122, 104, 72) : new Color(56, 54, 62));
                     UiDrawHelper.DrawBorder(sb, row, bd * Alpha, sel ? 2 : 1);
 
-                    // Small icon
+                    // Left trend accent bar
+                    Color accentBar = s.ChangePercent24h > 0 ? StockUpColor : (s.ChangePercent24h < 0 ? StockDownColor : new Color(142, 118, 72));
+                    sb.Draw(pixel, new Rectangle(row.X + 1, row.Y + 3, 3, row.Height - 6), accentBar * (sel ? Alpha : 0.65f * Alpha));
+
+                    // Small icon inside dark socket
                     int icoSz = Math.Min(row.Height - 6, 26);
-                    Rectangle icoRect = new(row.X + 4, row.Y + (row.Height - icoSz) / 2, icoSz, icoSz);
+                    Rectangle icoRect = new(row.X + 7, row.Y + (row.Height - icoSz) / 2, icoSz, icoSz);
+                    sb.Draw(pixel, icoRect, new Color(9, 11, 16) * Alpha);
+                    UiDrawHelper.DrawBorder(sb, icoRect, new Color(104, 86, 54) * (0.75f * Alpha), 1);
                     var preview = GetOrBuildPreview($"S:{s.SymbolKey}", string.Empty, s.Group, s.Number, 1, s.Level);
-                    DrawItemPreview(sb, preview, icoRect);
+                    DrawItemPreview(sb, preview, new Rectangle(icoRect.X + 1, icoRect.Y + 1, icoRect.Width - 2, icoRect.Height - 2));
 
                     // Name + bag count badge
                     int localBag = CountLocalBagCommodity(s.Group, s.Number, s.Level);
@@ -939,9 +970,9 @@ namespace Client.Main.Controls.UI.Game.Market
                     string dispName = MarketClient.ResolveStockDisplayName(s);
                     string nameLine = bagShown > 0 ? $"{dispName} [×{bagShown}]" : dispName;
                     int nameX = icoRect.Right + 6;
-                    int nameW = Math.Max(60, row.Width - icoSz - 144);
+                    int nameW = Math.Max(60, row.Width - icoSz - 148);
                     OrnateDraw.TextLeft(sb, ClipText(nameLine, 12f, nameW), new Rectangle(nameX, row.Y, nameW, row.Height), 12f,
-                        sel ? new Color(255, 236, 164) : (bagShown > 0 ? new Color(238, 232, 198) : new Color(224, 226, 234)), Alpha, bold: sel);
+                        sel ? new Color(255, 240, 176) : (bagShown > 0 ? new Color(242, 232, 194) : new Color(226, 228, 236)), Alpha, bold: sel);
 
                     // Price column (latest trade or best ask)
                     string priceStr = s.LastPrice > 0 ? $"{s.LastPrice:N0}" : (s.BestAsk > 0 ? $"卖{s.BestAsk:N0}" : "--");
@@ -952,34 +983,39 @@ namespace Client.Main.Controls.UI.Game.Market
 
                     // 24H % change pill (Red up, Green down)
                     Rectangle badge = new(row.Right - 64, row.Y + 4, 58, row.Height - 8);
-                    Color badgeBg, badgeFg;
+                    Color badgeBg, badgeFg, badgeBd;
                     string pctLabel;
                     if (s.LastPrice <= 0)
                     {
                         badgeBg = StockFlatBg;
                         badgeFg = StockFlatColor;
+                        badgeBd = new Color(70, 74, 88);
                         pctLabel = s.BestBid > 0 ? $"买{s.BestBid}" : "待成交";
                     }
                     else if (s.ChangePercent24h > 0)
                     {
                         badgeBg = StockUpBg;
                         badgeFg = StockUpColor;
+                        badgeBd = new Color(186, 66, 68);
                         pctLabel = $"+{s.ChangePercent24h:0.#}%";
                     }
                     else if (s.ChangePercent24h < 0)
                     {
                         badgeBg = StockDownBg;
                         badgeFg = StockDownColor;
+                        badgeBd = new Color(46, 152, 92);
                         pctLabel = $"{s.ChangePercent24h:0.#}%";
                     }
                     else
                     {
                         badgeBg = StockFlatBg;
                         badgeFg = StockFlatColor;
+                        badgeBd = new Color(70, 74, 88);
                         pctLabel = "0.0%";
                     }
 
                     sb.Draw(pixel, badge, badgeBg * Alpha);
+                    UiDrawHelper.DrawBorder(sb, badge, badgeBd * (0.75f * Alpha), 1);
                     OrnateDraw.TextCentered(sb, pctLabel, badge, 10.5f, badgeFg, Alpha, bold: s.ChangePercent24h != 0);
                 }
             }
@@ -988,7 +1024,7 @@ namespace Client.Main.Controls.UI.Game.Market
             DrawButton(sb, pixel, _stockPrevRect, "< 上页", _hoverStockPrev && _stockPage > 1, disabled: _stockPage <= 1, fontSize: 11.5f);
             DrawButton(sb, pixel, _stockNextRect, "下页 >", _hoverStockNext && _stockPage < totalPages, disabled: _stockPage >= totalPages, fontSize: 11.5f);
             Rectangle pgMid = new(_stockPrevRect.Right + 4, _stockPrevRect.Y, _stockNextRect.X - _stockPrevRect.Right - 8, _stockPrevRect.Height);
-            OrnateDraw.TextCentered(sb, $"{_stockPage}/{totalPages} (共{_stockBoard.Count}支)", pgMid, 11f, new Color(196, 198, 208), Alpha);
+            OrnateDraw.TextCentered(sb, $"{_stockPage}/{totalPages} (共{_stockBoard.Count}支)", pgMid, 11f, new Color(204, 198, 184), Alpha);
 
             // --- Right Pane: Symbol Header, Order Book, Line Chart, Trade Tape, Trade Ticket ---
             var ticker = GetCurrentStockTicker();
@@ -1007,23 +1043,23 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private void DrawStockHeader(SpriteBatch sb, Texture2D pixel, StockTickerDto ticker)
         {
-            sb.Draw(pixel, _stockHeaderRect, new Color(20, 22, 30) * (0.94f * Alpha));
-            UiDrawHelper.DrawBorder(sb, _stockHeaderRect, new Color(96, 82, 54) * (0.85f * Alpha), 1);
+            UiDrawHelper.DrawVerticalGradient(sb, _stockHeaderRect, new Color(36, 30, 22) * (0.96f * Alpha), new Color(18, 20, 28) * (0.96f * Alpha), 10);
+            UiDrawHelper.DrawBorder(sb, _stockHeaderRect, new Color(142, 114, 66) * (0.88f * Alpha), 1);
 
             Rectangle icoBox = new(_stockHeaderRect.X + 4, _stockHeaderRect.Y + 4, 36, 36);
             sb.Draw(pixel, icoBox, new Color(8, 10, 14) * Alpha);
-            UiDrawHelper.DrawBorder(sb, icoBox, new Color(142, 118, 70) * Alpha, 1);
+            UiDrawHelper.DrawBorder(sb, icoBox, new Color(188, 150, 82) * Alpha, 1);
             var preview = GetOrBuildPreview($"S:{ticker.SymbolKey}", string.Empty, ticker.Group, ticker.Number, 1, ticker.Level);
             DrawItemPreview(sb, preview, new Rectangle(icoBox.X + 2, icoBox.Y + 2, icoBox.Width - 4, icoBox.Height - 4));
 
             string dispName = MarketClient.ResolveStockDisplayName(ticker);
             int bagCnt = GetSelectedStockBagCount();
             int tx = icoBox.Right + 8;
-            OrnateDraw.TextLeft(sb, dispName, new Rectangle(tx, _stockHeaderRect.Y + 2, 160, 22), 14f, new Color(255, 232, 150), Alpha, bold: true);
-            OrnateDraw.TextLeft(sb, $"背包可卖：{bagCnt} 件 · 24H量：{ticker.Volume24h:N0}", new Rectangle(tx, _stockHeaderRect.Y + 23, 210, 18), 11f, new Color(168, 174, 188), Alpha);
+            OrnateDraw.TextLeft(sb, dispName, new Rectangle(tx, _stockHeaderRect.Y + 2, 160, 22), 14f, new Color(255, 236, 162), Alpha, bold: true);
+            OrnateDraw.TextLeft(sb, $"背包可卖：{bagCnt} 件 · 24H量：{ticker.Volume24h:N0}", new Rectangle(tx, _stockHeaderRect.Y + 23, 210, 18), 11f, new Color(178, 176, 168), Alpha);
 
             // Big live price + 24H pct on the right
-            Color pCol = ticker.ChangePercent24h > 0 ? StockUpColor : (ticker.ChangePercent24h < 0 ? StockDownColor : new Color(255, 220, 116));
+            Color pCol = ticker.ChangePercent24h > 0 ? StockUpColor : (ticker.ChangePercent24h < 0 ? StockDownColor : new Color(255, 224, 122));
             string bigPrice = ticker.LastPrice > 0 ? $"{ticker.LastPrice:N0} 积分" : "暂无成交";
             string pctText = ticker.LastPrice > 0
                 ? (ticker.ChangePercent24h > 0 ? $"▲ +{ticker.ChangePercent24h:0.##}%" : (ticker.ChangePercent24h < 0 ? $"▼ {ticker.ChangePercent24h:0.##}%" : "— 0.0%"))
@@ -1034,10 +1070,11 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private void DrawStockOrderBook(SpriteBatch sb, Texture2D pixel, StockTickerDto ticker)
         {
-            sb.Draw(pixel, _stockBookRect, new Color(10, 12, 18) * (0.95f * Alpha));
-            UiDrawHelper.DrawBorder(sb, _stockBookRect, new Color(62, 62, 74) * Alpha, 1);
+            OrnateDraw.Inset(sb, _stockBookRect, Alpha, 0.62f);
+            UiDrawHelper.DrawBorder(sb, _stockBookRect, new Color(92, 78, 56) * (0.85f * Alpha), 1);
 
-            OrnateDraw.TextLeft(sb, "买卖五档 (点击填价)", new Rectangle(_stockBookRect.X + 6, _stockBookRect.Y + 2, _stockBookRect.Width - 12, 16), 10.5f, new Color(204, 188, 138), Alpha, bold: true);
+            string depthCaption = _visibleBookLevels == 5 ? "买卖五档 (点击填价)" : "买卖三档 (点击填价)";
+            OrnateDraw.TextLeft(sb, depthCaption, new Rectangle(_stockBookRect.X + 6, _stockBookRect.Y + 2, _stockBookRect.Width - 12, 16), 10.5f, new Color(224, 196, 130), Alpha, bold: true);
 
             var asks = _stockDetail?.Asks ?? new List<StockBookLevelDto>();
             var bids = _stockDetail?.Bids ?? new List<StockBookLevelDto>();
@@ -1045,24 +1082,24 @@ namespace Client.Main.Controls.UI.Game.Market
             for (int i = 0; i < asks.Count; i++) maxQty = Math.Max(maxQty, asks[i].TotalQty);
             for (int i = 0; i < bids.Count; i++) maxQty = Math.Max(maxQty, bids[i].TotalQty);
 
-            // Asks: Ask5 (top, i=0) down to Ask1 (i=4)
-            for (int i = 0; i < 5; i++)
+            // Asks: AskN (top, i=0) down to Ask1 (i=_visibleBookLevels-1)
+            for (int i = 0; i < _visibleBookLevels; i++)
             {
                 var rr = _askLevelRects[i];
-                int askIdx = 4 - i;
+                int askIdx = (_visibleBookLevels - 1) - i;
                 bool has = askIdx < asks.Count;
                 bool hov = i == _hoverAskIdx && has;
                 if (hov)
-                    sb.Draw(pixel, rr, new Color(40, 56, 48) * (0.8f * Alpha));
+                    sb.Draw(pixel, rr, new Color(40, 62, 52) * (0.85f * Alpha));
 
                 if (has)
                 {
                     var lvl = asks[askIdx];
                     int barW = Math.Max(4, (int)(rr.Width * Math.Min(1f, lvl.TotalQty / (float)maxQty)));
-                    sb.Draw(pixel, new Rectangle(rr.Right - barW, rr.Y, barW, rr.Height), StockDownBg * (0.65f * Alpha));
+                    sb.Draw(pixel, new Rectangle(rr.Right - barW, rr.Y, barW, rr.Height), StockDownBg * (0.68f * Alpha));
                     OrnateDraw.TextLeft(sb, $"卖{askIdx + 1}", new Rectangle(rr.X + 3, rr.Y, 32, rr.Height), 10.5f, new Color(148, 218, 174), Alpha);
                     OrnateDraw.TextCentered(sb, $"{lvl.UnitPrice:N0}", new Rectangle(rr.X + 32, rr.Y, rr.Width - 72, rr.Height), 11.5f, StockDownColor, Alpha, bold: askIdx == 0);
-                    OrnateDraw.TextRight(sb, $"×{lvl.TotalQty}", new Rectangle(rr.Right - 44, rr.Y, 40, rr.Height), 10.5f, new Color(216, 224, 220), Alpha);
+                    OrnateDraw.TextRight(sb, $"×{lvl.TotalQty}", new Rectangle(rr.Right - 44, rr.Y, 40, rr.Height), 10.5f, new Color(220, 228, 224), Alpha);
                 }
                 else
                 {
@@ -1072,31 +1109,32 @@ namespace Client.Main.Controls.UI.Game.Market
             }
 
             // Middle divider (latest price / spread)
-            Rectangle midBar = new(_stockBookRect.X + 3, _askLevelRects[4].Bottom + 2, _stockBookRect.Width - 6, 18);
-            sb.Draw(pixel, midBar, new Color(24, 26, 36) * Alpha);
+            Rectangle midBar = new(_stockBookRect.X + 3, _askLevelRects[_visibleBookLevels - 1].Bottom + 2, _stockBookRect.Width - 6, 18);
+            UiDrawHelper.DrawVerticalGradient(sb, midBar, new Color(42, 36, 26) * Alpha, new Color(24, 24, 34) * Alpha, 6);
+            UiDrawHelper.DrawBorder(sb, midBar, new Color(116, 94, 56) * (0.65f * Alpha), 1);
             string midLabel = ticker.LastPrice > 0
                 ? $"最新 {ticker.LastPrice:N0} 积分"
                 : (ticker.BestAsk > 0 ? $"卖一 {ticker.BestAsk:N0} 积分" : "— 盘口待开盘 —");
-            Color midCol = ticker.ChangePercent24h > 0 ? StockUpColor : (ticker.ChangePercent24h < 0 ? StockDownColor : new Color(255, 224, 134));
+            Color midCol = ticker.ChangePercent24h > 0 ? StockUpColor : (ticker.ChangePercent24h < 0 ? StockDownColor : new Color(255, 226, 138));
             OrnateDraw.TextCentered(sb, midLabel, midBar, 11f, midCol, Alpha, bold: true);
 
-            // Bids: Bid1 (top, i=0) down to Bid5 (i=4)
-            for (int i = 0; i < 5; i++)
+            // Bids: Bid1 (top, i=0) down to BidN (i=_visibleBookLevels-1)
+            for (int i = 0; i < _visibleBookLevels; i++)
             {
                 var rr = _bidLevelRects[i];
                 bool has = i < bids.Count;
                 bool hov = i == _hoverBidIdx && has;
                 if (hov)
-                    sb.Draw(pixel, rr, new Color(64, 34, 38) * (0.8f * Alpha));
+                    sb.Draw(pixel, rr, new Color(70, 34, 38) * (0.85f * Alpha));
 
                 if (has)
                 {
                     var lvl = bids[i];
                     int barW = Math.Max(4, (int)(rr.Width * Math.Min(1f, lvl.TotalQty / (float)maxQty)));
-                    sb.Draw(pixel, new Rectangle(rr.Right - barW, rr.Y, barW, rr.Height), StockUpBg * (0.65f * Alpha));
-                    OrnateDraw.TextLeft(sb, $"买{i + 1}", new Rectangle(rr.X + 3, rr.Y, 32, rr.Height), 10.5f, new Color(238, 152, 152), Alpha);
+                    sb.Draw(pixel, new Rectangle(rr.Right - barW, rr.Y, barW, rr.Height), StockUpBg * (0.68f * Alpha));
+                    OrnateDraw.TextLeft(sb, $"买{i + 1}", new Rectangle(rr.X + 3, rr.Y, 32, rr.Height), 10.5f, new Color(242, 156, 156), Alpha);
                     OrnateDraw.TextCentered(sb, $"{lvl.UnitPrice:N0}", new Rectangle(rr.X + 32, rr.Y, rr.Width - 72, rr.Height), 11.5f, StockUpColor, Alpha, bold: i == 0);
-                    OrnateDraw.TextRight(sb, $"×{lvl.TotalQty}", new Rectangle(rr.Right - 44, rr.Y, 40, rr.Height), 10.5f, new Color(228, 218, 218), Alpha);
+                    OrnateDraw.TextRight(sb, $"×{lvl.TotalQty}", new Rectangle(rr.Right - 44, rr.Y, 40, rr.Height), 10.5f, new Color(232, 220, 220), Alpha);
                 }
                 else
                 {
@@ -1214,45 +1252,51 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private void DrawStockTradeTicket(SpriteBatch sb, Texture2D pixel, StockTickerDto ticker)
         {
-            // Buy / Sell mode switcher
+            // Buy / Sell mode switcher with metallic gradient
             bool buyActive = !_stockSellMode;
-            sb.Draw(pixel, _stockBuyTabRect, (buyActive ? new Color(122, 34, 38) : (_hoverStockBuyTab ? new Color(48, 34, 38) : new Color(24, 26, 34))) * Alpha);
-            UiDrawHelper.DrawBorder(sb, _stockBuyTabRect, (buyActive ? StockUpColor : new Color(76, 74, 82)) * Alpha, buyActive ? 2 : 1);
+            if (buyActive)
+                UiDrawHelper.DrawVerticalGradient(sb, _stockBuyTabRect, new Color(152, 44, 48) * Alpha, new Color(96, 26, 30) * Alpha, 8);
+            else
+                UiDrawHelper.DrawVerticalGradient(sb, _stockBuyTabRect, (_hoverStockBuyTab ? new Color(56, 38, 42) : new Color(28, 30, 38)) * Alpha, new Color(18, 20, 26) * Alpha, 8);
+            UiDrawHelper.DrawBorder(sb, _stockBuyTabRect, (buyActive ? StockUpColor : new Color(82, 76, 82)) * Alpha, buyActive ? 2 : 1);
             OrnateDraw.TextCentered(sb, "买入 / 求购", _stockBuyTabRect, 12f, buyActive ? Color.White : new Color(196, 170, 174), Alpha, bold: buyActive);
 
             bool sellActive = _stockSellMode;
-            sb.Draw(pixel, _stockSellTabRect, (sellActive ? new Color(24, 96, 58) : (_hoverStockSellTab ? new Color(30, 50, 42) : new Color(24, 26, 34))) * Alpha);
-            UiDrawHelper.DrawBorder(sb, _stockSellTabRect, (sellActive ? StockDownColor : new Color(76, 74, 82)) * Alpha, sellActive ? 2 : 1);
+            if (sellActive)
+                UiDrawHelper.DrawVerticalGradient(sb, _stockSellTabRect, new Color(34, 124, 74) * Alpha, new Color(20, 78, 46) * Alpha, 8);
+            else
+                UiDrawHelper.DrawVerticalGradient(sb, _stockSellTabRect, (_hoverStockSellTab ? new Color(34, 56, 46) : new Color(28, 30, 38)) * Alpha, new Color(18, 20, 26) * Alpha, 8);
+            UiDrawHelper.DrawBorder(sb, _stockSellTabRect, (sellActive ? StockDownColor : new Color(82, 76, 82)) * Alpha, sellActive ? 2 : 1);
             OrnateDraw.TextCentered(sb, $"卖出 / 挂卖 (持有{GetSelectedStockBagCount()})", _stockSellTabRect, 12f, sellActive ? Color.White : new Color(172, 206, 186), Alpha, bold: sellActive);
 
             // Price input frame
             int price = ParseStockPrice();
             int qty = ParseStockQty();
             bool badPrice = !string.IsNullOrEmpty(_stockPriceField?.Value) && (price < 2 || price > 1_000_000);
-            OrnateDraw.TextLeft(sb, "单价", new Rectangle(_stockBuyTabRect.X, _stockPriceBoxRect.Y, 34, _stockPriceBoxRect.Height), 11.5f, new Color(216, 208, 186), Alpha);
+            OrnateDraw.TextLeft(sb, "单价", new Rectangle(_stockBuyTabRect.X, _stockPriceBoxRect.Y, 34, _stockPriceBoxRect.Height), 11.5f, new Color(224, 212, 184), Alpha);
             OrnateWidgets.InputFrame(sb, _stockPriceBoxRect, _stockPriceField?.IsFocused == true, badPrice, Alpha);
             if (string.IsNullOrEmpty(_stockPriceField?.Value))
             {
                 OrnateDraw.TextLeft(sb, "输入单价", new Rectangle(_stockPriceBoxRect.X + 6, _stockPriceBoxRect.Y, _stockPriceBoxRect.Width - 36, _stockPriceBoxRect.Height), 11f, new Color(136, 142, 158), Alpha);
             }
-            OrnateDraw.TextRight(sb, "分", new Rectangle(_stockPriceBoxRect.Right - 28, _stockPriceBoxRect.Y, 22, _stockPriceBoxRect.Height), 11f, new Color(216, 188, 114), Alpha);
+            OrnateDraw.TextRight(sb, "分", new Rectangle(_stockPriceBoxRect.Right - 28, _stockPriceBoxRect.Y, 22, _stockPriceBoxRect.Height), 11f, new Color(224, 194, 118), Alpha);
 
             // Qty input frame + [-][+][MAX]
-            OrnateDraw.TextLeft(sb, "数量", new Rectangle(_stockSellTabRect.X, _stockQtyBoxRect.Y, 34, _stockQtyBoxRect.Height), 11.5f, new Color(216, 208, 186), Alpha);
+            OrnateDraw.TextLeft(sb, "数量", new Rectangle(_stockSellTabRect.X, _stockQtyBoxRect.Y, 34, _stockQtyBoxRect.Height), 11.5f, new Color(224, 212, 184), Alpha);
             DrawButton(sb, pixel, _stockQtyMinusRect, "-", _hoverQtyMinus, fontSize: 13f);
             OrnateWidgets.InputFrame(sb, _stockQtyBoxRect, _stockQtyField?.IsFocused == true, false, Alpha);
             DrawButton(sb, pixel, _stockQtyPlusRect, "+", _hoverQtyPlus, fontSize: 13f);
             DrawButton(sb, pixel, _stockQtyMaxRect, "最大", _hoverQtyMax, fontSize: 10.5f);
 
-            // Summary line between inputs and action buttons
+            // Summary line between inputs and action buttons (use long to avoid int overflow!)
             int sumY = _stockPriceBoxRect.Bottom + 4;
             Rectangle sumRect = new(_stockBuyTabRect.X, sumY, _stockRightPaneRect.Width - 16, 20);
             if (_stockSellMode)
             {
-                if (price >= 2)
+                if (price >= 2 && price <= 1_000_000)
                 {
-                    int gross = price * qty;
-                    int fee = MarketClient.ComputeFee(gross);
+                    long gross = (long)price * qty;
+                    int fee = gross <= int.MaxValue ? MarketClient.ComputeFee((int)gross) : (int)Math.Ceiling(gross * 0.05);
                     OrnateDraw.TextLeft(sb, $"挂卖总价：{gross:N0} 积分", sumRect, 11f, new Color(196, 200, 212), Alpha);
                     OrnateDraw.TextRight(sb, $"预计实得：{gross - fee:N0} 积分 (扣5%税)", sumRect, 11.5f, StockDownColor, Alpha, bold: true);
                 }
@@ -1264,7 +1308,7 @@ namespace Client.Main.Controls.UI.Game.Market
             }
             else
             {
-                if (price >= 2)
+                if (price >= 2 && price <= 1_000_000)
                 {
                     long freeze = (long)price * qty;
                     bool ok = GetDisplayPoints() >= freeze;

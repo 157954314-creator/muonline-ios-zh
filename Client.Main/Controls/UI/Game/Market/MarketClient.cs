@@ -562,7 +562,7 @@ namespace Client.Main.Controls.UI.Game.Market
             // Exclude wings & accessories/pets
             if (def.Group == 12 && ((def.Id >= 0 && def.Id <= 6) || (def.Id >= 36 && def.Id <= 43) || def.Id is 49 or 50 || (def.Id >= 130 && def.Id <= 135)))
                 return false;
-            if (def.Group == 13 && (def.Id is 0 or 1 or 2 or 3 or 4 or 5 or 8 or 9 or 12 or 13 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 30 or 37))
+            if (def.Group == 13 && (def.Id is 0 or 1 or 2 or 3 or 4 or 5 or 8 or 9 or 10 or 12 or 13 or 21 or 22 or 23 or 24 or 25 or 26 or 27 or 28 or 30 or 37 or 38 or 39 or 40 or 41 or 42 or 76 or 77 or 78))
                 return false;
             if (details.Durability > 1 || details.HasSkill || details.HasLuck || details.OptionLevel > 0 || details.IsExcellent || details.IsAncient || details.SocketCount > 0)
                 return false;
