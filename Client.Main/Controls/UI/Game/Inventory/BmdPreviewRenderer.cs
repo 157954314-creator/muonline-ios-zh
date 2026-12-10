@@ -1962,6 +1962,19 @@ namespace Client.Main.Controls.UI.Game.Inventory
                        Matrix.CreateRotationX(MathHelper.ToRadians(15f));
             }
 
+            if (definition != null && definition.Group == 14 && bounds.HasValue)
+            {
+                Vector3 size = bounds.Value.Max - bounds.Value.Min;
+                // Cash-shop & buff scrolls (elitescroll_*, battlescroll, strengscroll, healingscroll, EXPscroll, etc.)
+                // are modeled upright in the XY plane (+Y up, +Z front) with Z as the thin thickness axis (~72x97.6x14).
+                // Group 14's default muX=270° (-90° pitch) rotates them edge-on so only the bottom end-caps are visible.
+                if (size.Z > 0.01f && size.Z < MathF.Min(size.X, size.Y) * 0.45f)
+                {
+                    return Matrix.CreateRotationY(MathHelper.ToRadians(-14f)) *
+                           Matrix.CreateRotationX(MathHelper.ToRadians(8f));
+                }
+            }
+
             var (muX, muY, muZ) = GetMuRotationValues(definition);
             return MuRotationConverter.ConvertToMonoGame(muX, muY, muZ);
         }
