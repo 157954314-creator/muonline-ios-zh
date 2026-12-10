@@ -35,9 +35,14 @@ namespace Client.Main.Core.Utilities
 
         /// <summary>Zwraca nazwę NPC/Monstera po jego TypeId.</summary>
         public static string GetNpcName(ushort typeId)
-            => NpcNames.TryGetValue(typeId, out var name)
-               ? Localization.Loc.NpcName(name)
-               : (Localization.Loc.IsChinese ? $"未知 NPC/怪物 ({typeId})" : $"Unknown NPC/Monster ({typeId})");
+        {
+            if (NpcNames.TryGetValue(typeId, out var name))
+                return Localization.Loc.NpcName(typeId, name);
+            var byId = Localization.Loc.NpcName(typeId, string.Empty);
+            if (!string.IsNullOrEmpty(byId))
+                return byId;
+            return Localization.Loc.IsChinese ? $"未知 NPC/怪物 ({typeId})" : $"Unknown NPC/Monster ({typeId})";
+        }
 
         /// <summary>Próbuje zwrócić klasę (Type) skojarzoną z danym TypeId.</summary>
         public static bool TryGetNpcType(ushort typeId, out Type npcType)

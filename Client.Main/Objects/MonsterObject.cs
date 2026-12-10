@@ -104,7 +104,9 @@ namespace Client.Main.Objects
                 var attr = (NpcInfoAttribute)GetType()
                     .GetCustomAttributes(typeof(NpcInfoAttribute), inherit: false)
                     .FirstOrDefault();
-                _cachedDisplayName = Localization.Loc.NpcName(attr?.DisplayName ?? base.DisplayName);
+                _cachedDisplayName = attr != null
+                    ? Localization.Loc.NpcName(attr.TypeId, attr.DisplayName)
+                    : Localization.Loc.NpcName(base.DisplayName);
                 return _cachedDisplayName;
             }
         }

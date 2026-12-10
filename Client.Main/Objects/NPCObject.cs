@@ -37,7 +37,7 @@ namespace Client.Main.Objects
                 {
                     if (a is NpcInfoAttribute attr)
                     {
-                        return Localization.Loc.NpcName(attr.DisplayName);
+                        return Localization.Loc.NpcName(attr.TypeId, attr.DisplayName);
                     }
                 }
                 return base.DisplayName;

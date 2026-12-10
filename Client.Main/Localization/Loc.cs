@@ -22,6 +22,7 @@ namespace Client.Main.Localization
         private static readonly Lazy<Dictionary<string, string>> _skills = new(() => LoadEmbeddedDict("skills.json"));
         private static readonly Lazy<Dictionary<string, string>> _sets = new(() => LoadEmbeddedDict("sets.json"));
         private static readonly Lazy<Dictionary<string, string>> _npcs = new(() => LoadEmbeddedDict("npcs.json"));
+        private static readonly Lazy<Dictionary<string, string>> _npcIds = new(() => LoadEmbeddedDict("npc_ids.json"));
 
         private static readonly Dictionary<string, string> _maps = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -299,6 +300,14 @@ namespace Client.Main.Localization
             return _npcs.Value.TryGetValue(englishName.Trim(), out var zh) && !string.IsNullOrWhiteSpace(zh)
                 ? zh
                 : englishName;
+        }
+
+        public static string NpcName(ushort typeId, string englishName)
+        {
+            if (!IsChinese) return englishName;
+            if (_npcIds.Value.TryGetValue(typeId.ToString(), out var byId) && !string.IsNullOrWhiteSpace(byId))
+                return byId;
+            return NpcName(englishName);
         }
 
         public static Dictionary<int, string> LoadGlobalTextOverrides()
