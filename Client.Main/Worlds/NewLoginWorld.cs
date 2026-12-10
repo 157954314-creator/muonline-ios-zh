@@ -29,7 +29,19 @@ namespace Client.Main.Worlds
             Glow.Vignette = 0.5f;
         }
 
+        private const float MaxHorizontalFramingAspect = 1.72f;
         private bool _sceneEffectsAdded;
+        private float _baseFieldOfView;
+        private float _lastAppliedAspect = -1f;
+
+        private static float ComputeFramedFov(float baseFov, float aspectRatio)
+        {
+            if (aspectRatio <= MaxHorizontalFramingAspect || baseFov <= 1f)
+                return baseFov;
+
+            float tanHalf = MathF.Tan(MathHelper.ToRadians(baseFov * 0.5f)) * (MaxHorizontalFramingAspect / aspectRatio);
+            return MathHelper.ToDegrees(2f * MathF.Atan(tanHalf));
+        }
 
         /// <summary>
         /// Effects beyond the map data: the moon path on the sea (shader) with glitter, the magic light on the island
@@ -72,7 +84,12 @@ namespace Client.Main.Worlds
             // Preserve the exact framing used before deferred camera activation was introduced.
             // The legacy LoginScene lifecycle invoked NewLoginWorld.AfterLoad twice, so its
             // historical +650 Z adjustment was effectively applied twice (+1300 total).
+            // Clamp horizontal FOV on ultrawide mobile viewports (> 16:9) so the World95 sky
+            // backdrop and ocean terrain fill the screen edge-to-edge with no black side strips.
+            _baseFieldOfView = cameraState.FieldOfView;
+            _lastAppliedAspect = cameraState.AspectRatio;
             cameraState = cameraState.With(
+                fieldOfView: ComputeFramedFov(_baseFieldOfView, cameraState.AspectRatio),
                 viewFar: 50000f,
                 target: cameraState.Target + new Vector3(0f, 0f, 1300f));
         }
@@ -114,6 +131,12 @@ namespace Client.Main.Worlds
             base.Update(time);
 
             if (!Visible) return;
+
+            if (_baseFieldOfView > 0f && MathF.Abs(Camera.Instance.AspectRatio - _lastAppliedAspect) > 0.001f)
+            {
+                _lastAppliedAspect = Camera.Instance.AspectRatio;
+                Camera.Instance.FOV = ComputeFramedFov(_baseFieldOfView, _lastAppliedAspect);
+            }
 
             if (MuGame.Instance.PrevKeyboard.IsKeyDown(Keys.Delete) && MuGame.Instance.Keyboard.IsKeyUp(Keys.Delete))
             {
