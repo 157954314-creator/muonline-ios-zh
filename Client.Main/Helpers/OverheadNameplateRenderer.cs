@@ -195,11 +195,11 @@ namespace Client.Main.Helpers
             s_queue.Add(new QueuedNameplate(null, screen, name, null, renderScale, hoverLabel: true));
         }
 
-        /// <summary>S6-style compact 8-segment red HP bar drawn over a monster without a cluttered name box.</summary>
-        public static void EnqueueMonsterOverheadBar(Vector3 screen, float healthFraction, float renderScale)
+        /// <summary>S6-style compact 8-segment red HP bar drawn over a monster, with an optional S6 crimson name strip when hovered or targeted.</summary>
+        public static void EnqueueMonsterOverheadBar(Vector3 screen, float healthFraction, float renderScale, string name = null, bool isHovered = false)
         {
-            s_queue.Add(new QueuedNameplate(null, screen, string.Empty, Math.Clamp(healthFraction, 0f, 1f), renderScale,
-                monsterCompactBar: true));
+            s_queue.Add(new QueuedNameplate(null, screen, name ?? string.Empty, Math.Clamp(healthFraction, 0f, 1f), renderScale,
+                hoverLabel: isHovered, monsterCompactBar: true));
         }
 
         /// <summary>S6-style top-center crimson monster name banner + 20-segment red HP bar on hover or active combat target.</summary>
@@ -263,20 +263,23 @@ namespace Client.Main.Helpers
                     }
                 }
 
+                bool hasMonsterOverheadNames = false;
                 for (int i = 0; i < s_queue.Count; i++)
                 {
                     var entry = s_queue[i];
                     var screen = entry.Screen;
                     screen.X *= targetScale;
                     screen.Y *= targetScale;
-                    if (entry.HoverLabel)
-                    {
-                        DrawHoverLabel(spriteBatch, screen, entry.Name, entry.RenderScale * targetScale);
-                        continue;
-                    }
                     if (entry.MonsterCompactBar)
                     {
                         DrawS6MonsterOverheadBar(spriteBatch, screen, entry.HealthFraction ?? 1f, entry.RenderScale * targetScale);
+                        if (!string.IsNullOrEmpty(entry.Name))
+                            hasMonsterOverheadNames = true;
+                        continue;
+                    }
+                    if (entry.HoverLabel)
+                    {
+                        DrawHoverLabel(spriteBatch, screen, entry.Name, entry.RenderScale * targetScale);
                         continue;
                     }
                     if (entry.MonsterTopBanner)
@@ -292,6 +295,26 @@ namespace Client.Main.Helpers
                         entry.Name,
                         entry.HealthFraction,
                         entry.RenderScale * targetScale);
+                }
+
+                // Draw monster overhead names on top of all HP bars (targeted first, hovered topmost).
+                if (hasMonsterOverheadNames)
+                {
+                    for (int pass = 0; pass < 2; pass++)
+                    {
+                        bool drawHoveredPass = pass == 1;
+                        for (int i = 0; i < s_queue.Count; i++)
+                        {
+                            var entry = s_queue[i];
+                            if (!entry.MonsterCompactBar || string.IsNullOrEmpty(entry.Name) || entry.HoverLabel != drawHoveredPass)
+                                continue;
+
+                            var screen = entry.Screen;
+                            screen.X *= targetScale;
+                            screen.Y *= targetScale;
+                            DrawS6MonsterOverheadName(spriteBatch, screen, entry.Name, drawHoveredPass);
+                        }
+                    }
                 }
 
                 if (!string.IsNullOrEmpty(s_topBannerEntry.Name))
@@ -635,6 +658,57 @@ namespace Client.Main.Helpers
 
             // Exact S6 RenderMonsterHealthBars: 8 segments at 3/7 width scale
             DrawS6ClassicHealthBar(sb, pixel, cx, topY, health, steps: 8, widthScale: 3f / 7f, s6Scale: s6Scale);
+        }
+
+        private static void DrawS6MonsterOverheadName(SpriteBatch sb, Vector3 screen, string name, bool isHovered)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null || pixel.IsDisposed || string.IsNullOrEmpty(name))
+                return;
+
+            var viewport = sb.GraphicsDevice.Viewport;
+            float s6Scale = Math.Clamp(viewport.Height / 480f, 1.0f, 3.5f);
+            int cx = (int)MathF.Round(screen.X);
+            int barTopY = (int)MathF.Round(screen.Y - 4f * s6Scale);
+            if (cx < -140 || cx > viewport.Width + 140 || barTopY < -40 || barTopY > viewport.Height + 60)
+                return;
+
+            float uiScale = Math.Clamp(UiScaler.Scale, 0.85f, 3.0f);
+            float mobileBoost = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 1.05f : 1.0f;
+            var font = GetCrispFont(12f * uiScale * mobileBoost, out float fontScale);
+            if (font == null)
+                return;
+
+            Vector2 size = font.MeasureString(name) * fontScale;
+            int padX = Math.Max(5, (int)MathF.Round(6f * uiScale));
+            int padY = Math.Max(2, (int)MathF.Round(2f * uiScale));
+            int gap = Math.Max(2, (int)MathF.Round(3f * uiScale));
+
+            int bgW = (int)MathF.Ceiling(size.X) + padX * 2;
+            int bgH = (int)MathF.Ceiling(size.Y) + padY * 2;
+            int bgX = Math.Clamp(cx - bgW / 2, 4, Math.Max(4, viewport.Width - bgW - 4));
+            int bgY = Math.Clamp(barTopY - gap - bgH, 4, Math.Max(4, viewport.Height - bgH - 4));
+            var bgRect = new Rectangle(bgX, bgY, bgW, bgH);
+
+            // Subtle drop shadow + classic S6 dark crimson backing + thin maroon-gold rim
+            sb.Draw(pixel, new Rectangle(bgRect.X + 1, bgRect.Y + 1, bgRect.Width, bgRect.Height), Color.Black * 0.45f);
+            Color bgColor = isHovered ? new Color(108, 16, 16) * 0.88f : new Color(76, 12, 12) * 0.84f;
+            Color borderColor = isHovered ? new Color(196, 118, 86) * 0.85f : new Color(138, 62, 52) * 0.75f;
+            sb.Draw(pixel, bgRect, bgColor);
+            DrawBorder(sb, pixel, bgRect, borderColor, 0f);
+
+            float opticalY = Localization.Loc.IsChinese ? -size.Y * 0.08f : 0f;
+            Vector2 textPos = new(
+                MathF.Round(bgRect.X + padX),
+                MathF.Round(bgRect.Y + padY + opticalY));
+
+            Color stroke = Color.Black * 0.86f;
+            sb.DrawString(font, name, textPos + new Vector2(-1f, 0f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, name, textPos + new Vector2(1f, 0f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, name, textPos + new Vector2(0f, -1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, name, textPos + new Vector2(0f, 1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, name, textPos + new Vector2(1f, 1f), Color.Black * 0.92f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, name, textPos, S6ClassicNameText, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
         }
 
         private static void DrawS6MonsterTopBanner(SpriteBatch sb, string name, float? health, float renderScale)

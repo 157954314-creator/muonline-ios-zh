@@ -600,6 +600,9 @@ namespace Client.Main.Scenes
             _pendingSkillTargetIsPlayer = target is PlayerObject;
             _pendingSkillFromTouch = fromTouch;
 
+            if (target is MonsterObject queuedMonster)
+                MonsterObject.NoteCombatTarget(queuedMonster.NetworkId, primary: true);
+
             MoveHeroTowardsTarget(target.Location, force: true);
         }
 

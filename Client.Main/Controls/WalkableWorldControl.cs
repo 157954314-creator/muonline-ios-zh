@@ -270,6 +270,7 @@ namespace Client.Main.Controls
                     MonsterObject monster = hoveredMonster ?? FindMonsterAtTile(MouseTileX, MouseTileY);
                     if (monster != null)
                     {
+                        MonsterObject.NoteCombatTarget(monster.NetworkId, primary: true);
                         float attackRange = player.GetAttackRangeTiles();
                         if (Vector2.Distance(player.Location, monster.Location) <= attackRange)
                         {

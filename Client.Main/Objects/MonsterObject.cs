@@ -490,8 +490,8 @@ namespace Client.Main.Objects
                 return;
             }
 
-            // Show only the compact 8-segment overhead HP bar above the monster's head
-            // (top-center banner disabled per user request).
+            // Show compact 8-segment overhead HP bar above damaged/targeted/hovered monsters,
+            // plus the monster's name right above the HP bar when hovered or selected as target.
             float? hp = _hasHealthFraction ? _healthFraction : null;
             ushort maskedSelfId = (ushort)(NetworkId & 0x7FFF);
             bool isCombatTarget = maskedSelfId != 0 &&
@@ -499,10 +499,16 @@ namespace Client.Main.Objects
                                   System.Environment.TickCount64 <= s_activeCombatTargetUntilTickMs;
 
             bool isDamaged = _hasHealthFraction && _healthFraction < 0.998f;
-            bool showBar = OverheadNameplateRenderer.ShowMonsterOverheadBars || isDamaged || isCombatTarget || IsMouseHover;
+            bool showName = IsMouseHover || isCombatTarget;
+            bool showBar = OverheadNameplateRenderer.ShowMonsterOverheadBars || isDamaged || showName;
             if (showBar && OverheadNameplateRenderer.TryProject(BoundingBoxWorld, NameplateHeightOffset, out var screen))
             {
-                OverheadNameplateRenderer.EnqueueMonsterOverheadBar(screen, hp ?? 1f, Constants.RENDER_SCALE);
+                OverheadNameplateRenderer.EnqueueMonsterOverheadBar(
+                    screen,
+                    hp ?? 1f,
+                    Constants.RENDER_SCALE,
+                    showName ? name : null,
+                    isHovered: IsMouseHover);
             }
         }
 

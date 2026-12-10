@@ -1226,6 +1226,7 @@ namespace Client.Main.Scenes
                     Hero != null &&
                     !Hero.IsDead)
                 {
+                    MonsterObject.NoteCombatTarget(hoveredAttackMonster.NetworkId, primary: true);
                     if (Vector2.Distance(Hero.Location, hoveredAttackMonster.Location) <= Hero.GetAttackRangeTiles())
                     {
                         _pendingBasicAttackTargetId = 0;
