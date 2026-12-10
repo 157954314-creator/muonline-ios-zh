@@ -702,6 +702,10 @@ namespace Client.Main.Controls.UI.Game
             (_characterState?.IsVaultExtended ?? false) ||
             _items.Any(i => _serverSlots.TryGetValue(i, out byte s) && s >= 120);
 
+        private int TotalLogicalPages => (HasExpandedVault ? 2 : 1) * Season6PageCount;
+
+        private int CurrentLogicalPage => (_isExpandedSection && HasExpandedVault ? Season6PageCount : 0) + _season6Page;
+
         public bool TryFindFreeServerSlot(InventoryItem item, out byte serverSlot)
         {
             serverSlot = 0;
@@ -1001,11 +1005,16 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawSeason6PageButtons(SpriteBatch spriteBatch)
         {
-            if (!IsPaged || _font == null || Season6PageCount <= 1)
+            if (!IsPaged || _font == null)
                 return;
 
-            bool prevEnabled = _season6Page > 0;
-            bool nextEnabled = _season6Page < Season6PageCount - 1;
+            int totalPages = TotalLogicalPages;
+            if (totalPages <= 1)
+                return;
+
+            int currentPage = CurrentLogicalPage;
+            bool prevEnabled = currentPage > 0;
+            bool nextEnabled = currentPage < totalPages - 1;
             Rectangle prevTranslated = Translate(_pagePreviousRect);
             Rectangle nextTranslated = Translate(_pageNextRect);
 
@@ -1030,11 +1039,15 @@ namespace Client.Main.Controls.UI.Game
                 if (pixel != null)
                 {
                     spriteBatch.Draw(pixel, badgeRect, new Color(12, 14, 20) * (0.92f * Alpha));
-                    UiDrawHelper.DrawBorder(spriteBatch, badgeRect, new Color(156, 134, 92) * (0.88f * Alpha), 1);
+                    Color badgeBorder = _isExpandedSection
+                        ? new Color(110, 198, 232) * (0.92f * Alpha)
+                        : new Color(156, 134, 92) * (0.88f * Alpha);
+                    UiDrawHelper.DrawBorder(spriteBatch, badgeRect, badgeBorder, 1);
                 }
 
-                string pageText = $"{_season6Page + 1} / {Season6PageCount}";
-                OrnateDraw.TextCentered(spriteBatch, pageText, badgeRect, 13.5f, new Color(252, 224, 132), Alpha, bold: true);
+                string pageText = $"{currentPage + 1} / {totalPages}";
+                Color pageColor = _isExpandedSection ? new Color(148, 234, 255) : new Color(252, 224, 132);
+                OrnateDraw.TextCentered(spriteBatch, pageText, badgeRect, 13.5f, pageColor, Alpha, bold: true);
                 return;
             }
 
@@ -1043,7 +1056,7 @@ namespace Client.Main.Controls.UI.Game
 
             Rectangle labelRect = new(prevTranslated.Right, prevTranslated.Y,
                 Math.Max(1, nextTranslated.X - prevTranslated.Right), prevTranslated.Height);
-            string label = $"{_season6Page + 1}/{Season6PageCount}";
+            string label = $"{currentPage + 1}/{totalPages}";
             float scale = 0.23f;
             Vector2 size = _font.MeasureString(label) * scale;
             Vector2 position = new(labelRect.X + (labelRect.Width - size.X) / 2f,
@@ -1253,11 +1266,14 @@ namespace Client.Main.Controls.UI.Game
         {
             bool zh = Localization.Loc.IsChinese;
             byte lockState = _characterState?.VaultProtectionState ?? 0;
-            string vaultName = _isExpandedSection ? (zh ? "扩展仓库" : "Expanded Vault") : (zh ? "仓库" : "Vault");
-            string lockTag = lockState == 1 ? (zh ? "已锁定" : "Locked")
-                : lockState == 12 ? (zh ? "已解锁" : "Unlocked")
-                : (zh ? "开启状态" : "Unlocked");
-            return $"{vaultName} ({lockTag})";
+            bool expanded = HasExpandedVault;
+            string vaultName = _isExpandedSection
+                ? (zh ? "扩展仓库" : "Expanded Vault")
+                : (expanded ? (zh ? "主仓库" : "Main Vault") : (zh ? "仓库" : "Vault"));
+            if (lockState == 1)
+                return $"{vaultName} ({(zh ? "已锁定" : "Locked")})";
+            string capacityTag = expanded ? (zh ? "240格" : "240") : (zh ? "120格" : "120");
+            return $"{vaultName} ({capacityTag})";
         }
 
         private void DrawSeason6LiveTitle(SpriteBatch spriteBatch)
@@ -1724,14 +1740,14 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (Translate(_pagePreviousRect).Contains(ToLayout(mousePos)))
                 {
-                    SetSeason6Page(_season6Page - 1);
+                    SetLogicalPage(CurrentLogicalPage - 1);
                     Scene?.SetMouseInputConsumed();
                     return;
                 }
 
                 if (Translate(_pageNextRect).Contains(ToLayout(mousePos)))
                 {
-                    SetSeason6Page(_season6Page + 1);
+                    SetLogicalPage(CurrentLogicalPage + 1);
                     Scene?.SetMouseInputConsumed();
                     return;
                 }
@@ -2358,9 +2374,23 @@ namespace Client.Main.Controls.UI.Game
                 }
                 case VaultSquareIcon.Expand:
                 {
-                    Color gold = new Color(220, 182, 96) * Alpha;
-                    sb.Draw(pixel, new Rectangle(cx - 8, cy - 2, 16, 4), gold);
-                    sb.Draw(pixel, new Rectangle(cx - 2, cy - 8, 4, 16), gold);
+                    bool zh = Localization.Loc.IsChinese;
+                    if (_font != null)
+                    {
+                        string label = !HasExpandedVault
+                            ? (zh ? "+扩仓" : "+Ext")
+                            : (_isExpandedSection ? (zh ? "主仓" : "Main") : (zh ? "扩仓" : "Ext"));
+                        Color textCol = !HasExpandedVault
+                            ? new Color(156, 158, 166)
+                            : (_isExpandedSection ? new Color(148, 234, 255) : new Color(255, 224, 134));
+                        OrnateDraw.TextCentered(sb, label, rect, 11.5f, textCol, Alpha, bold: HasExpandedVault);
+                    }
+                    else
+                    {
+                        Color gold = new Color(220, 182, 96) * Alpha;
+                        sb.Draw(pixel, new Rectangle(cx - 8, cy - 2, 16, 4), gold);
+                        sb.Draw(pixel, new Rectangle(cx - 2, cy - 8, 4, 16), gold);
+                    }
                     break;
                 }
             }
@@ -2567,16 +2597,20 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
-        private void SetSeason6Page(int page)
+        private void SetLogicalPage(int logicalPage)
         {
             if (!IsPaged)
                 return;
 
-            int nextPage = Math.Clamp(page, 0, Season6PageCount - 1);
-            if (_season6Page == nextPage)
+            int nextLogical = Math.Clamp(logicalPage, 0, TotalLogicalPages - 1);
+            bool nextExpanded = HasExpandedVault && nextLogical >= Season6PageCount;
+            int nextSubPage = nextExpanded ? (nextLogical - Season6PageCount) : nextLogical;
+
+            if (_isExpandedSection == nextExpanded && _season6Page == nextSubPage)
                 return;
 
-            _season6Page = nextPage;
+            _isExpandedSection = nextExpanded;
+            _season6Page = nextSubPage;
             SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
             _hoveredItem = null;
             _hoveredSlot = new Point(-1, -1);
