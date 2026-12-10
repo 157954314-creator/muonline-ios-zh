@@ -64,16 +64,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _pressCollapse;
 
         private const int GapFromLocation = -1; // Seamlessly connect to CurrentLocationControl right edge
-        private const int MobileTrayHeight = 52;
-        private const int MobileTrayPadding = 16;
+        private const int MobileTrayHeight = 48;
+        private const int MobileTrayPadding = 8;
         private const int MobileMedallionSize = 40;
-        private const int MobileMedallionGap = 4;
+        private const int MobileMedallionGap = 5;
 
-        // Matches ModernBottomHud.Frame.cs Hud/bar (1024x142) ornate carved tray proportions
-        private static readonly PlateLayout OrnateBarLayout = new(0.275f, 0.915f, 0.06f, 0.31f, 0.40f, 0.41f, 0.59f);
         private static readonly string[] OrnatePreload =
         {
-            "Hud/bar",
+            "Controls/arrow_left",
             "Emblems/settings",
             "Emblems/friends",
             "Emblems/hud_auto",
@@ -239,14 +237,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int gap = mobile ? MobileMedallionGap : 4;
             int btnH = mobile ? MobileMedallionSize : Math.Max(20, barHeight - pad * 2);
             int btnYOffset = (barHeight - btnH) / 2;
-            int collapseW = mobile ? (_isCollapsed ? 42 : 28) : (_isCollapsed ? 44 : 38);
+            int collapseW = mobile ? (_isCollapsed ? 38 : 30) : (_isCollapsed ? 44 : 38);
 
             if (_isCollapsed)
             {
                 int collapsedW = pad * 2 + collapseW;
                 X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 4 : GapFromLocation);
                 Y = mobile
-                    ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 22)
+                    ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16)
                     : (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16);
                 ControlSize = new Point(collapsedW, barHeight);
                 ViewSize = ControlSize;
@@ -280,7 +278,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 4 : GapFromLocation);
             Y = mobile
-                ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 22)
+                ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16)
                 : (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16);
             ControlSize = new Point(width, barHeight);
             ViewSize = ControlSize;
@@ -368,26 +366,20 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 Rectangle rect = DisplayRectangle;
                 bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
-                Texture2D? ornateBar = OrnateAssets.Get("Hud/bar");
-                if (mobile && ornateBar != null)
-                {
-                    spriteBatch.Draw(pixel, new Rectangle(rect.X + 10, rect.Y + 6, Math.Max(1, rect.Width - 20), Math.Max(1, rect.Height - 10)),
-                        Color.Black * (0.36f * Alpha));
-                    OrnateDraw.Plate(spriteBatch, ornateBar, OrnateBarLayout, rect, false, Color.White * Alpha, overhang: 1f);
-                }
-                else
-                {
-                    spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height),
-                        Color.Black * (0.42f * Alpha));
-                    spriteBatch.Draw(pixel, rect, new Color(10, 10, 12, 245) * Alpha);
-                    var inner = mobile
-                        ? new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2))
-                        : new Rectangle(rect.X, rect.Y + 1, Math.Max(1, rect.Width - 1), Math.Max(1, rect.Height - 2));
-                    UiDrawHelper.DrawVerticalGradient(spriteBatch, inner,
-                        new Color(28, 24, 20, 238) * Alpha,
-                        new Color(12, 10, 9, 244) * Alpha);
-                    UiDrawHelper.DrawBorder(spriteBatch, inner, new Color(148, 114, 62, 230) * Alpha, 1);
-                }
+                // Sleek low-profile dark-obsidian translucent bar with delicate antique-gold hairlines (matches CurrentLocationControl)
+                spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width, rect.Height),
+                    Color.Black * (0.34f * Alpha));
+                UiDrawHelper.DrawVerticalGradient(spriteBatch, rect,
+                    new Color(16, 13, 10, 186) * Alpha,
+                    new Color(7, 6, 5, 212) * Alpha, 8);
+                spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 1),
+                    new Color(188, 150, 84) * (0.62f * Alpha));
+                spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1),
+                    new Color(122, 94, 52) * (0.52f * Alpha));
+                spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
+                    new Color(142, 110, 62) * (0.52f * Alpha));
+                spriteBatch.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
+                    new Color(142, 110, 62) * (0.52f * Alpha));
 
                 bool running = _controller.IsRunning;
 
@@ -628,16 +620,18 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 sb.Draw(pixel, dot, glowCol * Alpha);
             }
 
-            // Crisp micro 2-char label along lower rim of medallion (Plan 1: medallion + micro-caption)
-            var pill = new Rectangle(drawRect.Center.X - 17, drawRect.Bottom - 12, 34, 13);
-            sb.Draw(pixel, pill, new Color(10, 7, 5, 205) * Alpha);
-            Color pillRim = active ? glowCol * (0.85f * Alpha) : new Color(156, 122, 68) * (0.58f * Alpha);
-            UiDrawHelper.DrawBorder(sb, pill, pillRim, 1);
+            // Soft borderless dark-shadow micro-caption along lower rim of medallion (no boxy border)
+            var caption = new Rectangle(drawRect.Center.X - 18, drawRect.Bottom - 12, 36, 13);
+            int halfCap = caption.Width / 2;
+            Color capMid = new Color(6, 5, 4, 185) * Alpha;
+            Color capEdge = new Color(6, 5, 4, 0);
+            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(caption.X, caption.Y + 1, halfCap, caption.Height - 1), capEdge, capMid, 8);
+            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(caption.X + halfCap, caption.Y + 1, halfCap, caption.Height - 1), capMid, capEdge, 8);
 
             Color labelColor = active
                 ? (activeLabelColor ?? new Color(255, 240, 182))
                 : (idleLabelColor ?? new Color(238, 226, 198));
-            OrnateDraw.TextCentered(sb, microLabel, new Rectangle(pill.X, pill.Y - 1, pill.Width, pill.Height + 1),
+            OrnateDraw.TextCentered(sb, microLabel, new Rectangle(caption.X, caption.Y - 1, caption.Width, caption.Height + 1),
                 9.5f, labelColor, Alpha, bold: active);
         }
 
@@ -647,25 +641,58 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Rectangle drawRect = pressed
                 ? new Rectangle(dest.X, dest.Y + 1, dest.Width, dest.Height)
                 : dest;
-            // Compact vertical antique-bronze clasp inside the ornate tray
-            var clasp = new Rectangle(drawRect.X + 1, drawRect.Y + 4, Math.Max(18, drawRect.Width - 2), Math.Max(22, drawRect.Height - 8));
 
-            Color top = hover ? new Color(68, 52, 32) : (running && !expanded ? new Color(28, 86, 52) : new Color(36, 28, 20));
-            Color bot = hover ? new Color(34, 24, 14) : (running && !expanded ? new Color(14, 48, 28) : new Color(16, 12, 9));
-            UiDrawHelper.DrawVerticalGradient(sb, clasp, top * Alpha, bot * Alpha, 6);
+            // Subtle vertical antique-bronze divider before the collapse arrow when expanded
+            if (expanded)
+            {
+                sb.Draw(pixel, new Rectangle(drawRect.X - 2, drawRect.Y + 6, 1, Math.Max(1, drawRect.Height - 12)),
+                    new Color(148, 116, 66) * (0.40f * Alpha));
+            }
 
-            Color rim = running && !expanded
-                ? new Color(104, 238, 148)
-                : (hover ? new Color(246, 208, 122) : new Color(158, 122, 68));
-            UiDrawHelper.DrawBorder(sb, clasp, rim * (0.85f * Alpha), 1);
+            if (hover || (running && !expanded))
+            {
+                Color glowCol = running && !expanded ? new Color(92, 236, 142) : new Color(255, 206, 108);
+                Rectangle glow = drawRect;
+                glow.Inflate(2, 2);
+                UiDrawHelper.DrawVerticalGradient(sb, glow, glowCol * (0.20f * Alpha), glowCol * (0.03f * Alpha), 6);
+            }
 
-            string glyph = expanded ? "«" : (Localization.Loc.IsChinese ? "展开" : "»");
-            OrnateDraw.TextCentered(sb, glyph, clasp, expanded ? 14f : 10.5f,
-                running && !expanded ? new Color(180, 255, 202) : new Color(246, 224, 168), Alpha, bold: true);
+            // Authentic ornate bronze-ruby arrow sprite (left to collapse, flipped right to expand — zero missing font glyphs!)
+            Texture2D? arrow = OrnateAssets.ArrowLeft;
+            if (arrow != null && !arrow.IsDisposed)
+            {
+                const int arrowW = 14;
+                const int arrowH = 20;
+                var arrowRect = new Rectangle(
+                    drawRect.Center.X - arrowW / 2,
+                    drawRect.Y + 4,
+                    arrowW,
+                    arrowH);
+                Color tint = pressed
+                    ? new Color(205, 190, 168)
+                    : (hover ? Color.White : new Color(238, 224, 198));
+                SpriteEffects fx = expanded ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+                sb.Draw(arrow, arrowRect, null, tint * Alpha, 0f, Vector2.Zero, fx, 0f);
+            }
+            else
+            {
+                OrnateDraw.TextCentered(sb, expanded ? "<" : ">", new Rectangle(drawRect.X, drawRect.Y + 2, drawRect.Width, 22),
+                    13f, new Color(246, 224, 168), Alpha, bold: true);
+            }
+
+            string cap = expanded
+                ? (Localization.Loc.IsChinese ? "收起" : "Hide")
+                : (Localization.Loc.IsChinese ? "展开" : "Open");
+            Color capColor = running && !expanded
+                ? new Color(164, 255, 192)
+                : new Color(224, 212, 184);
+            OrnateDraw.TextCentered(sb, cap, new Rectangle(drawRect.X - 2, drawRect.Bottom - 13, drawRect.Width + 4, 13),
+                9.5f, capColor, Alpha, bold: !expanded && running);
 
             if (running && !expanded)
             {
-                var dot = new Rectangle(clasp.Right - 6, clasp.Y + 3, 4, 4);
+                var dot = new Rectangle(drawRect.Right - 6, drawRect.Y + 2, 5, 5);
+                sb.Draw(pixel, new Rectangle(dot.X - 1, dot.Y - 1, 7, 7), Color.Black * (0.65f * Alpha));
                 sb.Draw(pixel, dot, new Color(102, 246, 148) * Alpha);
             }
         }

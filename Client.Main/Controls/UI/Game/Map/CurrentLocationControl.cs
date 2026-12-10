@@ -38,13 +38,11 @@ namespace Client.Main.Controls.UI.Game.Map
         private const int BaseHeight = 28;
         private const int PadX = 10;
         private const int PadY = 5;
-        private const int OrnateTrayPadding = 16;
-        private const int MobileBarHeight = 52;
+        private const int MobilePadX = 10;
+        private const int MobileBarHeight = 48;
         private const int MobileWarpMedallionSize = 40;
 
-        // Matches ModernBottomHud.Frame.cs Hud/bar (1024x142) ornate carved tray proportions
-        private static readonly PlateLayout OrnateBarLayout = new(0.275f, 0.915f, 0.06f, 0.31f, 0.40f, 0.41f, 0.59f);
-        private static readonly string[] OrnatePreload = { "Hud/bar", "Emblems/hud_warp" };
+        private static readonly string[] OrnatePreload = { "Emblems/hud_warp" };
 
         private bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
@@ -185,7 +183,7 @@ namespace Client.Main.Controls.UI.Game.Map
                 : Math.Clamp(MathF.Min(scaleX, scaleY), 0.82f, 1.35f);
 
             X = ScaleValue(IsSeason6 ? 16 : BaseX, scale) + UiScaler.SafeInsetLeft + (IsMobile ? 4 : 0);
-            Y = ScaleValue(IsSeason6 ? 26 : (IsMobile ? 22 : 16), scale);
+            Y = ScaleValue(IsSeason6 ? 26 : (IsMobile ? 16 : 16), scale);
 
             _mapScale = Math.Clamp((IsSeason6 ? 0.90f : 0.86f) * scale, 0.74f, 1.05f);
             _coordsScale = Math.Clamp((IsSeason6 ? 0.80f : 0.76f) * scale, 0.66f, 0.95f);
@@ -218,8 +216,8 @@ namespace Client.Main.Controls.UI.Game.Map
 
             if (IsMobile)
             {
-                int desiredW = OrnateTrayPadding + mapW + mapCoordsGap + coordsW + 10 + MobileWarpMedallionSize + OrnateTrayPadding;
-                return Math.Clamp(desiredW, 214, 326);
+                int desiredW = MobilePadX + mapW + mapCoordsGap + coordsW + 10 + MobileWarpMedallionSize + 8;
+                return Math.Clamp(desiredW, 206, 316);
             }
             else
             {
@@ -249,33 +247,31 @@ namespace Client.Main.Controls.UI.Game.Map
 
             Rectangle rect = DisplayRectangle;
 
-            Texture2D? ornateBar = OrnateAssets.Get("Hud/bar");
-            if (ornateBar != null)
-            {
-                // Soft shadow behind the winged bronze-gold ornate tray for crisp contrast over bright terrain
-                spriteBatch.Draw(pixel, new Rectangle(rect.X + 10, rect.Y + 6, Math.Max(1, rect.Width - 20), Math.Max(1, rect.Height - 10)),
-                    Color.Black * (0.36f * Alpha));
-                OrnateDraw.Plate(spriteBatch, ornateBar, OrnateBarLayout, rect, false, Color.White * Alpha, overhang: 1f);
-            }
-            else
-            {
-                spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height), Color.Black * (0.42f * Alpha));
-                spriteBatch.Draw(pixel, rect, new Color(10, 10, 12, 245) * Alpha);
-                var fallbackInner = new Rectangle(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
-                UiDrawHelper.DrawVerticalGradient(spriteBatch, fallbackInner, new Color(28, 24, 20, 238) * Alpha, new Color(12, 10, 9, 244) * Alpha);
-                UiDrawHelper.DrawBorder(spriteBatch, fallbackInner, new Color(148, 114, 62, 230) * Alpha, 1);
-            }
+            // Sleek low-profile dark-obsidian translucent bar with delicate antique-gold hairlines (no protruding spikes)
+            spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width, rect.Height),
+                Color.Black * (0.34f * Alpha));
+            UiDrawHelper.DrawVerticalGradient(spriteBatch, rect,
+                new Color(16, 13, 10, 186) * Alpha,
+                new Color(7, 6, 5, 212) * Alpha, 8);
+            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 1),
+                new Color(188, 150, 84) * (0.62f * Alpha));
+            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1),
+                new Color(122, 94, 52) * (0.52f * Alpha));
+            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
+                new Color(142, 110, 62) * (0.52f * Alpha));
+            spriteBatch.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
+                new Color(142, 110, 62) * (0.52f * Alpha));
 
             float wScale = Math.Max(0.82f, ViewSize.X / (float)BaseWidth);
-            int padX = IsMobile ? OrnateTrayPadding : ScaleValue(PadX, wScale);
+            int padX = IsMobile ? MobilePadX : ScaleValue(PadX, wScale);
 
-            // Ornate circular bronze-gold "传送" medallion + crisp micro-label matching ModernBottomHud emblems
+            // Ornate circular bronze-gold "传送" medallion + clean borderless micro-caption
             int rightContentEdge = rect.Right - padX;
             if (IsMobile)
             {
-                int medSize = Math.Min(MobileWarpMedallionSize, Math.Max(28, rect.Height - 10));
+                int medSize = Math.Min(MobileWarpMedallionSize, Math.Max(28, rect.Height - 8));
                 _warpBadgeRect = new Rectangle(
-                    rect.Right - OrnateTrayPadding - medSize,
+                    rect.Right - medSize - 6,
                     rect.Y + (rect.Height - medSize) / 2,
                     medSize,
                     medSize);
@@ -307,12 +303,15 @@ namespace Client.Main.Controls.UI.Game.Map
                     UiDrawHelper.DrawBorder(spriteBatch, drawRect, new Color(216, 176, 94) * Alpha, 1);
                 }
 
-                // Micro 2-char label anchored cleanly along the bottom rim of the medallion
+                // Soft borderless dark-shadow caption along lower rim of medallion
                 string badgeText = Localization.Loc.IsChinese ? "传送" : "Warp";
-                var pillRect = new Rectangle(drawRect.Center.X - 17, drawRect.Bottom - 12, 34, 13);
-                spriteBatch.Draw(pixel, pillRect, new Color(10, 7, 5, 205) * Alpha);
-                UiDrawHelper.DrawBorder(spriteBatch, pillRect, new Color(168, 132, 72) * (0.65f * Alpha), 1);
-                OrnateDraw.TextCentered(spriteBatch, badgeText, new Rectangle(pillRect.X, pillRect.Y - 1, pillRect.Width, pillRect.Height + 1),
+                var captionRect = new Rectangle(drawRect.Center.X - 18, drawRect.Bottom - 12, 36, 13);
+                int halfCap = captionRect.Width / 2;
+                Color capMid = new Color(6, 5, 4, 185) * Alpha;
+                Color capEdge = new Color(6, 5, 4, 0);
+                UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(captionRect.X, captionRect.Y + 1, halfCap, captionRect.Height - 1), capEdge, capMid, 8);
+                UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(captionRect.X + halfCap, captionRect.Y + 1, halfCap, captionRect.Height - 1), capMid, capEdge, 8);
+                OrnateDraw.TextCentered(spriteBatch, badgeText, new Rectangle(captionRect.X, captionRect.Y - 1, captionRect.Width, captionRect.Height + 1),
                     9.5f, new Color(255, 234, 174), Alpha, bold: true);
 
                 rightContentEdge = _warpBadgeRect.X - 10;

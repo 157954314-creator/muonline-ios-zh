@@ -156,13 +156,15 @@ namespace Client.Main.Controls.UI.Game.Hud
                 UiDrawHelper.DrawPanel(sb, drawRect, bg, border, new Color(10, 10, 12, 240), border * 0.55f);
             }
 
-            // Crisp micro 2-char caption at lower rim matching top HUD medallions
+            // Soft borderless dark-shadow micro-caption at lower rim matching top HUD medallions
             string label = Localization.Loc.IsChinese ? "地图" : "Map";
-            var pill = new Rectangle(drawRect.Center.X - 18, drawRect.Bottom - 12, 36, 13);
-            sb.Draw(pixel, pill, new Color(10, 7, 5, 210) * Alpha);
-            UiDrawHelper.DrawBorder(sb, pill,
-                (active ? new Color(250, 208, 106) * 0.88f : new Color(164, 128, 72) * 0.65f) * Alpha, 1);
-            OrnateDraw.TextCentered(sb, label, new Rectangle(pill.X, pill.Y - 1, pill.Width, pill.Height + 1),
+            var caption = new Rectangle(drawRect.Center.X - 18, drawRect.Bottom - 12, 36, 13);
+            int halfCap = caption.Width / 2;
+            Color capMid = new Color(6, 5, 4, 185) * Alpha;
+            Color capEdge = new Color(6, 5, 4, 0);
+            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(caption.X, caption.Y + 1, halfCap, caption.Height - 1), capEdge, capMid, 8);
+            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(caption.X + halfCap, caption.Y + 1, halfCap, caption.Height - 1), capMid, capEdge, 8);
+            OrnateDraw.TextCentered(sb, label, new Rectangle(caption.X, caption.Y - 1, caption.Width, caption.Height + 1),
                 9.5f, active ? new Color(255, 242, 184) : new Color(238, 226, 198), Alpha, bold: active);
 
             base.Draw(gameTime);
