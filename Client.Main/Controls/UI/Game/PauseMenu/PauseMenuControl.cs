@@ -40,35 +40,68 @@ namespace Client.Main.Controls.UI.Game.PauseMenu
             bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
             var entries = new System.Collections.Generic.List<OrnateMenuEntry>
             {
-                new OrnateMenuEntry(zh ? "继续游戏" : "Resume Game", "resume", ResumeGame),
-                new OrnateMenuEntry(zh ? "系统设置" : "Settings", "settings", OpenSettings),
+                new OrnateMenuEntry(
+                    zh ? "继续游戏" : "Resume Game",
+                    "resume",
+                    ResumeGame,
+                    Slot: OrnateMenuSlot.Primary),
+                new OrnateMenuEntry(
+                    zh ? "系统设置" : "Settings",
+                    "settings",
+                    OpenSettings,
+                    Subtitle: zh ? "画质 · 帧率 · 省电与音效" : "Graphics, FPS & Audio",
+                    Slot: OrnateMenuSlot.Grid),
             };
             if (isMobile)
             {
-                entries.Add(new OrnateMenuEntry(zh ? "自定义按键" : "Customize HUD", "settings", () =>
-                {
-                    ResumeGame();
-                    if (Scene is Scenes.GameScene gs)
-                        gs.OpenMobileHudLayoutEditor();
-                }));
+                entries.Add(new OrnateMenuEntry(
+                    zh ? "自定义按键" : "Customize HUD",
+                    "settings",
+                    () =>
+                    {
+                        ResumeGame();
+                        if (Scene is Scenes.GameScene gs)
+                            gs.OpenMobileHudLayoutEditor();
+                    },
+                    Subtitle: zh ? "拖拽调整摇杆与技能布局" : "Adjust joystick & skill layout",
+                    Slot: OrnateMenuSlot.Grid));
             }
-            entries.Add(new OrnateMenuEntry(zh ? "上传诊断日志" : "Upload Logs", "settings", () =>
-            {
-                Client.Main.Diagnostics.ClientLogUploader.UploadManualFromUi("pause-menu");
-            }));
-            entries.Add(new OrnateMenuEntry(zh ? "返回选人" : "Character Select", "character", () => _ = ReturnToCharacterSelectAsync()));
-            entries.Add(new OrnateMenuEntry(zh ? "切换线路" : "Server Select", "server", () =>
-            {
-                ServerSelectClicked?.Invoke(this, EventArgs.Empty);
-                _ = HandleReturnToServerSelectAsync();
-            }));
-            entries.Add(new OrnateMenuEntry(zh ? "退出游戏" : "Exit Game", "exit", () => _ = ExitAsync(), Danger: true));
+            entries.Add(new OrnateMenuEntry(
+                zh ? "返回选人" : "Character Select",
+                "character",
+                () => _ = ReturnToCharacterSelectAsync(),
+                Subtitle: zh ? "切换当前账号其他角色" : "Switch character on account",
+                Slot: OrnateMenuSlot.Grid));
+            entries.Add(new OrnateMenuEntry(
+                zh ? "切换线路" : "Server Select",
+                "server",
+                () =>
+                {
+                    ServerSelectClicked?.Invoke(this, EventArgs.Empty);
+                    _ = HandleReturnToServerSelectAsync();
+                },
+                Subtitle: zh ? "重新选择服务器与分线" : "Change game server / channel",
+                Slot: OrnateMenuSlot.Grid));
+            entries.Add(new OrnateMenuEntry(
+                zh ? "上传诊断日志" : "Upload Logs",
+                "settings",
+                () => Client.Main.Diagnostics.ClientLogUploader.UploadManualFromUi("pause-menu"),
+                Slot: OrnateMenuSlot.FooterUtility));
+            entries.Add(new OrnateMenuEntry(
+                zh ? "退出游戏" : "Exit Game",
+                "exit",
+                () => _ = ExitAsync(),
+                Danger: true,
+                Slot: OrnateMenuSlot.FooterDanger));
 
             _menu = new OrnateMenuWindow(zh ? "游戏菜单" : "GAME MENU", entries)
             {
                 InfoLine = CharacterInfoLine,
-                Footer = zh ? "ESC  -  继续游戏" : "ESC  -  Resume Game"
+                Footer = isMobile
+                    ? (zh ? "点击空白处或右上角 × 返回游戏" : "Tap outside or × to resume")
+                    : (zh ? "按 ESC 键快速返回游戏" : "Press ESC to resume")
             };
+            _menu.CloseRequested += (_, _) => ResumeGame();
             Controls.Add(_menu);
 
             _settings = new SettingsWindow { Visible = false };
@@ -125,9 +158,19 @@ namespace Client.Main.Controls.UI.Game.PauseMenu
         private static string CharacterInfoLine()
         {
             var state = MuGame.Network?.GetCharacterState();
-            return state != null && !string.IsNullOrEmpty(state.Name) && state.Name != "???"
-                ? (Localization.Loc.IsChinese ? $"{state.Name}   -   {state.Level} 级" : $"{state.Name}   -   Level {state.Level}")
-                : null;
+            if (state == null || string.IsNullOrEmpty(state.Name) || state.Name == "???")
+                return null;
+            string mapName = Core.Utilities.MapDatabase.GetMapName(state.MapId);
+            if (Localization.Loc.IsChinese)
+            {
+                string zhMap = !string.IsNullOrEmpty(mapName) ? Localization.Loc.MapName(mapName) : string.Empty;
+                return string.IsNullOrEmpty(zhMap)
+                    ? $"{state.Name}   ·   {state.Level} 级"
+                    : $"{state.Name}   ·   {state.Level} 级   ·   {zhMap}";
+            }
+            return string.IsNullOrEmpty(mapName)
+                ? $"{state.Name}   ·   Level {state.Level}"
+                : $"{state.Name}   ·   Level {state.Level}   ·   {mapName}";
         }
 
         protected override void OnScreenSizeChanged()
@@ -156,6 +199,21 @@ namespace Client.Main.Controls.UI.Game.PauseMenu
 
             _menu.Opacity = _settings.Opacity = Opacity;
             _menu.Busy = IsBusy;
+
+            // Tap dimmed backdrop outside the menu card to dismiss cleanly (avoid instant dismiss on opening frame).
+            if (Visible && _openSeconds > 0.22f && _menu.Visible && !_settings.Visible && !IsBusy)
+            {
+                var mouse = MuGame.Instance.UiMouseState;
+                var prev = MuGame.Instance.PrevUiMouseState;
+                if (mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed &&
+                    prev.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released &&
+                    !_menu.ContainsPoint(mouse.Position))
+                {
+                    ResumeGame();
+                    Scene?.SetMouseInputConsumed();
+                    return;
+                }
+            }
 
             base.Update(gameTime);
         }
