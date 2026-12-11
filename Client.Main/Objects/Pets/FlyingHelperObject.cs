@@ -4,6 +4,7 @@ using Client.Data.ATT;
 using Client.Main.Content;
 using Client.Main.Controls;
 using Client.Main.Controllers;
+using Client.Main.Core.Models;
 using Client.Main.Core.Utilities;
 using Client.Main.Graphics;
 using Client.Main.Models;
@@ -13,6 +14,7 @@ using Client.Main.Scenes;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -138,6 +140,22 @@ namespace Client.Main.Objects.Pets
         private ushort _darkRavenAttackTargetId = NoDarkRavenTarget;
         private int _darkRavenAttackTime;
         private bool _darkRavenAttackFlashSpawned;
+
+        // S6 Zen-collecting pet AI (Rudolph, Panda, Unicorn, Skeleton): visibly fly/run to ground Zen before picking up.
+        private const float PetZenSearchRadiusWorld = 9.0f * Constants.TERRAIN_SCALE;
+        private const float PetZenPickupArriveRadiusWorld = 62f;
+        private const long PetZenPerDropCooldownMs = 1500;
+        private const long PetZenGlobalThrottleMs = 180;
+        private ushort _zenTargetRawId;
+        private long _nextZenPickupSendMs;
+        private readonly Dictionary<ushort, long> _zenPickupCooldowns = new(16);
+        private static long s_lastPetZenPickupMs;
+
+        public static bool WasRecentPetZenPickup(long windowMs = 3500)
+        {
+            long last = Volatile.Read(ref s_lastPetZenPickupMs);
+            return last > 0 && Environment.TickCount64 - last <= windowMs;
+        }
 
         private const int ImpLinkBoneIndex = 34;
         private static readonly Vector3 ImpLinkOffset = new(20f, 0f, 0f);
@@ -809,7 +827,37 @@ namespace Client.Main.Objects.Pets
                     ownerPosition.Z + hoverResetZ);
                 _previousSimulationPosition = _simulationPosition;
                 _simulationYaw = owner.Angle.Z;
+                _zenTargetRawId = 0;
                 ClearSparks();
+                return;
+            }
+
+            if (IsZenCollectorCompanion(_kind) && TryAcquireZenTarget(owner, out ushort zenRawId, out Vector3 zenWorldPos))
+            {
+                float zenTargetZ = zenWorldPos.Z + 38f;
+                float zdx = zenWorldPos.X - _simulationPosition.X;
+                float zdy = zenWorldPos.Y - _simulationPosition.Y;
+                float zdz = zenTargetZ - _simulationPosition.Z;
+                float horizDist = MathF.Sqrt(zdx * zdx + zdy * zdy);
+
+                if (horizDist > 4f)
+                {
+                    float targetYaw = MathF.Atan2(zdx, -zdy);
+                    _simulationYaw = TurnTowards(_simulationYaw, targetYaw, MathHelper.ToRadians(28f));
+                    float step = MathF.Min(horizDist, 22f);
+                    _simulationPosition.X += (zdx / horizDist) * step;
+                    _simulationPosition.Y += (zdy / horizDist) * step;
+                }
+                _simulationPosition.Z += zdz * 0.28f;
+
+                if (horizDist <= PetZenPickupArriveRadiusWorld)
+                {
+                    TrySendPetZenPickup(zenRawId, bodyCenterZ: 84f * Scale);
+                }
+
+                if (owner.TotalAlpha >= 0.8f && (_s6ParticleTick++ & 1) == 0)
+                    SpawnS6PetParticle(84f * Scale, spreadXy: 20f, riseSpeed: 1.5f);
+                UpdateSparks();
                 return;
             }
 
@@ -882,8 +930,48 @@ namespace Client.Main.Objects.Pets
                 _simulationPosition.Z = SampleGroundHeight(owner, _simulationPosition.X, _simulationPosition.Y);
                 _previousSimulationPosition = _simulationPosition;
                 _simulationYaw = owner.Angle.Z;
+                _zenTargetRawId = 0;
                 SetDarkRavenAnimation(0);
                 ClearSparks();
+                return;
+            }
+
+            if (IsZenCollectorCompanion(_kind) && TryAcquireZenTarget(owner, out ushort zenRawId, out Vector3 zenWorldPos))
+            {
+                float toX = zenWorldPos.X - _simulationPosition.X;
+                float toY = zenWorldPos.Y - _simulationPosition.Y;
+                float horizDist = MathF.Sqrt(toX * toX + toY * toY);
+
+                if (horizDist > 4f)
+                {
+                    float targetYaw = MathF.Atan2(toX, -toY);
+                    _simulationYaw = TurnTowards(_simulationYaw, targetYaw, MathHelper.ToRadians(30f));
+                    float step = MathF.Min(horizDist, 18.5f);
+                    _simulationPosition.X += (toX / horizDist) * step;
+                    _simulationPosition.Y += (toY / horizDist) * step;
+                    int runAction = Model?.Actions != null && Model.Actions.Length > 2 ? 2 : (Model?.Actions != null && Model.Actions.Length > 1 ? 1 : 0);
+                    SetDarkRavenAnimation(runAction);
+                }
+                else
+                {
+                    SetDarkRavenAnimation(0);
+                }
+
+                float zenGroundZ = SampleGroundHeight(owner, _simulationPosition.X, _simulationPosition.Y);
+                _simulationPosition.Z = MathHelper.Lerp(_simulationPosition.Z, zenGroundZ, 0.40f);
+
+                if (horizDist <= PetZenPickupArriveRadiusWorld)
+                {
+                    float zOff = _kind == FlyingHelperKind.PetUnicorn ? 52f * Scale : 32f * Scale;
+                    TrySendPetZenPickup(zenRawId, bodyCenterZ: zOff);
+                }
+
+                if (owner.TotalAlpha >= 0.8f && (_s6ParticleTick++ % 3) == 0)
+                {
+                    float zOff = _kind == FlyingHelperKind.PetUnicorn ? 52f * Scale : 32f * Scale;
+                    SpawnS6PetParticle(zOff, spreadXy: 22f, riseSpeed: _kind == FlyingHelperKind.Panda ? -0.45f : 1.2f);
+                }
+                UpdateSparks();
                 return;
             }
 
@@ -950,6 +1038,131 @@ namespace Client.Main.Objects.Pets
             FlyingHelperKind.Rudolph or
             FlyingHelperKind.Panda or
             FlyingHelperKind.PetUnicorn;
+
+        private static bool IsZenCollectorCompanion(FlyingHelperKind kind) => kind is
+            FlyingHelperKind.Rudolph or
+            FlyingHelperKind.Panda or
+            FlyingHelperKind.PetUnicorn or
+            FlyingHelperKind.Skeleton;
+
+        private bool TryAcquireZenTarget(PlayerObject owner, out ushort zenRawId, out Vector3 zenWorldPos)
+        {
+            zenRawId = 0;
+            zenWorldPos = default;
+
+            if (!owner.IsMainWalker || owner.IsDead || IsOwnerInSafeZone(owner))
+            {
+                _zenTargetRawId = 0;
+                return false;
+            }
+
+            var scopeMgr = MuGame.Network?.GetScopeManager();
+            if (scopeMgr == null)
+            {
+                _zenTargetRawId = 0;
+                return false;
+            }
+
+            long nowMs = Environment.TickCount64;
+            if (_zenPickupCooldowns.Count > 24)
+            {
+                // Prune expired cooldown entries without allocating a list every tick
+                List<ushort>? expired = null;
+                foreach (var kv in _zenPickupCooldowns)
+                {
+                    if (nowMs >= kv.Value)
+                        (expired ??= new List<ushort>()).Add(kv.Key);
+                }
+                if (expired != null)
+                {
+                    for (int i = 0; i < expired.Count; i++)
+                        _zenPickupCooldowns.Remove(expired[i]);
+                }
+            }
+
+            Vector3 ownerPos = owner.WorldPosition.Translation;
+            float maxOwnerDistSq = PetZenSearchRadiusWorld * PetZenSearchRadiusWorld;
+
+            MoneyScopeObject? best = null;
+            float bestPetDistSq = float.MaxValue;
+            Vector3 bestWorldPos = default;
+
+            foreach (var item in scopeMgr.GetScopeItems(ScopeObjectType.Money))
+            {
+                if (item is not MoneyScopeObject money || (money.PositionX == 0 && money.PositionY == 0))
+                    continue;
+
+                if (_zenPickupCooldowns.TryGetValue(money.RawId, out long retryAfterMs) && nowMs < retryAfterMs)
+                    continue;
+
+                float wx = (money.PositionX + 0.5f) * Constants.TERRAIN_SCALE;
+                float wy = (money.PositionY + 0.5f) * Constants.TERRAIN_SCALE;
+                float odx = wx - ownerPos.X;
+                float ody = wy - ownerPos.Y;
+                if (odx * odx + ody * ody > maxOwnerDistSq)
+                    continue;
+
+                // Keep sticking to the current Zen target until picked up so the pet never ping-pongs.
+                if (_zenTargetRawId != 0 && money.RawId == _zenTargetRawId)
+                {
+                    zenRawId = money.RawId;
+                    zenWorldPos = new Vector3(wx, wy, SampleGroundHeight(owner, wx, wy));
+                    return true;
+                }
+
+                float pdx = wx - _simulationPosition.X;
+                float pdy = wy - _simulationPosition.Y;
+                float petDistSq = pdx * pdx + pdy * pdy;
+                if (petDistSq < bestPetDistSq)
+                {
+                    bestPetDistSq = petDistSq;
+                    best = money;
+                    bestWorldPos = new Vector3(wx, wy, SampleGroundHeight(owner, wx, wy));
+                }
+            }
+
+            if (best == null)
+            {
+                _zenTargetRawId = 0;
+                return false;
+            }
+
+            _zenTargetRawId = best.RawId;
+            zenRawId = best.RawId;
+            zenWorldPos = bestWorldPos;
+            return true;
+        }
+
+        private void TrySendPetZenPickup(ushort zenRawId, float bodyCenterZ)
+        {
+            long nowMs = Environment.TickCount64;
+            if (nowMs < _nextZenPickupSendMs)
+                return;
+
+            var net = MuGame.Network;
+            var charSvc = net?.GetCharacterService();
+            if (net == null || charSvc == null)
+                return;
+
+            _nextZenPickupSendMs = nowMs + PetZenGlobalThrottleMs;
+            _zenPickupCooldowns[zenRawId] = nowMs + PetZenPerDropCooldownMs;
+            _zenTargetRawId = 0;
+            Volatile.Write(ref s_lastPetZenPickupMs, nowMs);
+
+            // Emit a celebratory sparkle burst right at the coin pile as the pet scoops it up.
+            for (int i = 0; i < 4; i++)
+                SpawnS6PetParticle(bodyCenterZ, spreadXy: 18f, riseSpeed: 2.2f);
+
+            var targetVersion = net.TargetVersion;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await charSvc.SendPickupItemRequestAsync(zenRawId, targetVersion).ConfigureAwait(false);
+                }
+                catch { }
+            });
+        }
 
         private void TickDarkRaven(PlayerObject owner)
         {

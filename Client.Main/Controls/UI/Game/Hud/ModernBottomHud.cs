@@ -1273,9 +1273,11 @@ namespace Client.Main.Controls.UI.Game.Hud
         }
 
         private static readonly List<ExpGainFloat> s_expFloats = new(6);
+        private static readonly List<ExpGainFloat> s_zenFloats = new(6);
         private static readonly object s_expFloatLock = new();
         private static double s_lastHudTimeSec;
         private static int s_expFloatLane;
+        private static int s_zenFloatLane;
 
         /// <summary>
         /// Bottom Y (in virtual UI coordinates) occupied by mobile companion life bars at top-left,
@@ -1310,6 +1312,41 @@ namespace Client.Main.Controls.UI.Game.Hud
 
                 float jitter = ((s_expFloatLane++ % 3) - 1) * 18f;
                 s_expFloats.Add(new ExpGainFloat
+                {
+                    Amount = amount,
+                    CreatedSec = now,
+                    HorizontalJitter = jitter
+                });
+            }
+        }
+
+        public static void NotifyZenGained(ulong amount)
+        {
+            if (amount == 0)
+                return;
+
+            lock (s_expFloatLock)
+            {
+                double now = s_lastHudTimeSec;
+                // Coalesce rapid multi-pile pet sweeps within ~0.25s into one clean overhead total.
+                if (s_zenFloats.Count > 0)
+                {
+                    int lastIdx = s_zenFloats.Count - 1;
+                    var last = s_zenFloats[lastIdx];
+                    if (now - last.CreatedSec <= 0.25)
+                    {
+                        last.Amount += amount;
+                        last.CreatedSec = now;
+                        s_zenFloats[lastIdx] = last;
+                        return;
+                    }
+                }
+
+                if (s_zenFloats.Count >= 4)
+                    s_zenFloats.RemoveAt(0);
+
+                float jitter = ((s_zenFloatLane++ % 3) - 1) * 16f;
+                s_zenFloats.Add(new ExpGainFloat
                 {
                     Amount = amount,
                     CreatedSec = now,

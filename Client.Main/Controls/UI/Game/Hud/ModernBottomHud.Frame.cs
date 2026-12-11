@@ -382,7 +382,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                         s_expFloats.RemoveAt(i);
                 }
 
-                if (s_expFloats.Count == 0)
+                if (s_expFloats.Count == 0 && s_zenFloats.Count == 0)
                     return;
 
                 TryGetHeroOverheadVirtualPos(out Vector2 headPos);
@@ -406,6 +406,37 @@ namespace Client.Main.Controls.UI.Game.Hud
                         new Rectangle(drawX, drawY, 148, 16),
                         11.5f,
                         new Color(255, 232, 126),
+                        alpha * fade,
+                        bold: true);
+                }
+
+                for (int i = s_zenFloats.Count - 1; i >= 0; i--)
+                {
+                    if (time - s_zenFloats[i].CreatedSec >= lifeSec)
+                        s_zenFloats.RemoveAt(i);
+                }
+
+                for (int i = 0; i < s_zenFloats.Count; i++)
+                {
+                    var item = s_zenFloats[i];
+                    float p = Math.Clamp((float)((time - item.CreatedSec) / lifeSec), 0f, 1f);
+                    float rise = (1f - (1f - p) * (1f - p)) * 36f;
+                    float fade = p < 0.10f
+                        ? (p / 0.10f)
+                        : (p > 0.68f ? Math.Clamp(1f - (p - 0.68f) / 0.32f, 0f, 1f) : 1f);
+
+                    string zenLabel = Localization.Loc.IsChinese
+                        ? $"+{item.Amount:N0} 金币"
+                        : $"+{item.Amount:N0} Zen";
+                    int drawX = (int)MathF.Round(headPos.X + item.HorizontalJitter) - 80;
+                    // Float slightly above EXP so simultaneous kill EXP + pet Zen popups never collide.
+                    int drawY = (int)MathF.Round(headPos.Y - 18f - rise);
+                    OrnateDraw.TextCentered(
+                        sb,
+                        zenLabel,
+                        new Rectangle(drawX, drawY, 160, 16),
+                        11.5f,
+                        new Color(255, 204, 68),
                         alpha * fade,
                         bold: true);
                 }

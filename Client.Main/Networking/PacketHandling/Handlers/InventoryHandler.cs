@@ -235,7 +235,21 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         {
                             var moneyUpdate = new InventoryMoneyUpdate(packet);
                             bool hadPendingPickup = _characterState.PendingPickupRawId.HasValue;
+                            uint previousZen = _characterState.InventoryZen;
                             _characterState.UpdateInventoryZen(moneyUpdate.Money);
+                            if (moneyUpdate.Money > previousZen)
+                            {
+                                ulong gained = moneyUpdate.Money - previousZen;
+                                bool petPickup = Client.Main.Objects.Pets.FlyingHelperObject.WasRecentPetZenPickup(3500);
+                                bool inTradeOrShop = (NpcShopControl.Instance?.Visible == true) ||
+                                                     (VaultControl.Instance?.Visible == true) ||
+                                                     (Client.Main.Controls.UI.Game.Trade.TradeControl.Instance?.Visible == true);
+                                if (hadPendingPickup || petPickup || !inTradeOrShop)
+                                {
+                                    Client.Main.Controls.UI.Game.Hud.ModernBottomHud.NotifyZenGained(gained);
+                                    MuGame.ScheduleOnMainThread(() => SoundController.Instance.PlayBuffer("Sound/pGetItem.wav"));
+                                }
+                            }
                             if (hadPendingPickup)
                             {
                                 ShowPickupChatMessage($"Picked up Zen. Total: {moneyUpdate.Money:N0}");
