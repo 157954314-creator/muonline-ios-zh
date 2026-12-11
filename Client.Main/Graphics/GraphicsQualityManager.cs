@@ -51,6 +51,40 @@ namespace Client.Main.Graphics
         }
     }
 
+    public readonly struct MobileDeviceHardwareInfo
+    {
+        public long TotalRamMb { get; }
+        public int CpuCores { get; }
+        public string Model { get; }
+        public string Hardware { get; }
+        public string SocModel { get; }
+        public int ScreenWidth { get; }
+        public int ScreenHeight { get; }
+
+        public MobileDeviceHardwareInfo(
+            long totalRamMb,
+            int cpuCores,
+            string model,
+            string hardware,
+            string socModel,
+            int screenWidth,
+            int screenHeight)
+        {
+            TotalRamMb = totalRamMb;
+            CpuCores = cpuCores;
+            Model = model ?? string.Empty;
+            Hardware = hardware ?? string.Empty;
+            SocModel = socModel ?? string.Empty;
+            ScreenWidth = screenWidth;
+            ScreenHeight = screenHeight;
+        }
+
+        public bool IsPopulated => TotalRamMb > 0 || CpuCores > 0 || !string.IsNullOrEmpty(Model);
+
+        public override string ToString()
+            => $"{Model} (RAM={TotalRamMb}MB, Cores={CpuCores}, HW={Hardware}, SoC={SocModel}, Screen={ScreenWidth}x{ScreenHeight})";
+    }
+
     public static class GraphicsQualityManager
     {
         private static bool _enableLowGpuModels;
@@ -58,6 +92,21 @@ namespace Client.Main.Graphics
         public static GraphicsQualityPreset UserPreset { get; private set; } = GraphicsQualityPreset.Auto;
         public static GraphicsQualityPreset ActivePreset { get; private set; } = GraphicsQualityPreset.High;
         public static GraphicsAdapterInfo LastAdapterInfo { get; private set; } = new GraphicsAdapterInfo(string.Empty, string.Empty, null, null, false, false, false);
+        public static MobileDeviceHardwareInfo MobileHardware { get; private set; }
+        public static GraphicsQualityPreset AutoResolvedMobilePreset { get; private set; } = GraphicsQualityPreset.Medium;
+
+        public static void SetMobileDeviceHardwareInfo(MobileDeviceHardwareInfo info)
+        {
+            MobileHardware = info;
+            AutoResolvedMobilePreset = ClassifyMobileHardware(info);
+        }
+
+        public static string GetMobileAutoTierLabel() => AutoResolvedMobilePreset switch
+        {
+            GraphicsQualityPreset.Low => "低(流畅省电)",
+            GraphicsQualityPreset.High => "高(高清旗舰)",
+            _ => "中(均衡流畅)"
+        };
 
         public static GraphicsQualityPreset ParsePreset(string value)
         {
@@ -75,6 +124,11 @@ namespace Client.Main.Graphics
             _enableLowGpuModels = settings?.EnableLowGpuModels == true;
             var preset = ParsePreset(settings?.QualityPreset);
             ApplyPreset(preset, adapter, logger);
+            if ((OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) && preset == GraphicsQualityPreset.Auto)
+            {
+                // Auto-select sensible default FPS cap per hardware tier (user-saved cap overrides in SettingsPersistence.Restore).
+                Constants.MOBILE_TARGET_FPS = ActivePreset == GraphicsQualityPreset.Low ? 30 : 60;
+            }
         }
 
         public static void ApplyPreset(GraphicsQualityPreset preset, GraphicsAdapter adapter, ILogger logger)
@@ -88,8 +142,16 @@ namespace Client.Main.Graphics
             {
                 if (preset == GraphicsQualityPreset.Auto)
                 {
-                    logger.LogInformation("Graphics preset: {UserPreset} -> {ResolvedPreset}. Adapter: {Adapter}",
-                        preset, resolved, LastAdapterInfo.ToString());
+                    if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+                    {
+                        logger.LogInformation("Graphics preset: {UserPreset} -> {ResolvedPreset}. MobileHW: {MobileHW}",
+                            preset, resolved, MobileHardware.IsPopulated ? MobileHardware.ToString() : "unreported");
+                    }
+                    else
+                    {
+                        logger.LogInformation("Graphics preset: {UserPreset} -> {ResolvedPreset}. Adapter: {Adapter}",
+                            preset, resolved, LastAdapterInfo.ToString());
+                    }
                 }
                 else
                 {
@@ -104,7 +166,10 @@ namespace Client.Main.Graphics
                 return preset;
 
             if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
-                return GraphicsQualityPreset.Medium;
+            {
+                AutoResolvedMobilePreset = ClassifyMobileHardware(MobileHardware);
+                return AutoResolvedMobilePreset;
+            }
 
             LastAdapterInfo = GetAdapterInfo(adapter);
 
@@ -116,6 +181,56 @@ namespace Client.Main.Graphics
 
             // Unknown adapters default to Medium for safety.
             return GraphicsQualityPreset.Medium;
+        }
+
+        private static GraphicsQualityPreset ClassifyMobileHardware(MobileDeviceHardwareInfo hw)
+        {
+            long ramMb = hw.TotalRamMb;
+            int cores = hw.CpuCores > 0 ? hw.CpuCores : Environment.ProcessorCount;
+            string chip = $"{hw.SocModel} {hw.Hardware} {hw.Model}".ToLowerInvariant();
+
+            if (!hw.IsPopulated && ramMb <= 0)
+            {
+                // Best-effort fallback if host activity didn't populate hardware info.
+                return cores <= 4 ? GraphicsQualityPreset.Low : GraphicsQualityPreset.Medium;
+            }
+
+            // Tier 1 (Low): <= 4.5 GB RAM, <= 4 cores, or known entry-level SoC.
+            if ((ramMb > 0 && ramMb <= 4608) || cores <= 4 || IsBudgetMobileChip(chip))
+                return GraphicsQualityPreset.Low;
+
+            // Tier 3 (High): >= 9 GB RAM + >= 8 cores AND flagship SoC (or >= 11 GB RAM + >= 8 cores).
+            if (cores >= 8 && ramMb >= 9216 && (IsFlagshipMobileChip(chip) || ramMb >= 11264))
+                return GraphicsQualityPreset.High;
+
+            // Tier 2 (Medium): mainstream 6-8 GB mid-range phones.
+            return GraphicsQualityPreset.Medium;
+        }
+
+        private static bool IsBudgetMobileChip(string chip)
+        {
+            if (string.IsNullOrEmpty(chip))
+                return false;
+            return chip.Contains("mt673") || chip.Contains("mt675") || chip.Contains("mt676") ||
+                   chip.Contains("helio g") || chip.Contains("helio p") || chip.Contains("helio a") ||
+                   chip.Contains("sdm4") || chip.Contains("sm4") || chip.Contains("sm61") ||
+                   chip.Contains("sdm66") || chip.Contains("sc98") || chip.Contains("t606") ||
+                   chip.Contains("t610") || chip.Contains("t612") || chip.Contains("t616") ||
+                   chip.Contains("exynos 7") || chip.Contains("exynos 850") ||
+                   chip.Contains("kirin 65") || chip.Contains("kirin 710");
+        }
+
+        private static bool IsFlagshipMobileChip(string chip)
+        {
+            if (string.IsNullOrEmpty(chip))
+                return false;
+            return chip.Contains("sm8") || chip.Contains("sdm8") ||
+                   chip.Contains("kalama") || chip.Contains("pineapple") || chip.Contains("sun") ||
+                   chip.Contains("taro") || chip.Contains("lahaina") || chip.Contains("kona") ||
+                   chip.Contains("mt698") || chip.Contains("mt699") || chip.Contains("mt689") ||
+                   chip.Contains("dimensity 9") || chip.Contains("dimensity 83") || chip.Contains("dimensity 84") ||
+                   chip.Contains("kirin 900") || chip.Contains("kirin 901") || chip.Contains("kirin 902") ||
+                   chip.Contains("tensor") || chip.Contains("exynos 22") || chip.Contains("exynos 24") || chip.Contains("exynos 25");
         }
 
         private static bool CanEnableLowGpuModels(GraphicsAdapter adapter)
@@ -246,13 +361,36 @@ namespace Client.Main.Graphics
                 Constants.RENDER_SCALE = preset switch
                 {
                     GraphicsQualityPreset.Low => 0.65f,
-                    GraphicsQualityPreset.Medium => 0.85f,
-                    GraphicsQualityPreset.High => 0.95f,
+                    GraphicsQualityPreset.Medium => 0.80f,
+                    GraphicsQualityPreset.High => 0.92f,
                     _ => 1.0f
                 };
                 Constants.HIGH_QUALITY_TEXTURES = preset != GraphicsQualityPreset.Low;
                 Constants.DRAW_GRASS = preset is GraphicsQualityPreset.High or GraphicsQualityPreset.Ultra;
                 GraphicsManager.Instance.IsFXAAEnabled = preset is GraphicsQualityPreset.High or GraphicsQualityPreset.Ultra;
+                Constants.ENABLE_DYNAMIC_LIGHTS = preset != GraphicsQualityPreset.Low;
+                Constants.ENABLE_WEAPON_TRAIL = preset != GraphicsQualityPreset.Low;
+                Constants.ANIMATION_UPDATE_FPS = preset switch
+                {
+                    GraphicsQualityPreset.Low => 18,
+                    GraphicsQualityPreset.Medium => 24,
+                    GraphicsQualityPreset.High => 30,
+                    _ => 35
+                };
+                Constants.DYNAMIC_LIGHT_UPDATE_FPS = preset switch
+                {
+                    GraphicsQualityPreset.Low => 15,
+                    GraphicsQualityPreset.Medium => 20,
+                    GraphicsQualityPreset.High => 24,
+                    _ => 28
+                };
+                Constants.MAX_GROUND_DROPS_RENDERED = preset switch
+                {
+                    GraphicsQualityPreset.Low => 24,
+                    GraphicsQualityPreset.Medium => 48,
+                    GraphicsQualityPreset.High => 80,
+                    _ => 120
+                };
                 Constants.OPTIMIZE_FOR_INTEGRATED_GPU = true;
                 Constants.ENABLE_FAST_MATERIAL_SHADERS = true;
                 Constants.ENABLE_TERRAIN_GPU_LIGHTING = false;

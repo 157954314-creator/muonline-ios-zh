@@ -15,6 +15,8 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
     internal static class SettingsCatalog
     {
         private static readonly int[] MsaaSampleChoices = { 0, 2, 4, 8 };
+        private static readonly int[] MobileFpsCapChoices = { 30, 45, 60, 0 };
+        private static readonly int[] GroundDropCapChoices = { 16, 24, 48, 80, 120, 0 };
         private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         /// <summary>Every option of every category, with its "Category/Label" key.</summary>
@@ -100,7 +102,23 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 Set = v => Constants.GAME_BRIGHTNESS = MathHelper.Clamp(v, 50f, 180f) / 100f
             });
 
-            if (!IsMobile)
+            if (IsMobile)
+            {
+                list.Add(new SettingHeader { Label = "帧率与省电" });
+                list.Add(new SettingChoice
+                {
+                    Label = "帧率上限",
+                    Description = "限制手机最高帧率：高刷屏建议 60 FPS（省电不降频），低配或易发热机型可选 30 / 45 FPS。",
+                    Choices = new[] { "30 FPS (省电)", "45 FPS (均衡)", "60 FPS (流畅)", "不限 (跟随屏幕)" },
+                    GetIndex = () =>
+                    {
+                        int idx = Array.IndexOf(MobileFpsCapChoices, Constants.MOBILE_TARGET_FPS);
+                        return idx >= 0 ? idx : 2;
+                    },
+                    SetIndex = i => Constants.MOBILE_TARGET_FPS = MobileFpsCapChoices[Math.Clamp(i, 0, MobileFpsCapChoices.Length - 1)]
+                });
+            }
+            else
             {
                 list.Add(new SettingHeader { Label = "帧率" });
                 list.Add(new SettingToggle
@@ -138,9 +156,11 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     Label = "画质预设",
                     Persist = false,
                     Description = IsMobile
-                        ? "手机端安全预设：低 65%、中 85%+高清贴图、高 95%+草丛+FXAA、极致 100%原生满分辨率。"
+                        ? $"自动按手机内存/芯片匹配三档（当前匹配：{GraphicsQualityManager.GetMobileAutoTierLabel()}）；也可手动切换低/中/高/极致。"
                         : "低(流畅) / 中(FXAA+调色+高度雾) / 高(+实时阴影+草丛) / 极致(MSAA 4x+SSAO+高阴影+锐化)。",
-                    Choices = new[] { "自动", "低", "中", "高", "极致" },
+                    Choices = IsMobile
+                        ? new[] { "自动", "低(流畅)", "中(均衡)", "高(高清)", "极致" }
+                        : new[] { "自动", "低", "中", "高", "极致" },
                     GetIndex = () => Array.IndexOf(presets, GraphicsQualityManager.UserPreset),
                     SetIndex = i => SettingsActions.ApplyQualityPreset(presets[i])
                 },
@@ -697,70 +717,103 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
             return list;
         }
 
-        private static List<SettingOption> BuildPerformance() => new()
+        private static List<SettingOption> BuildPerformance()
         {
-            new SettingHeader { Label = "刷新率" },
-            PerformanceFpsSlider("动画刷新率", "角色与怪物骨骼动画的更新频率。",
+            var list = new List<SettingOption>();
+            if (IsMobile)
+            {
+                list.Add(new SettingHeader { Label = "手机续航与流畅优化" });
+                list.Add(new SettingToggle
+                {
+                    Label = "挂机省电模式",
+                    Description = "开启奇迹助手且 25 秒无触控时自动降频至 15 FPS 并微暗屏省电，轻触屏幕瞬间恢复（不影响打怪与拾取）。",
+                    Get = () => Constants.MOBILE_AFK_POWER_SAVE,
+                    Set = v =>
+                    {
+                        Constants.MOBILE_AFK_POWER_SAVE = v;
+                        if (!v)
+                            Constants.IsAfkPowerSaveActive = false;
+                    }
+                });
+            }
+
+            list.Add(new SettingHeader { Label = "同屏渲染控制" });
+            list.Add(new SettingChoice
+            {
+                Label = "地面掉落显示上限",
+                Description = "密集刷怪时限制同屏 3D 掉落模型数（优先显示宝石/卓越与近处物品；隐藏模型不影响自动或点击拾取）。",
+                Choices = new[] { "16 件", "24 件", "48 件", "80 件", "120 件", "不限" },
+                GetIndex = () =>
+                {
+                    int idx = Array.IndexOf(GroundDropCapChoices, Constants.MAX_GROUND_DROPS_RENDERED);
+                    return idx >= 0 ? idx : (IsMobile ? 2 : 5);
+                },
+                SetIndex = i => Constants.MAX_GROUND_DROPS_RENDERED = GroundDropCapChoices[Math.Clamp(i, 0, GroundDropCapChoices.Length - 1)]
+            });
+
+            list.Add(new SettingHeader { Label = "刷新率" });
+            list.Add(PerformanceFpsSlider("动画刷新率", "角色与怪物骨骼动画的更新频率。",
                 () => Constants.ANIMATION_UPDATE_FPS,
                 (graphics, fps) =>
                 {
                     Constants.ANIMATION_UPDATE_FPS = fps;
                     if (graphics != null)
                         graphics.AnimationUpdateFps = fps;
-                }),
-            PerformanceFpsSlider("光照刷新率", "动态光源的重新计算频率。",
+                }));
+            list.Add(PerformanceFpsSlider("光照刷新率", "动态光源的重新计算频率。",
                 () => Constants.DYNAMIC_LIGHT_UPDATE_FPS,
                 (graphics, fps) =>
                 {
                     Constants.DYNAMIC_LIGHT_UPDATE_FPS = fps;
                     if (graphics != null)
                         graphics.DynamicLightUpdateFps = fps;
-                }),
-            new SettingHeader { Label = "硬件" },
-            new SettingToggle
+                }));
+            list.Add(new SettingHeader { Label = "硬件" });
+            list.Add(new SettingToggle
             {
                 Label = "核显性能优化",
                 Description = "为笔记本与集成显卡启用更轻量的渲染路径。",
                 Get = () => Constants.OPTIMIZE_FOR_INTEGRATED_GPU,
                 Set = v => Constants.OPTIMIZE_FOR_INTEGRATED_GPU = v
-            },
-            new SettingToggle
+            });
+            list.Add(new SettingToggle
             {
                 Label = "动态缓冲池",
                 Description = "在帧间复用 GPU 缓冲区以减少卡顿。",
                 Get = () => Constants.ENABLE_DYNAMIC_BUFFER_POOL,
                 Set = DynamicBufferPool.SetEnabled
-            },
-            new SettingToggle
+            });
+            list.Add(new SettingToggle
             {
                 Label = "物品材质动画",
                 Description = "播放装备与宝石材质的动态流光效果。",
                 Get = () => Constants.ENABLE_ITEM_MATERIAL_ANIMATION,
                 Set = v => Constants.ENABLE_ITEM_MATERIAL_ANIMATION = v
-            },
-            new SettingToggle
+            });
+            list.Add(new SettingToggle
             {
                 Label = "自动降画质保护",
                 Description = "性能下降时允许自动切换至低画质渲染。",
                 Get = () => Constants.ENABLE_LOW_QUALITY_SWITCH,
                 Set = v => Constants.ENABLE_LOW_QUALITY_SWITCH = v
-            },
-            new SettingToggle
+            });
+            list.Add(new SettingToggle
             {
                 Label = "登录界面低画质",
                 Description = "以低画质渲染登录背景场景。",
                 Get = () => Constants.ENABLE_LOW_QUALITY_IN_LOGIN_SCENE,
                 Set = v => Constants.ENABLE_LOW_QUALITY_IN_LOGIN_SCENE = v
-            },
-            new SettingHeader { Label = "问题反馈与日志" },
-            new SettingButton
+            });
+            list.Add(new SettingHeader { Label = "问题反馈与日志" });
+            list.Add(new SettingButton
             {
                 Label = "上传诊断日志",
                 Description = "遇到闪退、卡顿或异常时，点击一键上传运行日志与设备信息，获取日志编号发给管理员。",
                 ButtonText = "一键上传",
                 OnClick = () => Client.Main.Diagnostics.ClientLogUploader.UploadManualFromUi("settings")
-            },
-        };
+            });
+            return list;
+        }
 
         private static List<SettingOption> BuildAdvanced() => new()
         {

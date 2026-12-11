@@ -171,6 +171,10 @@ namespace Client.Main
         private static readonly Color FallbackClearColor = new(12, 12, 20);
         private string _currentDrawPhase = "Idle";
         private bool _detailedPassProfilingThisFrame;
+        private long _lastUserInteractionTicks = Stopwatch.GetTimestamp();
+        private long _lastPacedFrameTicks = Stopwatch.GetTimestamp();
+        private const double AfkPowerSaveIdleSeconds = 25.0;
+        private const int AfkPowerSaveFps = 15;
 
         // Public Instance Properties
         public BaseScene ActiveScene { get; private set; }
@@ -857,6 +861,7 @@ namespace Client.Main
                 GameTime = gameTime;
                 FrameIndex++;
                 UpdateInputInfo(gameTime);
+                UpdateAfkPowerSaveState();
                 CheckShaderToggles();
                 SunCycleManager.Update();
                 Camera.Instance.UpdateShake((float)gameTime.ElapsedGameTime.TotalSeconds);
@@ -1146,6 +1151,7 @@ namespace Client.Main
             if (!Client.Main.Diagnostics.StressHarness.CaptureSuitePresentation)
             {
                 base.EndDraw();
+                PaceMobileFrame();
                 return;
             }
 
@@ -1155,6 +1161,52 @@ namespace Client.Main
             base.EndDraw();
             Client.Main.Diagnostics.StressHarness.OnFrame(this, _frameProfiler.Current, deviceMetrics,
                 Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            PaceMobileFrame();
+        }
+
+        private void UpdateAfkPowerSaveState()
+        {
+            if (!Constants.MOBILE_AFK_POWER_SAVE ||
+                IsFastLoadingActive ||
+                ActiveScene is not GameScene gameScene ||
+                gameScene.MuHelper?.IsRunning != true)
+            {
+                Constants.IsAfkPowerSaveActive = false;
+                return;
+            }
+
+            double idleSec = Stopwatch.GetElapsedTime(_lastUserInteractionTicks).TotalSeconds;
+            Constants.IsAfkPowerSaveActive = idleSec >= AfkPowerSaveIdleSeconds;
+        }
+
+        private void PaceMobileFrame()
+        {
+            if (IsFastLoadingActive)
+            {
+                _lastPacedFrameTicks = Stopwatch.GetTimestamp();
+                return;
+            }
+
+            int targetFps = Constants.IsAfkPowerSaveActive
+                ? AfkPowerSaveFps
+                : ((OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? Constants.MOBILE_TARGET_FPS : 0);
+
+            if (targetFps <= 0)
+            {
+                _lastPacedFrameTicks = Stopwatch.GetTimestamp();
+                return;
+            }
+
+            double targetMs = 1000.0 / targetFps;
+            double elapsedMs = Stopwatch.GetElapsedTime(_lastPacedFrameTicks).TotalMilliseconds;
+            double remainingMs = targetMs - elapsedMs;
+            if (remainingMs > 2.0)
+            {
+                int sleepMs = (int)Math.Min(remainingMs - 1.5, 80.0);
+                if (sleepMs > 0)
+                    Thread.Sleep(sleepMs);
+            }
+            _lastPacedFrameTicks = Stopwatch.GetTimestamp();
         }
 
         /// <summary>
@@ -1747,6 +1799,17 @@ namespace Client.Main
             Keyboard = Microsoft.Xna.Framework.Input.Keyboard.GetState();
             Touch = touchState;
 
+            bool hadInteraction = touchState.Count > 0 ||
+                                  mouseState.LeftButton == ButtonState.Pressed ||
+                                  mouseState.RightButton == ButtonState.Pressed ||
+                                  Keyboard.GetPressedKeyCount() > 0;
+            if (hadInteraction)
+            {
+                _lastUserInteractionTicks = Stopwatch.GetTimestamp();
+                if (Constants.IsAfkPowerSaveActive)
+                    Constants.IsAfkPowerSaveActive = false;
+            }
+
             // Get back buffer and window dimensions
             int backBufferWidth = GraphicsDevice.PresentationParameters.BackBufferWidth;
             int backBufferHeight = GraphicsDevice.PresentationParameters.BackBufferHeight;
@@ -2178,11 +2241,56 @@ namespace Client.Main
             try
             {
                 scene.DrawDeferredInterface(gameTime);
+                if (Constants.IsAfkPowerSaveActive)
+                    DrawAfkPowerSaveOverlay();
             }
             finally
             {
                 UiScaler.NativeResolutionPass = false;
             }
+        }
+
+        private void DrawAfkPowerSaveOverlay()
+        {
+            var sb = GraphicsManager.Instance?.Sprite;
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (sb == null || pixel == null)
+                return;
+
+            var vp = GraphicsDevice.Viewport;
+            if (vp.Width <= 0 || vp.Height <= 0)
+                return;
+
+            sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
+            // Soft dark scrim to cut OLED display power draw while keeping battle and HP/MP softly visible.
+            sb.Draw(pixel, new Rectangle(0, 0, vp.Width, vp.Height), Color.Black * 0.42f);
+
+            var font = GraphicsManager.Instance.Font;
+            if (font != null)
+            {
+                const string text = "挂机省电中 · 15 FPS · 轻触屏幕立即恢复";
+                float fontScale = Math.Clamp(vp.Height / 1080f * 0.56f, 0.38f, 0.72f);
+                Vector2 textSize = font.MeasureString(text) * fontScale;
+                int padX = Math.Max(18, (int)(vp.Height * 0.022f));
+                int padY = Math.Max(8, (int)(vp.Height * 0.010f));
+                int pillW = (int)MathF.Ceiling(textSize.X) + padX * 2;
+                int pillH = (int)MathF.Ceiling(textSize.Y) + padY * 2;
+                int pillX = (vp.Width - pillW) / 2;
+                int pillY = Math.Max(14, (int)(vp.Height * 0.14f));
+                var pillRect = new Rectangle(pillX, pillY, pillW, pillH);
+
+                sb.Draw(pixel, pillRect, new Color(10, 12, 18, 210));
+                Color gold = new Color(212, 174, 96, 190);
+                sb.Draw(pixel, new Rectangle(pillRect.X, pillRect.Y, pillRect.Width, 1), gold);
+                sb.Draw(pixel, new Rectangle(pillRect.X, pillRect.Bottom - 1, pillRect.Width, 1), gold);
+                sb.Draw(pixel, new Rectangle(pillRect.X, pillRect.Y, 1, pillRect.Height), gold);
+                sb.Draw(pixel, new Rectangle(pillRect.Right - 1, pillRect.Y, 1, pillRect.Height), gold);
+
+                Vector2 pos = new Vector2(pillRect.X + (pillRect.Width - textSize.X) * 0.5f, pillRect.Y + (pillRect.Height - textSize.Y) * 0.5f);
+                sb.DrawString(font, text, pos + new Vector2(1f, 1f), Color.Black * 0.85f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, text, pos, new Color(246, 224, 168), 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            }
+            sb.End();
         }
 
         private void ApplyPostProcessingEffects(RenderTarget2D destinationTarget)

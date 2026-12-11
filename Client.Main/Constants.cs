@@ -198,6 +198,14 @@ namespace Client.Main
         public static bool HIGH_QUALITY_TEXTURES;
         public static bool DISABLE_VSYNC;
         public static bool UNLIMITED_FPS;
+        /// <summary>Mobile frame-rate cap (30 / 45 / 60, or 0 = follow screen refresh rate). Ignored on desktop.</summary>
+        public static int MOBILE_TARGET_FPS;
+        /// <summary>When true on mobile, drops to 15 FPS + subtle dark scrim after 25s idle while MU Helper is running.</summary>
+        public static bool MOBILE_AFK_POWER_SAVE;
+        /// <summary>Maximum 3D dropped-item models rendered per frame (0 = unlimited up to safety ceiling).</summary>
+        public static int MAX_GROUND_DROPS_RENDERED;
+        /// <summary>Runtime state indicating whether AFK power-save throttling is currently engaged.</summary>
+        public static bool IsAfkPowerSaveActive { get; internal set; }
 
         // Lighting
         public static bool SUN_ENABLED = true;
@@ -419,6 +427,11 @@ namespace Client.Main
             // Frames in step with the screen: uncapped frames tear and arrive unevenly, which reads as stutter.
             DISABLE_VSYNC = false;
             UNLIMITED_FPS = false;
+            bool isMobilePlatform = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            MOBILE_TARGET_FPS = isMobilePlatform ? 60 : 0;
+            MOBILE_AFK_POWER_SAVE = isMobilePlatform;
+            MAX_GROUND_DROPS_RENDERED = isMobilePlatform ? 48 : 220;
+            IsAfkPowerSaveActive = false;
             ENABLE_SHADOW_MAPPING = false;
             ENABLE_DAY_NIGHT_CYCLE = false;
             DAY_NIGHT_SPEED_MULTIPLIER = 60f;

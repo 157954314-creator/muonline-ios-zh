@@ -46,6 +46,8 @@ namespace Client.Main.Objects
 
         internal int TileKey => HashCode.Combine(_scope.PositionX, _scope.PositionY);
         internal bool RenderVisuals { get; set; } = true;
+        internal bool IsHighlightDrop => _isHighlightDrop;
+        internal bool IsMoney => _isMoney;
 
         // ─────────────────── deps / state
         private ScopeObject _scope;

@@ -146,6 +146,52 @@ namespace MuAndroid
             }
         }
 
+        private static long ReadTotalRamMb()
+        {
+            try
+            {
+                if (!File.Exists("/proc/meminfo"))
+                    return 0;
+                using var sr = new StreamReader("/proc/meminfo", Encoding.ASCII);
+                string line;
+                while ((line = sr.ReadLine()) != null)
+                {
+                    if (line.StartsWith("MemTotal:", StringComparison.Ordinal))
+                        return ParseProcKb(line) / 1024;
+                }
+            }
+            catch { }
+            return 0;
+        }
+
+        private void PopulateMobileHardwareProfile()
+        {
+            try
+            {
+                long totalRamMb = ReadTotalRamMb();
+                int cores = Environment.ProcessorCount;
+                string socModel = string.Empty;
+                if (OperatingSystem.IsAndroidVersionAtLeast(31))
+                {
+                    try { socModel = Build.SocModel ?? string.Empty; } catch { }
+                }
+                var hw = new Client.Main.Graphics.MobileDeviceHardwareInfo(
+                    totalRamMb,
+                    cores,
+                    $"{Build.Manufacturer} {Build.Model}".Trim(),
+                    Build.Hardware ?? string.Empty,
+                    socModel,
+                    ScreenWidth,
+                    ScreenHeight);
+                Client.Main.Graphics.GraphicsQualityManager.SetMobileDeviceHardwareInfo(hw);
+                Android.Util.Log.Info("MuAndroid", $"HardwareProfile: {hw} -> AutoTier={Client.Main.Graphics.GraphicsQualityManager.AutoResolvedMobilePreset}");
+            }
+            catch (Exception ex)
+            {
+                Android.Util.Log.Warn("MuAndroid", $"PopulateMobileHardwareProfile failed: {ex.Message}");
+            }
+        }
+
         private static string ReadProcMemSummary()
         {
             try
@@ -1109,6 +1155,7 @@ namespace MuAndroid
                               $"Screen: {ScreenWidth}x{ScreenHeight}\n" +
                               $"DataPath: {Client.Main.Constants.DataPath}\n";
                 Android.Util.Log.Info("MuAndroid", startMsg);
+                PopulateMobileHardwareProfile();
 
                 _game = new Client.Main.MuGame();
 
