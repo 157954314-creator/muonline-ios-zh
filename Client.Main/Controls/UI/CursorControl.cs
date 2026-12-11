@@ -29,6 +29,15 @@ public class CursorControl : SpriteControl
     private double _bringToFrontTimer = 0;
     private const double BRING_TO_FRONT_INTERVAL = 0.5; // seconds
 
+    // Mobile auto-hide: fade out and hide cursor shortly after touch/pointer becomes idle
+    private static readonly bool IsMobilePlatform = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+    private const double MobileAutoHideDelaySeconds = 1.2;
+    private const double MobileFadeOutSeconds = 0.35;
+    private double _mobileIdleSeconds = MobileAutoHideDelaySeconds + MobileFadeOutSeconds;
+    private int _lastIdleTickFrame = -1;
+    private int _lastPointerX = int.MinValue;
+    private int _lastPointerY = int.MinValue;
+
     public CursorControl()
     {
         AutoViewSize = false;
@@ -256,6 +265,12 @@ public class CursorControl : SpriteControl
             TileY = (int)CurrentAnimation[animationIndex].Y;
         }
 
+        // BringToFront throttling + mobile auto-hide
+        if (IsMobilePlatform)
+        {
+            UpdateMobileAutoHide(gameTime);
+        }
+
         // Throttled BringToFront - only call periodically instead of every frame
         _bringToFrontTimer += gameTime.ElapsedGameTime.TotalSeconds;
         if (_bringToFrontTimer >= BRING_TO_FRONT_INTERVAL)
@@ -273,5 +288,67 @@ public class CursorControl : SpriteControl
                                      Texture != null;
             MuGame.Instance.IsMouseVisible = !customCursorReady;
         }
+    }
+
+    private void UpdateMobileAutoHide(GameTime gameTime)
+    {
+        var inst = MuGame.Instance;
+        if (inst == null)
+            return;
+
+        bool hasTouch = inst.Touch.Count > 0;
+        var uiMouse = inst.UiMouseState;
+        bool mousePressed = uiMouse.LeftButton == ButtonState.Pressed ||
+                            uiMouse.RightButton == ButtonState.Pressed ||
+                            uiMouse.MiddleButton == ButtonState.Pressed;
+
+        bool mouseMoved = false;
+        if (_lastPointerX == int.MinValue && _lastPointerY == int.MinValue)
+        {
+            // Seed initial mouse coords without waking cursor on scene load
+            _lastPointerX = uiMouse.X;
+            _lastPointerY = uiMouse.Y;
+        }
+        else if (uiMouse.X != _lastPointerX || uiMouse.Y != _lastPointerY)
+        {
+            mouseMoved = true;
+            _lastPointerX = uiMouse.X;
+            _lastPointerY = uiMouse.Y;
+        }
+
+        if (hasTouch || mousePressed || mouseMoved)
+        {
+            _mobileIdleSeconds = 0;
+            _lastIdleTickFrame = MuGame.FrameIndex;
+            Alpha = 1f;
+            return;
+        }
+
+        int frame = MuGame.FrameIndex;
+        if (_lastIdleTickFrame != frame)
+        {
+            _lastIdleTickFrame = frame;
+            double dt = gameTime.ElapsedGameTime.TotalSeconds;
+            if (dt > 0 && dt < 1.0)
+                _mobileIdleSeconds += dt;
+        }
+
+        if (_mobileIdleSeconds <= MobileAutoHideDelaySeconds)
+        {
+            Alpha = 1f;
+        }
+        else
+        {
+            double fadeProgress = (_mobileIdleSeconds - MobileAutoHideDelaySeconds) / MobileFadeOutSeconds;
+            Alpha = fadeProgress >= 1.0 ? 0f : (float)(1.0 - fadeProgress);
+        }
+    }
+
+    public override void Draw(GameTime gameTime)
+    {
+        if (IsMobilePlatform && Alpha <= 0.005f)
+            return;
+
+        base.Draw(gameTime);
     }
 }
