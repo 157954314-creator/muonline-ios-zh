@@ -1291,12 +1291,12 @@ namespace Client.Main.Controls.UI.Game.Hud
             lock (s_expFloatLock)
             {
                 double now = s_lastHudTimeSec;
-                // Coalesce burst kills occurring in the same ~0.18s window so AoE clears show one crisp total.
+                // Coalesce burst kills occurring in the same ~0.20s window so AoE clears show one crisp total.
                 if (s_expFloats.Count > 0)
                 {
                     int lastIdx = s_expFloats.Count - 1;
                     var last = s_expFloats[lastIdx];
-                    if (now - last.CreatedSec <= 0.18)
+                    if (now - last.CreatedSec <= 0.20)
                     {
                         last.Amount += amount;
                         last.CreatedSec = now;
@@ -1308,7 +1308,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (s_expFloats.Count >= 4)
                     s_expFloats.RemoveAt(0);
 
-                float jitter = ((s_expFloatLane++ % 3) - 1) * 34f;
+                float jitter = ((s_expFloatLane++ % 3) - 1) * 18f;
                 s_expFloats.Add(new ExpGainFloat
                 {
                     Amount = amount,

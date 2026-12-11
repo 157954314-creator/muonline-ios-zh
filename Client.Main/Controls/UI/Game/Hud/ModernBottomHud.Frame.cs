@@ -4,6 +4,8 @@ using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Ornate;
 using Client.Main.Core.Utilities;
+using Client.Main.Graphics;
+using Client.Main.Models;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -328,6 +330,45 @@ namespace Client.Main.Controls.UI.Game.Hud
             DrawFloatingExpPopups(sb, time, alpha);
         }
 
+        private bool TryGetHeroOverheadVirtualPos(out Vector2 virtualPos)
+        {
+            virtualPos = new Vector2(UiScaler.VirtualSize.X * 0.5f, UiScaler.VirtualSize.Y * 0.36f);
+            var hero = (Scene as Scenes.GameScene)?.Hero;
+            var gd = GraphicsDevice ?? MuGame.Instance?.GraphicsDevice;
+            if (hero == null || hero.Hidden || hero.Status != GameControlStatus.Ready || gd == null || Camera.Instance == null)
+                return false;
+
+            BoundingBox bounds = hero.BoundingBoxWorld;
+            Vector3 anchor;
+            if (bounds.Max.Z > bounds.Min.Z + 10f)
+            {
+                anchor = new Vector3(
+                    (bounds.Min.X + bounds.Max.X) * 0.5f,
+                    (bounds.Min.Y + bounds.Max.Y) * 0.5f,
+                    bounds.Max.Z + 34f);
+            }
+            else
+            {
+                anchor = hero.WorldPosition.Translation + new Vector3(0f, 0f, 185f);
+            }
+
+            Vector3 projected = gd.Viewport.Project(
+                anchor,
+                Camera.Instance.Projection,
+                Camera.Instance.View,
+                Matrix.Identity);
+
+            if (projected.Z < 0f || projected.Z > 1f)
+                return false;
+
+            Vector2 v = UiScaler.ToVirtual(new Vector2(projected.X, projected.Y));
+            // Sit slightly above any hero nameplate / self-hit text, clamped safely inside screen bounds.
+            virtualPos = new Vector2(
+                Math.Clamp(v.X, 90f, Math.Max(90f, UiScaler.VirtualSize.X - 90f)),
+                Math.Clamp(v.Y - 12f, 74f, Math.Max(74f, UiScaler.VirtualSize.Y - 140f)));
+            return true;
+        }
+
         private void DrawFloatingExpPopups(SpriteBatch sb, float time, float alpha)
         {
             s_lastHudTimeSec = time;
@@ -344,28 +385,27 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (s_expFloats.Count == 0)
                     return;
 
-                int anchorX = _expBarRect.Width > 0 ? _expBarRect.Center.X : (UiScaler.VirtualSize.X / 2);
-                int anchorY = _expBarRect.Width > 0 ? (_expBarRect.Y - 18) : (UiScaler.VirtualSize.Y - 40);
+                TryGetHeroOverheadVirtualPos(out Vector2 headPos);
 
                 for (int i = 0; i < s_expFloats.Count; i++)
                 {
                     var item = s_expFloats[i];
                     float p = Math.Clamp((float)((time - item.CreatedSec) / lifeSec), 0f, 1f);
-                    // Smooth ease-out rise and gentle late fade
-                    float rise = (1f - (1f - p) * (1f - p)) * 28f;
-                    float fade = p < 0.12f
-                        ? (p / 0.12f)
-                        : (p > 0.65f ? Math.Clamp(1f - (p - 0.65f) / 0.35f, 0f, 1f) : 1f);
+                    // Smooth ease-out rise above the hero's head with crisp early pop and late fade.
+                    float rise = (1f - (1f - p) * (1f - p)) * 36f;
+                    float fade = p < 0.10f
+                        ? (p / 0.10f)
+                        : (p > 0.68f ? Math.Clamp(1f - (p - 0.68f) / 0.32f, 0f, 1f) : 1f);
 
                     string expLabel = $"+{item.Amount:N0} EXP";
-                    int drawX = (int)MathF.Round(anchorX + item.HorizontalJitter) - 70;
-                    int drawY = (int)MathF.Round(anchorY - rise);
+                    int drawX = (int)MathF.Round(headPos.X + item.HorizontalJitter) - 74;
+                    int drawY = (int)MathF.Round(headPos.Y - rise);
                     OrnateDraw.TextCentered(
                         sb,
                         expLabel,
-                        new Rectangle(drawX, drawY, 140, 16),
+                        new Rectangle(drawX, drawY, 148, 16),
                         11.5f,
-                        new Color(255, 228, 134),
+                        new Color(255, 232, 126),
                         alpha * fade,
                         bold: true);
                 }
