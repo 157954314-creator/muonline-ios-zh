@@ -15,8 +15,8 @@ namespace Client.Main.Controls.UI.Game
     public partial class NpcShopControl
     {
         private const int OrnateSidePad = 22;
-        private const int OrnateMinCellSize = 36;
-        private const int OrnateMaxCellSize = 52;
+        private const int OrnateMinCellSize = 32;
+        private const int OrnateMaxCellSize = 56;
 
         private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
@@ -45,6 +45,7 @@ namespace Client.Main.Controls.UI.Game
             if (inv == null)
                 return 0;
 
+            inv.SyncPanelScaleIfNeeded();
             int invH = inv.ViewSize.Y > 0
                 ? (int)MathF.Round(inv.ViewSize.Y * inv.Scale)
                 : inv.DisplaySize.Y;
@@ -77,10 +78,14 @@ namespace Client.Main.Controls.UI.Game
 
             int maxByHeight = (usableHeight - chromeHeight) / VisibleShopRows;
 
-            // Keep generous middle space between Shop (left) and Inventory (right, ~312px on desktop or ~420px on mobile).
-            int rightPanelReserved = IsMobilePagedShop ? 420 : 312;
-            int tooltipClearance = IsMobilePagedShop ? 280 : 360;
-            int maxShopWidth = Math.Max(340, virtualW - rightPanelReserved - tooltipClearance - 28);
+            // Keep generous middle space between Shop (left) and Inventory (right).
+            var invRef = InventoryControl.Instance;
+            int actualInvW = invRef != null && invRef.ViewSize.X > 0
+                ? (int)MathF.Round(invRef.ViewSize.X * invRef.Scale)
+                : (IsMobilePagedShop ? 420 : 312);
+            int rightPanelReserved = IsMobilePagedShop ? actualInvW : 312;
+            int tooltipClearance = IsMobilePagedShop ? 260 : 360;
+            int maxShopWidth = Math.Max(320, virtualW - rightPanelReserved - tooltipClearance - 24);
             int maxByWidth = (maxShopWidth - OrnateSidePad * 2) / SHOP_COLUMNS;
 
             return Math.Clamp(Math.Min(maxByHeight, maxByWidth), OrnateMinCellSize, OrnateMaxCellSize);

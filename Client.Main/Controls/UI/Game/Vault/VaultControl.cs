@@ -51,9 +51,35 @@ namespace Client.Main.Controls.UI.Game
         // Modern: drawn at this fraction of its layout (matching InventoryControl's exact top/bottom borders).
         // On mobile, both Vault and Inventory share 304x468 @ 1.38x (420x646 px).
         // On desktop, scale Vault's 15-row frame to match Inventory's 644 * 0.96 = 618.24 px height.
-        private static float ModernWindowScale => IsMobilePaged
-            ? 1.38f
-            : (S6ClassicFrame.PanelHeight * 0.96f) / DesktopOrnateWindowHeight;
+        private static float ModernWindowScale
+        {
+            get
+            {
+                if (!IsMobilePaged)
+                    return (S6ClassicFrame.PanelHeight * 0.96f) / DesktopOrnateWindowHeight;
+
+                float userFactor = MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 1.12f);
+                float desired = 1.38f * userFactor;
+                int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
+                float maxFit = MathF.Max(1.0f, (vh - 8f) / MobilePagedWindowHeight);
+                return MathF.Min(desired, maxFit);
+            }
+        }
+
+        private void SyncPanelScaleIfNeeded(bool redock = false)
+        {
+            if (IsSeason6)
+                return;
+
+            float target = ModernWindowScale;
+            if (MathF.Abs(Scale - target) > 0.001f)
+            {
+                Scale = target;
+                InvalidateStaticSurface();
+                if (redock && Visible)
+                    DockNextToInventory();
+            }
+        }
 
         // Modern (ornate) footer: Zen field, vault usage fee row, and 5 action buttons.
         private const int ORNATE_ZEN_HEIGHT = 28;
@@ -233,6 +259,7 @@ namespace Client.Main.Controls.UI.Game
 
         internal void DockNextToInventory()
         {
+            SyncPanelScaleIfNeeded();
             InventoryControl.DockLeftOfInventory(this, gap: 4, alignToInventoryY: !IsSeason6);
         }
 
@@ -375,6 +402,7 @@ namespace Client.Main.Controls.UI.Game
 
         public override void Update(GameTime gameTime)
         {
+            SyncPanelScaleIfNeeded(redock: true);
             base.Update(gameTime);
             EnsureCharacterState();
             _currentGameTime = gameTime;

@@ -181,6 +181,7 @@ namespace Client.Main.Controls.UI.Game
         private bool _closeHovered;
         private bool _pendingShow;
         private bool _warmupComplete;
+        private float _appliedPanelScale = -1f;
 
         // Drag support
         private bool _isDragging;
@@ -374,6 +375,12 @@ namespace Client.Main.Controls.UI.Game
             if (Visible)
             {
                 _currentGameTime = gameTime;
+
+                if (!IsSeason6 && IsMobilePagedShop && MathF.Abs(_appliedPanelScale - Constants.MOBILE_PANEL_SCALE) > 0.001f)
+                {
+                    _appliedPanelScale = Constants.MOBILE_PANEL_SCALE;
+                    UpdateLayoutForCurrentViewport(realignIfVisible: true);
+                }
 
                 if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Escape) &&
                     MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Escape))

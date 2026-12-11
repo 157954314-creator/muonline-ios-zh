@@ -564,6 +564,17 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                     Get = () => MathF.Round(Constants.MOBILE_CONTROLS_OPACITY * 100f),
                     Set = v => Constants.MOBILE_CONTROLS_OPACITY = MathHelper.Clamp(v, 40f, 100f) / 100f
                 });
+                list.Add(new SettingSlider
+                {
+                    Label = "背包与仓库大小",
+                    Description = "自定义手机端背包、仓库与商店的格子和窗口大小（80%~110%，默认100%），调大更方便手指点选。",
+                    Min = 80f,
+                    Max = 110f,
+                    Step = 5f,
+                    Suffix = "%",
+                    Get = () => MathF.Round(Constants.MOBILE_PANEL_SCALE * 100f),
+                    Set = v => Constants.MOBILE_PANEL_SCALE = MathHelper.Clamp(v, 80f, 110f) / 100f
+                });
 
                 list.Add(new SettingHeader { Label = "右侧技能轮盘（手机端）" });
                 list.Add(new SettingSlider

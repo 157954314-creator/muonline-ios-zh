@@ -65,7 +65,35 @@ namespace Client.Main.Controls.UI.Game.Inventory
         // around the window's top-left (LayoutRectangle, ToLayout); UiScaler.PushLocalScale scales the drawing.
         // On mobile touch screens, paging Equipment and Bag allows a crisp 1.38x zoom (~44px cells) within 720px height.
         private static bool IsMobilePagedLayout => IsMobileTouch && !IsSeason6;
-        private static float WindowScale => IsMobilePagedLayout ? 1.38f : 0.96f;
+        private static float WindowScale
+        {
+            get
+            {
+                if (!IsMobilePagedLayout)
+                    return 0.96f;
+
+                float userFactor = MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 1.12f);
+                float desired = 1.38f * userFactor;
+                int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
+                float maxFit = MathF.Max(1.0f, (vh - 8f) / MobilePagedWindowHeight);
+                return MathF.Min(desired, maxFit);
+            }
+        }
+
+        internal void SyncPanelScaleIfNeeded(bool forceDock = false)
+        {
+            if (IsSeason6)
+                return;
+
+            float target = WindowScale;
+            if (MathF.Abs(Scale - target) > 0.001f)
+            {
+                Scale = target;
+                InvalidateStaticSurface();
+                if (Visible || forceDock)
+                    DockForS6Layout(force: true);
+            }
+        }
 
         public const int INVENTORY_SQUARE_WIDTH = 34;
         public const int INVENTORY_SQUARE_HEIGHT = 34;
@@ -530,7 +558,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
         public void Show()
         {
             if (!IsSeason6)
+            {
                 _ = S6ClassicFrame.EnsureLoadedAsync();
+                SyncPanelScaleIfNeeded();
+            }
 
             // Force correct position BEFORE first draw to prevent flash on wrong side
             ForceAlignNow();
@@ -572,12 +603,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
 
             Point screen = Parent?.DisplaySize ?? UiScaler.VirtualSize;
-            int w = DisplaySize.X > 0 ? DisplaySize.X : (int)MathF.Round(ViewSize.X * Scale);
-            int h = DisplaySize.Y > 0 ? DisplaySize.Y : (int)MathF.Round(ViewSize.Y * Scale);
+            int w = ViewSize.X > 0 ? (int)MathF.Round(ViewSize.X * Scale) : DisplaySize.X;
+            int h = ViewSize.Y > 0 ? (int)MathF.Round(ViewSize.Y * Scale) : DisplaySize.Y;
             int rightMargin = Math.Max(10, UiScaler.SafeInsetRight + 6);
-            const int bottomHudReserve = 56;
-            int availH = Math.Max(h, screen.Y - bottomHudReserve);
-            int targetY = Math.Clamp((availH - h) / 2, 10, Math.Max(10, screen.Y - h - bottomHudReserve));
+            int bottomReserve = h > screen.Y - 68 ? 4 : 56;
+            int minTop = h > screen.Y - 68 ? 4 : 10;
+            int availH = Math.Max(h, screen.Y - bottomReserve);
+            int targetY = Math.Clamp((availH - h) / 2, minTop, Math.Max(minTop, screen.Y - h - bottomReserve));
 
             if (Scene is Client.Main.Scenes.GameScene gs && gs.CharacterInfoWindow is { Visible: true } ci && ci.X - w - 2 >= 8)
             {
@@ -610,15 +642,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var inv = Instance;
             if (inv != null && inv.Parent != null)
             {
+                inv.SyncPanelScaleIfNeeded();
                 int invW = inv.ViewSize.X > 0 ? (int)MathF.Round(inv.ViewSize.X * inv.Scale) : inv.DisplaySize.X;
                 int invH = inv.ViewSize.Y > 0 ? (int)MathF.Round(inv.ViewSize.Y * inv.Scale) : inv.DisplaySize.Y;
 
+                int invBottomReserve = invH > screen.Y - 68 ? 4 : bottomHudReserve;
+                int invMinTop = invH > screen.Y - 68 ? 4 : 10;
                 int invX = inv.Visible
                     ? inv.X
                     : Math.Max(8, screen.X - invW - rightMargin);
                 int invY = inv.Visible
                     ? inv.Y
-                    : Math.Clamp((Math.Max(invH, screen.Y - bottomHudReserve) - invH) / 2, 10, Math.Max(10, screen.Y - invH - bottomHudReserve));
+                    : Math.Clamp((Math.Max(invH, screen.Y - invBottomReserve) - invH) / 2, invMinTop, Math.Max(invMinTop, screen.Y - invH - invBottomReserve));
 
                 control.X = Math.Clamp(invX - winW - gap, 4, Math.Max(4, screen.X - winW - 4));
                 if (alignToInventoryY)
@@ -774,6 +809,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         public override void Update(GameTime gameTime)
         {
             _currentGameTime = gameTime;
+            SyncPanelScaleIfNeeded();
 
             bool isTyping = Scene?.IsTextInputActive == true;
 

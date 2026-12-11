@@ -172,6 +172,8 @@ namespace Client.Main
         public static float MOBILE_SKILL_OFFSET_X = 0f;
         public static float MOBILE_SKILL_OFFSET_Y = 0f;
         public static float MOBILE_CONTROLS_OPACITY = 0.95f;
+        /// <summary>Mobile Inventory/Vault/Shop panel scale multiplier (0.80..1.10, default 1.0).</summary>
+        public static float MOBILE_PANEL_SCALE = 1.0f;
         /// <summary>The camera follows the hero's height smoothly instead of every terrain step.</summary>
         public static bool SMOOTH_CAMERA_HEIGHT = true;
 
@@ -356,6 +358,7 @@ namespace Client.Main
             MOBILE_SKILL_OFFSET_X = 0f;
             MOBILE_SKILL_OFFSET_Y = 0f;
             MOBILE_CONTROLS_OPACITY = 0.95f;
+            MOBILE_PANEL_SCALE = 1.0f;
             SMOOTH_CAMERA_HEIGHT = true;
             CAMERA_HEIGHT_PERCENT = 50f;
             CAMERA_DISTANCE_PERCENT = 100f;
