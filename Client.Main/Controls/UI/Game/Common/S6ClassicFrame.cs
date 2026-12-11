@@ -248,6 +248,8 @@ namespace Client.Main.Controls.UI.Game.Common
             var ring = await SafeLoad(tl, "Interface/newui_item_ring.tga");
             s_equipSlotTextures[10] = ring;
             s_equipSlotTextures[11] = ring;
+
+            await OrnateAssets.PreloadAsync(new[] { "Glyphs/zen" });
         }
 
         /// <summary>
@@ -504,7 +506,8 @@ namespace Client.Main.Controls.UI.Game.Common
         }
 
         /// <summary>
-        /// Draws the authentic S6 Zen bar (newui_item_money.tga) with custom text and optional active/hover highlight.
+        /// Draws a refined compact dark-obsidian &amp; antique-gold Zen bar with crisp HD embossed gold coin
+        /// and right-aligned tabular amount, replacing the stretched low-res S6 money bar bitmap.
         /// </summary>
         public static void DrawMoneyBarText(
             SpriteBatch sb,
@@ -516,31 +519,77 @@ namespace Client.Main.Controls.UI.Game.Common
             bool hovered = false)
         {
             var pixel = GraphicsManager.Instance?.Pixel;
-            if (IsUsable(MoneyBar))
+
+            // Keep a refined, slim bar height (<=26px) vertically centered inside dest so the bar
+            // feels crisp and proportional without changing parent window heights or alignments.
+            int barH = Math.Min(dest.Height, 26);
+            int insetX = dest.Width > 200 ? 6 : 0;
+            var bar = new Rectangle(
+                dest.X + insetX,
+                dest.Y + (dest.Height - barH) / 2,
+                Math.Max(40, dest.Width - insetX * 2),
+                barH);
+
+            if (pixel != null)
             {
-                Color tint = active
-                    ? new Color(255, 248, 224) * alpha
+                // Subtle outer drop shadow
+                sb.Draw(pixel, new Rectangle(bar.X + 1, bar.Y + 1, bar.Width, bar.Height), Color.Black * (0.45f * alpha));
+
+                // Deep obsidian recessed well
+                Color fillCol = active
+                    ? new Color(22, 18, 12, 240)
                     : hovered
-                        ? new Color(246, 240, 224) * alpha
-                        : Color.White * alpha;
-                sb.Draw(MoneyBar, dest, ClampSrc(MoneyBar, MoneyBarSrc), tint);
+                        ? new Color(18, 17, 18, 236)
+                        : new Color(11, 12, 16, 232);
+                sb.Draw(pixel, bar, fillCol * alpha);
+
+                // Top inner recess shadow + delicate warm bottom lip sheen
+                sb.Draw(pixel, new Rectangle(bar.X + 1, bar.Y + 1, Math.Max(0, bar.Width - 2), 2), Color.Black * (0.38f * alpha));
+                sb.Draw(pixel, new Rectangle(bar.X + 2, bar.Bottom - 2, Math.Max(0, bar.Width - 4), 1), new Color(196, 162, 92) * (0.14f * alpha));
+
+                // Fine antique-bronze/gold hairline border
+                Color borderCol = active
+                    ? new Color(242, 202, 102) * (0.95f * alpha)
+                    : hovered
+                        ? new Color(196, 162, 96) * (0.85f * alpha)
+                        : new Color(132, 106, 62) * (0.82f * alpha);
+                UiDrawHelper.DrawBorder(sb, bar, borderCol, 1);
+
+                // Micro corner gold rivets (2x2) for handcrafted refinement
+                Color rivet = active
+                    ? new Color(255, 224, 138) * (0.95f * alpha)
+                    : new Color(186, 152, 88) * (0.72f * alpha);
+                sb.Draw(pixel, new Rectangle(bar.X, bar.Y, 2, 2), rivet);
+                sb.Draw(pixel, new Rectangle(bar.Right - 2, bar.Y, 2, 2), rivet);
+                sb.Draw(pixel, new Rectangle(bar.X, bar.Bottom - 2, 2, 2), rivet);
+                sb.Draw(pixel, new Rectangle(bar.Right - 2, bar.Bottom - 2, 2, 2), rivet);
+            }
+
+            // Compact HD embossed MU gold coin on the left + hairline separator
+            int coinSize = Math.Clamp(bar.Height - 8, 14, 18);
+            int coinX = bar.X + 7;
+            int coinY = bar.Y + (bar.Height - coinSize) / 2;
+            var coinRect = new Rectangle(coinX, coinY, coinSize, coinSize);
+            Texture2D coinTex = OrnateAssets.Get("Glyphs/zen");
+            if (IsUsable(coinTex))
+            {
+                sb.Draw(coinTex, coinRect, Color.White * alpha);
             }
             else if (pixel != null)
             {
-                sb.Draw(pixel, dest, new Color(14, 16, 22) * (0.92f * alpha));
-                UiDrawHelper.DrawBorder(sb, dest, new Color(156, 126, 68) * alpha);
+                sb.Draw(pixel, new Rectangle(coinX + 2, coinY + 2, coinSize - 4, coinSize - 4), new Color(230, 186, 74) * alpha);
             }
 
-            if (pixel != null && (active || hovered))
+            int divX = coinRect.Right + 6;
+            if (pixel != null && divX < bar.Right - 20)
             {
-                Color borderCol = active ? new Color(255, 214, 96) * (0.95f * alpha) : new Color(216, 184, 110) * (0.65f * alpha);
-                UiDrawHelper.DrawBorder(sb, dest, borderCol, active ? 2 : 1);
+                int divH = Math.Max(6, bar.Height - 10);
+                sb.Draw(pixel, new Rectangle(divX, bar.Y + (bar.Height - divH) / 2, 1, divH), new Color(138, 112, 66) * (0.45f * alpha));
             }
 
-            // Coin icon occupies left ~46/170 (~27%) of newui_item_money.tga; black number box occupies the remaining ~73%.
-            int textLeft = dest.X + (int)MathF.Round(dest.Width * (49f / 170f));
-            var zenArea = new Rectangle(textLeft, dest.Y + 1, Math.Max(10, dest.Right - textLeft - 14), dest.Height - 2);
-            OrnateDraw.TextLeft(sb, text, zenArea, 14.5f, textColor, alpha, bold: true);
+            int textLeft = divX + 6;
+            var zenArea = new Rectangle(textLeft, bar.Y, Math.Max(10, bar.Right - textLeft - 9), bar.Height);
+            OrnateDraw.TextRight(sb, text, zenArea, 12.5f, textColor, alpha, bold: true);
         }
 
         /// <summary>

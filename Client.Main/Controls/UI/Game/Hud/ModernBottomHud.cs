@@ -1283,22 +1283,28 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
 
             const int barWidth = 136;
-            const int barHeight = 38;
-            const int barGap = 6;
+            const int barHeight = 36;
+            const int barGap = 4;
             bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
             if (isMobile)
             {
-                // Sleek dark-gold pet status plaque aligned flush with the left coordinate bar below the system log.
-                int startX = UiScaler.SafeInsetLeft + 20;
-                int startY = 178;
+                // Group companion life directly above the red HP orb (unified vitals zone),
+                // leaving top-left exclusively for Party and bottom-center clear for the compact chat/system feed.
+                int orbCenterX = _hpOrbRect.Width > 0 ? _hpOrbRect.Center.X : (UiScaler.VirtualSize.X / 2 - 341);
+                int orbTopY = _hpRingRect.Height > 0 ? _hpRingRect.Y : (UiScaler.VirtualSize.Y - 162);
+                int minX = UiScaler.SafeInsetLeft + 14;
+                int maxX = Math.Max(minX, UiScaler.VirtualSize.X - barWidth - 14);
+                int startX = Math.Clamp(orbCenterX - barWidth / 2, minX, maxX);
+                int baseY = orbTopY - 4 - barHeight;
+
                 int drawn = 0;
                 for (int i = 0; i < _companionInfos.Length; i++)
                 {
                     if (!_companionInfos[i].HasValue)
                         continue;
 
-                    var rect = new Rectangle(startX, startY + drawn * (barHeight + barGap), barWidth, barHeight);
+                    var rect = new Rectangle(startX, baseY - drawn * (barHeight + barGap), barWidth, barHeight);
                     DrawCompanionLifeBar(sb, pixel, rect, _companionInfos[i]!.Value);
                     drawn++;
                 }

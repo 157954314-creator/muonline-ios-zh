@@ -1744,23 +1744,21 @@ namespace Client.Main.Scenes
 
             bool classic = !ChatUiTheme.UseModernLayout;
             bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
-            if (classic || mobile)
+            if (mobile)
             {
-                // Place compact chat/system log cleanly below the shifted top-left location & MU Helper bar
-                // so pickup/EXP/system lines never touch the top bar or lower-left joystick/HP orb.
-                int leftInset = UiScaler.SafeInsetLeft + (mobile ? 18 : 12);
+                int leftInset = UiScaler.SafeInsetLeft + 18;
+                _chatInput.X = Math.Max(leftInset, (UiScaler.VirtualSize.X - _chatInput.ViewSize.X) / 2);
+                _chatInput.Y = Math.Max(80, UiScaler.VirtualSize.Y - _chatInput.ViewSize.Y - 122);
+                // Anchor mobile chat/system log bottom-center above the skill bar (leaving top-left exclusively for Party).
+                _chatLog.RefreshMobileLayout();
+            }
+            else if (classic)
+            {
+                int leftInset = UiScaler.SafeInsetLeft + 12;
                 _chatLog.X = leftInset;
-                _chatLog.Y = mobile ? 78 : 58;
-                if (mobile)
-                {
-                    _chatInput.X = Math.Max(leftInset, (UiScaler.VirtualSize.X - _chatInput.ViewSize.X) / 2);
-                    _chatInput.Y = Math.Max(80, UiScaler.VirtualSize.Y - _chatInput.ViewSize.Y - 122);
-                }
-                else
-                {
-                    _chatInput.X = leftInset;
-                    _chatInput.Y = UiScaler.VirtualSize.Y - UiThemeManager.Current.Metrics.ChatInputSize.Y - 8;
-                }
+                _chatLog.Y = 58;
+                _chatInput.X = leftInset;
+                _chatInput.Y = UiScaler.VirtualSize.Y - UiThemeManager.Current.Metrics.ChatInputSize.Y - 8;
             }
             else
             {
