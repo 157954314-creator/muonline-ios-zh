@@ -2268,31 +2268,134 @@ namespace Client.Main
             var font = GraphicsManager.Instance.Font;
             if (font != null)
             {
-                const string text = "省电模式自动启动，触屏解除。如果不需要该模式，去设置关闭";
-                float fontScale = Math.Clamp(vp.Height / 1080f * 0.54f, 0.36f, 0.70f);
-                Vector2 rawSize = font.MeasureString(text);
-                int padX = Math.Max(18, (int)(vp.Height * 0.022f));
-                int padY = Math.Max(8, (int)(vp.Height * 0.010f));
-                float maxTextW = Math.Max(200f, vp.Width * 0.86f - padX * 2);
-                if (rawSize.X * fontScale > maxTextW && rawSize.X > 0f)
-                    fontScale = maxTextW / rawSize.X;
-                Vector2 textSize = rawSize * fontScale;
-                int pillW = (int)MathF.Ceiling(textSize.X) + padX * 2;
-                int pillH = (int)MathF.Ceiling(textSize.Y) + padY * 2;
-                int pillX = (vp.Width - pillW) / 2;
-                int pillY = Math.Max(14, (int)(vp.Height * 0.14f));
-                var pillRect = new Rectangle(pillX, pillY, pillW, pillH);
+                const string titleText = "省电模式已开启 · 轻触屏幕即可解除";
+                const string subPrefix = "如需关闭自动省电，请前往 ";
+                const string subHighlight = "系统设置";
+                const string subSuffix = " 中关闭";
 
-                sb.Draw(pixel, pillRect, new Color(10, 12, 18, 210));
-                Color gold = new Color(212, 174, 96, 190);
-                sb.Draw(pixel, new Rectangle(pillRect.X, pillRect.Y, pillRect.Width, 1), gold);
-                sb.Draw(pixel, new Rectangle(pillRect.X, pillRect.Bottom - 1, pillRect.Width, 1), gold);
-                sb.Draw(pixel, new Rectangle(pillRect.X, pillRect.Y, 1, pillRect.Height), gold);
-                sb.Draw(pixel, new Rectangle(pillRect.Right - 1, pillRect.Y, 1, pillRect.Height), gold);
+                float titleScale = Math.Clamp(vp.Height / 1080f * 0.56f, 0.36f, 0.72f);
+                float subScale = titleScale * 0.76f;
 
-                Vector2 pos = new Vector2(pillRect.X + (pillRect.Width - textSize.X) * 0.5f, pillRect.Y + (pillRect.Height - textSize.Y) * 0.5f);
-                sb.DrawString(font, text, pos + new Vector2(1f, 1f), Color.Black * 0.85f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
-                sb.DrawString(font, text, pos, new Color(246, 224, 168), 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+                Vector2 titleRaw = font.MeasureString(titleText);
+                Vector2 subPrefixRaw = font.MeasureString(subPrefix);
+                Vector2 subHighRaw = font.MeasureString(subHighlight);
+                Vector2 subSuffixRaw = font.MeasureString(subSuffix);
+                float subRawW = subPrefixRaw.X + subHighRaw.X + subSuffixRaw.X;
+
+                int padX = Math.Max(26, (int)(vp.Height * 0.036f));
+                int padY = Math.Max(12, (int)(vp.Height * 0.016f));
+                int diamondSize = Math.Max(5, (int)(vp.Height * 0.0065f));
+                int diamondGap = Math.Max(10, (int)(vp.Height * 0.013f));
+                int titleDecorExtra = (diamondSize + diamondGap) * 2;
+
+                float maxInnerW = Math.Max(220f, vp.Width * 0.84f - padX * 2);
+                float maxContentW = MathF.Max(titleRaw.X * titleScale + titleDecorExtra, subRawW * subScale);
+                if (maxContentW > maxInnerW && maxContentW > 0f)
+                {
+                    float shrink = maxInnerW / maxContentW;
+                    titleScale *= shrink;
+                    subScale *= shrink;
+                }
+
+                Vector2 titleSize = titleRaw * titleScale;
+                Vector2 subPrefixSize = subPrefixRaw * subScale;
+                Vector2 subHighSize = subHighRaw * subScale;
+                Vector2 subSuffixSize = subSuffixRaw * subScale;
+                float subTotalW = subPrefixSize.X + subHighSize.X + subSuffixSize.X;
+                float subHeight = MathF.Max(subPrefixSize.Y, MathF.Max(subHighSize.Y, subSuffixSize.Y));
+
+                int dividerGap = Math.Max(7, (int)(vp.Height * 0.009f));
+                int contentW = (int)MathF.Ceiling(MathF.Max(titleSize.X + titleDecorExtra, subTotalW));
+                int cardW = contentW + padX * 2;
+                int cardH = (int)MathF.Ceiling(titleSize.Y + subHeight) + dividerGap * 2 + 1 + padY * 2;
+                int cardX = (vp.Width - cardW) / 2;
+                int cardY = Math.Max(18, (int)(vp.Height * 0.145f));
+                var cardRect = new Rectangle(cardX, cardY, cardW, cardH);
+
+                // Gentle breathing pulse (smooth even at 15 FPS) so players know auto-hunt is alive.
+                double nowSec = GameTime?.TotalGameTime.TotalSeconds ?? 0.0;
+                float pulse = 0.5f + 0.5f * MathF.Sin((float)(nowSec * 2.1));
+
+                // Soft layered drop shadow for depth over combat scene.
+                sb.Draw(pixel, new Rectangle(cardX - 6, cardY - 4, cardW + 12, cardH + 10), Color.Black * 0.24f);
+                sb.Draw(pixel, new Rectangle(cardX - 3, cardY - 2, cardW + 6, cardH + 6), Color.Black * 0.36f);
+
+                // Deep obsidian translucent glass fill with subtle top metallic sheen.
+                sb.Draw(pixel, cardRect, new Color(11, 13, 21, 224));
+                int topSheenH = Math.Max(2, cardH / 2);
+                sb.Draw(pixel, new Rectangle(cardX + 1, cardY + 1, cardW - 2, topSheenH), new Color(36, 40, 58, 36));
+                sb.Draw(pixel, new Rectangle(cardX + 1, cardY + 1, cardW - 2, 2), new Color(255, 224, 150, 26));
+
+                // Outer antique-gold frame & subtle inner hairline bezel.
+                Color outerGold = new Color(188, 146, 76, (int)(175 + 45 * pulse));
+                Color innerGold = new Color(236, 198, 122, (int)(70 + 30 * pulse));
+                sb.Draw(pixel, new Rectangle(cardX, cardY, cardW, 1), outerGold);
+                sb.Draw(pixel, new Rectangle(cardX, cardRect.Bottom - 1, cardW, 1), outerGold);
+                sb.Draw(pixel, new Rectangle(cardX, cardY, 1, cardH), outerGold);
+                sb.Draw(pixel, new Rectangle(cardRect.Right - 1, cardY, 1, cardH), outerGold);
+
+                int inset = 3;
+                sb.Draw(pixel, new Rectangle(cardX + inset, cardY + inset, cardW - inset * 2, 1), innerGold);
+                sb.Draw(pixel, new Rectangle(cardX + inset, cardRect.Bottom - 1 - inset, cardW - inset * 2, 1), innerGold);
+                sb.Draw(pixel, new Rectangle(cardX + inset, cardY + inset, 1, cardH - inset * 2), innerGold);
+                sb.Draw(pixel, new Rectangle(cardRect.Right - 1 - inset, cardY + inset, 1, cardH - inset * 2), innerGold);
+
+                // Ornate gold L-shaped corner brackets.
+                int cornerLen = Math.Max(10, Math.Min(18, cardH / 4));
+                Color cornerGold = new Color(244, 210, 132, (int)(205 + 40 * pulse));
+                // Top-left
+                sb.Draw(pixel, new Rectangle(cardX - 1, cardY - 1, cornerLen, 2), cornerGold);
+                sb.Draw(pixel, new Rectangle(cardX - 1, cardY - 1, 2, cornerLen), cornerGold);
+                // Top-right
+                sb.Draw(pixel, new Rectangle(cardRect.Right - cornerLen + 1, cardY - 1, cornerLen, 2), cornerGold);
+                sb.Draw(pixel, new Rectangle(cardRect.Right - 1, cardY - 1, 2, cornerLen), cornerGold);
+                // Bottom-left
+                sb.Draw(pixel, new Rectangle(cardX - 1, cardRect.Bottom - 1, cornerLen, 2), cornerGold);
+                sb.Draw(pixel, new Rectangle(cardX - 1, cardRect.Bottom - cornerLen + 1, 2, cornerLen), cornerGold);
+                // Bottom-right
+                sb.Draw(pixel, new Rectangle(cardRect.Right - cornerLen + 1, cardRect.Bottom - 1, cornerLen, 2), cornerGold);
+                sb.Draw(pixel, new Rectangle(cardRect.Right - 1, cardRect.Bottom - cornerLen + 1, 2, cornerLen), cornerGold);
+
+                // Row 1: Title + twin rotated gold diamond emblems.
+                float titleX = cardX + (cardW - titleSize.X) * 0.5f;
+                float titleY = cardY + padY;
+                float titleCenterY = titleY + titleSize.Y * 0.5f;
+
+                Color diamondGlow = new Color(252, 218, 128, (int)(160 + 85 * pulse));
+                Vector2 leftDiamondPos = new Vector2(titleX - diamondGap - diamondSize * 0.5f, titleCenterY);
+                Vector2 rightDiamondPos = new Vector2(titleX + titleSize.X + diamondGap + diamondSize * 0.5f, titleCenterY);
+                sb.Draw(pixel, leftDiamondPos, null, diamondGlow, MathHelper.PiOver4, new Vector2(0.5f, 0.5f), diamondSize, SpriteEffects.None, 0f);
+                sb.Draw(pixel, rightDiamondPos, null, diamondGlow, MathHelper.PiOver4, new Vector2(0.5f, 0.5f), diamondSize, SpriteEffects.None, 0f);
+
+                Color titleColor = Color.Lerp(new Color(244, 216, 146), new Color(255, 238, 186), pulse * 0.55f);
+                sb.DrawString(font, titleText, new Vector2(titleX + 1f, titleY + 1.5f), Color.Black * 0.90f, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, titleText, new Vector2(titleX, titleY), titleColor, 0f, Vector2.Zero, titleScale, SpriteEffects.None, 0f);
+
+                // Subtle center-lit fading gold divider line.
+                int divY = (int)MathF.Round(titleY + titleSize.Y + dividerGap);
+                int divTotalW = Math.Max(40, cardW - padX * 2);
+                int divX = cardX + (cardW - divTotalW) / 2;
+                int segW = divTotalW / 3;
+                sb.Draw(pixel, new Rectangle(divX, divY, segW, 1), new Color(212, 174, 96, 42));
+                sb.Draw(pixel, new Rectangle(divX + segW, divY, divTotalW - segW * 2, 1), new Color(238, 200, 120, 120));
+                sb.Draw(pixel, new Rectangle(divX + divTotalW - segW, divY, segW, 1), new Color(212, 174, 96, 42));
+
+                // Row 2: Soft muted subtitle with highlighted gold "系统设置".
+                float subX = cardX + (cardW - subTotalW) * 0.5f;
+                float subY = divY + 1 + dividerGap;
+                Color subMuted = new Color(188, 184, 174, 230);
+                Color subGold = new Color(246, 212, 128, 245);
+
+                sb.DrawString(font, subPrefix, new Vector2(subX + 1f, subY + 1f), Color.Black * 0.85f, 0f, Vector2.Zero, subScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, subPrefix, new Vector2(subX, subY), subMuted, 0f, Vector2.Zero, subScale, SpriteEffects.None, 0f);
+
+                float highX = subX + subPrefixSize.X;
+                sb.DrawString(font, subHighlight, new Vector2(highX + 1f, subY + 1f), Color.Black * 0.85f, 0f, Vector2.Zero, subScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, subHighlight, new Vector2(highX, subY), subGold, 0f, Vector2.Zero, subScale, SpriteEffects.None, 0f);
+
+                float sufX = highX + subHighSize.X;
+                sb.DrawString(font, subSuffix, new Vector2(sufX + 1f, subY + 1f), Color.Black * 0.85f, 0f, Vector2.Zero, subScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, subSuffix, new Vector2(sufX, subY), subMuted, 0f, Vector2.Zero, subScale, SpriteEffects.None, 0f);
             }
             sb.End();
         }
