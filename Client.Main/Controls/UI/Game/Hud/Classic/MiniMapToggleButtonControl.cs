@@ -50,7 +50,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             X = classic
                 ? Math.Max(12, UiScaler.VirtualSize.X - safeRight - 248)
                 : Math.Max(12, UiScaler.VirtualSize.X - safeRight - BtnWidth - 14);
-            Y = classic ? 26 : 68;
+            Y = 26;
         }
 
         protected override void OnScreenSizeChanged()
@@ -120,15 +120,6 @@ namespace Client.Main.Controls.UI.Game.Hud
             Rectangle drawRect = _pressed
                 ? new Rectangle(rect.X, rect.Y + 1, rect.Width, rect.Height)
                 : rect;
-
-            if (active || _hovered)
-            {
-                Rectangle glow = drawRect;
-                glow.Inflate(5, 5);
-                UiDrawHelper.DrawVerticalGradient(sb, glow,
-                    new Color(255, 206, 102) * ((active ? 0.32f : 0.20f) * Alpha),
-                    new Color(255, 152, 54) * (0.04f * Alpha), 6);
-            }
 
             Texture2D mapEmblem = OrnateAssets.Emblem("hud_map");
             if (mapEmblem != null && !mapEmblem.IsDisposed)

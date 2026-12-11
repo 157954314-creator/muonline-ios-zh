@@ -24,9 +24,10 @@ namespace Client.Main.Controls.UI.Game.Hud
     {
         private const float InteractRadiusTiles = 3.5f;
         private const double ScanIntervalMs = 120.0;
-        private const int MinWidth = 96;
-        private const int MaxWidth = 220;
-        private const int PromptHeight = 38;
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+        private static int MinWidth => IsMobile ? 148 : 96;
+        private const int MaxWidth = 232;
+        private static int PromptHeight => IsMobile ? 46 : 38;
         private const float HeadOffsetZ = 56f;
         private const float FallbackWorldHeightZ = 185f;
 
@@ -87,12 +88,36 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private void RepositionFallback()
         {
+            if (IsMobile)
+            {
+                RepositionMobileRightThumbZone();
+                return;
+            }
+
             X = (UiScaler.VirtualSize.X - ViewSize.X) / 2;
             Y = UiScaler.VirtualSize.Y - 176;
         }
 
+        private void RepositionMobileRightThumbZone()
+        {
+            int safeRight = UiScaler.SafeInsetRight;
+            int vw = UiScaler.VirtualSize.X;
+            int vh = UiScaler.VirtualSize.Y;
+
+            // Right-edge thumb zone cleanly below the top-right MiniMap button (Y=26..74)
+            // and directly above the right-side Peace/Skill cluster (~Y=365+).
+            X = Math.Max(12, vw - safeRight - ViewSize.X - 24);
+            Y = Math.Clamp((int)MathF.Round(vh * 0.32f), 110, Math.Max(110, vh - ViewSize.Y - 360));
+        }
+
         private void RepositionAboveNpc()
         {
+            if (IsMobile)
+            {
+                RepositionMobileRightThumbZone();
+                return;
+            }
+
             var npc = _nearestNpc;
             var cam = Camera.Instance;
             if (npc == null || cam == null || npc.Status == Models.GameControlStatus.Disposed)

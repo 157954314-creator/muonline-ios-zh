@@ -1320,7 +1320,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 // fills a uniform visual ratio of its slot without overflowing narrow slots or looking bloated.
                 Vector3 rotatedCenter = (rotatedMin + rotatedMax) * 0.5f;
                 float tanHalfFov = MathF.Tan(MathHelper.ToRadians(15f));
-                float targetFill = IsWingOrCape(def) ? 0.82f : 0.74f;
+                float targetFill = IsWingOrCape(def)
+                    ? 0.82f
+                    : (def != null && def.Group >= 0 && def.Group <= 5 && def.Height >= 2 ? 0.86f : 0.74f);
                 float limitY = targetFill * tanHalfFov;
                 float limitX = limitY * aspect;
                 float scale = float.MaxValue;
@@ -1946,20 +1948,30 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         public static Matrix GetInventoryBaseRotation(ItemDefinition definition, BoundingBox? bounds = null)
         {
-            if (definition != null && definition.Group == 4 && bounds.HasValue)
+            // Render all weapons (Groups 0..5: swords, axes, maces/scepters, spears, bows/crossbows, staffs)
+            // cleanly upright along screen Y with gentle Y-axis 3/4 yaw (zero diagonal tilt in XY),
+            // so tall 1x3 / 1x4 / 2x4 weapon slots fill their full vertical height instead of shrinking diagonally.
+            if (definition != null && definition.Group >= 0 && definition.Group <= 5)
             {
-                Vector3 size = bounds.Value.Max - bounds.Value.Min;
-                Matrix upright;
-                if (size.Z >= size.X && size.Z >= size.Y)
-                    upright = Matrix.CreateRotationX(-MathHelper.PiOver2);
-                else if (size.X >= size.Y && size.X >= size.Z)
-                    upright = Matrix.CreateRotationZ(MathHelper.PiOver2);
-                else
-                    return MuRotationConverter.ConvertToMonoGame(25f, 45f, 0f);
+                if (bounds.HasValue)
+                {
+                    Vector3 size = bounds.Value.Max - bounds.Value.Min;
+                    if (size.Z > size.Y * 1.15f && size.Z >= size.X)
+                    {
+                        return Matrix.CreateRotationX(-MathHelper.PiOver2) *
+                               Matrix.CreateRotationY(MathHelper.ToRadians(-35f));
+                    }
+                    if (size.X > size.Y * 1.15f && size.X >= size.Z)
+                    {
+                        return Matrix.CreateRotationZ(MathHelper.PiOver2) *
+                               Matrix.CreateRotationY(MathHelper.ToRadians(-35f));
+                    }
+                }
 
-                return upright *
-                       Matrix.CreateRotationY(MathHelper.ToRadians(-45f)) *
-                       Matrix.CreateRotationX(MathHelper.ToRadians(15f));
+                // Standard MU weapon BMDs have blade tip along -Y and hilt along +Y:
+                // rotate around Y first for 3/4 depth, then Z+180° flips tip straight UP with zero X tilt.
+                return Matrix.CreateRotationY(MathHelper.ToRadians(-35f)) *
+                       Matrix.CreateRotationZ(MathHelper.Pi);
             }
 
             if (definition != null && definition.Group == 14 && bounds.HasValue)

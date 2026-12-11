@@ -716,8 +716,6 @@ namespace Client.Main.Controls.UI.Game.Common
                         ? new Color(255, 236, 175) * alpha
                         : Color.White * alpha;
                 sb.Draw(tex, dest, src, tint);
-                if (selected && pixel != null)
-                    UiDrawHelper.DrawBorder(sb, dest, new Color(255, 214, 96) * (0.92f * alpha), 1);
             }
             else if (pixel != null)
             {

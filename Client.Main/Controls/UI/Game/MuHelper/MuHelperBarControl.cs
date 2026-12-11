@@ -635,15 +635,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Rectangle drawRect = pressed ? new Rectangle(dest.X, dest.Y + 1, dest.Width, dest.Height) : dest;
             Color glowCol = activeGlowColor ?? new Color(255, 204, 102);
 
-            if (active || hover)
-            {
-                Rectangle glow = drawRect;
-                glow.Inflate(4, 4);
-                UiDrawHelper.DrawVerticalGradient(sb, glow,
-                    glowCol * ((active ? 0.30f : 0.20f) * Alpha),
-                    glowCol * (0.04f * Alpha), 6);
-            }
-
             Texture2D? emblem = OrnateAssets.Emblem(emblemName);
             if (emblem != null)
             {
@@ -696,14 +687,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             {
                 sb.Draw(pixel, new Rectangle(drawRect.X - 2, drawRect.Y + 6, 1, Math.Max(1, drawRect.Height - 12)),
                     new Color(148, 116, 66) * (0.40f * Alpha));
-            }
-
-            if (hover || (running && !expanded))
-            {
-                Color glowCol = running && !expanded ? new Color(92, 236, 142) : new Color(255, 206, 108);
-                Rectangle glow = drawRect;
-                glow.Inflate(2, 2);
-                UiDrawHelper.DrawVerticalGradient(sb, glow, glowCol * (0.20f * Alpha), glowCol * (0.03f * Alpha), 6);
             }
 
             // Authentic ornate bronze-ruby arrow sprite (left to collapse, flipped right to expand — zero missing font glyphs!)

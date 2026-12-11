@@ -24,7 +24,7 @@ namespace Client.Main.Controls.UI.Game.Map
         private const float HoldSeconds = 2.10f;
         private const float FadeOutSeconds = 0.88f;
         private const float TotalSeconds = FadeInSeconds + HoldSeconds + FadeOutSeconds;
-        private const float MaxArtWaitSeconds = 0.35f;
+        private const float MaxArtWaitSeconds = 3.0f;
 
         private const int BaseTopY = 122;
         private const int BandHeight = 52;
@@ -62,6 +62,21 @@ namespace Client.Main.Controls.UI.Game.Map
             {
                 _text = Localization.Loc.MapName(value ?? string.Empty);
                 _displayText = FormatDisplayTitle(_text);
+            }
+        }
+
+        public static void PreloadMapArt(ushort mapId)
+        {
+            if (!Localization.Loc.IsChinese || TextureLoader.Instance == null)
+                return;
+
+            if (TryGetS6MapArt(mapId, out string path, out _))
+            {
+                var cached = TextureLoader.Instance.GetTexture2D(path);
+                if (cached == null || cached.IsDisposed)
+                {
+                    _ = TextureLoader.Instance.PrepareAndGetTexture(path);
+                }
             }
         }
 
@@ -187,21 +202,22 @@ namespace Client.Main.Controls.UI.Game.Map
 
             float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
 
-            // Briefly hold timer while async OZT artwork finishes decoding (typically <15ms) so we never flash fallback text.
+            if (_artTexture == null && !string.IsNullOrEmpty(_artPath))
+            {
+                var ready = TextureLoader.Instance?.GetTexture2D(_artPath);
+                if (ready != null && !ready.IsDisposed)
+                {
+                    _artTexture = ready;
+                    _artLoadPending = false;
+                }
+            }
+
+            // Hold timer while async OZT artwork finishes decoding/uploading during heavy map-change texture bursts
+            // so maps with authentic S6 calligraphy banners never flash the old fallback text banner.
             if (_artLoadPending && _artWaitTimer < MaxArtWaitSeconds)
             {
                 _artWaitTimer += dt;
-                if (_artTexture == null && !string.IsNullOrEmpty(_artPath))
-                {
-                    var ready = TextureLoader.Instance?.GetTexture2D(_artPath);
-                    if (ready != null && !ready.IsDisposed)
-                    {
-                        _artTexture = ready;
-                        _artLoadPending = false;
-                    }
-                }
-                if (_artLoadPending)
-                    return;
+                return;
             }
 
             _displayTimer += dt;

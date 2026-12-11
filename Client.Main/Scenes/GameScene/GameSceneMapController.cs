@@ -262,6 +262,7 @@ namespace Client.Main.Scenes
                 if (!nextWorld.Objects.Contains(_scene.Hero))
                     nextWorld.Objects.Add(_scene.Hero);
                 _scene.SetWorldInternal(nextWorld);
+                MapNameControl.PreloadMapArt(nextWorld.MapId);
 
                 // The local PlayerObject survives map changes, therefore the server does not have
                 // to resend slot 8. Explicitly restore the helper from the current equipment state

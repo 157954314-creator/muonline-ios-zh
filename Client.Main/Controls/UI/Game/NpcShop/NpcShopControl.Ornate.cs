@@ -21,27 +21,43 @@ namespace Client.Main.Controls.UI.Game
         private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
 
-        private int OrnateMobilePageBarH => IsMobilePagedShop ? 36 : 0;
-        private int OrnateGridTop => (_ornateCompactVert ? 54 : 58) + OrnateMobilePageBarH;
-        private int OrnateAfterGridGap => _ornateCompactVert ? 6 : 8;
-        private int OrnateButtonRow => _ornateCompactVert ? 34 : 36;
-        private int OrnateQuickBuyRow => _ornateCompactVert ? 50 : 58;
-        private int OrnateFooterHeight => _ornateCompactVert ? 28 : 30;
-        private int OrnateBottomPad => _ornateCompactVert ? 14 : 16;
+        private int OrnateMobilePageBarH => IsMobilePagedShop ? 48 : 0;
+        private int OrnateGridTop => (_ornateCompactVert ? 56 : 60) + OrnateMobilePageBarH;
+        private int OrnateAfterGridGap => _ornateCompactVert ? 10 : 12;
+        private int OrnateButtonRow => _ornateCompactVert ? 38 : 40;
+        private int OrnateQuickBuyRow => _ornateCompactVert ? 72 : 76;
+        private int OrnateFooterHeight => _ornateCompactVert ? 36 : 38;
+        private int OrnateBottomPad => _ornateCompactVert ? 22 : 24;
 
         private int GetOrnateChromeHeight(bool compactVert)
         {
-            int gridTop = (compactVert ? 54 : 58) + OrnateMobilePageBarH;
-            int afterGridGap = compactVert ? 6 : 8;
-            int buttonRow = _isRepairShop ? (compactVert ? 34 : 36) : 0;
-            int quickBuyRow = compactVert ? 50 : 58;
-            int footerHeight = compactVert ? 28 : 30;
-            int bottomPad = compactVert ? 14 : 16;
+            int gridTop = (compactVert ? 56 : 60) + OrnateMobilePageBarH;
+            int afterGridGap = compactVert ? 10 : 12;
+            int buttonRow = _isRepairShop ? (compactVert ? 38 : 40) : 0;
+            int quickBuyRow = compactVert ? 72 : 76;
+            int footerHeight = compactVert ? 36 : 38;
+            int bottomPad = compactVert ? 22 : 24;
             return gridTop + afterGridGap + buttonRow + quickBuyRow + footerHeight + bottomPad;
         }
 
+        private static int GetTargetInventoryVisualHeight()
+        {
+            var inv = InventoryControl.Instance;
+            if (inv == null)
+                return 0;
+
+            int invH = inv.ViewSize.Y > 0
+                ? (int)MathF.Round(inv.ViewSize.Y * inv.Scale)
+                : inv.DisplaySize.Y;
+            return invH > 200 ? invH : 0;
+        }
+
         private int GetOrnateWindowHeight()
-            => GRID_HEIGHT + GetOrnateChromeHeight(_ornateCompactVert);
+        {
+            int natural = GRID_HEIGHT + GetOrnateChromeHeight(_ornateCompactVert);
+            int targetInvH = GetTargetInventoryVisualHeight();
+            return targetInvH > 0 ? Math.Max(natural, targetInvH) : natural;
+        }
 
         private int ComputeOrnateSquareSize(out bool compactVert)
         {
@@ -51,11 +67,14 @@ namespace Client.Main.Controls.UI.Game
             compactVert = virtualH <= 760;
             int chromeHeight = GetOrnateChromeHeight(compactVert);
 
-            // Standard 16:9 / 20:9 (~720 virtual height): maximize grid cells within viewport.
-            // Taller 16:10 / 4:3 / foldable screens (>760): grow cells up to 52px while staying clear of top/bottom HUD.
-            int usableHeight = compactVert
-                ? virtualH - 8
-                : Math.Max(712, virtualH - Math.Clamp((int)((virtualH - 720) * 0.42f) + 8, 8, 172));
+            // When Inventory is available, size shop cells directly against Inventory's visual height
+            // so Shop and Inventory match top-to-bottom pixel-for-pixel.
+            int targetInvH = GetTargetInventoryVisualHeight();
+            int usableHeight = targetInvH > 0
+                ? targetInvH
+                : (compactVert
+                    ? virtualH - 8
+                    : Math.Max(712, virtualH - Math.Clamp((int)((virtualH - 720) * 0.42f) + 8, 8, 172)));
 
             int maxByHeight = (usableHeight - chromeHeight) / VisibleShopRows;
 
@@ -72,29 +91,36 @@ namespace Client.Main.Controls.UI.Game
         {
             _shopSquareSize = ComputeOrnateSquareSize(out _ornateCompactVert);
 
+            int naturalHeight = GRID_HEIGHT + GetOrnateChromeHeight(_ornateCompactVert);
+            int totalHeight = GetOrnateWindowHeight();
+            int extraH = Math.Max(0, totalHeight - naturalHeight);
+            int topSlack = extraH / 2;
+
             _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, 52);
-            _gridRect = new Rectangle(OrnateSidePad, OrnateGridTop, GRID_WIDTH, GRID_HEIGHT);
+            _gridRect = new Rectangle(OrnateSidePad, OrnateGridTop + topSlack, GRID_WIDTH, GRID_HEIGHT);
             _gridFrameRect = _gridRect;
             if (IsMobilePagedShop)
             {
-                const int pageBtnW = 104;
-                int pageY = _headerRect.Bottom + 4;
-                int pageH = OrnateMobilePageBarH - 6;
+                int pageBtnW = Math.Clamp(GRID_WIDTH / 3 - 4, 108, 128);
+                int pageH = 36;
+                int pageY = _gridRect.Y - pageH - 10;
                 _mobilePrevPageRect = new Rectangle(OrnateSidePad, pageY, pageBtnW, pageH);
-                _mobileNextPageRect = new Rectangle(WINDOW_WIDTH - OrnateSidePad - pageBtnW, pageY, pageBtnW, pageH);
+                _mobileNextPageRect = new Rectangle(OrnateSidePad + GRID_WIDTH - pageBtnW, pageY, pageBtnW, pageH);
             }
             else
             {
                 _mobilePrevPageRect = Rectangle.Empty;
                 _mobileNextPageRect = Rectangle.Empty;
             }
-            _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WindowHeight));
+            _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, totalHeight));
 
-            int y = _gridRect.Bottom + OrnateAfterGridGap;
+            // Anchor bottom chrome (Repair + QuickBuy + Zen bar) cleanly to the bottom of the matched window height.
+            int bottomChromeH = (_isRepairShop ? OrnateButtonRow : 0) + OrnateQuickBuyRow + OrnateFooterHeight + OrnateBottomPad;
+            int y = Math.Max(_gridRect.Bottom + OrnateAfterGridGap, totalHeight - bottomChromeH);
             if (_isRepairShop)
             {
                 int width = (GRID_WIDTH - 8) / 2;
-                int btnH = _ornateCompactVert ? 30 : 32;
+                int btnH = _ornateCompactVert ? 34 : 36;
                 _repairButtonRect = new Rectangle(OrnateSidePad, y + 2, width, btnH);
                 _repairAllButtonRect = new Rectangle(OrnateSidePad + width + 8, y + 2, width, btnH);
                 _buttonAreaRect = new Rectangle(OrnateSidePad, y, GRID_WIDTH, OrnateButtonRow);
@@ -107,11 +133,12 @@ namespace Client.Main.Controls.UI.Game
                 _repairAllButtonRect = Rectangle.Empty;
             }
 
-            BuildQuickBuyRects(14, y, WINDOW_WIDTH - 28, OrnateQuickBuyRow);
+            BuildQuickBuyRects(OrnateSidePad, y, GRID_WIDTH, OrnateQuickBuyRow);
             y += OrnateQuickBuyRow;
 
             _footerRect = new Rectangle(OrnateSidePad, y, GRID_WIDTH, OrnateFooterHeight);
-            _ornateZenRect = new Rectangle(OrnateSidePad, y + 1, GRID_WIDTH, _ornateCompactVert ? 24 : 26);
+            int zenH = _ornateCompactVert ? 30 : 32;
+            _ornateZenRect = new Rectangle(OrnateSidePad, y + (OrnateFooterHeight - zenH) / 2, GRID_WIDTH, zenH);
         }
 
         private void DrawOrnateShop(SpriteBatch sb)
@@ -143,16 +170,26 @@ namespace Client.Main.Controls.UI.Game
 
             if (IsMobilePagedShop)
             {
+                var pixel = GraphicsManager.Instance.Pixel;
                 Rectangle prevR = Translate(_mobilePrevPageRect);
                 Rectangle nextR = Translate(_mobileNextPageRect);
-                S6ClassicFrame.DrawThreeFramePillButton(
-                    sb, prevR, "上一页", _mobilePrevPageHovered, false,
-                    disabled: _mobilePage <= 0, fontSize: 12f, alpha: alpha, useSmall: true);
-                S6ClassicFrame.DrawThreeFramePillButton(
-                    sb, nextR, "下一页", _mobileNextPageHovered, false,
-                    disabled: _mobilePage >= MobilePageCount - 1, fontSize: 12f, alpha: alpha, useSmall: true);
-                Rectangle pageLabelRect = new(prevR.Right, prevR.Y, Math.Max(1, nextR.X - prevR.Right), prevR.Height);
-                OrnateDraw.TextCentered(sb, $"第 {_mobilePage + 1} / {MobilePageCount} 页", pageLabelRect, 12f, new Color(255, 224, 140), alpha, bold: true);
+                Rectangle barR = new(prevR.X - 4, prevR.Y - 3, (nextR.Right - prevR.X) + 8, prevR.Height + 6);
+                if (pixel != null)
+                {
+                    sb.Draw(pixel, barR, new Color(11, 13, 18, 224) * alpha);
+                    UiDrawHelper.DrawBorder(sb, barR, new Color(116, 94, 54, 155) * alpha, 1);
+                }
+
+                DrawOrnateShopActionButton(sb, prevR, "< 上一页", _mobilePrevPageHovered, disabled: _mobilePage <= 0, accent: ShopBtnAccent.Gold, fontSize: 13.5f, alpha: alpha);
+                DrawOrnateShopActionButton(sb, nextR, "下一页 >", _mobileNextPageHovered, disabled: _mobilePage >= MobilePageCount - 1, accent: ShopBtnAccent.Gold, fontSize: 13.5f, alpha: alpha);
+
+                Rectangle pagePill = new(prevR.Right + 8, prevR.Y + 3, Math.Max(40, nextR.X - prevR.Right - 16), prevR.Height - 6);
+                if (pixel != null)
+                {
+                    UiDrawHelper.DrawVerticalGradient(sb, pagePill, new Color(24, 22, 18, 232) * alpha, new Color(14, 13, 12, 240) * alpha, 6);
+                    UiDrawHelper.DrawBorder(sb, pagePill, new Color(156, 126, 68, 175) * alpha, 1);
+                }
+                OrnateDraw.TextCentered(sb, $"第 {_mobilePage + 1} / {MobilePageCount} 页", pagePill, 13.5f, new Color(255, 228, 148), alpha, bold: true);
             }
 
             if (repairing)
@@ -234,6 +271,62 @@ namespace Client.Main.Controls.UI.Game
 
             if (_jewelEntries.Count > 0)
                 JewelShineOverlay.DrawBatch(sb, _jewelEntries, _currentGameTime, alpha, UiScaler.SpriteTransform);
+        }
+
+        private enum ShopBtnAccent { Gold, Emerald, Crimson }
+
+        private static void DrawOrnateShopActionButton(
+            SpriteBatch sb, Rectangle rect, string label, bool hovered, bool disabled,
+            ShopBtnAccent accent, float fontSize, float alpha)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null)
+                return;
+
+            Color topCol, botCol, borderCol, innerHi, textCol;
+            if (disabled)
+            {
+                topCol = new Color(34, 34, 38, 228);
+                botCol = new Color(20, 20, 24, 238);
+                borderCol = new Color(84, 76, 62, 165);
+                innerHi = new Color(110, 102, 86, 48);
+                textCol = new Color(138, 134, 124);
+            }
+            else if (accent == ShopBtnAccent.Crimson)
+            {
+                topCol = hovered ? new Color(184, 54, 54, 248) : new Color(148, 38, 38, 244);
+                botCol = new Color(86, 20, 20, 250);
+                borderCol = hovered ? new Color(255, 162, 152) : new Color(224, 108, 104);
+                innerHi = new Color(255, 196, 188, 95);
+                textCol = Color.White;
+            }
+            else if (accent == ShopBtnAccent.Emerald)
+            {
+                topCol = hovered ? new Color(46, 132, 82, 248) : new Color(32, 98, 60, 244);
+                botCol = new Color(16, 56, 34, 250);
+                borderCol = hovered ? new Color(158, 248, 186) : new Color(102, 204, 136);
+                innerHi = new Color(188, 255, 210, 90);
+                textCol = new Color(238, 255, 242);
+            }
+            else
+            {
+                topCol = hovered ? new Color(128, 96, 40, 248) : new Color(88, 66, 28, 244);
+                botCol = new Color(42, 30, 14, 250);
+                borderCol = hovered ? new Color(255, 224, 132) : new Color(204, 166, 86);
+                innerHi = new Color(255, 234, 162, 90);
+                textCol = hovered ? Color.White : new Color(255, 238, 182);
+            }
+
+            // Subtle drop shadow + beveled dark-gold body
+            sb.Draw(pixel, new Rectangle(rect.X + 1, rect.Y + 2, rect.Width, rect.Height), Color.Black * (0.42f * alpha));
+            UiDrawHelper.DrawVerticalGradient(sb, rect, topCol * alpha, botCol * alpha, 8);
+            UiDrawHelper.DrawBorder(sb, rect, borderCol * alpha, hovered && !disabled ? 2 : 1);
+            if (rect.Width > 4 && rect.Height > 4)
+            {
+                sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 1, rect.Width - 4, 1), innerHi * alpha);
+            }
+
+            OrnateDraw.TextCentered(sb, label, rect, fontSize, textCol, alpha, bold: !disabled);
         }
 
         private static Color? RarityColor(InventoryItem item) =>

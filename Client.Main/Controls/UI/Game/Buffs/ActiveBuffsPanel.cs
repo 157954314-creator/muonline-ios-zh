@@ -23,7 +23,9 @@ namespace Client.Main.Controls.UI.Game.Buffs
         private readonly List<BuffSlotControl> _buffSlots = new();
 
         private const int MaxVisibleBuffs = 32;
-        private const int BuffsPerRow = 8;
+        private const int BuffsPerRow = 10;
+
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
         private int _slotWidth = BuffSlotControl.DefaultSlotWidth;
         private int _slotHeight = BuffSlotControl.DefaultSlotHeight;
@@ -173,9 +175,19 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 ? Math.Clamp(MathF.Min(scaleX, scaleY), 0.90f, 1.20f)
                 : Math.Clamp(MathF.Min(scaleX, scaleY), 0.82f, 1.25f);
 
-            _slotWidth = ScaleValue(BuffIconAtlas.IconWidth + (IsSeason6 ? 8 : 4), scale);
-            _slotHeight = ScaleValue(BuffIconAtlas.IconHeight + (IsSeason6 ? 8 : 4), scale);
-            _spacing = ScaleValue(IsSeason6 ? 4 : 3, scale);
+            if (IsMobile)
+            {
+                // Slightly larger, crisp touch-friendly buff & passive-charm icons on the fixed second row.
+                _slotWidth = ScaleValue(36, scale);
+                _slotHeight = ScaleValue(46, scale);
+                _spacing = ScaleValue(5, scale);
+            }
+            else
+            {
+                _slotWidth = ScaleValue(BuffIconAtlas.IconWidth + (IsSeason6 ? 8 : 4), scale);
+                _slotHeight = ScaleValue(BuffIconAtlas.IconHeight + (IsSeason6 ? 8 : 4), scale);
+                _spacing = ScaleValue(IsSeason6 ? 4 : 3, scale);
+            }
 
             for (int i = 0; i < _buffSlots.Count; i++)
             {
@@ -291,7 +303,20 @@ namespace Client.Main.Controls.UI.Game.Buffs
             }
 
             Point virtualSize = UiScaler.VirtualSize;
-            Point anchor = _locationControl.GetBuffAnchor(_spacing + 2);
+            Point anchor;
+            if (IsMobile)
+            {
+                // Fixed second-row position directly below the top HUD toolbar and clear of the left system chat log,
+                // independent of map-name width or toolbar collapse/expand state.
+                Rectangle locRect = _locationControl.DisplayRectangle;
+                int fixedX = locRect.X + 260;
+                int fixedY = locRect.Bottom + 8;
+                anchor = new Point(fixedX, fixedY);
+            }
+            else
+            {
+                anchor = _locationControl.GetBuffAnchor(_spacing + 2);
+            }
 
             int rightLimit = Math.Max(0, virtualSize.X - ViewSize.X - 8);
             int bottomLimit = Math.Max(0, virtualSize.Y - ViewSize.Y - 8);

@@ -12,6 +12,7 @@ using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Game.Hud;
 using Client.Main.Controls.UI.Game.Inventory;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Controls.UI;
 using Client.Main.Models;
 using Client.Main.Helpers;
@@ -214,7 +215,10 @@ namespace Client.Main.Controls.UI.Game
         /// </summary>
         internal void DockNextToInventory()
         {
-            InventoryControl.DockLeftOfInventory(this);
+            if (!IsSeason6)
+                UpdateLayoutForCurrentViewport(realignIfVisible: false);
+
+            InventoryControl.DockLeftOfInventory(this, alignToInventoryY: true);
         }
 
         private void ForceAlignNow()
@@ -225,17 +229,17 @@ namespace Client.Main.Controls.UI.Game
             DockNextToInventory();
         }
 
-        private void BuildQuickBuyRects(int x, int y, int width, int totalHeight = 60)
+        private void BuildQuickBuyRects(int x, int y, int width, int totalHeight = 72)
         {
-            bool compact = totalHeight < 56;
-            int statusH = compact ? 16 : 18;
-            int btnYOffset = compact ? 18 : 20;
-            int btnH = Math.Max(30, totalHeight - btnYOffset - 2);
+            bool compact = totalHeight < 68;
+            int statusH = compact ? 18 : 22;
+            int btnYOffset = statusH + 4;
+            int btnH = Math.Max(36, totalHeight - btnYOffset - 4);
 
             _quickBuyAreaRect = new Rectangle(x, y, width, totalHeight);
-            _quickBuyStatusRect = new Rectangle(x, y, width, statusH);
+            _quickBuyStatusRect = new Rectangle(x, y + 1, width, statusH);
 
-            const int gap = 6;
+            const int gap = 7;
             int btnY = y + btnYOffset;
             int totalGap = gap * 3;
             int baseW = (width - totalGap) / 4;
@@ -1419,6 +1423,14 @@ namespace Client.Main.Controls.UI.Game
             bool zh = Localization.Loc.IsChinese;
             bool hasItem = _selectedShopItem != null && _items.Contains(_selectedShopItem) && _shopMode != ShopMode.Repair;
 
+            var areaScreen = Translate(_quickBuyAreaRect);
+            if (!IsSeason6)
+            {
+                Rectangle tray = new(areaScreen.X - 4, areaScreen.Y - 2, areaScreen.Width + 8, areaScreen.Height + 2);
+                sb.Draw(pixel, tray, new Color(11, 13, 18, 220) * alpha);
+                UiDrawHelper.DrawBorder(sb, tray, new Color(116, 94, 54, 145) * alpha, 1);
+            }
+
             var statusScreen = Translate(_quickBuyStatusRect);
             string statusLine;
             Color statusColor;
@@ -1430,21 +1442,28 @@ namespace Client.Main.Controls.UI.Game
             else if (hasItem)
             {
                 string itemName = _selectedShopItem.Definition?.Name ?? (zh ? "商品" : "Item");
-                statusLine = zh ? $"已锁定：{itemName}（点下方按钮购买防误触）" : $"Selected: {itemName}";
-                statusColor = new Color(255, 224, 108);
+                statusLine = zh ? $"已选中：{itemName}" : $"Selected: {itemName}";
+                statusColor = new Color(255, 228, 126);
             }
             else
             {
-                statusLine = zh ? "先点选上方商品，再用下方大按钮连买防误触" : "Select an item above to quick-buy";
-                statusColor = Theme.TextGray;
+                statusLine = zh ? "点击上方商品，再按下方按钮购买" : "Select an item above to quick-buy";
+                statusColor = new Color(188, 182, 166);
             }
 
-            const float statusScale = 0.35f;
-            Vector2 statusSz = font.MeasureString(statusLine) * statusScale;
-            float statusX = statusScreen.X + (statusScreen.Width - statusSz.X) * 0.5f;
-            float statusY = statusScreen.Y + (statusScreen.Height - statusSz.Y) * 0.5f;
-            sb.DrawString(font, statusLine, new Vector2(statusX + 1, statusY + 1), Color.Black * (0.85f * alpha), 0f, Vector2.Zero, statusScale, SpriteEffects.None, 0f);
-            sb.DrawString(font, statusLine, new Vector2(statusX, statusY), statusColor * alpha, 0f, Vector2.Zero, statusScale, SpriteEffects.None, 0f);
+            if (!IsSeason6)
+            {
+                OrnateDraw.TextCentered(sb, statusLine, statusScreen, 12.5f, statusColor, alpha, bold: hasItem || _isBatchBuying);
+            }
+            else
+            {
+                const float statusScale = 0.35f;
+                Vector2 statusSz = font.MeasureString(statusLine) * statusScale;
+                float statusX = statusScreen.X + (statusScreen.Width - statusSz.X) * 0.5f;
+                float statusY = statusScreen.Y + (statusScreen.Height - statusSz.Y) * 0.5f;
+                sb.DrawString(font, statusLine, new Vector2(statusX + 1, statusY + 1), Color.Black * (0.85f * alpha), 0f, Vector2.Zero, statusScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, statusLine, new Vector2(statusX, statusY), statusColor * alpha, 0f, Vector2.Zero, statusScale, SpriteEffects.None, 0f);
+            }
 
             string[] labels =
             {
@@ -1463,10 +1482,12 @@ namespace Client.Main.Controls.UI.Game
 
                 if (!IsSeason6)
                 {
-                    S6ClassicFrame.DrawThreeFramePillButton(
-                        sb, btnRect, labels[i], hovered, false,
-                        selected: isStopBtn, disabled: !enabled,
-                        fontSize: 12f, alpha: alpha, useSmall: true);
+                    var accent = isStopBtn
+                        ? ShopBtnAccent.Crimson
+                        : (i == 3 ? ShopBtnAccent.Emerald : ShopBtnAccent.Gold);
+                    DrawOrnateShopActionButton(
+                        sb, btnRect, labels[i], hovered, disabled: !enabled,
+                        accent: accent, fontSize: 14.5f, alpha: alpha);
                     continue;
                 }
 

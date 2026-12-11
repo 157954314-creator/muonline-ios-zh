@@ -145,6 +145,20 @@ namespace Client.Main.Networking
                     rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 12);
                     rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
                     rawSocket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 4);
+                    if (OperatingSystem.IsAndroid() || OperatingSystem.IsLinux())
+                    {
+                        try
+                        {
+                            // Linux/Android TCP_USER_TIMEOUT (IPPROTO_TCP=6, optname=18):
+                            // abort stalled/black-holed TCP sockets after 12s of unacknowledged sends
+                            // instead of waiting 60-90s for full OS tcp_retries2 expiration.
+                            rawSocket.SetRawSocketOption(6, 18, BitConverter.GetBytes(12000));
+                        }
+                        catch (Exception userTimeoutEx)
+                        {
+                            _logger.LogDebug("Optional TCP_USER_TIMEOUT tuning skipped: {Message}", userTimeoutEx.Message);
+                        }
+                    }
                 }
                 catch (Exception keepAliveEx)
                 {

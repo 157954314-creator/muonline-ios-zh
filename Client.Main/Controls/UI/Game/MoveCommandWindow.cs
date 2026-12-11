@@ -45,17 +45,18 @@ namespace Client.Main.Controls.UI.Game
 
         // Modern theme: ornate window drawn immediate-mode (no child controls), layout relative to the window.
         private const int ORNATE_WIDTH = 440;
-        private const int ORNATE_HEIGHT = 560;
-        private const int ORNATE_PAD = 20;
-        private const int ORNATE_HEADER_Y = 58;
-        private const int ORNATE_LIST_Y = 82;
-        private const int ORNATE_ROW_HEIGHT = 40;
+        private const int ORNATE_HEIGHT = 684;
+        private const int ORNATE_PAD = 18;
+        private const int ORNATE_HEADER_Y = 54;
+        private const int ORNATE_LIST_Y = 76;
+        private const int ORNATE_ROW_HEIGHT = 38;
         private const int ORNATE_PAGER_HEIGHT = 38;
-        private const int ORNATE_FOOTER_HEIGHT = 36;
+        private const int ORNATE_FOOTER_HEIGHT = 40;
+        private const int ORNATE_SECTION_GAP = 10;
+        private const int ORNATE_BOTTOM_PAD = 16;
         private const int ORNATE_SCROLL_WIDTH = 0;
         private const int ORNATE_SCROLL_HIT_WIDTH = 0;
-        private const int ORNATE_LEVEL_COLUMN = 68;
-        private const int ORNATE_ZEN_COLUMN = 88;
+        private const int ORNATE_LEVEL_COLUMN = 72;
         private const int DRAG_THRESHOLD_PX = 10;
 
         private static bool IsModern => UiThemeManager.CurrentId == UiThemeId.Modern;
@@ -220,25 +221,37 @@ namespace Client.Main.Controls.UI.Game
             _ = OrnateAssets.PreloadAsync(OrnateItemUi.PreloadPaths);
         }
 
+        private static int ComputeOrnateHeight()
+        {
+            int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
+            int chrome = ORNATE_LIST_Y + ORNATE_SECTION_GAP + ORNATE_PAGER_HEIGHT + ORNATE_SECTION_GAP + ORNATE_FOOTER_HEIGHT + ORNATE_BOTTOM_PAD;
+            int maxWindowH = Math.Clamp(vh - 36, 460, ORNATE_HEIGHT);
+            int rows = Math.Max(6, (maxWindowH - chrome) / ORNATE_ROW_HEIGHT);
+            return chrome + rows * ORNATE_ROW_HEIGHT;
+        }
+
         /// <summary>Modern: ornate window without the child controls; Classic: the original labels and scrollbar.</summary>
         private void ApplyTheme()
         {
             bool modern = IsModern;
-            if (_appliedModern == modern)
+            int targetOrnateH = modern ? ComputeOrnateHeight() : WINDOW_TARGET_HEIGHT;
+            if (_appliedModern == modern && (!modern || ControlSize.Y == targetOrnateH))
                 return;
 
             _appliedModern = modern;
-            ControlSize = modern ? new Point(ORNATE_WIDTH, ORNATE_HEIGHT) : new Point(WINDOW_TARGET_WIDTH, WINDOW_TARGET_HEIGHT);
+            ControlSize = modern ? new Point(ORNATE_WIDTH, targetOrnateH) : new Point(WINDOW_TARGET_WIDTH, WINDOW_TARGET_HEIGHT);
             ViewSize = ControlSize;
-            Y = modern ? 60 : WINDOW_Y_OFFSET_FROM_TOP; // below the location box, clear of bottom HUD on mobile
+            int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
+            Y = modern ? Math.Max(18, (vh - targetOrnateH) / 2) : WINDOW_Y_OFFSET_FROM_TOP;
             BackgroundColor = modern ? Color.Transparent : new Color(15, 15, 25, 220);
             if (_titleLabel != null) _titleLabel.Visible = !modern;
             if (_closeButton != null) _closeButton.Visible = !modern;
             if (_classicPrevButton != null) _classicPrevButton.Visible = !modern;
             if (_classicNextButton != null) _classicNextButton.Visible = !modern;
             if (modern && _scrollBar != null) _scrollBar.Visible = false;
+            int chrome = ORNATE_LIST_Y + ORNATE_SECTION_GAP + ORNATE_PAGER_HEIGHT + ORNATE_SECTION_GAP + ORNATE_FOOTER_HEIGHT + ORNATE_BOTTOM_PAD;
             _maxVisibleItems = modern
-                ? Math.Max(1, (ORNATE_HEIGHT - ORNATE_LIST_Y - ORNATE_PAGER_HEIGHT - ORNATE_FOOTER_HEIGHT - 66) / ORNATE_ROW_HEIGHT)
+                ? Math.Max(1, (targetOrnateH - chrome) / ORNATE_ROW_HEIGHT)
                 : Math.Max(1, (WINDOW_TARGET_HEIGHT - (PADDING_TITLE_TOP + (TITLE_AREA_HEIGHT - PADDING_TITLE_TOP) + PADDING_LIST_TOP_FROM_TITLE)
                     - CLOSE_BUTTON_AREA_HEIGHT - PADDING_BOTTOM) / ITEM_HEIGHT);
             _currentScrollOffset = 0;
@@ -505,6 +518,7 @@ namespace Client.Main.Controls.UI.Game
         public override void Update(GameTime gameTime)
         {
             if (!Visible) return;
+            ApplyTheme();
             base.Update(gameTime);
 
             var mouse = MuGame.Instance.UiMouseState;
@@ -705,15 +719,7 @@ namespace Client.Main.Controls.UI.Game
         private Rectangle OrnateListRect =>
             OrnateAt(ORNATE_PAD, ORNATE_LIST_Y, ORNATE_WIDTH - ORNATE_PAD * 2, _maxVisibleItems * ORNATE_ROW_HEIGHT);
 
-        private Rectangle OrnateRowsRect
-        {
-            get
-            {
-                Rectangle list = OrnateListRect;
-                bool scroll = _currentlyDisplayableMaps.Count > _maxVisibleItems;
-                return new Rectangle(list.X, list.Y, list.Width - (scroll ? ORNATE_SCROLL_WIDTH + 10 : 0), list.Height);
-            }
-        }
+        private Rectangle OrnateRowsRect => OrnateListRect;
 
         private Rectangle OrnateScrollTrackRect
         {
@@ -738,7 +744,7 @@ namespace Client.Main.Controls.UI.Game
             get
             {
                 Rectangle list = OrnateListRect;
-                return new Rectangle(list.X, list.Bottom + 10, list.Width, ORNATE_PAGER_HEIGHT);
+                return new Rectangle(list.X, list.Bottom + ORNATE_SECTION_GAP, list.Width, ORNATE_PAGER_HEIGHT);
             }
         }
 
@@ -761,7 +767,7 @@ namespace Client.Main.Controls.UI.Game
         }
 
         private Rectangle OrnateWarpButtonRect
-            => OrnateAt(ORNATE_WIDTH - ORNATE_PAD - 196, ORNATE_HEIGHT - ORNATE_PAD - ORNATE_FOOTER_HEIGHT, 196, ORNATE_FOOTER_HEIGHT);
+            => OrnateAt(ORNATE_PAD, ViewSize.Y - ORNATE_BOTTOM_PAD - ORNATE_FOOTER_HEIGHT, ORNATE_WIDTH - ORNATE_PAD * 2, ORNATE_FOOTER_HEIGHT);
 
         private Rectangle OrnateRow(int visualIndex)
         {
@@ -916,14 +922,11 @@ namespace Client.Main.Controls.UI.Game
             var state = _networkManager.GetCharacterState();
             OrnateDraw.Window(sb, frame, alpha);
 
-            // Column captions over the list.
+            // Column captions over the list (Map name + Required Level; Zen hidden for clean mobile layout).
             Rectangle rows = OrnateRowsRect;
-            var header = new Rectangle(rows.X + 10, frame.Y + ORNATE_HEADER_Y, rows.Width - 20, 20);
-            int zenRight = header.Right;
-            int levelRight = zenRight - ORNATE_ZEN_COLUMN;
-            OrnateDraw.TextLeft(sb, "地图", header, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
-            OrnateDraw.TextRight(sb, "等级", new Rectangle(header.X, header.Y, levelRight - header.X, header.Height), 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
-            OrnateDraw.TextRight(sb, "金币", header, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
+            var header = new Rectangle(rows.X + 12, frame.Y + ORNATE_HEADER_Y, rows.Width - 24, 20);
+            OrnateDraw.TextLeft(sb, "地图", header, 13f, OrnateStyle.GoldDim, alpha, bold: true);
+            OrnateDraw.TextRight(sb, "等级", header, 13f, OrnateStyle.GoldDim, alpha, bold: true);
 
             Rectangle list = OrnateListRect;
             Rectangle well = list;
@@ -945,22 +948,18 @@ namespace Client.Main.Controls.UI.Game
 
                 int level = EffectiveRequiredLevel(map, state);
                 bool levelOk = state != null && state.Level >= level;
-                bool zenOk = state != null && state.InventoryZen >= map.RequiredZen;
                 Color name = !map.CanMove ? (map.IsStrifeMap ? new Color(150, 80, 70) : OrnateStyle.TextDisabled)
                     : (hover || selected) ? Color.White : OrnateStyle.TextLight;
 
-                var text = new Rectangle(row.X + 10, row.Y, row.Width - 20, row.Height);
-                var levelArea = new Rectangle(text.X, text.Y, levelRight - text.X, text.Height);
-                OrnateDraw.TextLeft(sb, map.DisplayName, new Rectangle(text.X, text.Y, levelRight - text.X - ORNATE_LEVEL_COLUMN, text.Height),
+                var text = new Rectangle(row.X + 12, row.Y, row.Width - 24, row.Height);
+                OrnateDraw.TextLeft(sb, map.DisplayName, new Rectangle(text.X, text.Y, Math.Max(40, text.Width - ORNATE_LEVEL_COLUMN), text.Height),
                     14.5f, name, alpha, bold: (hover || selected) && map.CanMove);
-                OrnateDraw.TextRight(sb, level.ToString(), levelArea, 14f, levelOk ? OrnateStyle.TextMuted : OrnateStyle.Danger, alpha);
-                string zen = map.RequiredZen == 0 ? "-" : OrnateItemUi.FormatZenShort(map.RequiredZen);
-                OrnateDraw.TextRight(sb, zen, text, 14f, zenOk ? OrnateStyle.Gold : OrnateStyle.Danger, alpha);
+                OrnateDraw.TextRight(sb, level.ToString(), text, 14f, levelOk ? OrnateStyle.TextMuted : OrnateStyle.Danger, alpha);
             }
 
             if (_currentlyDisplayableMaps.Count > _maxVisibleItems)
             {
-                // Touch-friendly page buttons + range indicator below the map list
+                // Touch-friendly page buttons + range indicator directly below the map list
                 int maxScroll = Math.Max(0, _currentlyDisplayableMaps.Count - _maxVisibleItems);
                 bool canPrev = _currentScrollOffset > 0;
                 bool canNext = _currentScrollOffset < maxScroll;
@@ -974,20 +973,16 @@ namespace Client.Main.Controls.UI.Game
                 int from = _currentScrollOffset + 1;
                 int to = Math.Min(_currentlyDisplayableMaps.Count, _currentScrollOffset + _maxVisibleItems);
                 string rangeText = $"{from}-{to} / {_currentlyDisplayableMaps.Count}";
-                OrnateDraw.TextCentered(sb, rangeText, pager, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
+                OrnateDraw.TextCentered(sb, rangeText, pager, 13f, OrnateStyle.GoldDim, alpha, bold: true);
             }
 
-            // Footer: Zen on left, Confirm Warp button on right.
-            var zenField = OrnateAt(ORNATE_PAD, ORNATE_HEIGHT - ORNATE_PAD - ORNATE_FOOTER_HEIGHT, 192, ORNATE_FOOTER_HEIGHT);
-            OrnateDraw.Divider(sb, new Rectangle(frame.X + 40, zenField.Y - 14, frame.Width - 80, 12), alpha);
-            OrnateItemUi.ZenField(sb, zenField, state?.InventoryZen ?? 0, alpha, "金币");
-
+            // Full-width Confirm Warp button at the bottom (no Zen balance bar, zero dead space).
             bool hasSelection = _ornateSelectedIndex >= 0 &&
                                 _ornateSelectedIndex < _currentlyDisplayableMaps.Count &&
                                 _currentlyDisplayableMaps[_ornateSelectedIndex].CanMove;
             string warpLabel = hasSelection
-                ? (Localization.Loc.IsChinese ? $"传送: {_currentlyDisplayableMaps[_ornateSelectedIndex].DisplayName}" : $"Warp: {_currentlyDisplayableMaps[_ornateSelectedIndex].DisplayName}")
-                : (Localization.Loc.IsChinese ? "点击地图选择" : "Select a map");
+                ? (Localization.Loc.IsChinese ? $"传送至：{_currentlyDisplayableMaps[_ornateSelectedIndex].DisplayName}" : $"Warp: {_currentlyDisplayableMaps[_ornateSelectedIndex].DisplayName}")
+                : (Localization.Loc.IsChinese ? "点击上方地图选择" : "Select a map");
             DrawOrnatePagerButton(sb, OrnateWarpButtonRect, warpLabel, _ornateWarpHovered && hasSelection, !hasSelection, alpha);
 
             OrnateWidgets.CloseButton(sb, OrnateCloseRect, _ornateCloseHovered, alpha);

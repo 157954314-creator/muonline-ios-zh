@@ -540,7 +540,8 @@ namespace Client.Main.Scenes
                 Text = "FPS: --",
                 Align = ControlAlign.Top | ControlAlign.Right,
                 FontSize = 10,
-                TextColor = Color.LightGreen
+                TextColor = Color.LightGreen,
+                Visible = false
             };
             Controls.Add(_fpsLabel);
 
@@ -549,7 +550,8 @@ namespace Client.Main.Scenes
                 Text = "延迟: --",
                 Align = ControlAlign.Top | ControlAlign.Right,
                 FontSize = 10,
-                TextColor = Color.White
+                TextColor = Color.White,
+                Visible = false
             };
             Controls.Add(_pingLabel);
             ApplyTopRightStatsLayout();
@@ -1533,8 +1535,10 @@ namespace Client.Main.Scenes
 
         private void DrawPerformanceOverlay(GameTime gameTime)
         {
-            _fpsLabel?.Draw(gameTime);
-            _pingLabel?.Draw(gameTime);
+            if (_fpsLabel?.Visible == true)
+                _fpsLabel.Draw(gameTime);
+            if (_pingLabel?.Visible == true)
+                _pingLabel.Draw(gameTime);
         }
 
         private void DrawPvpLockOverlay(SpriteBatch sprite)
@@ -1678,7 +1682,7 @@ namespace Client.Main.Scenes
 
         private void UpdateFpsLabel()
         {
-            if (_fpsLabel == null)
+            if (_fpsLabel == null || !_fpsLabel.Visible)
                 return;
 
             int fps = (int)FPSCounter.Instance.FPS_AVG;
