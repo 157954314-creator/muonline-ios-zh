@@ -207,6 +207,13 @@ namespace Client.Main.Controls.UI.Game.Buffs
             var activeBuffs = OrderLikeReferenceClient(sortedBuffs).ToList();
             int skillBuffCount = activeBuffs.Count;
 
+            // On mobile, show equipped pets/companions as gold-framed 3D item icons in the buff bar
+            // (same visual language as X-Shop passive charms) instead of a separate top-left pet card.
+            if (IsMobile)
+            {
+                AppendEquippedPetBuffs(activeBuffs);
+            }
+
             // Append active passive inventory charms (SD/AG Auras, Figurines, Oak Charms, Worn Horseshoe)
             // using their actual 3D item icons + gold frames so players never confuse them with class skills.
             var charmSummary = PassiveCharmHelper.Analyze(_characterState);
@@ -352,6 +359,120 @@ namespace Client.Main.Controls.UI.Game.Buffs
             }
 
             return ordered;
+        }
+
+        private static readonly HashSet<int> EquippedPetItemIds = new()
+        {
+            0,   // Guardian Angel (守护天使)
+            1,   // Imp (小恶魔)
+            2,   // Horn of Uniria (独角兽)
+            3,   // Horn of Dinorant (彩云兽)
+            4,   // Dark Horse (黑王马)
+            37,  // Horn of Fenrir (炎狼兽)
+            64,  // Demon (强化恶魔)
+            65,  // Spirit of Guardian (强化天使)
+            67,  // Pet Rudolf (鲁道夫)
+            80,  // Pet Panda (熊猫)
+            106, // Pet Unicorn (独角兽)
+            123  // Pet Skeleton (骷髅宠物)
+        };
+
+        private void AppendEquippedPetBuffs(List<ActiveBuffState> target)
+        {
+            var items = _characterState.GetInventoryItems();
+            bool zh = Localization.Loc.IsChinese;
+
+            if (items.TryGetValue(8, out var helperData) && helperData != null && helperData.Length > 0)
+            {
+                var def = ItemDatabase.GetItemDefinition(helperData);
+                if (def != null && def.Group == 13 && EquippedPetItemIds.Contains(def.Id))
+                {
+                    int life = ItemDatabase.GetItemDurability(helperData);
+                    string petName = GetPetDisplayName(def.Id, def.Name, zh);
+                    target.Add(new ActiveBuffState
+                    {
+                        EffectId = 0,
+                        IsEquippedPet = true,
+                        CharmItemGroup = 13,
+                        CharmItemId = (short)def.Id,
+                        PetLifeCurrent = life,
+                        PetLifeMax = 255,
+                        ActivatedAt = DateTime.UtcNow,
+                        Name = zh ? $"{petName}（装备中）" : $"{petName} (Equipped)",
+                        ValueText = GetPetEffectSummary(def.Id, zh)
+                    });
+                }
+            }
+
+            // Dark Raven (slot 1 weapon-left, fallback slot 0)
+            Span<byte> ravenSlots = stackalloc byte[] { 1, 0 };
+            for (int i = 0; i < ravenSlots.Length; i++)
+            {
+                if (!items.TryGetValue(ravenSlots[i], out var ravenData) || ravenData == null || ravenData.Length == 0)
+                    continue;
+
+                var def = ItemDatabase.GetItemDefinition(ravenData);
+                if (def != null && def.Group == 13 && def.Id == 5)
+                {
+                    int life = ItemDatabase.GetItemDurability(ravenData);
+                    string petName = GetPetDisplayName(def.Id, def.Name, zh);
+                    target.Add(new ActiveBuffState
+                    {
+                        EffectId = 0,
+                        IsEquippedPet = true,
+                        CharmItemGroup = 13,
+                        CharmItemId = 5,
+                        PetLifeCurrent = life,
+                        PetLifeMax = 255,
+                        ActivatedAt = DateTime.UtcNow,
+                        Name = zh ? $"{petName}（装备中）" : $"{petName} (Equipped)",
+                        ValueText = GetPetEffectSummary(5, zh)
+                    });
+                    break;
+                }
+            }
+        }
+
+        private static string GetPetDisplayName(int itemId, string? defaultName, bool zh)
+        {
+            return itemId switch
+            {
+                0 => zh ? "守护天使" : "Guardian Angel",
+                1 => zh ? "小恶魔" : "Imp",
+                2 => zh ? "独角兽" : "Uniria",
+                3 => zh ? "彩云兽" : "Dinorant",
+                4 => zh ? "黑王马" : "Dark Horse",
+                5 => zh ? "天鹰" : "Dark Raven",
+                37 => zh ? "炎狼兽" : "Fenrir",
+                64 => zh ? "强化恶魔" : "Demon",
+                65 => zh ? "强化天使" : "Spirit of Guardian",
+                67 => zh ? "鲁道夫" : "Rudolph",
+                80 => zh ? "熊猫" : "Panda",
+                106 => zh ? "独角兽" : "Unicorn",
+                123 => zh ? "骷髅宠物" : "Skeleton",
+                _ => string.IsNullOrWhiteSpace(defaultName) ? (zh ? "宠物" : "Pet") : defaultName
+            };
+        }
+
+        private static string GetPetEffectSummary(int itemId, bool zh)
+        {
+            return itemId switch
+            {
+                0 => zh ? "伤害吸收 20% · 最大生命 +50" : "Damage Absorb 20% · Max HP +50",
+                1 => zh ? "攻击力 / 魔法攻击力 +30%" : "Attack / Wizardry Damage +30%",
+                2 => zh ? "移动速度提升" : "Increased Movement Speed",
+                3 => zh ? "伤害 +15% · 伤害吸收 10%" : "Damage +15% · Absorb 10%",
+                4 => zh ? "圣导师坐骑 · 防御与减伤提升" : "Dark Lord Mount · Defense & Absorb",
+                5 => zh ? "圣导师战宠 · 自动协同攻击" : "Dark Lord Pet · Auto Attack",
+                37 => zh ? "高级坐骑 · 移动速度与战斗加成" : "Fenrir Mount · Speed & Combat Bonus",
+                64 => zh ? "攻击力 +40% · 攻击速度 +10" : "Damage +40% · Attack Speed +10",
+                65 => zh ? "伤害吸收 30% · 最大生命 +50" : "Damage Absorb 30% · Max HP +50",
+                67 => zh ? "经验获取 +50% · 自动拾取金币" : "EXP +50% · Auto Zen Pickup",
+                80 => zh ? "经验 +50% · 防御 +50 · 自动拾取金币" : "EXP +50% · Def +50 · Auto Zen Pickup",
+                106 => zh ? "金币掉落 +50% · 防御 +50 · 自动拾取金币" : "Zen +50% · Def +50 · Auto Zen Pickup",
+                123 => zh ? "经验 +30% · 攻速 +10 · 自动拾取金币" : "EXP +30% · AtkSpd +10 · Auto Zen Pickup",
+                _ => string.Empty
+            };
         }
     }
 }

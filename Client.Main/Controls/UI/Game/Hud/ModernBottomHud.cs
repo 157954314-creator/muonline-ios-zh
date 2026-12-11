@@ -1370,37 +1370,16 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
 
             bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
-            if (count == 0)
+            if (isMobile)
             {
-                if (isMobile)
-                    MobileCompanionBottomY = 0;
+                // On mobile, equipped pets/companions are rendered as sleek 3D gold-framed icons inside
+                // ActiveBuffsPanel (top-right buff bar) instead of occupying a bulky top-left bar.
+                MobileCompanionBottomY = 0;
                 return;
             }
 
-            if (isMobile)
+            if (count == 0)
             {
-                // Ultra-compact obsidian-gold companion bar docked directly below the top-left coordinate bar.
-                // PartyPanelControl and ChatLogWindow read MobileCompanionBottomY to stack cleanly below with zero overlap.
-                const int mobileBarWidth = 128;
-                const int mobileBarHeight = 28;
-                const int mobileBarGap = 4;
-                int startX = UiScaler.SafeInsetLeft + 18;
-                int startY = 64;
-
-                int drawn = 0;
-                for (int i = 0; i < _companionInfos.Length; i++)
-                {
-                    if (!_companionInfos[i].HasValue)
-                        continue;
-
-                    var rect = new Rectangle(startX, startY + drawn * (mobileBarHeight + mobileBarGap), mobileBarWidth, mobileBarHeight);
-                    DrawCompanionLifeBar(sb, pixel, rect, _companionInfos[i]!.Value);
-                    drawn++;
-                }
-
-                MobileCompanionBottomY = drawn > 0
-                    ? startY + drawn * (mobileBarHeight + mobileBarGap) - mobileBarGap
-                    : 0;
                 return;
             }
 

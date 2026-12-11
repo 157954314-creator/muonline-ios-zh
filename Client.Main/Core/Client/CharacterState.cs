@@ -88,6 +88,15 @@ namespace Client.Main.Core.Client
         /// <summary>Compact corner badge label (e.g. "SD", "AG", "攻") drawn on passive inventory charm slots.</summary>
         public string CharmBadge { get; set; } = string.Empty;
 
+        /// <summary>True when this virtual buff entry represents an equipped pet/companion shown in the mobile buff bar.</summary>
+        public bool IsEquippedPet { get; set; }
+
+        /// <summary>Current life/durability (0..255) for an equipped pet buff slot.</summary>
+        public int PetLifeCurrent { get; set; }
+
+        /// <summary>Maximum life/durability (255) for an equipped pet buff slot.</summary>
+        public int PetLifeMax { get; set; }
+
         public TimeSpan? GetRemainingTime(DateTime now)
         {
             if (!ExpiresAt.HasValue)

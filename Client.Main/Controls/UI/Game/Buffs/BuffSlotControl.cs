@@ -34,14 +34,26 @@ namespace Client.Main.Controls.UI.Game.Buffs
         public static readonly int DefaultSlotWidth = BuffIconAtlas.IconWidth + 4;
         public static readonly int DefaultSlotHeight = BuffIconAtlas.IconHeight + 6;
 
+        private static bool IsItemIconBuff(ActiveBuffState? buff)
+            => buff != null && (buff.IsPassiveCharm || buff.IsEquippedPet);
+
         public ActiveBuffState? Buff
         {
             get => _buff;
             set
             {
+                bool sameItemSlot =
+                    IsItemIconBuff(_buff) && IsItemIconBuff(value) &&
+                    _buff!.IsEquippedPet == value!.IsEquippedPet &&
+                    _buff.CharmItemGroup == value.CharmItemGroup &&
+                    _buff.CharmItemId == value.CharmItemId;
+
                 _buff = value;
-                _showTooltip = false;
-                RefreshIconTexture();
+                if (!sameItemSlot)
+                {
+                    _showTooltip = false;
+                    RefreshIconTexture();
+                }
             }
         }
 
@@ -92,7 +104,7 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 return;
             }
 
-            if (_buff.IsPassiveCharm)
+            if (IsItemIconBuff(_buff))
             {
                 EnsureCharmPreviewCached();
             }
@@ -146,10 +158,17 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 return;
             }
 
-            if (_buff.IsPassiveCharm)
+            if (IsItemIconBuff(_buff))
             {
                 DrawCharmIcon(spriteBatch);
-                DrawCharmBadge(spriteBatch);
+                if (_buff.IsEquippedPet)
+                {
+                    DrawPetLifeBar(spriteBatch);
+                }
+                else
+                {
+                    DrawCharmBadge(spriteBatch);
+                }
                 return;
             }
 
@@ -249,9 +268,9 @@ namespace Client.Main.Controls.UI.Game.Buffs
 
             Rectangle rect = DisplayRectangle;
 
-            if (_buff?.IsPassiveCharm == true)
+            if (IsItemIconBuff(_buff))
             {
-                // Ornate dark-gold double frame for backpack passive charms (visually distinct from skill buffs).
+                // Ornate dark-gold double frame for equipped pets and backpack passive charms (visually distinct from skill buffs).
                 spriteBatch.Draw(pixel, rect, new Color(214, 172, 78) * Alpha);
 
                 Rectangle inner = new(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
@@ -304,12 +323,12 @@ namespace Client.Main.Controls.UI.Game.Buffs
 
         private void EnsureCharmPreviewCached()
         {
-            if (_buff == null || !_buff.IsPassiveCharm)
+            if (!IsItemIconBuff(_buff))
             {
                 return;
             }
 
-            if (_charmDefinition == null && _buff.CharmItemId > 0)
+            if (_charmDefinition == null && _buff!.CharmItemGroup > 0 && _buff.CharmItemId >= 0)
             {
                 _charmDefinition = ItemDatabase.GetItemDefinition(_buff.CharmItemGroup, _buff.CharmItemId);
             }
@@ -441,6 +460,16 @@ namespace Client.Main.Controls.UI.Game.Buffs
         private static string FormatBuffTime(ActiveBuffState buff)
         {
             bool zh = Localization.Loc.IsChinese;
+            if (buff.IsEquippedPet)
+            {
+                int max = Math.Max(1, buff.PetLifeMax);
+                int cur = Math.Clamp(buff.PetLifeCurrent, 0, max);
+                int pct = (int)MathF.Round((cur * 100f) / max);
+                return zh
+                    ? $"宠物生命：{cur} / {max}（{pct}%）"
+                    : $"Pet HP: {cur} / {max} ({pct}%)";
+            }
+
             if (buff.IsPassiveCharm)
             {
                 return zh ? "背包内自动生效（移出即失效）" : "Active in inventory (remove to disable)";
@@ -483,6 +512,35 @@ namespace Client.Main.Controls.UI.Game.Buffs
             return zh
                 ? $"已持续 {(int)elapsed.TotalMinutes}分"
                 : $"{(int)elapsed.TotalMinutes}m active";
+        }
+
+        private void DrawPetLifeBar(SpriteBatch spriteBatch)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null || _buff == null)
+            {
+                return;
+            }
+
+            Rectangle rect = DisplayRectangle;
+            int barHeight = 4;
+            var barRect = new Rectangle(rect.X + 2, rect.Bottom - barHeight - 2,
+                Math.Max(1, rect.Width - 4), barHeight);
+
+            float ratio = MathHelper.Clamp(_buff.PetLifeCurrent / (float)Math.Max(1, _buff.PetLifeMax), 0f, 1f);
+            Color fillColor = ratio <= 0.2f
+                ? new Color(226, 62, 54)
+                : ratio <= 0.5f
+                    ? new Color(238, 186, 68)
+                    : new Color(82, 224, 128);
+
+            spriteBatch.Draw(pixel, barRect, new Color(10, 8, 8, 225) * Alpha);
+            int maxInner = Math.Max(1, barRect.Width - 2);
+            int fillW = _buff.PetLifeCurrent <= 0 ? 0 : Math.Clamp((int)MathF.Round(maxInner * ratio), 1, maxInner);
+            if (fillW > 0)
+            {
+                spriteBatch.Draw(pixel, new Rectangle(barRect.X + 1, barRect.Y + 1, fillW, Math.Max(1, barRect.Height - 2)), fillColor * Alpha);
+            }
         }
 
         private void DrawTimeBar(SpriteBatch spriteBatch)
@@ -534,10 +592,10 @@ namespace Client.Main.Controls.UI.Game.Buffs
                 return;
             }
 
-            if (_buff.IsPassiveCharm)
+            if (IsItemIconBuff(_buff))
             {
                 _pendingTexturePath = null;
-                if (_buff.CharmItemId > 0)
+                if (_buff!.CharmItemGroup > 0 && _buff.CharmItemId >= 0)
                 {
                     _charmDefinition = ItemDatabase.GetItemDefinition(_buff.CharmItemGroup, _buff.CharmItemId);
                     if (_charmDefinition != null &&
