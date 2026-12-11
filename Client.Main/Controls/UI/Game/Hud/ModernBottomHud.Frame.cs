@@ -369,6 +369,47 @@ namespace Client.Main.Controls.UI.Game.Hud
             return true;
         }
 
+        private bool TryGetPetOverheadVirtualPos(out Vector2 virtualPos)
+        {
+            virtualPos = default;
+            var pet = (Scene as Scenes.GameScene)?.Hero?.EquippedHelper;
+            var gd = GraphicsDevice ?? MuGame.Instance?.GraphicsDevice;
+            if (pet == null || pet.Hidden || pet.Kind == Objects.Pets.FlyingHelperKind.None ||
+                pet.Status != GameControlStatus.Ready || gd == null || Camera.Instance == null)
+            {
+                return false;
+            }
+
+            BoundingBox bounds = pet.BoundingBoxWorld;
+            Vector3 anchor;
+            if (bounds.Max.Z > bounds.Min.Z + 5f)
+            {
+                anchor = new Vector3(
+                    (bounds.Min.X + bounds.Max.X) * 0.5f,
+                    (bounds.Min.Y + bounds.Max.Y) * 0.5f,
+                    bounds.Max.Z + 18f);
+            }
+            else
+            {
+                anchor = pet.WorldPosition.Translation + new Vector3(0f, 0f, 75f);
+            }
+
+            Vector3 projected = gd.Viewport.Project(
+                anchor,
+                Camera.Instance.Projection,
+                Camera.Instance.View,
+                Matrix.Identity);
+
+            if (projected.Z < 0f || projected.Z > 1f)
+                return false;
+
+            Vector2 v = UiScaler.ToVirtual(new Vector2(projected.X, projected.Y));
+            virtualPos = new Vector2(
+                Math.Clamp(v.X, 80f, Math.Max(80f, UiScaler.VirtualSize.X - 80f)),
+                Math.Clamp(v.Y - 8f, 68f, Math.Max(68f, UiScaler.VirtualSize.Y - 140f)));
+            return true;
+        }
+
         private void DrawFloatingExpPopups(SpriteBatch sb, float time, float alpha)
         {
             s_lastHudTimeSec = time;
@@ -380,6 +421,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                 {
                     if (time - s_expFloats[i].CreatedSec >= lifeSec)
                         s_expFloats.RemoveAt(i);
+                }
+
+                for (int i = s_zenFloats.Count - 1; i >= 0; i--)
+                {
+                    if (time - s_zenFloats[i].CreatedSec >= lifeSec)
+                        s_zenFloats.RemoveAt(i);
                 }
 
                 if (s_expFloats.Count == 0 && s_zenFloats.Count == 0)
@@ -410,11 +457,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                         bold: true);
                 }
 
-                for (int i = s_zenFloats.Count - 1; i >= 0; i--)
-                {
-                    if (time - s_zenFloats[i].CreatedSec >= lifeSec)
-                        s_zenFloats.RemoveAt(i);
-                }
+                if (s_zenFloats.Count == 0)
+                    return;
+
+                bool hasPetAnchor = TryGetPetOverheadVirtualPos(out Vector2 zenAnchor);
+                if (!hasPetAnchor)
+                    zenAnchor = new Vector2(headPos.X, headPos.Y - 18f);
 
                 for (int i = 0; i < s_zenFloats.Count; i++)
                 {
@@ -428,9 +476,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                     string zenLabel = Localization.Loc.IsChinese
                         ? $"+{item.Amount:N0} 金币"
                         : $"+{item.Amount:N0} Zen";
-                    int drawX = (int)MathF.Round(headPos.X + item.HorizontalJitter) - 80;
-                    // Float slightly above EXP so simultaneous kill EXP + pet Zen popups never collide.
-                    int drawY = (int)MathF.Round(headPos.Y - 18f - rise);
+                    int drawX = (int)MathF.Round(zenAnchor.X + item.HorizontalJitter) - 80;
+                    int drawY = (int)MathF.Round(zenAnchor.Y - rise);
                     OrnateDraw.TextCentered(
                         sb,
                         zenLabel,
