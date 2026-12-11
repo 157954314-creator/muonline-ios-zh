@@ -139,6 +139,8 @@ namespace Client.Main.Controls.UI.Game.Hud
             _bandRect.Contains(p) || _expBarRect.Contains(p) || _leftTrayRect.Contains(p) || _rightTrayRect.Contains(p) ||
             InCircle(_hpOrbRect, p) || InCircle(_mpOrbRect, p);
 
+        internal bool IsPointOverHudArt(Point p) => Visible && IsModernRenderer && IsOverFrame(p);
+
         private static bool InCircle(Rectangle r, Point p)
         {
             float dx = p.X - r.Center.X, dy = p.Y - r.Center.Y, radius = r.Width / 2f;

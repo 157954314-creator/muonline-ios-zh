@@ -25,8 +25,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         // Ergonomic default lower-left joystick; scaled and positioned dynamically via player settings.
         private const float DefaultBaseRadius = 82f;
         private const float DefaultKnobRadius = 32f;
-        // Tight dead zone for instant mobile ARPG responsiveness.
-        private const float DeadZone = 0.10f;
+        // Tight dead zone (~5px) for instant mobile ARPG responsiveness.
+        private const float DeadZone = 0.06f;
 
         private float _appliedScale = -1f;
         private float _appliedOffsetX = float.NaN;
@@ -123,23 +123,52 @@ namespace Client.Main.Controls.UI.Game.Hud
             new(DisplayRectangle.X + DisplayRectangle.Width / 2f,
                 DisplayRectangle.Y + DisplayRectangle.Height / 2f);
 
+        private bool IsTouchBlockedByOtherUi(Vector2 p)
+        {
+            if (Scene == null)
+                return true;
+
+            var pt = new Point((int)MathF.Round(p.X), (int)MathF.Round(p.Y));
+
+            // Check actual HUD art (buttons/orbs/bar) rather than ModernBottomHud's full-width bounding box,
+            // and never use Scene.MouseHoverControl (which only tracks Touch[0] and breaks multi-touch steering
+            // whenever the right thumb is holding an attack or skill button!).
+            if (Scene is GameScene gs && gs.ModernHud != null && gs.ModernHud.IsPointOverHudArt(pt))
+                return true;
+
+            var controls = Scene.Controls.GetSnapshotArray();
+            for (int i = controls.Length - 1; i >= 0; i--)
+            {
+                var ctrl = controls[i];
+                if (ctrl == this || ctrl == Scene.World || !ctrl.Visible || !ctrl.Interactive)
+                    continue;
+                if (ctrl is ModernBottomHud)
+                    continue;
+                if (ctrl.DisplayRectangle.Contains(pt))
+                    return true;
+            }
+
+            return false;
+        }
+
         private bool CanActivateAt(Vector2 p, out bool floatingOrigin)
         {
             floatingOrigin = false;
 
-            // Never steal touches from another UI control sitting above the world
-            if (Scene.MouseHoverControl != null &&
-                Scene.MouseHoverControl != Scene.World &&
-                Scene.MouseHoverControl != this)
-            {
-                return false;
-            }
-
-            // Only activate inside/near the fixed lower-left joystick disc so the left half
-            // of the screen remains completely free for tapping NPCs, monsters, loot, and UI.
+            // Generous touch catch radius around the lower-left joystick wheel so thumb landings
+            // slightly outside the visible ring still steer immediately without missing touches.
             Vector2 restCenter = Center;
-            float startR = BaseRadius * 1.15f;
-            return Vector2.Distance(p, restCenter) <= startR;
+            float startR = BaseRadius * 1.45f;
+            if (Vector2.Distance(p, restCenter) > startR)
+                return false;
+
+            if (IsTouchBlockedByOtherUi(p))
+                return false;
+
+            // Keep rest center when landing inside the visible disc (immediate directional push);
+            // softly tether when landing in the outer halo so thumb reversals stay effortless.
+            floatingOrigin = true;
+            return true;
         }
 
         private void ReleaseJoystick(HeroObject hero)
@@ -258,8 +287,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                         _activeTouchId = t.Id;
                         _globalActiveTouchId = t.Id;
                         _isFloatingOrigin = floating;
-                        if (floating) _floatingCenter = tp;
-                        _center = floating ? tp : Center;
+                        _floatingCenter = Center;
+                        _center = _floatingCenter;
                         p = tp;
                         pointerDown = true;
                         break;
@@ -281,8 +310,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                     _active = true;
                     _activeTouchId = -1;
                     _isFloatingOrigin = floating;
-                    if (floating) _floatingCenter = p;
-                    _center = floating ? p : Center;
+                    _floatingCenter = Center;
+                    _center = _floatingCenter;
                 }
             }
 
@@ -299,9 +328,26 @@ namespace Client.Main.Controls.UI.Game.Hud
                     return;
                 }
 
-                // Stick vector (screen space, Y down), clamped to base radius.
+                // Stick vector (screen space, Y down), with soft center tether when pulled past the outer rim
+                // so quick 180-degree reversals never require dragging across a huge dead diameter.
                 Vector2 v = p - _center;
                 float dist = v.Length();
+                if (_isFloatingOrigin && dist > BaseRadius * 1.05f)
+                {
+                    Vector2 pullDir = v / dist;
+                    Vector2 desiredCenter = p - pullDir * BaseRadius;
+                    Vector2 rest = Center;
+                    Vector2 offset = desiredCenter - rest;
+                    float maxTether = BaseRadius * 0.45f;
+                    float offLen = offset.Length();
+                    if (offLen > maxTether)
+                        offset = offset / offLen * maxTether;
+                    _floatingCenter = rest + offset;
+                    _center = _floatingCenter;
+                    v = p - _center;
+                    dist = v.Length();
+                }
+
                 float clamped = MathHelper.Clamp(dist, 0f, BaseRadius);
                 Vector2 dir = dist > 0.0001f ? v / dist : Vector2.Zero;
                 _knob = dir * clamped;
@@ -324,12 +370,11 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
         }
 
-        // Synchronous 0-frame walk projection: keep walk bursts short (2 tiles) and extend
-        // only when reaching the last tile so OpenMU server & client stay tightly synchronized
-        // without walk-queue conflicts or rubber-band teleports.
-        private const int ProjectTiles = 2;
-        private const double DirChangeCooldownMs = 110.0;
-        private const double ContinuousExtendMs = 260.0;
+        // Synchronous 0-frame walk projection: project 3 tiles ahead and extend seamlessly
+        // before reaching the final tile so running never stutters while keeping OpenMU server sync tight.
+        private const int ProjectTiles = 3;
+        private const double DirChangeCooldownMs = 40.0;
+        private const double ContinuousExtendMs = 120.0;
         private int _lastDx, _lastDy;
         private Vector2 _lastTarget = new(-1, -1);
         private double _lastEmitMs;
@@ -437,14 +482,19 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             double nowMs = Environment.TickCount64;
             var loc = hero.Location;
+            bool firstStep = _lastDx == 0 && _lastDy == 0;
             bool dirChanged = dx != _lastDx || dy != _lastDy;
             bool stopped = !hero.IsMoving;
             float distToLastTarget = _lastTarget.X >= 0
                 ? MathF.Max(MathF.Abs(loc.X - _lastTarget.X), MathF.Abs(loc.Y - _lastTarget.Y))
                 : 0f;
-            bool nearEnd = distToLastTarget <= 1.0f;
+            bool nearEnd = distToLastTarget <= 1.5f;
 
-            if (dirChanged)
+            if (firstStep)
+            {
+                // Zero-latency first step on initial thumb press.
+            }
+            else if (dirChanged)
             {
                 if ((nowMs - _lastEmitMs) < DirChangeCooldownMs)
                     return;

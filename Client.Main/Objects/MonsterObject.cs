@@ -280,7 +280,9 @@ namespace Client.Main.Objects
             // If the monster just started moving
             else if (!wasMoving && IsMoving)
             {
-                if (!IsDead && !IsOneShotPlaying &&
+                bool canOverrideForWalk = !IsOneShotPlaying ||
+                    (!IsServerGliding && (CurrentAction == (int)MonsterActionType.Shock || CurrentAction == (int)MonsterActionType.Appear));
+                if (!IsDead && canOverrideForWalk &&
                     CurrentAction != (int)MonsterActionType.Walk &&
                     CurrentAction != (int)MonsterActionType.Run)
                 {
@@ -289,10 +291,12 @@ namespace Client.Main.Objects
                 OnStartWalk();
                 _lastActionForIdleSound = -1;
             }
-            // If still moving, ensure the monster never glides in a standing/idle pose (e.g. after Shock/Attack finishes)
+            // If still moving, ensure the monster never glides in a standing/shock pose
             else if (IsMoving)
             {
-                if (!IsDead && !IsOneShotPlaying &&
+                bool canOverrideForWalk = !IsOneShotPlaying ||
+                    (!IsServerGliding && (CurrentAction == (int)MonsterActionType.Shock || CurrentAction == (int)MonsterActionType.Appear));
+                if (!IsDead && canOverrideForWalk &&
                     CurrentAction != (int)MonsterActionType.Walk &&
                     CurrentAction != (int)MonsterActionType.Run)
                 {

@@ -1994,8 +1994,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                     }
                                 }
 
-                                // SourceMain5.2 SetPlayerShock keeps either normal attack playing.
+                                // SourceMain5.2 SetPlayerShock keeps normal attack and active walking playing
+                                // so chasing monsters never glide across the ground in a frozen flinch pose.
                                 if (!monster.IsDead &&
+                                    !monster.IsMoving &&
+                                    !monster.MovementIntent &&
                                     monster.CurrentAction != (int)MonsterActionType.Attack1 &&
                                     monster.CurrentAction != (int)MonsterActionType.Attack2 &&
                                     monster.CurrentAction != (int)MonsterActionType.Shock)
@@ -2597,10 +2600,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 if (walker is PlayerObject)
                 {
                 }
-                else if (walker is MonsterObject)
+                else if (walker is MonsterObject m && !m.IsDead)
                 {
                     if ((walker.IsMoving || walker.MovementIntent) &&
-                        !walker.IsOneShotPlaying &&
                         walker.CurrentAction != (int)MonsterActionType.Walk &&
                         walker.CurrentAction != (int)MonsterActionType.Run)
                     {

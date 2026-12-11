@@ -3364,7 +3364,10 @@ namespace Client.Main.Objects.Player
                     desired = GetMovementAction(mode, weapons, isInSafeZone, isRunning);
                 }
 
-                if (!IsOneShotPlaying && CurrentAction != desired)
+                bool canInterruptOneShotForWalk =
+                    IsMoving && !IsServerGliding &&
+                    CurrentAction != PlayerAction.PlayerSkillHellBegin;
+                if ((!IsOneShotPlaying || canInterruptOneShotForWalk) && CurrentAction != desired)
                     PlayAction((ushort)desired);
                 PlayFootstepSound(world, gameTime);
             }
@@ -3446,7 +3449,10 @@ namespace Client.Main.Objects.Player
                     desired = GetMovementAction(mode, weapons, isInSafeZone, isRunning);
                 }
 
-                if (!IsOneShotPlaying && CurrentAction != desired)
+                bool canInterruptOneShotForWalk =
+                    IsMoving && !IsServerGliding &&
+                    CurrentAction != PlayerAction.PlayerSkillHellBegin;
+                if ((!IsOneShotPlaying || canInterruptOneShotForWalk) && CurrentAction != desired)
                     PlayAction((ushort)desired);
                 PlayFootstepSound(world, gameTime);
             }

@@ -191,6 +191,7 @@ namespace Client.Main.Objects
 
         public float MoveSpeed { get; set; } = Constants.MOVE_SPEED;
         public bool IsMoving => Vector3.DistanceSquared(MoveTargetPosition, TargetPosition) > 0.0001f;
+        protected bool IsServerGliding => _serverGlideRemaining > 0f;
         internal bool HasPendingOffscreenWork =>
             IsMoving || _movementIntent || (_currentPath is { Count: > 0 }) || _serverGlideRemaining > 0f;
 
