@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 
 namespace Client.Main.Objects.Monsters
 {
+    [NpcInfo(461, "Spider Eggs 2")]
     public class SpiderEggs2 : MonsterObject
     {
         public SpiderEggs2()

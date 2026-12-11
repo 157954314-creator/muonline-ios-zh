@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 
 namespace Client.Main.Objects.Monsters
 {
+    [NpcInfo(314, "Scout(Hero)")]
     public class Werewolf1 : SoundMonsterObject
     {
         protected override string DeathSoundPath => "Sound/w35/ww_s3_death.wav";

@@ -126,8 +126,11 @@ namespace Client.Main.Data
                     continue;
                 }
 
-                // Filter out debug/test "ForLosingZen" entries from movereq_eng.bmd (e.g. Silent Map? 20,000,000 Zen)
+                // Filter out debug/test "ForLosingZen" entry (134) and duplicate/non-existent Raklion aliases
+                // (48 duplicates 34 on the exact same gate 287; 135 LaCleon2 also displays as 冰霜之城 and has no server warp).
                 if (record.Index == 134 ||
+                    record.Index == 48 ||
+                    record.Index == 135 ||
                     record.Main.Contains("ForLosingZen", StringComparison.OrdinalIgnoreCase) ||
                     (record.Sub != null && record.Sub.Contains("Silent Map?", StringComparison.OrdinalIgnoreCase)))
                 {

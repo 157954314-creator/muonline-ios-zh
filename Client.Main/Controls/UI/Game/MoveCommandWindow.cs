@@ -291,6 +291,15 @@ namespace Client.Main.Controls.UI.Game
             return 0;
         }
 
+        private static int GetSameLevelSortOrder(MoveCommandInfo mapInfo)
+        {
+            // Keep Atlans 1 directly above Atlans 2/3 instead of splitting LostTower 5 and LostTower 6/7 at level 70.
+            if (string.Equals(mapInfo.ServerMapName, "Atlans", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(mapInfo.DisplayName, "亚特兰蒂斯", StringComparison.Ordinal))
+                return 1;
+            return 0;
+        }
+
         private void FilterAndSortMaps()
         {
             var playerState = _networkManager.GetCharacterState();
@@ -301,6 +310,7 @@ namespace Client.Main.Controls.UI.Game
             })
             .OrderBy(GetWarpSortGroup)
             .ThenBy(m => GetEffectiveRequiredLevel(m, playerState))
+            .ThenBy(GetSameLevelSortOrder)
             .ThenBy(m => m.RequiredZen)
             .ThenBy(m => m.Index)
             .ToList();

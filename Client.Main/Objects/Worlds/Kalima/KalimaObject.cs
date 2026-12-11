@@ -87,14 +87,19 @@ namespace Client.Main.Objects.Worlds.Kalima
             if (Model?.Meshes == null || _waterTextures == null)
                 return;
 
-            // BITMAP_WATER flipbook advances once per 1000/REFERENCE_FPS ms (~20ms)
+            // BITMAP_WATER flipbook advances once per 1000/REFERENCE_FPS ms (~20ms).
+            // Must override instance BlendState + Alpha (not just GraphicsDevice.BlendState),
+            // because ModelObject.DrawMesh resolves per-mesh BlendState from this.BlendState
+            // and otherwise overwrites the rock mesh with 100% opaque white/grey water spots.
             int frame = (int)((float)gameTime.TotalGameTime.TotalMilliseconds / 20f) & 31;
             var waterTexture = _waterTextures[frame];
 
-            var prevBlend = GraphicsDevice.BlendState;
+            var prevBlendState = BlendState;
+            float prevAlpha = Alpha;
             try
             {
-                GraphicsDevice.BlendState = Blendings.OneOneAdditive;
+                BlendState = BlendState.Additive;
+                Alpha = prevAlpha * 0.25f;
                 for (int meshIndex = 0; meshIndex < Model.Meshes.Length; meshIndex++)
                 {
                     Texture2D originalTexture = GetMeshTexture(meshIndex);
@@ -114,7 +119,8 @@ namespace Client.Main.Objects.Worlds.Kalima
             }
             finally
             {
-                GraphicsDevice.BlendState = prevBlend;
+                BlendState = prevBlendState;
+                Alpha = prevAlpha;
             }
         }
 
@@ -123,10 +129,12 @@ namespace Client.Main.Objects.Worlds.Kalima
             if (Model?.Meshes == null || Model.Meshes.Length <= 1 || _chromeTexture == null)
                 return;
 
-            var prevBlend = GraphicsDevice.BlendState;
+            var prevBlendState = BlendState;
+            float prevAlpha = Alpha;
             try
             {
-                GraphicsDevice.BlendState = Blendings.OneOneAdditive;
+                BlendState = BlendState.Additive;
+                Alpha = prevAlpha * 0.55f;
                 const int meshIndex = 1;
                 Texture2D originalTexture = GetMeshTexture(meshIndex);
                 try
@@ -144,7 +152,8 @@ namespace Client.Main.Objects.Worlds.Kalima
             }
             finally
             {
-                GraphicsDevice.BlendState = prevBlend;
+                BlendState = prevBlendState;
+                Alpha = prevAlpha;
             }
         }
 
