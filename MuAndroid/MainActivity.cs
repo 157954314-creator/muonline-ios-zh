@@ -169,7 +169,7 @@ namespace MuAndroid
             try
             {
                 long totalRamMb = ReadTotalRamMb();
-                int cores = Environment.ProcessorCount;
+                int cores = System.Environment.ProcessorCount;
                 string socModel = string.Empty;
                 if (OperatingSystem.IsAndroidVersionAtLeast(31))
                 {
