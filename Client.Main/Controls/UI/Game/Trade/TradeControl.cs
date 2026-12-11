@@ -33,9 +33,9 @@ namespace Client.Main.Controls.UI.Game.Trade
         // and fits comfortably between top MuHelperBar and bottom HUD even on 720p phones.
         // ═══════════════════════════════════════════════════════════════
         private const int WINDOW_WIDTH = S6ClassicFrame.PanelWidth; // 304
-        private const int WINDOW_HEIGHT = 568;
+        private const int WINDOW_HEIGHT = 536;
 
-        private const int HEADER_HEIGHT = 48;
+        private const int HEADER_HEIGHT = 46;
         private const int TRADE_COLUMNS = 8;
         private const int TRADE_ROWS = 4;
         private const int TRADE_SQUARE_WIDTH = 32;
@@ -323,39 +323,40 @@ namespace Client.Main.Controls.UI.Game.Trade
             _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
             _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
 
-            // Partner name plaque (newui_Account_title.tga 170x28 -> 272x28)
-            _partnerInfoRect = new Rectangle(16, 50, WINDOW_WIDTH - 32, 28);
+            // Partner name plaque (newui_Account_title.tga 170x28 -> 272x26)
+            _partnerInfoRect = new Rectangle(16, 47, WINDOW_WIDTH - 32, 26);
 
             // Partner 8x4 grid (256x120 centered inside 304px width)
             int gridX = (WINDOW_WIDTH - GRID_WIDTH) / 2; // 24
-            _partnerGridRect = new Rectangle(gridX, 86, GRID_WIDTH, GRID_HEIGHT);
-            _partnerGridFrameRect = new Rectangle(gridX - 4, 82, GRID_WIDTH + 8, GRID_HEIGHT + 8);
+            _partnerGridRect = new Rectangle(gridX, 79, GRID_WIDTH, GRID_HEIGHT);
+            _partnerGridFrameRect = new Rectangle(gridX - 4, 75, GRID_WIDTH + 8, GRID_HEIGHT + 8);
 
-            // Partner Zen bar (newui_item_money.tga 170x26 -> 272x30)
-            _partnerMoneyRect = new Rectangle(16, 214, WINDOW_WIDTH - 32, 30);
+            // Partner Zen bar (newui_item_money.tga 170x26 -> 272x28)
+            _partnerMoneyRect = new Rectangle(16, 205, WINDOW_WIDTH - 32, 28);
 
             // S6 warning notice (left) + Partner confirm indicator (right, newui_Bt_accept.tga)
-            _warningRect = new Rectangle(18, 248, 208, 40);
-            _partnerConfirmRect = new Rectangle(232, 248, 54, 40);
+            _warningRect = new Rectangle(18, 236, 208, 38);
+            _partnerConfirmRect = new Rectangle(232, 236, 54, 38);
 
-            // S6 ornate horizontal divider (newui_myquest_Line.tga 188x21 -> 284x16)
-            _dividerRect = new Rectangle(10, 290, WINDOW_WIDTH - 20, 16);
+            // S6 ornate horizontal divider (newui_myquest_Line.tga 188x21 -> 284x12)
+            _dividerRect = new Rectangle(10, 276, WINDOW_WIDTH - 20, 12);
 
-            // My name plaque (newui_Account_title.tga 170x28 -> 272x28)
-            _myInfoRect = new Rectangle(16, 308, WINDOW_WIDTH - 32, 28);
+            // My name plaque (newui_Account_title.tga 170x28 -> 272x26)
+            _myInfoRect = new Rectangle(16, 290, WINDOW_WIDTH - 32, 26);
 
             // My 8x4 grid (256x120 centered inside 304px width)
-            _myGridRect = new Rectangle(gridX, 344, GRID_WIDTH, GRID_HEIGHT);
-            _myGridFrameRect = new Rectangle(gridX - 4, 340, GRID_WIDTH + 8, GRID_HEIGHT + 8);
+            _myGridRect = new Rectangle(gridX, 322, GRID_WIDTH, GRID_HEIGHT);
+            _myGridFrameRect = new Rectangle(gridX - 4, 318, GRID_WIDTH + 8, GRID_HEIGHT + 8);
 
-            // My Zen input bar (newui_item_money.tga 170x26 -> 272x30)
-            _myMoneyInputRect = new Rectangle(16, 472, WINDOW_WIDTH - 32, 30);
+            // My Zen input bar (newui_item_money.tga 170x26 -> 272x28)
+            _myMoneyInputRect = new Rectangle(16, 448, WINDOW_WIDTH - 32, 28);
 
             // Bottom S6 action row (matches NewUITrade.cpp: Exit left, Zen middle-right, Accept far-right)
-            _cancelButtonRect = new Rectangle(20, 510, 56, 44);
-            _statusHintRect = new Rectangle(78, 510, 86, 44);
-            _moneyButtonRect = new Rectangle(166, 510, 56, 44);
-            _tradeButtonRect = new Rectangle(228, 510, 56, 44);
+            // Kept at full 56x44 touch size while clearing ModernBottomHud's Blue Mana Orb & ring (Y=558 on 720p).
+            _cancelButtonRect = new Rectangle(20, 481, 56, 44);
+            _statusHintRect = new Rectangle(78, 481, 86, 44);
+            _moneyButtonRect = new Rectangle(166, 481, 56, 44);
+            _tradeButtonRect = new Rectangle(228, 481, 56, 44);
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -372,13 +373,30 @@ namespace Client.Main.Controls.UI.Game.Trade
         {
             _ = S6ClassicFrame.EnsureLoadedAsync();
             InventoryControl.DockLeftOfInventory(this);
-            // Keep safely below top MuHelperBarControl / status bar so X button is never covered.
-            Point screen = Parent?.DisplaySize ?? UiScaler.VirtualSize;
-            int maxY = Math.Max(54, screen.Y - WINDOW_HEIGHT - 58);
-            Y = Math.Clamp(Y, 54, maxY);
+            PositionSafelyOnScreen();
             Visible = true;
             BringToFront();
             SoundController.Instance.PlayBuffer("Sound/iCreateWindow.wav");
+        }
+
+        private void PositionSafelyOnScreen()
+        {
+            Point screen = Parent?.DisplaySize ?? UiScaler.VirtualSize;
+            if (IsMobileTouch)
+            {
+                // Keep the bottom action row (Cancel / Zen / Confirm) cleanly above the
+                // ModernBottomHud Blue Mana Orb & dragon ring (~166px bottom reserve on 720p,
+                // where _mpRingRect.Y = 558 and _mpOrbRect.Y = 578).
+                int minY = 10;
+                int bottomReserve = 166;
+                int maxY = Math.Max(minY, screen.Y - WINDOW_HEIGHT - bottomReserve);
+                Y = Math.Clamp(Y, minY, maxY);
+            }
+            else
+            {
+                int maxY = Math.Max(54, screen.Y - WINDOW_HEIGHT - 58);
+                Y = Math.Clamp(Y, 54, maxY);
+            }
         }
 
         public void Hide()
@@ -471,6 +489,14 @@ namespace Client.Main.Controls.UI.Game.Trade
 
             HandleMoneyInputKeyboard();
 
+            // If the user taps anywhere inside TradeControl on mobile, dismiss any lingering
+            // InventoryControl item tooltip card so it never steals or obscures Trade buttons.
+            if (IsMobileTouch && leftJustPressed && DisplayRectangle.Contains(mousePos))
+            {
+                InventoryControl.Instance?.ClearMobilePreview();
+                BringToFront();
+            }
+
             // Handle close button (top-right built-in S6 golden X)
             if (leftJustPressed && _closeHovered)
             {
@@ -510,8 +536,7 @@ namespace Client.Main.Controls.UI.Game.Trade
                 if ((now - _lastClickTime).TotalMilliseconds < 500)
                 {
                     InventoryControl.DockLeftOfInventory(this);
-                    Point screen = Parent?.DisplaySize ?? UiScaler.VirtualSize;
-                    Y = Math.Clamp(Y, 54, Math.Max(54, screen.Y - WINDOW_HEIGHT - 58));
+                    PositionSafelyOnScreen();
                     _lastClickTime = DateTime.MinValue;
                 }
                 else
@@ -1425,11 +1450,12 @@ namespace Client.Main.Controls.UI.Game.Trade
 
             MuGame.ScheduleOnMainThread(() =>
             {
-                Show();
-
-                // Auto-open inventory as well
+                // Open inventory first so DockLeftOfInventory aligns TradeControl right beside it,
+                // then Show() brings TradeControl to front cleanly above bottom HUD.
                 var inventory = InventoryControl.Instance;
                 inventory?.Show();
+                inventory?.ClearMobilePreview();
+                Show();
             });
         }
 

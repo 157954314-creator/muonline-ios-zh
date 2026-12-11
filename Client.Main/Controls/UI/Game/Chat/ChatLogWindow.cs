@@ -63,7 +63,11 @@ namespace Client.Main.Controls.UI
         private int _hoveredMessageGlobalIndex = -1; // Index in _messages[_currentViewType]
         private bool _isDraggingScrollbar = false;
         private bool _isDraggingResize = false;
+        private bool _isDraggingContent = false;
         private float _dragStartOffsetY;
+        private float _contentDragLastY;
+        private float _contentDragAccumY;
+        private int _mobileExpandedLines = 10;
 
         private Rectangle _scrollBarArea;
         private Rectangle _scrollThumbArea;
@@ -270,6 +274,10 @@ namespace Client.Main.Controls.UI
         public void SetShowingLines(int lines)
         {
             int newLinesClamped = Math.Clamp(lines, MIN_SHOWING_LINES, MAX_SHOWING_LINES);
+            if (IsMobile && _showFrame)
+            {
+                _mobileExpandedLines = newLinesClamped;
+            }
             if (_showingLines != newLinesClamped)
             {
                 _showingLines = newLinesClamped;
@@ -293,9 +301,16 @@ namespace Client.Main.Controls.UI
             if (_showFrame != show)
             {
                 _showFrame = show;
+                if (IsMobile)
+                {
+                    _showingLines = show ? _mobileExpandedLines : 3;
+                    ClampScrollOffset();
+                }
                 UpdateLayout();
                 if (!show)
                 {
+                    _isDraggingContent = false;
+                    _isDraggingScrollbar = false;
                     ScrollToBottom(); // Auto-scroll to bottom when hiding frame
                 }
                 UpdateScrollbar();
@@ -396,7 +411,7 @@ namespace Client.Main.Controls.UI
                 (_showFrame && (DisplayRectangle.Contains(mouse.Position) || _resizeHandleArea.Contains(mouse.Position)));
 
             // --- Mouse Input Handling ---
-            if (mouseInInteractableArea || _isDraggingScrollbar || _isDraggingResize)
+            if (mouseInInteractableArea || _isDraggingScrollbar || _isDraggingResize || _isDraggingContent)
             {
                 // Mouse wheel (only in main window)
                 if (DisplayRectangle.Contains(mouse.Position) && mouse.ScrollWheelValue != prevMouse.ScrollWheelValue)
@@ -416,11 +431,12 @@ namespace Client.Main.Controls.UI
                 if (_showFrame)
                 {
                     HandleScrollbarInteraction(mouse, prevMouse);
+                    HandleContentTouchDrag(mouse, prevMouse);
                     HandleResizeInteraction(mouse, prevMouse);
                 }
 
                 // Hover over message and right-click (when not dragging UI)
-                if (DisplayRectangle.Contains(mouse.Position) && !_isDraggingScrollbar && !_isDraggingResize)
+                if (DisplayRectangle.Contains(mouse.Position) && !_isDraggingScrollbar && !_isDraggingResize && !_isDraggingContent)
                 {
                     DetectHoveredMessage(mouse.Position);
 
@@ -431,6 +447,7 @@ namespace Client.Main.Controls.UI
                 // Stop dragging if the mouse leaves the area
                 if (_isDraggingScrollbar && mouse.LeftButton == ButtonState.Released) _isDraggingScrollbar = false;
                 if (_isDraggingResize && mouse.LeftButton == ButtonState.Released) _isDraggingResize = false;
+                if (_isDraggingContent && mouse.LeftButton == ButtonState.Released) _isDraggingContent = false;
             }
         }
 
@@ -451,14 +468,18 @@ namespace Client.Main.Controls.UI
         private void PositionMobileTopLeft()
         {
             Point virtualSize = UiScaler.VirtualSize;
+            int prevX = X;
+            int prevY = Y;
             if (_showFrame && Scene is Scenes.GameScene openGs && openGs.ChatInput?.Visible == true)
             {
                 // When user explicitly opens the chat history/input box, dock cleanly centered above the input bar.
                 int centerX = Math.Max(12, (virtualSize.X - Width) / 2);
                 int bottomAnchor = openGs.ChatInput.Y - 6;
-                int openY = Math.Max(76, bottomAnchor - ViewSize.Y);
+                int openY = Math.Max(70, bottomAnchor - ViewSize.Y);
                 if (X != centerX) X = centerX;
                 if (Y != openY) Y = openY;
+                if (X != prevX || Y != prevY)
+                    UpdateFrameAreas();
                 return;
             }
 
@@ -484,6 +505,8 @@ namespace Client.Main.Controls.UI
 
             if (X != targetX) X = targetX;
             if (Y != targetY) Y = targetY;
+            if (_showFrame && (X != prevX || Y != prevY))
+                UpdateFrameAreas();
         }
 
         public override void Draw(GameTime gameTime)
@@ -648,9 +671,57 @@ namespace Client.Main.Controls.UI
             float clientWidth = Width - (WND_LEFT_RIGHT_EDGE * 2);
             if (_showFrame)
             {
-                clientWidth -= 32;
+                clientWidth -= IsMobile ? 42 : 32;
             }
             return Math.Max(10, clientWidth); // Minimum width
+        }
+
+        private void HandleContentTouchDrag(MouseState mouse, MouseState prevMouse)
+        {
+            if (!_showFrame || _isDraggingScrollbar || _isDraggingResize)
+            {
+                _isDraggingContent = false;
+                return;
+            }
+
+            bool justPressed = mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released;
+            if (justPressed && DisplayRectangle.Contains(mouse.Position))
+            {
+                bool onButtons =
+                    (!_pageUpArea.IsEmpty && _pageUpArea.Contains(mouse.Position)) ||
+                    (!_pageDownArea.IsEmpty && _pageDownArea.Contains(mouse.Position)) ||
+                    (!_scrollBarArea.IsEmpty && _scrollBarArea.Contains(mouse.Position));
+                if (!onButtons)
+                {
+                    _isDraggingContent = true;
+                    _contentDragLastY = mouse.Y;
+                    _contentDragAccumY = 0f;
+                    Scene?.SetMouseInputConsumed();
+                }
+            }
+            else if (_isDraggingContent && mouse.LeftButton == ButtonState.Pressed)
+            {
+                float dy = mouse.Y - _contentDragLastY;
+                _contentDragLastY = mouse.Y;
+                _contentDragAccumY += dy;
+
+                float step = Math.Max(14f, _lineHeight > 0 ? _lineHeight : 18f);
+                int lines = (int)(_contentDragAccumY / step);
+                if (lines != 0)
+                {
+                    // Dragging finger DOWN reveals older messages above (+scrollOffset).
+                    _scrollOffset += lines;
+                    _contentDragAccumY -= lines * step;
+                    ClampScrollOffset();
+                    UpdateScrollbar();
+                }
+                Scene?.SetMouseInputConsumed();
+            }
+            else if (_isDraggingContent && mouse.LeftButton == ButtonState.Released)
+            {
+                _isDraggingContent = false;
+                _contentDragAccumY = 0f;
+            }
         }
 
         private void HandleScrollbarInteraction(MouseState mouse, MouseState prevMouse)
@@ -817,8 +888,8 @@ namespace Client.Main.Controls.UI
         {
             if (IsMobile)
             {
-                int avail = Math.Max(240, UiScaler.VirtualSize.X - (_showFrame ? 240 : 360));
-                Width = Math.Min(_showFrame ? 460 : 430, avail);
+                int avail = Math.Max(240, UiScaler.VirtualSize.X - (_showFrame ? 24 : 360));
+                Width = Math.Min(_showFrame ? 480 : 430, avail);
                 _fontScale = IsSeason6 ? 0.72f : 0.66f;
             }
             else if (IsSeason6)
@@ -853,17 +924,31 @@ namespace Client.Main.Controls.UI
                 // Subtract delta so the bottom edge stays fixed as height grows/shrinks.
                 Y -= deltaHeight;
             }
+            UpdateFrameAreas();
+        }
+
+        private void UpdateFrameAreas()
+        {
             if (_showFrame)
             {
-                int scrollX = DisplayRectangle.X + Width - WND_LEFT_RIGHT_EDGE - SCROLL_BAR_WIDTH;
-                int scrollY = DisplayRectangle.Y + WND_TOP_BOTTOM_EDGE;
-                int scrollHeight = DisplayRectangle.Height - WND_TOP_BOTTOM_EDGE * 2;
-                _scrollBarArea = new Rectangle(scrollX, scrollY, SCROLL_BAR_WIDTH, scrollHeight);
+                int btnW = IsMobile ? 32 : 26;
+                int btnH = IsMobile
+                    ? Math.Clamp((DisplayRectangle.Height - 16) / 3, 22, 34)
+                    : Math.Clamp((DisplayRectangle.Height - 10) / 2, 16, 28);
+                int btnX = DisplayRectangle.Right - btnW - 4;
+                _pageUpArea = new Rectangle(btnX, DisplayRectangle.Y + 4, btnW, btnH);
+                _pageDownArea = new Rectangle(btnX, DisplayRectangle.Bottom - 4 - btnH, btnW, btnH);
 
-                int btnH = Math.Clamp((DisplayRectangle.Height - 10) / 2, 16, 28);
-                int btnX = DisplayRectangle.Right - 30;
-                _pageUpArea = new Rectangle(btnX, DisplayRectangle.Y + 4, 26, btnH);
-                _pageDownArea = new Rectangle(btnX, DisplayRectangle.Bottom - 4 - btnH, 26, btnH);
+                int scrollX = IsMobile
+                    ? btnX + (btnW - SCROLL_BAR_WIDTH) / 2
+                    : DisplayRectangle.X + Width - WND_LEFT_RIGHT_EDGE - SCROLL_BAR_WIDTH;
+                int scrollY = IsMobile ? _pageUpArea.Bottom + 4 : DisplayRectangle.Y + WND_TOP_BOTTOM_EDGE;
+                int scrollHeight = IsMobile
+                    ? Math.Max(0, _pageDownArea.Y - 4 - scrollY)
+                    : DisplayRectangle.Height - WND_TOP_BOTTOM_EDGE * 2;
+                _scrollBarArea = scrollHeight > 12
+                    ? new Rectangle(scrollX, scrollY, SCROLL_BAR_WIDTH, scrollHeight)
+                    : Rectangle.Empty;
 
                 int resizeX = DisplayRectangle.X;
                 // The resize handle is always ABOVE the top edge of the window
@@ -1136,6 +1221,18 @@ namespace Client.Main.Controls.UI
             bool canDown = _scrollOffset > 0;
             DrawChatPagerButton(spriteBatch, _pageUpArea, "^", _pageUpHovered, canUp);
             DrawChatPagerButton(spriteBatch, _pageDownArea, "v", _pageDownHovered, canDown);
+
+            // Draw sleek slim track & gold thumb between up/down buttons so history scroll position is obvious
+            if (!_scrollBarArea.IsEmpty && GraphicsManager.Instance.Pixel is { } px)
+            {
+                spriteBatch.Draw(px, _scrollBarArea, new Color(26, 30, 40, 170) * Alpha);
+                float ratio = maxOffset > 0 ? (float)_scrollOffset / maxOffset : 0f;
+                int thumbH = Math.Clamp((int)(_scrollBarArea.Height * ((float)_showingLines / Math.Max(1, total))), 14, _scrollBarArea.Height);
+                int travel = Math.Max(0, _scrollBarArea.Height - thumbH);
+                int thumbY = _scrollBarArea.Y + (int)MathF.Round(travel * (1f - ratio));
+                var thumbRect = new Rectangle(_scrollBarArea.X, thumbY, _scrollBarArea.Width, thumbH);
+                spriteBatch.Draw(px, thumbRect, ModernHudTheme.Accent * (0.85f * Alpha));
+            }
         }
 
         private void DrawChatPagerButton(SpriteBatch spriteBatch, Rectangle rect, string label, bool hover, bool enabled)

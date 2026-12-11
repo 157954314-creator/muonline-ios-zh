@@ -6238,7 +6238,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 {
                     bool dockButtons = !IsAnyRepairModeActive && !_mobileJewelTapMode &&
                                        _mobilePreviewItem != null && _hoveredItem == _mobilePreviewItem;
-                    Rectangle mobileAvoid = new(windowRect.X, hoveredItemRect.Y, windowRect.Width, hoveredItemRect.Height);
+                    int avoidLeft = windowRect.X;
+                    int avoidRight = windowRect.Right;
+                    if (Client.Main.Controls.UI.Game.Trade.TradeControl.Instance is { Visible: true } tradeWin)
+                    {
+                        avoidLeft = Math.Min(avoidLeft, tradeWin.DisplayRectangle.X);
+                        avoidRight = Math.Max(avoidRight, tradeWin.DisplayRectangle.Right);
+                    }
+                    Rectangle mobileAvoid = new(avoidLeft, hoveredItemRect.Y, Math.Max(1, avoidRight - avoidLeft), hoveredItemRect.Height);
                     Rectangle cardRect = OrnateItemUi.Tooltip(
                         spriteBatch, lines, rarity, mobileAvoid, near: null,
                         extraBottomHeight: dockButtons ? 48 : 0,

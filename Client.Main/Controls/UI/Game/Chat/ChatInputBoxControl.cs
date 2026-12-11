@@ -553,6 +553,10 @@ namespace Client.Main.Controls.UI
                 ApplyThemeLayout();
                 X = Math.Max(UiScaler.SafeInsetLeft + 12, (UiScaler.VirtualSize.X - ViewSize.X) / 2);
                 Y = Math.Max(80, UiScaler.VirtualSize.Y - ViewSize.Y - 122);
+                // Auto-expand scrollable chat history panel right above the input bar on mobile.
+                _chatLogWindowRef.ShowFrame(true);
+                _chatLogWindowRef.BringToFront();
+                BringToFront();
             }
             _chatInput.Visible = true;
             _whisperIdInput.Visible = _isWhisperSendMode;
@@ -614,6 +618,10 @@ namespace Client.Main.Controls.UI
         public void Hide()
         {
             Visible = false;
+            if (IsMobileTouch && _chatLogWindowRef.IsFrameVisible)
+            {
+                _chatLogWindowRef.ShowFrame(false);
+            }
             _chatInput.Visible = false;
             _whisperIdInput.Visible = false;
             if (_mobileSendButton != null) _mobileSendButton.Visible = false;
@@ -1032,7 +1040,15 @@ namespace Client.Main.Controls.UI
                 if (!buttons[i].Visible)
                     continue;
                 Rectangle rect = buttons[i].DisplayRectangle;
-                bool selected = i < 4 && i == (int)_currentInputType;
+                bool selected = i switch
+                {
+                    0 or 1 or 2 or 3 => i == (int)_currentInputType,
+                    4 => _isWhisperLocked,
+                    5 => _chatLogWindowRef.IsSysMsgVisible,
+                    6 => _chatLogWindowRef.IsChatLogVisible,
+                    7 => _chatLogWindowRef.IsFrameVisible,
+                    _ => false
+                };
                 Color fill = selected ? ModernHudTheme.AccentDim : ModernHudTheme.SlotBg;
                 UiDrawHelper.DrawPanel(spriteBatch, rect, fill,
                     selected ? ModernHudTheme.Accent : ModernHudTheme.BorderInner,
