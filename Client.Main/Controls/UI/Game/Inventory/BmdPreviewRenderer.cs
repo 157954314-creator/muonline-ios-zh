@@ -1293,7 +1293,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
                 const float eyeZ = 40f;
                 float aspect = MathF.Max(0.15f, (float)width / Math.Max(1, height));
-                Matrix view = Matrix.CreateLookAt(new Vector3(0, 0, eyeZ), Vector3.Zero, Vector3.Up);
+                // Mathematically identical to Matrix.CreateLookAt(new Vector3(0, 0, eyeZ), Vector3.Zero, Vector3.Up).
+                // Avoids passing 3 Vector3 HFA args (9 floats > 8 ARM64 FP regs) across a Mono Mini (try/catch) -> LLVM
+                // boundary under FullAOT+LLVM, which triggers dotnet/runtime#135197 (stack HFA corruption -> NaN view matrix).
+                Matrix view = Matrix.CreateTranslation(0f, 0f, -eyeZ);
                 Matrix projection = Matrix.CreatePerspectiveFieldOfView(
                     MathHelper.ToRadians(30f),
                     aspect,
