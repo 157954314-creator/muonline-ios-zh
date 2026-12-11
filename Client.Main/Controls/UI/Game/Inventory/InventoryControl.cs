@@ -2392,278 +2392,45 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return false;
         }
 
-        private sealed class SortItemNode
-        {
-            public int Index;
-            public int Group;
-            public int Id;
-            public int Level;
-            public int Category;
-            public int Width;
-            public int Height;
-            public Point Cur;
-            public Point Target;
-            public byte[] RawData;
-        }
-
         private void StartAutoSortInventory()
         {
-            if (_isSortingInventory || _networkManager == null || _pickedItemRenderer.Item != null)
+            if (_isSortingInventory || _networkManager == null || !_networkManager.IsConnected || _pickedItemRenderer.Item != null)
                 return;
 
             var state = _networkManager.GetCharacterState();
-            if (state == null || state.IsPlayerShopOpen || state.IsPlayerShopMovePending || state.IsPlayerShopPricePending)
+            if (state == null || state.IsPlayerShopOpen || state.IsPlayerShopMovePending || state.IsPlayerShopPricePending || state.IsAnyInventoryMoveInFlight)
                 return;
+
+            // If tapped while viewing the mobile Equipment tab, switch back to the active bag page first.
+            if (IsMobilePagedLayout && _mobilePage == 1)
+            {
+                _mobilePage = 0;
+            }
 
             if (_items.Count <= 1)
                 return;
 
-            int activeRows = ActiveBagRows;
-            int slotOffset = ActiveBagSlotOffset;
-
-            var nodes = new List<SortItemNode>(_items.Count);
-            for (int i = 0; i < _items.Count; i++)
-            {
-                var it = _items[i];
-                if (it?.Definition == null) continue;
-                int w = Math.Max(1, it.Definition.Width);
-                int h = Math.Max(1, it.Definition.Height);
-                if (it.GridPosition.X < 0 || it.GridPosition.Y < 0 ||
-                    it.GridPosition.X + w > Columns || it.GridPosition.Y + h > activeRows)
-                {
-                    continue;
-                }
-                int cat = it.Definition.IsQuickSlotConsumable() ? 0
-                        : it.Definition.IsJewel() ? 1
-                        : it.Definition.IsSkillLearningConsumable() ? 2
-                        : (w * h >= 2 ? 3 : 4);
-                nodes.Add(new SortItemNode
-                {
-                    Index = i,
-                    Group = it.Definition.Group,
-                    Id = it.Definition.Id,
-                    Level = it.Details.Level,
-                    Category = cat,
-                    Width = w,
-                    Height = h,
-                    Cur = it.GridPosition,
-                    Target = new Point(-1, -1),
-                    RawData = it.RawData ?? Array.Empty<byte>()
-                });
-            }
-
-            // Try category-grouped packing first (potions & jewels neatly grouped together at top),
-            // falling back to largest-area-first bin packing if tightly fragmented.
-            var byCategory = nodes
-                .OrderBy(n => n.Category)
-                .ThenByDescending(n => n.Height)
-                .ThenByDescending(n => n.Width)
-                .ThenBy(n => n.Group)
-                .ThenBy(n => n.Id)
-                .ThenByDescending(n => n.Level)
-                .ToList();
-
-            if (!TryComputePackTargets(byCategory, activeRows))
-            {
-                var bySize = nodes
-                    .OrderByDescending(n => n.Height)
-                    .ThenByDescending(n => n.Width)
-                    .ThenBy(n => n.Category)
-                    .ThenBy(n => n.Group)
-                    .ThenBy(n => n.Id)
-                    .ToList();
-                if (!TryComputePackTargets(bySize, activeRows))
-                {
-                    RequestDialog.ShowInfo("背包空间较满，请先腾出几格后再整理。");
-                    return;
-                }
-            }
-
-            // Build collision-free sequential move plan (never drops onto an occupied cell)
-            var occ = new int[Columns, activeRows];
-            for (int x = 0; x < Columns; x++)
-                for (int y = 0; y < activeRows; y++)
-                    occ[x, y] = -1;
-
-            foreach (var n in nodes)
-                MarkOcc(occ, n.Cur, n.Width, n.Height, n.Index, activeRows);
-
-            var moves = new List<(byte FromSlot, byte ToSlot, byte[] Raw)>();
-            int safety = 0;
-            const int maxSteps = 160;
-            while (safety++ < maxSteps)
-            {
-                bool allDone = true;
-                SortItemNode directMover = null;
-                foreach (var n in nodes)
-                {
-                    if (n.Cur == n.Target) continue;
-                    allDone = false;
-                    if (CanOccupyIgnoring(occ, n.Target, n.Width, n.Height, n.Index, activeRows))
-                    {
-                        directMover = n;
-                        break;
-                    }
-                }
-
-                if (allDone)
-                    break;
-
-                if (directMover != null)
-                {
-                    RecordVirtualMove(occ, directMover, directMover.Target, moves, slotOffset, activeRows);
-                    continue;
-                }
-
-                // Cycle break: move one blocking item to any free temporary slot
-                bool brokeCycle = false;
-                foreach (var n in nodes)
-                {
-                    if (n.Cur == n.Target) continue;
-                    if (TryFindFreeRect(occ, n.Width, n.Height, n.Index, n.Cur, activeRows, out Point tempPos))
-                    {
-                        RecordVirtualMove(occ, n, tempPos, moves, slotOffset, activeRows);
-                        brokeCycle = true;
-                        break;
-                    }
-                }
-                if (!brokeCycle)
-                    break;
-            }
-
-            if (moves.Count == 0 || state.IsAnyInventoryMoveInFlight)
-                return;
-
+            int section = Math.Clamp(_bagSection, 0, 2);
             _isSortingInventory = true;
             ClearMobilePreview();
-            var svc = _networkManager.GetCharacterService();
-            var version = _networkManager.TargetVersion;
+            SoundController.Instance.PlayBuffer("Sound/iMove.wav");
 
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    foreach (var m in moves)
-                    {
-                        if (_networkManager == null || !_networkManager.IsConnected)
-                            break;
-
-                        // Read the latest raw item bytes from CharacterState before each move
-                        var currentItems = state.GetInventoryItems();
-                        if (!currentItems.TryGetValue(m.FromSlot, out var freshRaw) || freshRaw == null || freshRaw.Length == 0)
-                        {
-                            // Source slot no longer exists on client (e.g. consumed/changed externally) — stop safely
-                            break;
-                        }
-
-                        var ackTask = state.BeginPendingInventoryMove(m.FromSlot, m.ToSlot);
-                        await svc.SendItemMoveRequestAsync(m.FromSlot, m.ToSlot, version, freshRaw).ConfigureAwait(false);
-
-                        // Wait strictly for server 0x24 ACK before issuing the next move so FromSlot is removed cleanly
-                        var completed = await Task.WhenAny(ackTask, Task.Delay(2500)).ConfigureAwait(false);
-                        bool ok = completed == ackTask && ackTask.Result;
-                        if (!ok)
-                        {
-                            // Never wipe the FIFO queue on timeout; late server replies still remove FromSlot cleanly.
-                            break;
-                        }
-                    }
+                    await _networkManager.SendPublicChatMessageAsync($"/sort {section}").ConfigureAwait(false);
+                    await Task.Delay(350).ConfigureAwait(false);
                 }
                 catch
                 {
-                    // Leave any already-sent moves in the FIFO queue so late server replies remain matched.
+                    // Ignore transient network errors
                 }
                 finally
                 {
-                    MuGame.ScheduleOnMainThread(() =>
-                    {
-                        _isSortingInventory = false;
-                        _networkManager?.GetCharacterState()?.RaiseInventoryChanged();
-                    });
+                    MuGame.ScheduleOnMainThread(() => _isSortingInventory = false);
                 }
             });
-        }
-
-        private static bool TryComputePackTargets(List<SortItemNode> ordered, int maxRows)
-        {
-            var grid = new bool[Columns, maxRows];
-            foreach (var n in ordered)
-            {
-                bool placed = false;
-                for (int y = 0; y <= maxRows - n.Height && !placed; y++)
-                {
-                    for (int x = 0; x <= Columns - n.Width && !placed; x++)
-                    {
-                        bool free = true;
-                        for (int dy = 0; dy < n.Height && free; dy++)
-                            for (int dx = 0; dx < n.Width && free; dx++)
-                                if (grid[x + dx, y + dy]) free = false;
-                        if (free)
-                        {
-                            for (int dy = 0; dy < n.Height; dy++)
-                                for (int dx = 0; dx < n.Width; dx++)
-                                    grid[x + dx, y + dy] = true;
-                            n.Target = new Point(x, y);
-                            placed = true;
-                        }
-                    }
-                }
-                if (!placed)
-                    return false;
-            }
-            return true;
-        }
-
-        private static void MarkOcc(int[,] occ, Point pos, int w, int h, int val, int maxRows)
-        {
-            for (int dy = 0; dy < h; dy++)
-                for (int dx = 0; dx < w; dx++)
-                    if (pos.X + dx >= 0 && pos.X + dx < Columns && pos.Y + dy >= 0 && pos.Y + dy < maxRows)
-                        occ[pos.X + dx, pos.Y + dy] = val;
-        }
-
-        private static bool CanOccupyIgnoring(int[,] occ, Point pos, int w, int h, int ignoreIdx, int maxRows)
-        {
-            if (pos.X < 0 || pos.Y < 0 || pos.X + w > Columns || pos.Y + h > maxRows)
-                return false;
-            for (int dy = 0; dy < h; dy++)
-                for (int dx = 0; dx < w; dx++)
-                {
-                    int v = occ[pos.X + dx, pos.Y + dy];
-                    if (v != -1 && v != ignoreIdx)
-                        return false;
-                }
-            return true;
-        }
-
-        private static bool TryFindFreeRect(int[,] occ, int w, int h, int ignoreIdx, Point excludePos, int maxRows, out Point found)
-        {
-            // Prefer bottom-right free slots as temporary staging to stay out of the top packing zone
-            for (int y = maxRows - h; y >= 0; y--)
-            {
-                for (int x = Columns - w; x >= 0; x--)
-                {
-                    var p = new Point(x, y);
-                    if (p == excludePos) continue;
-                    if (CanOccupyIgnoring(occ, p, w, h, ignoreIdx, maxRows))
-                    {
-                        found = p;
-                        return true;
-                    }
-                }
-            }
-            found = new Point(-1, -1);
-            return false;
-        }
-
-        private static void RecordVirtualMove(int[,] occ, SortItemNode node, Point dest, List<(byte, byte, byte[])> moves, int slotOffset, int maxRows)
-        {
-            byte fromSlot = (byte)(slotOffset + (node.Cur.Y * Columns) + node.Cur.X);
-            byte toSlot = (byte)(slotOffset + (dest.Y * Columns) + dest.X);
-            MarkOcc(occ, node.Cur, node.Width, node.Height, -1, maxRows);
-            node.Cur = dest;
-            MarkOcc(occ, dest, node.Width, node.Height, node.Index, maxRows);
-            moves.Add((fromSlot, toSlot, node.RawData));
         }
 
         private void HandleInventoryInteraction(Point mousePos, bool leftJustPressed, bool leftJustReleased)
