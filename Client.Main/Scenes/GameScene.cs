@@ -77,6 +77,7 @@ namespace Client.Main.Scenes
         private Client.Main.Core.Client.FriendManager _friendManager;
         private Controls.UI.NotificationManager _notificationManager;
         private PartyPanelControl _partyPanel;
+        public PartyPanelControl PartyPanel => _partyPanel;
         private readonly (string Name, CharacterClassNumber Class, ushort Level, byte[] Appearance) _characterInfo;
         private CharacterInfoWindowControl _characterInfoWindow;
         public CharacterInfoWindowControl CharacterInfoWindow => _characterInfoWindow;

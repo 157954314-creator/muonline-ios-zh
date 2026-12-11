@@ -26,6 +26,8 @@ namespace Client.Main.Controls.UI.Game.Party
         private int _contentHeight;
         private int _contentWidth;
 
+        public int MobileBottomY => Visible && _contentHeight > 0 ? Margin.Top + _contentHeight : 0;
+
         private bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
@@ -56,29 +58,25 @@ namespace Client.Main.Controls.UI.Game.Party
             int left = UiScaler.SafeInsetLeft + (IsMobile ? 18 : (IsSeason6 ? 16 : 14));
             int top = DefaultTopMargin;
 
-            // Place the party list cleanly below the top-left system/chat log whenever the log is docked top-left
-            // (always true on mobile and in Classic/Season6 theme) so party cards never overlap blue system text.
-            var chatLog = (Scene as GameScene)?.ChatLog;
-            if (chatLog != null && chatLog.Visible && chatLog.Y < 220)
+            if (IsMobile)
             {
-                int chatHeight = Math.Max(chatLog.ViewSize.Y, chatLog.ControlSize.Y);
-                if (chatHeight <= 0)
+                // On mobile, strictly stack Top-Left as: Coordinate bar (Y<=58) -> Pet bar -> Party panel -> Chat/System log.
+                int petBottom = Client.Main.Controls.UI.Game.Hud.ModernBottomHud.MobileCompanionBottomY;
+                top = petBottom > 0 ? petBottom + 6 : 64;
+            }
+            else
+            {
+                // Desktop: place the party list cleanly below the top-left system/chat log whenever the log is docked top-left.
+                var chatLog = (Scene as GameScene)?.ChatLog;
+                if (chatLog != null && chatLog.Visible && chatLog.Y < 220)
                 {
-                    chatHeight = IsMobile ? 74 : 96;
-                }
-
-                top = Math.Max(DefaultTopMargin, chatLog.Y + chatHeight + ChatLogClearance);
-
-                // Keep the panel above the mobile lower-left joystick / bottom HUD even if chat frame is expanded.
-                if (IsMobile)
-                {
-                    int panelH = _contentHeight > 0 ? _contentHeight : 82;
-                    int bottomReserve = IsSeason6 ? 210 : 284;
-                    int maxTop = Math.Max(DefaultTopMargin, UiScaler.VirtualSize.Y - bottomReserve - panelH);
-                    if (chatLog.IsFrameVisible)
+                    int chatHeight = Math.Max(chatLog.ViewSize.Y, chatLog.ControlSize.Y);
+                    if (chatHeight <= 0)
                     {
-                        top = Math.Min(top, maxTop);
+                        chatHeight = 96;
                     }
+
+                    top = Math.Max(DefaultTopMargin, chatLog.Y + chatHeight + ChatLogClearance);
                 }
             }
 

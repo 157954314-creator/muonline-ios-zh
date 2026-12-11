@@ -324,6 +324,52 @@ namespace Client.Main.Controls.UI.Game.Hud
                 ? $"等级 {_state.Level}   {percent:F1}%"
                 : $"Lv. {_state.Level}   {percent:F1}%";
             OrnateDraw.TextCentered(sb, text, new Rectangle(rect.X, rect.Y, rect.Width, rect.Height + 1), 10f, new Color(255, 236, 190), alpha);
+
+            DrawFloatingExpPopups(sb, time, alpha);
+        }
+
+        private void DrawFloatingExpPopups(SpriteBatch sb, float time, float alpha)
+        {
+            s_lastHudTimeSec = time;
+            const double lifeSec = 1.35;
+
+            lock (s_expFloatLock)
+            {
+                for (int i = s_expFloats.Count - 1; i >= 0; i--)
+                {
+                    if (time - s_expFloats[i].CreatedSec >= lifeSec)
+                        s_expFloats.RemoveAt(i);
+                }
+
+                if (s_expFloats.Count == 0)
+                    return;
+
+                int anchorX = _expBarRect.Width > 0 ? _expBarRect.Center.X : (UiScaler.VirtualSize.X / 2);
+                int anchorY = _expBarRect.Width > 0 ? (_expBarRect.Y - 18) : (UiScaler.VirtualSize.Y - 40);
+
+                for (int i = 0; i < s_expFloats.Count; i++)
+                {
+                    var item = s_expFloats[i];
+                    float p = Math.Clamp((float)((time - item.CreatedSec) / lifeSec), 0f, 1f);
+                    // Smooth ease-out rise and gentle late fade
+                    float rise = (1f - (1f - p) * (1f - p)) * 28f;
+                    float fade = p < 0.12f
+                        ? (p / 0.12f)
+                        : (p > 0.65f ? Math.Clamp(1f - (p - 0.65f) / 0.35f, 0f, 1f) : 1f);
+
+                    string expLabel = $"+{item.Amount:N0} EXP";
+                    int drawX = (int)MathF.Round(anchorX + item.HorizontalJitter) - 70;
+                    int drawY = (int)MathF.Round(anchorY - rise);
+                    OrnateDraw.TextCentered(
+                        sb,
+                        expLabel,
+                        new Rectangle(drawX, drawY, 140, 16),
+                        11.5f,
+                        new Color(255, 228, 134),
+                        alpha * fade,
+                        bold: true);
+                }
+            }
         }
 
         private void DrawQuickSlots(SpriteBatch sb, Texture2D pixel)

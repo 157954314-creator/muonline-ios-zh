@@ -383,7 +383,7 @@ namespace Client.Main.Controls.UI
 
             if (IsMobile)
             {
-                PositionMobileBottomCenter();
+                PositionMobileTopLeft();
             }
 
             var mouse = MuGame.Instance.UiMouseState;
@@ -448,21 +448,40 @@ namespace Client.Main.Controls.UI
             return 1f - (float)((age - 5.5) / 2.5);
         }
 
-        private void PositionMobileBottomCenter()
+        private void PositionMobileTopLeft()
         {
             Point virtualSize = UiScaler.VirtualSize;
-            int targetX = Math.Max(12, (virtualSize.X - Width) / 2);
-            int bottomAnchor;
-            if (_showFrame && Scene is Scenes.GameScene gs && gs.ChatInput?.Visible == true)
+            if (_showFrame && Scene is Scenes.GameScene openGs && openGs.ChatInput?.Visible == true)
             {
-                bottomAnchor = gs.ChatInput.Y - 6;
+                // When user explicitly opens the chat history/input box, dock cleanly centered above the input bar.
+                int centerX = Math.Max(12, (virtualSize.X - Width) / 2);
+                int bottomAnchor = openGs.ChatInput.Y - 6;
+                int openY = Math.Max(76, bottomAnchor - ViewSize.Y);
+                if (X != centerX) X = centerX;
+                if (Y != openY) Y = openY;
+                return;
             }
-            else
+
+            // Frameless live feed: return to Top-Left flush with Coordinate Bar / Pet Bar / Party Panel,
+            // strictly stacked below whichever of Pet Bar and Party Panel is currently visible.
+            int targetX = UiScaler.SafeInsetLeft + 18;
+            int targetY = 64;
+
+            int petBottom = Client.Main.Controls.UI.Game.Hud.ModernBottomHud.MobileCompanionBottomY;
+            if (petBottom > 0)
+                targetY = Math.Max(targetY, petBottom + 6);
+
+            if (Scene is Scenes.GameScene gs)
             {
-                // Sit cleanly above the bottom skill bar's center gem ornament (between HP and MP orbs).
-                bottomAnchor = virtualSize.Y - 122;
+                int partyBottom = gs.PartyPanel?.MobileBottomY ?? 0;
+                if (partyBottom > 0)
+                    targetY = Math.Max(targetY, partyBottom + 6);
             }
-            int targetY = Math.Max(76, bottomAnchor - ViewSize.Y);
+
+            // Keep well above the lower-left virtual joystick even with a full 5-player party.
+            int maxY = Math.Max(64, virtualSize.Y - 220 - Math.Max(48, ViewSize.Y));
+            targetY = Math.Min(targetY, maxY);
+
             if (X != targetX) X = targetX;
             if (Y != targetY) Y = targetY;
         }
@@ -518,13 +537,13 @@ namespace Client.Main.Controls.UI
                 int last = Math.Min(totalLinesInView - 1, first + _showingLines - 1);
                 float y = startY;
 
-                // Align to bottom if fewer messages than space
+                // Top-align when docked top-left on mobile (so lines sit right under Pet/Party without floating gap)
                 int drawCount = last - first + 1;
-                if (drawCount < _showingLines)
+                if ((!IsMobile || _showFrame) && drawCount < _showingLines)
                     y += (_showingLines - drawCount) * _lineHeight;
 
                 // Soft translucent obsidian backdrop behind active lines (auto-fades on mobile when idle)
-                // so system/EXP/chat text remains crisp even over bright snow terrain (Devias).
+                // so system/chat text remains crisp even over bright snow terrain (Devias).
                 if (!_showFrame && pixel != null && drawCount > 0)
                 {
                     float maxLineW = 0f;
@@ -535,29 +554,23 @@ namespace Client.Main.Controls.UI
                         float w = f.MeasureString(m.DisplayText).X * _fontScale;
                         if (w > maxLineW) maxLineW = w;
                     }
-                    int boxW = Math.Min(DisplayRectangle.Width, (int)MathF.Ceiling(maxLineW) + padX * 2 + 8);
+                    int boxW = Math.Min(DisplayRectangle.Width, (int)MathF.Ceiling(maxLineW) + padX * 2 + 12);
                     int boxH = (int)MathF.Ceiling(drawCount * _lineHeight) + padY * 2;
-                    int boxX = IsMobile
-                        ? DisplayRectangle.X + Math.Max(0, (DisplayRectangle.Width - boxW) / 2)
-                        : DisplayRectangle.X + 2;
+                    int boxX = DisplayRectangle.X + 2;
                     var boxRect = new Rectangle(boxX, (int)MathF.Floor(y) - padY, Math.Max(40, boxW), boxH);
 
                     if (IsMobile)
                     {
-                        // Soft borderless gradient strip that fades away cleanly when idle
-                        int edgeW = Math.Min(28, boxRect.Width / 4);
-                        int midW = Math.Max(0, boxRect.Width - edgeW * 2);
-                        Color midCol = new Color(8, 10, 14, 118) * mobileFade;
+                        // Left-anchored obsidian strip fading smoothly out to the right, with a subtle 2px gold hairline on the left
+                        int fadeW = Math.Min(36, boxRect.Width / 3);
+                        int solidW = Math.Max(0, boxRect.Width - fadeW);
+                        Color solidCol = new Color(8, 10, 14, 118) * mobileFade;
                         Color edgeCol = new Color(8, 10, 14, 0);
-                        if (edgeW > 0)
-                        {
-                            UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(boxRect.X, boxRect.Y, edgeW, boxRect.Height), edgeCol, midCol, 6);
-                            UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(boxRect.Right - edgeW, boxRect.Y, edgeW, boxRect.Height), midCol, edgeCol, 6);
-                        }
-                        if (midW > 0)
-                        {
-                            spriteBatch.Draw(pixel, new Rectangle(boxRect.X + edgeW, boxRect.Y, midW, boxRect.Height), midCol);
-                        }
+                        if (solidW > 0)
+                            spriteBatch.Draw(pixel, new Rectangle(boxRect.X, boxRect.Y, solidW, boxRect.Height), solidCol);
+                        if (fadeW > 0)
+                            UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(boxRect.X + solidW, boxRect.Y, fadeW, boxRect.Height), solidCol, edgeCol, 6);
+                        spriteBatch.Draw(pixel, new Rectangle(boxRect.X, boxRect.Y + 2, 2, Math.Max(1, boxRect.Height - 4)), new Color(204, 166, 92, 145) * mobileFade);
                     }
                     else
                     {
@@ -573,13 +586,7 @@ namespace Client.Main.Controls.UI
                     var msg = currentMsgList[i];
                     var font = msg.Type == MessageType.GM ? _fontBold : _font;
                     var text = msg.DisplayText;
-                    float textDrawX = startX;
-                    if (IsMobile && !_showFrame)
-                    {
-                        float lineW = font.MeasureString(text).X * _fontScale;
-                        textDrawX = DisplayRectangle.X + Math.Max(padX, (DisplayRectangle.Width - lineW) * 0.5f);
-                    }
-                    var textPos = UiScaler.SnapToPixel(new Vector2(textDrawX, y));
+                    var textPos = UiScaler.SnapToPixel(new Vector2(startX, y));
                     var txtCol = GetMessageColor(msg.Type) * mobileFade;
 
                     // Colored pill only for special channels (Party / Guild / Whisper / Union)
@@ -839,7 +846,7 @@ namespace Client.Main.Controls.UI
 
             if (IsMobile)
             {
-                PositionMobileBottomCenter();
+                PositionMobileTopLeft();
             }
             else
             {
@@ -903,10 +910,6 @@ namespace Client.Main.Controls.UI
             int drawCount = Math.Max(0, last - first + 1);
             float lineHeight = Math.Max(12f, _lineHeight);
             float y = panel.Y + 9f;
-            if (IsMobile && !_showFrame && drawCount < _showingLines)
-            {
-                y += (_showingLines - drawCount) * lineHeight;
-            }
 
             if (IsMobile && !_showFrame && drawCount > 0)
             {
@@ -918,20 +921,16 @@ namespace Client.Main.Controls.UI
                 }
                 int boxW = Math.Min(panel.Width, (int)MathF.Ceiling(maxW) + 24);
                 int boxH = (int)MathF.Ceiling(drawCount * lineHeight) + 8;
-                var boxRect = new Rectangle(panel.X + Math.Max(0, (panel.Width - boxW) / 2), (int)MathF.Floor(y) - 4, Math.Max(40, boxW), boxH);
-                int edgeW = Math.Min(28, boxRect.Width / 4);
-                int midW = Math.Max(0, boxRect.Width - edgeW * 2);
-                Color midCol = new Color(8, 10, 14, 118) * effectiveAlpha;
+                var boxRect = new Rectangle(panel.X + 2, (int)MathF.Floor(y) - 4, Math.Max(40, boxW), boxH);
+                int fadeW = Math.Min(36, boxRect.Width / 3);
+                int solidW = Math.Max(0, boxRect.Width - fadeW);
+                Color solidCol = new Color(8, 10, 14, 118) * effectiveAlpha;
                 Color edgeCol = new Color(8, 10, 14, 0);
-                if (edgeW > 0)
-                {
-                    UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(boxRect.X, boxRect.Y, edgeW, boxRect.Height), edgeCol, midCol, 6);
-                    UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(boxRect.Right - edgeW, boxRect.Y, edgeW, boxRect.Height), midCol, edgeCol, 6);
-                }
-                if (midW > 0)
-                {
-                    spriteBatch.Draw(pixel, new Rectangle(boxRect.X + edgeW, boxRect.Y, midW, boxRect.Height), midCol);
-                }
+                if (solidW > 0)
+                    spriteBatch.Draw(pixel, new Rectangle(boxRect.X, boxRect.Y, solidW, boxRect.Height), solidCol);
+                if (fadeW > 0)
+                    UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(boxRect.X + solidW, boxRect.Y, fadeW, boxRect.Height), solidCol, edgeCol, 6);
+                spriteBatch.Draw(pixel, new Rectangle(boxRect.X, boxRect.Y + 2, 2, Math.Max(1, boxRect.Height - 4)), new Color(204, 166, 92, 145) * effectiveAlpha);
             }
 
             for (int i = first; i <= last; i++)
@@ -940,11 +939,6 @@ namespace Client.Main.Controls.UI
                 Color textColor = GetSeason6MessageColor(message.Type);
                 string text = message.DisplayText;
                 float drawX = panel.X + 10f;
-                if (IsMobile && !_showFrame)
-                {
-                    float w = _font.MeasureString(text).X * _fontScale;
-                    drawX = panel.X + Math.Max(8f, (panel.Width - w) * 0.5f);
-                }
                 Vector2 textPosition = UiScaler.SnapToPixel(new Vector2(drawX, y));
                 spriteBatch.DrawString(_font, text, textPosition + Vector2.One,
                     Color.Black * 0.80f * effectiveAlpha, 0f, Vector2.Zero, _fontScale,

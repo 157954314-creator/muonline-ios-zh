@@ -1265,6 +1265,59 @@ namespace Client.Main.Controls.UI.Game.Hud
             return CompanionColorGood;
         }
 
+        private struct ExpGainFloat
+        {
+            public ulong Amount;
+            public double CreatedSec;
+            public float HorizontalJitter;
+        }
+
+        private static readonly List<ExpGainFloat> s_expFloats = new(6);
+        private static readonly object s_expFloatLock = new();
+        private static double s_lastHudTimeSec;
+        private static int s_expFloatLane;
+
+        /// <summary>
+        /// Bottom Y (in virtual UI coordinates) occupied by mobile companion life bars at top-left,
+        /// or 0 when no companion is active. Used by PartyPanelControl and ChatLogWindow to stack cleanly below.
+        /// </summary>
+        public static int MobileCompanionBottomY { get; private set; }
+
+        public static void NotifyExperienceGained(ulong amount)
+        {
+            if (amount == 0)
+                return;
+
+            lock (s_expFloatLock)
+            {
+                double now = s_lastHudTimeSec;
+                // Coalesce burst kills occurring in the same ~0.18s window so AoE clears show one crisp total.
+                if (s_expFloats.Count > 0)
+                {
+                    int lastIdx = s_expFloats.Count - 1;
+                    var last = s_expFloats[lastIdx];
+                    if (now - last.CreatedSec <= 0.18)
+                    {
+                        last.Amount += amount;
+                        last.CreatedSec = now;
+                        s_expFloats[lastIdx] = last;
+                        return;
+                    }
+                }
+
+                if (s_expFloats.Count >= 4)
+                    s_expFloats.RemoveAt(0);
+
+                float jitter = ((s_expFloatLane++ % 3) - 1) * 34f;
+                s_expFloats.Add(new ExpGainFloat
+                {
+                    Amount = amount,
+                    CreatedSec = now,
+                    HorizontalJitter = jitter
+                });
+            }
+        }
+
         private void DrawCompanionLifeBars(SpriteBatch sb, Texture2D pixel)
         {
             if (_font == null)
@@ -1279,24 +1332,23 @@ namespace Client.Main.Controls.UI.Game.Hud
                     count++;
             }
 
-            if (count == 0)
-                return;
-
-            const int barWidth = 136;
-            const int barHeight = 36;
-            const int barGap = 4;
             bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            if (count == 0)
+            {
+                if (isMobile)
+                    MobileCompanionBottomY = 0;
+                return;
+            }
 
             if (isMobile)
             {
-                // Group companion life directly above the red HP orb (unified vitals zone),
-                // leaving top-left exclusively for Party and bottom-center clear for the compact chat/system feed.
-                int orbCenterX = _hpOrbRect.Width > 0 ? _hpOrbRect.Center.X : (UiScaler.VirtualSize.X / 2 - 341);
-                int orbTopY = _hpRingRect.Height > 0 ? _hpRingRect.Y : (UiScaler.VirtualSize.Y - 162);
-                int minX = UiScaler.SafeInsetLeft + 14;
-                int maxX = Math.Max(minX, UiScaler.VirtualSize.X - barWidth - 14);
-                int startX = Math.Clamp(orbCenterX - barWidth / 2, minX, maxX);
-                int baseY = orbTopY - 4 - barHeight;
+                // Ultra-compact obsidian-gold companion bar docked directly below the top-left coordinate bar.
+                // PartyPanelControl and ChatLogWindow read MobileCompanionBottomY to stack cleanly below with zero overlap.
+                const int mobileBarWidth = 128;
+                const int mobileBarHeight = 28;
+                const int mobileBarGap = 4;
+                int startX = UiScaler.SafeInsetLeft + 18;
+                int startY = 64;
 
                 int drawn = 0;
                 for (int i = 0; i < _companionInfos.Length; i++)
@@ -1304,12 +1356,20 @@ namespace Client.Main.Controls.UI.Game.Hud
                     if (!_companionInfos[i].HasValue)
                         continue;
 
-                    var rect = new Rectangle(startX, baseY - drawn * (barHeight + barGap), barWidth, barHeight);
+                    var rect = new Rectangle(startX, startY + drawn * (mobileBarHeight + mobileBarGap), mobileBarWidth, mobileBarHeight);
                     DrawCompanionLifeBar(sb, pixel, rect, _companionInfos[i]!.Value);
                     drawn++;
                 }
+
+                MobileCompanionBottomY = drawn > 0
+                    ? startY + drawn * (mobileBarHeight + mobileBarGap) - mobileBarGap
+                    : 0;
                 return;
             }
+
+            const int barWidth = 136;
+            const int barHeight = 36;
+            const int barGap = 4;
 
             int totalWidth = (count * barWidth) + ((count - 1) * barGap);
             int desktopX = _panelRect.Center.X - (totalWidth / 2);
@@ -1342,9 +1402,11 @@ namespace Client.Main.Controls.UI.Game.Hud
             sb.Draw(pixel, new Rectangle(rect.X, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)), new Color(148, 116, 66, 150));
             sb.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)), new Color(148, 116, 66, 150));
 
-            // Left 3D pet icon socket
-            int iconBoxSize = rect.Height - 8;
-            var iconBox = new Rectangle(rect.X + 4, rect.Y + 4, iconBoxSize, iconBoxSize);
+            // Left 3D pet icon socket (adapts cleanly to compact 28px mobile height)
+            bool compact = rect.Height <= 30;
+            int iconPad = compact ? 3 : 4;
+            int iconBoxSize = Math.Max(16, rect.Height - iconPad * 2);
+            var iconBox = new Rectangle(rect.X + iconPad, rect.Y + iconPad, iconBoxSize, iconBoxSize);
             sb.Draw(pixel, iconBox, new Color(8, 7, 6, 210));
             UiDrawHelper.DrawBorder(sb, iconBox, new Color(168, 134, 74, 155), 1);
 
@@ -1362,11 +1424,11 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
 
             // Right content column: pet name on top, 10 slim crimson segments underneath
-            int rightX = iconBox.Right + 6;
-            int rightW = Math.Max(40, rect.Right - rightX - 6);
-            var titleRect = new Rectangle(rightX, rect.Y + 3, rightW, 18);
+            int rightX = iconBox.Right + (compact ? 5 : 6);
+            int rightW = Math.Max(40, rect.Right - rightX - (compact ? 5 : 6));
+            var titleRect = new Rectangle(rightX, rect.Y + (compact ? 2 : 3), rightW, compact ? 14 : 18);
 
-            var crispFont = GraphicsManager.GetUiFont(12f, out float scale) ?? _font!;
+            var crispFont = GraphicsManager.GetUiFont(compact ? 10.5f : 12f, out float scale) ?? _font!;
             Vector2 nameSize = crispFont.MeasureString(info.Name) * scale;
             if (nameSize.X > rightW && nameSize.X > 0.01f)
             {
@@ -1384,7 +1446,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                 new Color(248, 236, 206), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
 
             // Recessed 10-segment ruby life gauge
-            var wellRect = new Rectangle(rightX, rect.Bottom - 13, rightW, 9);
+            int wellH = compact ? 7 : 9;
+            var wellRect = new Rectangle(rightX, rect.Bottom - wellH - (compact ? 3 : 4), rightW, wellH);
             sb.Draw(pixel, wellRect, new Color(6, 5, 6, 224));
             UiDrawHelper.DrawBorder(sb, wellRect, new Color(96, 76, 46, 130), 1);
 

@@ -884,7 +884,15 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
                     if (gameScene != null)
                     {
-                        gameScene.ChatLog?.AddMessage("System", $"Gained {addedExperience} experience.", Client.Main.Models.MessageType.System);
+                        if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+                        {
+                            if (addedExperience > 0)
+                                Client.Main.Controls.UI.Game.Hud.ModernBottomHud.NotifyExperienceGained(addedExperience);
+                        }
+                        else
+                        {
+                            gameScene.ChatLog?.AddMessage("System", $"Gained {addedExperience} experience.", Client.Main.Models.MessageType.System);
+                        }
 
                         if (addedExperience > 0 &&
                             killedObjectId != 0 &&
