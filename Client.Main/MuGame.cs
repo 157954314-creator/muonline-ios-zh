@@ -2268,11 +2268,15 @@ namespace Client.Main
             var font = GraphicsManager.Instance.Font;
             if (font != null)
             {
-                const string text = "挂机省电中 · 15 FPS · 轻触屏幕立即恢复";
-                float fontScale = Math.Clamp(vp.Height / 1080f * 0.56f, 0.38f, 0.72f);
-                Vector2 textSize = font.MeasureString(text) * fontScale;
+                const string text = "省电模式自动启动，触屏解除。如果不需要该模式，去设置关闭";
+                float fontScale = Math.Clamp(vp.Height / 1080f * 0.54f, 0.36f, 0.70f);
+                Vector2 rawSize = font.MeasureString(text);
                 int padX = Math.Max(18, (int)(vp.Height * 0.022f));
                 int padY = Math.Max(8, (int)(vp.Height * 0.010f));
+                float maxTextW = Math.Max(200f, vp.Width * 0.86f - padX * 2);
+                if (rawSize.X * fontScale > maxTextW && rawSize.X > 0f)
+                    fontScale = maxTextW / rawSize.X;
+                Vector2 textSize = rawSize * fontScale;
                 int pillW = (int)MathF.Ceiling(textSize.X) + padX * 2;
                 int pillH = (int)MathF.Ceiling(textSize.Y) + padY * 2;
                 int pillX = (vp.Width - pillW) / 2;
