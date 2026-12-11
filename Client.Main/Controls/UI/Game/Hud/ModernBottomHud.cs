@@ -140,7 +140,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             "1", "2", "3", "4", "5", "6", "7", "8", "9", "0"
         };
 
-        private readonly record struct CompanionLifeInfo(string Name, int Current, int Maximum, Color FillColor);
+        private readonly record struct CompanionLifeInfo(string Name, int Current, int Maximum, Color FillColor, ItemDefinition? Definition);
 
         public SkillEntryState? SelectedSkill => _slotSkills[_activeSkillSlot];
 
@@ -1133,11 +1133,29 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (TryGetHelperLifeInfo(items, out var helper))
             {
                 _companionInfos[writeIndex++] = helper;
+                EnsureCompanionIconCached(helper.Definition);
             }
 
             if (writeIndex < _companionInfos.Length && TryGetDarkRavenLifeInfo(items, out var raven))
             {
                 _companionInfos[writeIndex] = raven;
+                EnsureCompanionIconCached(raven.Definition);
+            }
+        }
+
+        private static void EnsureCompanionIconCached(ItemDefinition? def)
+        {
+            if (def == null || string.IsNullOrWhiteSpace(def.TexturePath))
+                return;
+
+            if (def.TexturePath.EndsWith(".bmd", StringComparison.OrdinalIgnoreCase))
+            {
+                if (BmdPreviewRenderer.TryGetCachedPreview(def, 48, 48) == null)
+                    _ = BmdPreviewRenderer.GetPreview(def, 48, 48);
+            }
+            else if (TextureLoader.Instance.GetTexture2D(def.TexturePath) == null)
+            {
+                _ = TextureLoader.Instance.Prepare(def.TexturePath);
             }
         }
 
@@ -1163,7 +1181,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                 GetCompanionName(definition.Id, definition.Name),
                 currentLife,
                 maxLife,
-                ResolveCompanionFillColor(currentLife, maxLife));
+                ResolveCompanionFillColor(currentLife, maxLife),
+                definition);
             return true;
         }
 
@@ -1195,7 +1214,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                     GetCompanionName(definition.Id, definition.Name),
                     currentLife,
                     maxLife,
-                    ResolveCompanionFillColor(currentLife, maxLife));
+                    ResolveCompanionFillColor(currentLife, maxLife),
+                    definition);
                 return true;
             }
 
@@ -1262,17 +1282,16 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (count == 0)
                 return;
 
-            const int barWidth = 118;
-            const int barHeight = 42;
+            const int barWidth = 136;
+            const int barHeight = 38;
             const int barGap = 6;
             bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
             if (isMobile)
             {
-                // Classic S6 left-edge pet life bar seated cleanly below the top-left system log
-                // and well above the virtual joystick, stacked vertically if both Mount + Dark Raven are equipped.
-                int startX = UiScaler.SafeInsetLeft + 18;
-                int startY = 186;
+                // Sleek dark-gold pet status plaque aligned flush with the left coordinate bar below the system log.
+                int startX = UiScaler.SafeInsetLeft + 20;
+                int startY = 178;
                 int drawn = 0;
                 for (int i = 0; i < _companionInfos.Length; i++)
                 {
@@ -1304,83 +1323,81 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private void DrawCompanionLifeBar(SpriteBatch sb, Texture2D pixel, Rectangle rect, CompanionLifeInfo info)
         {
-            // Classic Season 6 pet life plaque: dark drop shadow + beveled silver-steel frame + dark slate title + 10 red HP segments.
-            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width, rect.Height), Color.Black * 0.50f);
+            // Unified MU dark-obsidian translucent bar with delicate antique-gold hairlines (matching the top HUD bar),
+            // displaying the pet's 3D thumbnail on the left + name + 10-segment ruby life gauge on the right.
+            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width, rect.Height), Color.Black * 0.34f);
+            UiDrawHelper.DrawVerticalGradient(sb, rect,
+                new Color(18, 14, 11, 188),
+                new Color(8, 7, 6, 214), 8);
 
-            // Outer dark iron border
-            sb.Draw(pixel, rect, new Color(16, 18, 22, 245));
+            // Delicate antique-gold hairline frame matching CurrentLocationControl
+            sb.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 1), new Color(196, 158, 90, 178));
+            sb.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1), new Color(126, 98, 54, 150));
+            sb.Draw(pixel, new Rectangle(rect.X, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)), new Color(148, 116, 66, 150));
+            sb.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)), new Color(148, 116, 66, 150));
 
-            // 2px metallic silver-steel bevel frame
-            var metalRect = new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2);
-            sb.Draw(pixel, metalRect, new Color(102, 108, 116, 248));
-            // Top & left bright metallic highlight
-            sb.Draw(pixel, new Rectangle(metalRect.X, metalRect.Y, metalRect.Width, 1), new Color(188, 194, 200, 245));
-            sb.Draw(pixel, new Rectangle(metalRect.X, metalRect.Y, 1, metalRect.Height), new Color(168, 174, 182, 240));
-            // Bottom & right darker steel edge
-            sb.Draw(pixel, new Rectangle(metalRect.X, metalRect.Bottom - 1, metalRect.Width, 1), new Color(76, 80, 88, 245));
-            sb.Draw(pixel, new Rectangle(metalRect.Right - 1, metalRect.Y, 1, metalRect.Height), new Color(76, 80, 88, 245));
+            // Left 3D pet icon socket
+            int iconBoxSize = rect.Height - 8;
+            var iconBox = new Rectangle(rect.X + 4, rect.Y + 4, iconBoxSize, iconBoxSize);
+            sb.Draw(pixel, iconBox, new Color(8, 7, 6, 210));
+            UiDrawHelper.DrawBorder(sb, iconBox, new Color(168, 134, 74, 155), 1);
 
-            // Subtle classic S6 iron frame notches along top/bottom/sides
-            Color notchCol = new Color(36, 40, 46, 235);
-            sb.Draw(pixel, new Rectangle(metalRect.X + 12, metalRect.Y, 2, 2), notchCol);
-            sb.Draw(pixel, new Rectangle(metalRect.Right - 14, metalRect.Y, 2, 2), notchCol);
-            sb.Draw(pixel, new Rectangle(metalRect.X + 12, metalRect.Bottom - 2, 2, 2), notchCol);
-            sb.Draw(pixel, new Rectangle(metalRect.Right - 14, metalRect.Bottom - 2, 2, 2), notchCol);
-
-            // Inner dark cavity
-            var inner = new Rectangle(rect.X + 3, rect.Y + 3, rect.Width - 6, rect.Height - 6);
-            sb.Draw(pixel, inner, new Color(10, 12, 16, 248));
-
-            // Upper slate title cavity
-            int barWellHeight = 14;
-            var titleRect = new Rectangle(inner.X, inner.Y, inner.Width, Math.Max(14, inner.Height - barWellHeight));
-            UiDrawHelper.DrawVerticalGradient(sb, titleRect,
-                new Color(44, 52, 60, 238),
-                new Color(26, 32, 38, 244), 6);
-
-            // Divider line between title cavity and HP segment trough
-            var wellRect = new Rectangle(inner.X, titleRect.Bottom, inner.Width, inner.Bottom - titleRect.Bottom);
-            sb.Draw(pixel, wellRect, new Color(6, 7, 10, 252));
-            sb.Draw(pixel, new Rectangle(wellRect.X, wellRect.Y, wellRect.Width, 1), new Color(62, 68, 76, 220));
-
-            // Centered crisp white pet name
-            var crispFont = GraphicsManager.GetUiFont(13f, out float scale) ?? _font!;
-            Vector2 nameSize = crispFont.MeasureString(info.Name) * scale;
-            float maxNameW = Math.Max(20f, titleRect.Width - 6f);
-            if (nameSize.X > maxNameW && nameSize.X > 0.01f)
+            Texture2D? iconTex = null;
+            if (info.Definition != null && !string.IsNullOrWhiteSpace(info.Definition.TexturePath))
             {
-                scale *= maxNameW / nameSize.X;
+                iconTex = info.Definition.TexturePath.EndsWith(".bmd", StringComparison.OrdinalIgnoreCase)
+                    ? BmdPreviewRenderer.TryGetCachedPreview(info.Definition, 48, 48)
+                    : TextureLoader.Instance.GetTexture2D(info.Definition.TexturePath);
+            }
+            if (iconTex != null && !iconTex.IsDisposed)
+            {
+                var icoDraw = new Rectangle(iconBox.X + 1, iconBox.Y + 1, iconBox.Width - 2, iconBox.Height - 2);
+                sb.Draw(iconTex, icoDraw, Color.White);
+            }
+
+            // Right content column: pet name on top, 10 slim crimson segments underneath
+            int rightX = iconBox.Right + 6;
+            int rightW = Math.Max(40, rect.Right - rightX - 6);
+            var titleRect = new Rectangle(rightX, rect.Y + 3, rightW, 18);
+
+            var crispFont = GraphicsManager.GetUiFont(12f, out float scale) ?? _font!;
+            Vector2 nameSize = crispFont.MeasureString(info.Name) * scale;
+            if (nameSize.X > rightW && nameSize.X > 0.01f)
+            {
+                scale *= rightW / nameSize.X;
                 nameSize = crispFont.MeasureString(info.Name) * scale;
             }
             float opticalY = Localization.Loc.IsChinese ? -nameSize.Y * 0.08f : 0f;
             Vector2 textPos = UiScaler.SnapToPixel(new Vector2(
-                titleRect.X + (titleRect.Width - nameSize.X) * 0.5f,
+                titleRect.X,
                 titleRect.Y + (titleRect.Height - nameSize.Y) * 0.5f + opticalY));
 
             sb.DrawString(crispFont, info.Name, textPos + Vector2.One,
-                Color.Black * 0.92f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                Color.Black * 0.88f, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
             sb.DrawString(crispFont, info.Name, textPos,
-                new Color(248, 248, 248), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                new Color(248, 236, 206), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
 
-            // 10 discrete classic S6 red life segments
+            // Recessed 10-segment ruby life gauge
+            var wellRect = new Rectangle(rightX, rect.Bottom - 13, rightW, 9);
+            sb.Draw(pixel, wellRect, new Color(6, 5, 6, 224));
+            UiDrawHelper.DrawBorder(sb, wellRect, new Color(96, 76, 46, 130), 1);
+
             const int segmentCount = 10;
-            const int segGap = 2;
-            const int padX = 4;
-            int totalAvailW = Math.Max(segmentCount * 4, wellRect.Width - padX * 2);
-            int segW = Math.Max(4, (totalAvailW - segGap * (segmentCount - 1)) / segmentCount);
+            const int segGap = 1;
+            int innerW = Math.Max(segmentCount * 3, wellRect.Width - 4);
+            int segW = Math.Max(3, (innerW - segGap * (segmentCount - 1)) / segmentCount);
             int usedW = segW * segmentCount + segGap * (segmentCount - 1);
             int segStartX = wellRect.X + (wellRect.Width - usedW) / 2;
-            int segY = wellRect.Y + 3;
-            int segH = Math.Max(6, wellRect.Height - 5);
+            int segY = wellRect.Y + 2;
+            int segH = Math.Max(4, wellRect.Height - 4);
 
             int filledSegments = info.Current <= 0
                 ? 0
                 : Math.Clamp((int)MathF.Ceiling((info.Current / (float)Math.Max(1, info.Maximum)) * segmentCount), 1, segmentCount);
 
-            Color redMain = new(242, 24, 18);
-            Color redTop = new(255, 92, 76);
-            Color redBot = new(172, 12, 10);
-            Color emptySeg = new(28, 16, 18, 185);
+            Color redMain = new(226, 38, 30);
+            Color redTop = new(255, 108, 88);
+            Color emptySeg = new(34, 22, 22, 165);
 
             for (int s = 0; s < segmentCount; s++)
             {
@@ -1389,7 +1406,6 @@ namespace Client.Main.Controls.UI.Game.Hud
                 {
                     sb.Draw(pixel, segRect, redMain);
                     sb.Draw(pixel, new Rectangle(segRect.X, segRect.Y, segRect.Width, 1), redTop);
-                    sb.Draw(pixel, new Rectangle(segRect.X, segRect.Bottom - 1, segRect.Width, 1), redBot);
                 }
                 else
                 {

@@ -4,6 +4,7 @@ using Client.Main.Content;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Graphics;
 using Client.Main.Objects;
 using Client.Main.Scenes;
@@ -15,39 +16,28 @@ using Microsoft.Xna.Framework.Input.Touch;
 namespace Client.Main.Controls.UI.Game.Hud
 {
     /// <summary>
-    /// Floating S6 carved-stone NPC interaction prompt anchored above the nearest interactive NPC's head
-    /// whenever the hero approaches within 3.5 tiles.
-    /// Styled with authentic MU Season 6 dark granite + silver filigree border (Interface/message_back.tga)
-    /// matching the classic dragon login dialog.
+    /// Modern dark-fantasy mobile MMO NPC interaction button anchored in the right thumb zone
+    /// whenever the hero approaches within 3.5 tiles of an interactive NPC.
+    /// Features a circular ornate bronze medallion on the left, a sleek translucent obsidian-gold
+    /// action ribbon with two-line NPC name + action subtitle, and a gentle breathing chevron cue.
     /// </summary>
     public sealed class NearbyNpcPromptControl : UIControl
     {
         private const float InteractRadiusTiles = 3.5f;
         private const double ScanIntervalMs = 120.0;
         private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
-        private static int MinWidth => IsMobile ? 148 : 96;
-        private const int MaxWidth = 232;
-        private static int PromptHeight => IsMobile ? 46 : 38;
+        private static int MinWidth => IsMobile ? 168 : 148;
+        private const int MaxWidth = 248;
+        private static int PromptHeight => IsMobile ? 50 : 44;
         private const float HeadOffsetZ = 56f;
         private const float FallbackWorldHeightZ = 185f;
 
-        // Interface/message_back.OZT unpadded art bounds (OZTReader POT-pads 352x113 into 512x128)
-        private const string FrameTexturePath = "Interface/message_back.tga";
-        private const int FrameSrcW = 352;
-        private const int FrameSrcH = 113;
-        private const int SliceSrcL = 58;
-        private const int SliceSrcR = 58;
-        private const int SliceSrcT = 34;
-        private const int SliceSrcB = 24;
-        private const int SliceDstL = 22;
-        private const int SliceDstR = 22;
-        private const int SliceDstT = 15;
-        private const int SliceDstB = 11;
+        private static readonly string[] OrnatePreload = { "Emblems/hud_chat", "Emblems/hud_market", "Emblems/inventory" };
 
         private NPCObject _nearestNpc;
         private string _promptText = string.Empty;
-        private Texture2D _frameTexture;
-        private bool _frameLoadRequested;
+        private string _actionSubtitle = string.Empty;
+        private string _emblemName = "hud_chat";
         private double _lastScanMs;
         private bool _pressed;
         private int _activeTouchId = -1;
@@ -66,24 +56,7 @@ namespace Client.Main.Controls.UI.Game.Hud
         public override async Task Load()
         {
             await base.Load();
-            await EnsureFrameTextureLoadedAsync();
-        }
-
-        private async Task EnsureFrameTextureLoadedAsync()
-        {
-            if (_frameTexture != null || _frameLoadRequested)
-                return;
-
-            _frameLoadRequested = true;
-            try
-            {
-                await TextureLoader.Instance.Prepare(FrameTexturePath);
-                _frameTexture = TextureLoader.Instance.GetTexture2D(FrameTexturePath);
-            }
-            catch
-            {
-                _frameTexture = null;
-            }
+            await OrnateAssets.PreloadAsync(OrnatePreload);
         }
 
         private void RepositionFallback()
@@ -197,15 +170,14 @@ namespace Client.Main.Controls.UI.Game.Hud
                         ? "NPC"
                         : _nearestNpc.DisplayName.Trim();
                     _promptText = npcName;
+                    (_actionSubtitle, _emblemName) = ResolveActionMeta(npcName);
 
-                    SpriteFont font = GraphicsManager.GetUiFont(13f, out float scale) ?? GraphicsManager.Instance?.Font;
-                    int desiredW = MinWidth;
-                    if (font != null)
-                    {
-                        float textW = font.MeasureString(_promptText).X * scale;
-                        desiredW = Math.Clamp((int)MathF.Ceiling(textW) + 38, MinWidth, MaxWidth);
-                    }
-                    if (ViewSize.X != desiredW)
+                    float nameW = OrnateDraw.Measure(_promptText, 14f).X;
+                    float subW = OrnateDraw.Measure(_actionSubtitle, 10.5f).X;
+                    int textColW = (int)MathF.Ceiling(MathF.Max(nameW, subW));
+                    // Left circular medallion (46) + gap (10) + text column + right chevron (28)
+                    int desiredW = Math.Clamp(46 + 10 + textColW + 28, MinWidth, MaxWidth);
+                    if (ViewSize.X != desiredW || ViewSize.Y != PromptHeight)
                     {
                         ViewSize = new Point(desiredW, PromptHeight);
                         ControlSize = ViewSize;
@@ -395,6 +367,26 @@ namespace Client.Main.Controls.UI.Game.Hud
             return best;
         }
 
+        private static (string subtitle, string emblem) ResolveActionMeta(string npcName)
+        {
+            bool zh = Localization.Loc.IsChinese;
+            if (npcName.Contains("仓库", StringComparison.OrdinalIgnoreCase) || npcName.Contains("Vault", StringComparison.OrdinalIgnoreCase))
+                return (zh ? "点击打开仓库" : "Open Vault", "inventory");
+            if (npcName.Contains("商", StringComparison.OrdinalIgnoreCase) ||
+                npcName.Contains("老板娘", StringComparison.OrdinalIgnoreCase) ||
+                npcName.Contains("铁匠", StringComparison.OrdinalIgnoreCase) ||
+                npcName.Contains("魔导士", StringComparison.OrdinalIgnoreCase) ||
+                npcName.Contains("杂货", StringComparison.OrdinalIgnoreCase) ||
+                npcName.Contains("武器", StringComparison.OrdinalIgnoreCase) ||
+                npcName.Contains("防具", StringComparison.OrdinalIgnoreCase))
+                return (zh ? "点击打开商店" : "Open Shop", "hud_market");
+            if (npcName.Contains("幻影导师", StringComparison.OrdinalIgnoreCase))
+                return (zh ? "点击领取祝福" : "Receive Buff", "hud_chat");
+            if (npcName.Contains("哥布林", StringComparison.OrdinalIgnoreCase) || npcName.Contains("玛雅", StringComparison.OrdinalIgnoreCase))
+                return (zh ? "点击合成物品" : "Chaos Mix", "hud_chat");
+            return (zh ? "点击对话交互" : "Tap to Talk", "hud_chat");
+        }
+
         public override void Draw(GameTime gameTime)
         {
             if (!Visible || _nearestNpc == null)
@@ -405,108 +397,92 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (sb == null || pixel == null)
                 return;
 
-            if (_frameTexture == null)
-            {
-                _frameTexture = TextureLoader.Instance.GetTexture2D(FrameTexturePath);
-                if (_frameTexture == null && !_frameLoadRequested)
-                {
-                    _ = EnsureFrameTextureLoadedAsync();
-                }
-            }
+            float t = (float)gameTime.TotalGameTime.TotalSeconds;
+            float pulse = 0.5f + 0.5f * MathF.Sin(t * 3.4f);
 
             Rectangle rect = DisplayRectangle;
             if (_pressed)
-            {
                 rect.Y += 1;
-            }
 
-            // Soft drop shadow so the carved stone plaque stands out cleanly against both snow and dark ground
-            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height), Color.Black * 0.48f);
+            int medSize = Math.Min(46, rect.Height);
+            var medRect = new Rectangle(rect.X, rect.Y + (rect.Height - medSize) / 2, medSize, medSize);
 
-            if (_frameTexture != null && !_frameTexture.IsDisposed)
+            // Sleek horizontal ribbon anchored behind the left circular medallion's center
+            int ribLeft = medRect.Center.X;
+            int ribTop = rect.Y + 3;
+            int ribH = rect.Height - 6;
+            var ribbon = new Rectangle(ribLeft, ribTop, Math.Max(60, rect.Right - ribLeft), ribH);
+
+            // Soft drop shadow
+            sb.Draw(pixel, new Rectangle(ribbon.X + 2, ribbon.Y + 3, ribbon.Width, ribbon.Height), Color.Black * (0.38f * Alpha));
+
+            // Translucent dark-obsidian to warm-bronze ribbon body
+            Color bgTop = _pressed ? new Color(54, 40, 22, 236) : new Color(24, 19, 14, 214);
+            Color bgBot = _pressed ? new Color(28, 20, 12, 242) : new Color(10, 9, 8, 228);
+            UiDrawHelper.DrawVerticalGradient(sb, ribbon, bgTop * Alpha, bgBot * Alpha, 8);
+
+            // Subtle warm inner left-to-right sheen that breathes gently to signal interactivity
+            Color sheenLeft = new Color(255, 208, 112) * ((_pressed ? 0.22f : (0.06f + 0.07f * pulse)) * Alpha);
+            Color sheenRight = new Color(255, 208, 112, 0);
+            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(ribbon.X + 1, ribbon.Y + 1, ribbon.Width - 2, ribbon.Height - 2), sheenLeft, sheenRight, 14);
+
+            // Delicate antique-gold border (brighter top hairline, soft breathing right edge)
+            float rimBright = _pressed ? 1.0f : (0.76f + 0.22f * pulse);
+            Color goldTop = new Color(224, 182, 102) * (rimBright * Alpha);
+            Color goldBot = new Color(152, 118, 62) * (rimBright * 0.85f * Alpha);
+            Color goldRight = new Color(196, 156, 82) * (rimBright * 0.78f * Alpha);
+            sb.Draw(pixel, new Rectangle(ribbon.X, ribbon.Y, ribbon.Width, 1), goldTop);
+            sb.Draw(pixel, new Rectangle(ribbon.X, ribbon.Bottom - 1, ribbon.Width, 1), goldBot);
+            sb.Draw(pixel, new Rectangle(ribbon.Right - 1, ribbon.Y + 1, 1, Math.Max(1, ribbon.Height - 2)), goldRight);
+            // Tiny golden corner diamond on top-right & bottom-right
+            sb.Draw(pixel, new Rectangle(ribbon.Right - 3, ribbon.Y - 1, 3, 3), new Color(255, 228, 148) * (rimBright * Alpha));
+            sb.Draw(pixel, new Rectangle(ribbon.Right - 3, ribbon.Bottom - 2, 3, 3), new Color(214, 174, 96) * (rimBright * Alpha));
+
+            // Left circular ornate bronze medallion
+            Texture2D emblem = OrnateAssets.Emblem(_emblemName) ?? OrnateAssets.Emblem("hud_chat");
+            if (emblem != null && !emblem.IsDisposed)
             {
-                float pulse = _pressed ? 0.88f : (0.94f + 0.06f * MathF.Sin((float)gameTime.TotalGameTime.TotalSeconds * 3.0f));
-                Color tint = _pressed
-                    ? new Color(215, 206, 192, 248)
-                    : new Color(
-                        (byte)Math.Clamp((int)(255 * pulse), 220, 255),
-                        (byte)Math.Clamp((int)(255 * pulse), 220, 255),
-                        (byte)Math.Clamp((int)(255 * pulse), 220, 255),
-                        (byte)248);
-
-                DrawNineSliceStoneFrame(sb, _frameTexture, rect, tint);
+                Color medTint = _pressed ? new Color(220, 206, 184) : Color.White;
+                sb.Draw(emblem, medRect, medTint * Alpha);
             }
             else
             {
-                // Fallback dark granite + metallic silver bevel while texture prepares
-                Color bg = _pressed ? new Color(28, 28, 32, 240) : new Color(22, 23, 27, 236);
-                Color outerBorder = new Color(18, 19, 22, 250);
-                Color silverBorder = new Color(168, 174, 184, 235);
-                UiDrawHelper.DrawPanel(sb, rect, bg, silverBorder, outerBorder, silverBorder * 0.45f, withGlow: false);
+                sb.Draw(pixel, medRect, new Color(36, 28, 18, 236) * Alpha);
+                UiDrawHelper.DrawBorder(sb, medRect, goldTop, 1);
             }
 
-            SpriteFont font = GraphicsManager.GetUiFont(13f, out float scale) ?? GraphicsManager.Instance?.Font;
-            if (font != null)
+            // Two-line crisp text inside the ribbon (NPC Name + Action Subtitle)
+            int textX = medRect.Right + 8;
+            int chevronZone = 22;
+            int textW = Math.Max(40, ribbon.Right - textX - chevronZone);
+            var nameRect = new Rectangle(textX, ribbon.Y + 4, textW, 20);
+            var subRect = new Rectangle(textX, ribbon.Bottom - 18, textW, 15);
+
+            Color nameCol = _pressed ? new Color(255, 218, 128) : new Color(255, 242, 198);
+            Color subCol = new Color(210, 180, 122);
+            OrnateDraw.TextLeft(sb, _promptText, nameRect, 14f, nameCol, Alpha, bold: true);
+            OrnateDraw.TextLeft(sb, _actionSubtitle, subRect, 10.5f, subCol, Alpha, bold: false);
+
+            // Animated right chevron indicator (gently nudges right by 2px so interactivity is unmistakable)
+            int nudgeX = _pressed ? 2 : (int)MathF.Round(pulse * 2.5f);
+            Texture2D arrow = OrnateAssets.ArrowLeft;
+            if (arrow != null && !arrow.IsDisposed)
             {
-                Vector2 totalSz = font.MeasureString(_promptText) * scale;
-                // Optical vertical center inside the carved stone frame (top bezel 15px vs bottom 11px -> +1.5px)
-                Vector2 pos = new(
-                    rect.X + (rect.Width - totalSz.X) * 0.5f,
-                    rect.Y + (rect.Height - totalSz.Y) * 0.5f + 1.5f);
-
-                Color shadow = Color.Black * 0.90f;
-                Color nameColor = _pressed ? new Color(235, 198, 112) : new Color(255, 226, 146);
-
-                sb.DrawString(font, _promptText, pos + new Vector2(1f, 1f), shadow, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                sb.DrawString(font, _promptText, pos, nameColor, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+                const int aw = 10;
+                const int ah = 15;
+                var arrowRect = new Rectangle(
+                    ribbon.Right - 16 + nudgeX,
+                    ribbon.Y + (ribbon.Height - ah) / 2,
+                    aw,
+                    ah);
+                sb.Draw(arrow, arrowRect, null, new Color(248, 220, 152) * (rimBright * Alpha), 0f, Vector2.Zero, SpriteEffects.FlipHorizontally, 0f);
+            }
+            else
+            {
+                OrnateDraw.TextCentered(sb, ">", new Rectangle(ribbon.Right - 18 + nudgeX, ribbon.Y, 14, ribbon.Height), 13f, new Color(248, 220, 152), Alpha, bold: true);
             }
 
             base.Draw(gameTime);
-        }
-
-        private static void DrawNineSliceStoneFrame(SpriteBatch sb, Texture2D tex, Rectangle dst, Color tint)
-        {
-            int sw = Math.Min(FrameSrcW, tex.Width);
-            int sh = Math.Min(FrameSrcH, tex.Height);
-
-            int sl = Math.Min(SliceSrcL, sw / 2);
-            int sr = Math.Min(SliceSrcR, sw - sl);
-            int st = Math.Min(SliceSrcT, sh / 2);
-            int sbH = Math.Min(SliceSrcB, sh - st);
-            int smw = Math.Max(1, sw - sl - sr);
-            int smh = Math.Max(1, sh - st - sbH);
-
-            int dl = Math.Min(SliceDstL, dst.Width / 2);
-            int dr = Math.Min(SliceDstR, dst.Width - dl);
-            int dt = Math.Min(SliceDstT, dst.Height / 2);
-            int db = Math.Min(SliceDstB, dst.Height - dt);
-            int dmw = Math.Max(0, dst.Width - dl - dr);
-            int dmh = Math.Max(0, dst.Height - dt - db);
-
-            int x0 = dst.X;
-            int x1 = dst.X + dl;
-            int x2 = dst.X + dst.Width - dr;
-            int y0 = dst.Y;
-            int y1 = dst.Y + dt;
-            int y2 = dst.Y + dst.Height - db;
-
-            // Top row (ornate silver corners + carved double bezel)
-            sb.Draw(tex, new Rectangle(x0, y0, dl, dt), new Rectangle(0, 0, sl, st), tint);
-            if (dmw > 0) sb.Draw(tex, new Rectangle(x1, y0, dmw, dt), new Rectangle(sl, 0, smw, st), tint);
-            sb.Draw(tex, new Rectangle(x2, y0, dr, dt), new Rectangle(sw - sr, 0, sr, st), tint);
-
-            // Middle row (dark granite stone cavity + metallic side borders)
-            if (dmh > 0)
-            {
-                sb.Draw(tex, new Rectangle(x0, y1, dl, dmh), new Rectangle(0, st, sl, smh), tint);
-                if (dmw > 0) sb.Draw(tex, new Rectangle(x1, y1, dmw, dmh), new Rectangle(sl, st, smw, smh), tint);
-                sb.Draw(tex, new Rectangle(x2, y1, dr, dmh), new Rectangle(sw - sr, st, sr, smh), tint);
-            }
-
-            // Bottom row (ornate silver bottom corners + carved bottom border)
-            sb.Draw(tex, new Rectangle(x0, y2, dl, db), new Rectangle(0, sh - sbH, sl, sbH), tint);
-            if (dmw > 0) sb.Draw(tex, new Rectangle(x1, y2, dmw, db), new Rectangle(sl, sh - sbH, smw, sbH), tint);
-            sb.Draw(tex, new Rectangle(x2, y2, dr, db), new Rectangle(sw - sr, sh - sbH, sr, sbH), tint);
         }
     }
 }

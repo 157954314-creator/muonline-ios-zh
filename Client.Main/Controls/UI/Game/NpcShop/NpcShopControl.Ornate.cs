@@ -25,19 +25,18 @@ namespace Client.Main.Controls.UI.Game
         private int OrnateGridTop => (_ornateCompactVert ? 56 : 60) + OrnateMobilePageBarH;
         private int OrnateAfterGridGap => _ornateCompactVert ? 10 : 12;
         private int OrnateButtonRow => _ornateCompactVert ? 38 : 40;
-        private int OrnateQuickBuyRow => _ornateCompactVert ? 72 : 76;
-        private int OrnateFooterHeight => _ornateCompactVert ? 36 : 38;
-        private int OrnateBottomPad => _ornateCompactVert ? 22 : 24;
+        private int OrnateQuickBuyRow => _ornateCompactVert ? 78 : 82;
+        private int OrnateFooterHeight => 0;
+        private int OrnateBottomPad => _ornateCompactVert ? 24 : 26;
 
         private int GetOrnateChromeHeight(bool compactVert)
         {
             int gridTop = (compactVert ? 56 : 60) + OrnateMobilePageBarH;
             int afterGridGap = compactVert ? 10 : 12;
             int buttonRow = _isRepairShop ? (compactVert ? 38 : 40) : 0;
-            int quickBuyRow = compactVert ? 72 : 76;
-            int footerHeight = compactVert ? 36 : 38;
-            int bottomPad = compactVert ? 22 : 24;
-            return gridTop + afterGridGap + buttonRow + quickBuyRow + footerHeight + bottomPad;
+            int quickBuyRow = compactVert ? 78 : 82;
+            int bottomPad = compactVert ? 24 : 26;
+            return gridTop + afterGridGap + buttonRow + quickBuyRow + bottomPad;
         }
 
         private static int GetTargetInventoryVisualHeight()
@@ -134,11 +133,8 @@ namespace Client.Main.Controls.UI.Game
             }
 
             BuildQuickBuyRects(OrnateSidePad, y, GRID_WIDTH, OrnateQuickBuyRow);
-            y += OrnateQuickBuyRow;
-
-            _footerRect = new Rectangle(OrnateSidePad, y, GRID_WIDTH, OrnateFooterHeight);
-            int zenH = _ornateCompactVert ? 30 : 32;
-            _ornateZenRect = new Rectangle(OrnateSidePad, y + (OrnateFooterHeight - zenH) / 2, GRID_WIDTH, zenH);
+            _footerRect = Rectangle.Empty;
+            _ornateZenRect = Rectangle.Empty;
         }
 
         private void DrawOrnateShop(SpriteBatch sb)
@@ -217,8 +213,6 @@ namespace Client.Main.Controls.UI.Game
             }
 
             DrawQuickBuySection(sb);
-
-            S6ClassicFrame.DrawMoneyBar(sb, Translate(_ornateZenRect), _characterState?.InventoryZen ?? 0, alpha);
         }
 
         private void DrawOrnateItems(SpriteBatch sb, Rectangle grid, float alpha)

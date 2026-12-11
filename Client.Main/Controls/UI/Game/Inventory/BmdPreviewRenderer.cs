@@ -1956,14 +1956,20 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 if (bounds.HasValue)
                 {
                     Vector3 size = bounds.Value.Max - bounds.Value.Min;
-                    if (size.Z > size.Y * 1.15f && size.Z >= size.X)
+                    if (size.Z > size.Y * 1.15f)
                     {
+                        // Crossbows (Group 4: CrossBow01..20, Bow19, devilcrossbow) are modeled flat in XZ:
+                        // barrel along -Z (tip) to +Z (butt), symmetric bow-arms along ±X (often wider than Z),
+                        // and thin thickness along Y (+Y top arrow rail, -Y grip).
+                        // Rotating +90° around X points tip (-Z) straight UP (+Y) and aims the top rail (+Y) at camera (+Z).
+                        if (definition.Group == 4)
+                        {
+                            return Matrix.CreateRotationX(MathHelper.PiOver2) *
+                                   Matrix.CreateRotationY(MathHelper.ToRadians(-22f));
+                        }
+
+                        // Other Z-dominant weapons (RF claws, Summoner books) map Z onto vertical screen Y.
                         return Matrix.CreateRotationX(-MathHelper.PiOver2) *
-                               Matrix.CreateRotationY(MathHelper.ToRadians(-35f));
-                    }
-                    if (size.X > size.Y * 1.15f && size.X >= size.Z)
-                    {
-                        return Matrix.CreateRotationZ(MathHelper.PiOver2) *
                                Matrix.CreateRotationY(MathHelper.ToRadians(-35f));
                     }
                 }

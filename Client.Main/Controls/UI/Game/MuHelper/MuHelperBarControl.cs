@@ -453,8 +453,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                             ? (Localization.Loc.IsChinese ? "停止" : "Stop")
                             : (Localization.Loc.IsChinese ? "挂机" : "Auto"),
                         _hoverToggle, _pressToggle, active: running,
-                        activeGlowColor: new Color(92, 236, 142),
-                        activeLabelColor: new Color(164, 255, 192));
+                        activeGlowColor: new Color(255, 214, 118),
+                        activeLabelColor: new Color(255, 232, 168),
+                        showIndicatorDot: false);
 
                     if (_startOffLevel != null && !_offLevelBtnRect.IsEmpty)
                     {
@@ -630,7 +631,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private void DrawMedallionButton(
             SpriteBatch sb, Texture2D pixel, Rectangle dest, string emblemName, string microLabel,
             bool hover, bool pressed, bool active,
-            Color? activeGlowColor = null, Color? activeLabelColor = null, Color? idleLabelColor = null)
+            Color? activeGlowColor = null, Color? activeLabelColor = null, Color? idleLabelColor = null,
+            bool showIndicatorDot = true)
         {
             Rectangle drawRect = pressed ? new Rectangle(dest.X, dest.Y + 1, dest.Width, dest.Height) : dest;
             Color glowCol = activeGlowColor ?? new Color(255, 204, 102);
@@ -653,7 +655,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 UiDrawHelper.DrawBorder(sb, drawRect, new Color(172, 134, 72) * Alpha, 1);
             }
 
-            if (active)
+            if (active && showIndicatorDot)
             {
                 var dot = new Rectangle(drawRect.Right - 6, drawRect.Y + 2, 5, 5);
                 sb.Draw(pixel, new Rectangle(dot.X - 1, dot.Y - 1, 7, 7), Color.Black * (0.65f * Alpha));
@@ -716,7 +718,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 ? (Localization.Loc.IsChinese ? "收起" : "Hide")
                 : (Localization.Loc.IsChinese ? "展开" : "Open");
             Color capColor = running && !expanded
-                ? new Color(164, 255, 192)
+                ? new Color(255, 232, 168)
                 : new Color(224, 212, 184);
             OrnateDraw.TextCentered(sb, cap, new Rectangle(drawRect.X - 2, drawRect.Bottom - 13, drawRect.Width + 4, 13),
                 9.5f, capColor, Alpha, bold: !expanded && running);
@@ -725,7 +727,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             {
                 var dot = new Rectangle(drawRect.Right - 6, drawRect.Y + 2, 5, 5);
                 sb.Draw(pixel, new Rectangle(dot.X - 1, dot.Y - 1, 7, 7), Color.Black * (0.65f * Alpha));
-                sb.Draw(pixel, dot, new Color(102, 246, 148) * Alpha);
+                sb.Draw(pixel, dot, new Color(255, 214, 118) * Alpha);
             }
         }
 

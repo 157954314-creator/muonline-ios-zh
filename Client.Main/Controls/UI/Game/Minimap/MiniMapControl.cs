@@ -38,12 +38,24 @@ namespace Client.Main.Controls.UI.Game
             UiThemeManager.AvailableThemes.First(theme => theme.Id == UiThemeId.Modern);
         private static bool IsSeason6 => !UseModernLayout && UiThemeManager.CurrentId == UiThemeId.Season6;
         private static UiThemeDefinition DisplayTheme => UseModernLayout ? ModernDisplayTheme : UiThemeManager.Current;
-        private int WindowWidth => DisplayTheme.Metrics.MinimapSize.X;
-        private int WindowHeight => DisplayTheme.Metrics.MinimapSize.Y;
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+
+        /// <summary>
+        /// Current screen-space bounds of the mobile corner minimap while visible (empty when hidden),
+        /// used by top-right HUD panels (e.g. ActiveBuffsPanel) to avoid overlapping the open radar.
+        /// </summary>
+        public static Rectangle ActiveMobileBounds { get; private set; }
+
+        private int WindowWidth => IsMobile ? 264 : DisplayTheme.Metrics.MinimapSize.X;
+        private int WindowHeight => IsMobile ? 250 : DisplayTheme.Metrics.MinimapSize.Y;
         private const int MapSize = 520;
-        private int MapDisplayHeight => IsSeason6 ? 480 : 455;
-        private int MapLeft => IsSeason6 ? 20 : 20;
-        private int MapTop => IsSeason6 ? 18 : 10;
+        private int MapDisplayWidth => IsMobile ? 248 : MapSize;
+        private int MapDisplayHeight => IsMobile ? 234 : (IsSeason6 ? 480 : 455);
+        private int MapLeft => IsMobile ? 8 : (IsSeason6 ? 20 : 20);
+        private int MapTop => IsMobile ? 8 : (IsSeason6 ? 18 : 10);
+        private Point DefaultOffset => IsMobile
+            ? new Point(-(UiScaler.SafeInsetRight + 8), 10)
+            : new Point(-(UiScaler.SafeInsetRight + 14), 104);
         private const int EdgeMaskSize = 128;
         private const int TerrainSize = 256;
         private const int TerrainTexturePadding = 128;
@@ -121,7 +133,7 @@ namespace Client.Main.Controls.UI.Game
             _gameScene = scene ?? throw new ArgumentNullException(nameof(scene));
 
             Align = ControlAlign.Top | ControlAlign.Right;
-            Offset = new Point(-(UiScaler.SafeInsetRight + 14), 104);
+            Offset = DefaultOffset;
             AutoViewSize = false;
             ControlSize = new Point(WindowWidth, WindowHeight);
             ViewSize = ControlSize;
@@ -132,7 +144,7 @@ namespace Client.Main.Controls.UI.Game
         protected override void OnScreenSizeChanged()
         {
             base.OnScreenSizeChanged();
-            Offset = new Point(-(UiScaler.SafeInsetRight + 14), 104);
+            Offset = DefaultOffset;
         }
 
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
@@ -140,7 +152,7 @@ namespace Client.Main.Controls.UI.Game
             base.OnThemeChanged(e);
             ControlSize = new Point(WindowWidth, WindowHeight);
             ViewSize = ControlSize;
-            Offset = new Point(-(UiScaler.SafeInsetRight + 14), 104);
+            Offset = DefaultOffset;
         }
 
         public override async Task Load()
@@ -583,7 +595,14 @@ namespace Client.Main.Controls.UI.Game
             }
 
             Visible = true;
-            BringToFront();
+            if (!IsMobile)
+            {
+                BringToFront();
+            }
+            else
+            {
+                ActiveMobileBounds = DisplayRectangle;
+            }
 
             if (_gameScene.World != null &&
                 (_terrainMapPixels == null ||
@@ -596,6 +615,7 @@ namespace Client.Main.Controls.UI.Game
         public void Hide()
         {
             Visible = false;
+            ActiveMobileBounds = Rectangle.Empty;
             _tooltipText = null;
             if (Scene?.FocusControl == this)
             {
@@ -611,7 +631,16 @@ namespace Client.Main.Controls.UI.Game
 
             if (!Visible || Status != GameControlStatus.Ready)
             {
+                if (IsMobile && !ActiveMobileBounds.IsEmpty)
+                {
+                    ActiveMobileBounds = Rectangle.Empty;
+                }
                 return;
+            }
+
+            if (IsMobile)
+            {
+                ActiveMobileBounds = DisplayRectangle;
             }
 
             if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Escape) &&
@@ -911,7 +940,7 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            const float scale = 0.36f;
+            float scale = IsMobile ? 0.30f : 0.36f;
             string caption = Localization.Loc.IsChinese
                 ? Localization.Loc.MapName(_worldName)
                 : _worldName.ToUpperInvariant();
@@ -922,10 +951,10 @@ namespace Client.Main.Controls.UI.Game
             }
             Vector2 size = _font.MeasureString(caption) * scale;
             Rectangle mapRectangle = GetMapScreenRectangle();
-            Vector2 position = new(
-                mapRectangle.Center.X - size.X * 0.5f,
-                mapRectangle.Y + 8f * Scale);
-            DrawTextWithShadow(spriteBatch, caption, position, OverlayTheme.Caption * 0.78f, scale);
+            Vector2 position = IsMobile
+                ? new Vector2(mapRectangle.Center.X - size.X * 0.5f, mapRectangle.Bottom - size.Y - 2f * Scale)
+                : new Vector2(mapRectangle.Center.X - size.X * 0.5f, mapRectangle.Y + 8f * Scale);
+            DrawTextWithShadow(spriteBatch, caption, position, OverlayTheme.Caption * 0.84f, scale);
         }
 
         private Rectangle GetMapSourceRectangle(PlayerObject player)
@@ -1054,28 +1083,36 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
+            int npcOuter = IsMobile ? 12 : 9;
+            int npcInner = IsMobile ? 10 : 7;
+            int npcDot = IsMobile ? 4 : 3;
+            int monOuter = IsMobile ? 8 : 6;
+            int monInner = IsMobile ? 6 : 4;
+            int portalOuter = IsMobile ? 10 : 7;
+            int portalInner = IsMobile ? 7 : 5;
+
             switch (kind)
             {
                 case ProceduralMarkerKind.Npc:
-                    DrawOutlinedSquare(spriteBatch, pixel, position, 9, Color.Black * 0.8f);
-                    DrawOutlinedSquare(spriteBatch, pixel, position, 7, OverlayTheme.Npc);
-                    spriteBatch.Draw(pixel, CenteredRectangle(position, 3, 3), OverlayTheme.Npc);
+                    DrawOutlinedSquare(spriteBatch, pixel, position, npcOuter, Color.Black * 0.85f);
+                    DrawOutlinedSquare(spriteBatch, pixel, position, npcInner, OverlayTheme.Npc);
+                    spriteBatch.Draw(pixel, CenteredRectangle(position, npcDot, npcDot), OverlayTheme.Npc);
                     break;
 
                 case ProceduralMarkerKind.Monster:
-                    DrawDiamond(spriteBatch, pixel, position, 6, Color.Black * 0.8f);
-                    DrawDiamond(spriteBatch, pixel, position, 4, OverlayTheme.Monster);
+                    DrawDiamond(spriteBatch, pixel, position, monOuter, Color.Black * 0.85f);
+                    DrawDiamond(spriteBatch, pixel, position, monInner, OverlayTheme.Monster);
                     break;
 
                 case ProceduralMarkerKind.Player:
-                    DrawDiamond(spriteBatch, pixel, position, 6, Color.Black * 0.8f);
-                    DrawDiamond(spriteBatch, pixel, position, 4, OverlayTheme.Player);
-                    spriteBatch.Draw(pixel, CenteredRectangle(position, 2, 2), OverlayTheme.Text);
+                    DrawDiamond(spriteBatch, pixel, position, monOuter, Color.Black * 0.85f);
+                    DrawDiamond(spriteBatch, pixel, position, monInner, OverlayTheme.Player);
+                    spriteBatch.Draw(pixel, CenteredRectangle(position, 3, 3), OverlayTheme.Text);
                     break;
 
                 case ProceduralMarkerKind.Portal:
-                    DrawDiamond(spriteBatch, pixel, position, 7, Color.Black * 0.8f);
-                    DrawDiamond(spriteBatch, pixel, position, 5, PortalMarkerColor);
+                    DrawDiamond(spriteBatch, pixel, position, portalOuter, Color.Black * 0.85f);
+                    DrawDiamond(spriteBatch, pixel, position, portalInner, PortalMarkerColor);
                     DrawDiamond(spriteBatch, pixel, position, 2, OverlayTheme.Dark);
                     break;
             }
@@ -1089,16 +1126,17 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            Vector2 tip = position + new Vector2(0f, -8f);
-            Vector2 left = position + new Vector2(-6f, 6f);
-            Vector2 right = position + new Vector2(6f, 6f);
-            DrawDiamond(spriteBatch, pixel, position, 11, OverlayTheme.Hero * (0.06f + pulse * 0.09f));
-            DrawLine(spriteBatch, pixel, tip, left, Color.Black * 0.9f, 4f);
-            DrawLine(spriteBatch, pixel, tip, right, Color.Black * 0.9f, 4f);
-            DrawLine(spriteBatch, pixel, left, right, Color.Black * 0.9f, 4f);
-            DrawLine(spriteBatch, pixel, tip, left, OverlayTheme.Hero, 2f);
-            DrawLine(spriteBatch, pixel, tip, right, OverlayTheme.Hero, 2f);
-            DrawLine(spriteBatch, pixel, left, right, OverlayTheme.Hero, 2f);
+            float k = IsMobile ? 1.4f : 1f;
+            Vector2 tip = position + new Vector2(0f, -8f * k);
+            Vector2 left = position + new Vector2(-6f * k, 6f * k);
+            Vector2 right = position + new Vector2(6f * k, 6f * k);
+            DrawDiamond(spriteBatch, pixel, position, (int)MathF.Round(11f * k), OverlayTheme.Hero * (0.06f + pulse * 0.09f));
+            DrawLine(spriteBatch, pixel, tip, left, Color.Black * 0.9f, 4f * k);
+            DrawLine(spriteBatch, pixel, tip, right, Color.Black * 0.9f, 4f * k);
+            DrawLine(spriteBatch, pixel, left, right, Color.Black * 0.9f, 4f * k);
+            DrawLine(spriteBatch, pixel, tip, left, OverlayTheme.Hero, 2f * k);
+            DrawLine(spriteBatch, pixel, tip, right, OverlayTheme.Hero, 2f * k);
+            DrawLine(spriteBatch, pixel, left, right, OverlayTheme.Hero, 2f * k);
         }
 
         private static void DrawDiamond(SpriteBatch spriteBatch, Texture2D pixel, Vector2 center, int radius, Color color)
@@ -1188,7 +1226,7 @@ namespace Client.Main.Controls.UI.Game
             return new Rectangle(
                 control.X + (int)MathF.Round(MapLeft * Scale),
                 control.Y + (int)MathF.Round(MapTop * Scale),
-                Math.Max(1, (int)MathF.Round(MapSize * Scale)),
+                Math.Max(1, (int)MathF.Round(MapDisplayWidth * Scale)),
                 Math.Max(1, (int)MathF.Round(MapDisplayHeight * Scale)));
         }
 
@@ -1233,6 +1271,7 @@ namespace Client.Main.Controls.UI.Game
 
         public override void Dispose()
         {
+            ActiveMobileBounds = Rectangle.Empty;
             base.Dispose();
             _terrainMapTexture?.Dispose();
             _terrainMapTexture = null;

@@ -306,12 +306,17 @@ namespace Client.Main.Controls.UI.Game.Buffs
             Point anchor;
             if (IsMobile)
             {
-                // Fixed second-row position directly below the top HUD toolbar and clear of the left system chat log,
-                // independent of map-name width or toolbar collapse/expand state.
-                Rectangle locRect = _locationControl.DisplayRectangle;
-                int fixedX = locRect.X + 260;
-                int fixedY = locRect.Bottom + 8;
-                anchor = new Point(fixedX, fixedY);
+                // Top-right zone immediately to the left of the MiniMap button (48x48 at Y=26, right inset 14),
+                // and when the corner MiniMap is open, smoothly shifts left of the radar to avoid overlapping it.
+                int rightAnchor = virtualSize.X - UiScaler.SafeInsetRight - 48 - 14 - 10;
+                Rectangle openMiniMap = MiniMapControl.ActiveMobileBounds;
+                if (!openMiniMap.IsEmpty)
+                {
+                    rightAnchor = Math.Min(rightAnchor, openMiniMap.Left - 8);
+                }
+                int alignedX = rightAnchor - ViewSize.X;
+                int alignedY = 26 + Math.Max(0, (48 - _slotHeight) / 2);
+                anchor = new Point(alignedX, alignedY);
             }
             else
             {
