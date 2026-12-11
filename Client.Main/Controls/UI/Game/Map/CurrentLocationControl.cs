@@ -201,9 +201,16 @@ namespace Client.Main.Controls.UI.Game.Map
 
         private int ComputeCompactWidth(float scale)
         {
+            if (IsMobile)
+            {
+                // On mobile, map name and coordinates are shown inside the top-right MiniMap;
+                // keep this dock compact around the circular "传送" warp medallion only.
+                return MobileWarpMedallionSize + 12;
+            }
+
             if (_font == null)
             {
-                int fallbackW = IsMobile ? 268 : (IsSeason6 ? 240 : 220);
+                int fallbackW = IsSeason6 ? 240 : 220;
                 return ScaleValue(fallbackW, scale);
             }
 
@@ -214,16 +221,8 @@ namespace Client.Main.Controls.UI.Game.Map
                 : Math.Min(136, (int)MathF.Ceiling(_font.MeasureString(_mapName).X * _mapScale));
             int coordsW = (int)MathF.Ceiling(_font.MeasureString("X:255  Y:255").X * _coordsScale);
 
-            if (IsMobile)
-            {
-                int desiredW = MobilePadX + mapW + mapCoordsGap + coordsW + 10 + MobileWarpMedallionSize + 8;
-                return Math.Clamp(desiredW, 206, 316);
-            }
-            else
-            {
-                int desiredW = padX + mapW + mapCoordsGap + coordsW + padX;
-                return Math.Clamp(desiredW, 176, 290);
-            }
+            int desiredW = padX + mapW + mapCoordsGap + coordsW + padX;
+            return Math.Clamp(desiredW, 176, 290);
         }
 
         private void RefreshData()
@@ -271,7 +270,7 @@ namespace Client.Main.Controls.UI.Game.Map
             {
                 int medSize = Math.Min(MobileWarpMedallionSize, Math.Max(28, rect.Height - 8));
                 _warpBadgeRect = new Rectangle(
-                    rect.Right - medSize - 6,
+                    rect.X + (rect.Width - medSize) / 2,
                     rect.Y + (rect.Height - medSize) / 2,
                     medSize,
                     medSize);
@@ -314,7 +313,7 @@ namespace Client.Main.Controls.UI.Game.Map
                 OrnateDraw.TextCentered(spriteBatch, badgeText, new Rectangle(captionRect.X, captionRect.Y - 1, captionRect.Width, captionRect.Height + 1),
                     9.5f, new Color(255, 234, 174), Alpha, bold: true);
 
-                rightContentEdge = _warpBadgeRect.X - 10;
+                return;
             }
             else
             {
