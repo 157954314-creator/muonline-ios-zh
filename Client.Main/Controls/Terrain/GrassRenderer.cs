@@ -695,7 +695,9 @@ namespace Client.Main.Controls.Terrain
 
         private static bool IsGrassDisabledWorld(short worldIndex)
         {
-            return worldIndex == 7 || worldIndex == 67 ||
+            // World25 (Kalima 1-7 / WD_24HELLAS): Layer1=0 is blue-grey temple stone brick (TileGrass01.OZJ),
+            // while TileGrass01.OZT is an unused leftover Lorencia yellow-grass sprite; SourceMain sets TerrainGrassEnable=false.
+            return worldIndex == 7 || worldIndex == 25 || worldIndex == 67 ||
                    (worldIndex >= 11 && worldIndex <= 17) || worldIndex == 52 ||
                    worldIndex == 74 || worldIndex == 75 || worldIndex == 94;
         }

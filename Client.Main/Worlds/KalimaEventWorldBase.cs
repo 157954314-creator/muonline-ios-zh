@@ -41,6 +41,18 @@ namespace Client.Main.Worlds
             return base.Load();
         }
 
+        public override void AfterLoad()
+        {
+            // SourceMain (InHellas / WD_24HELLAS): TerrainGrassEnable=false.
+            // World25/TileGrass01.OZJ (Layer1=0) is underwater stone brickwork, not grass;
+            // disable grass sprites so leftover World25/TileGrass01.OZT never covers the temple floor.
+            Terrain.ConfigureGrass(0f, 255);
+            Terrain.WaterSpeed = 0.05f;
+            Terrain.DistortionAmplitude = 0.20f;
+            Terrain.DistortionFrequency = 1.0f;
+            base.AfterLoad();
+        }
+
         public override void Update(GameTime time)
         {
             base.Update(time);
