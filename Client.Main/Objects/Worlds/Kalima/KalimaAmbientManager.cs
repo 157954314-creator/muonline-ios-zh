@@ -25,7 +25,7 @@ namespace Client.Main.Objects.Worlds.Kalima
         private float _gravityDegrees = 0.55f;
         private float _lifeFrames = 200f;
         private float _timer;
-        private const float TargetAlpha = 0.42f;
+        private const float TargetAlpha = 0.22f;
 
         public bool IsFadedOut { get; private set; }
 
@@ -82,7 +82,7 @@ namespace Client.Main.Objects.Worlds.Kalima
             _timer += Scale * 0.05f * legacyFrames;
             float terrainHeight = World.Terrain.RequestTerrainHeight(Position.X, Position.Y);
             float bobbing = MathF.Sin(_timer) * 45f;
-            Position = new Vector3(Position.X, Position.Y, terrainHeight + 460f + bobbing);
+            Position = new Vector3(Position.X, Position.Y, terrainHeight + 520f + bobbing);
 
             _lifeFrames -= legacyFrames;
             float ageFrames = 200f - _lifeFrames;
@@ -112,8 +112,9 @@ namespace Client.Main.Objects.Worlds.Kalima
     /// </summary>
     public sealed class KalimaAmbientManager
     {
-        private const int MaxAlive = 2;
-        private const float SpawnIntervalSeconds = 4f;
+        private const int MaxAlive = 1;
+        private const float MinSpawnIntervalSeconds = 12f;
+        private const float MaxSpawnIntervalSeconds = 16f;
         private const float DespawnDistance = 3000f;
 
         private readonly WalkableWorldControl _world;
@@ -153,19 +154,19 @@ namespace Client.Main.Objects.Worlds.Kalima
             if (_spawnCooldown > 0f || _boids.Count >= MaxAlive)
                 return;
 
-            _spawnCooldown = SpawnIntervalSeconds;
+            _spawnCooldown = MinSpawnIntervalSeconds + (float)MuGame.Random.NextDouble() * (MaxSpawnIntervalSeconds - MinSpawnIntervalSeconds);
 
             TrySpawnWisp(heroPosition);
 
             var boid2 = new KalimaBahamutBoid
             {
-                // Source spawn: X-1000-rand%200, Y-500+rand%200 relative to the hero, gliding high overhead
+                // Source spawn: X-1000-rand%200, Y-500+rand%200 relative to the hero, gliding softly overhead
                 Position = new Vector3(
                     heroPosition.X - 1000f - MuGame.Random.Next(200),
                     heroPosition.Y - 500f + MuGame.Random.Next(200),
-                    heroPosition.Z + 460f),
-                Scale = 1.75f + (MuGame.Random.Next(3) + 4) * 0.05f,
-                Velocity = (MuGame.Random.Next(8) + 10) * 0.035f,
+                    heroPosition.Z + 520f),
+                Scale = 1.15f + (float)MuGame.Random.NextDouble() * 0.20f,
+                Velocity = (MuGame.Random.Next(8) + 10) * 0.032f,
                 Alpha = 0f
             };
 
