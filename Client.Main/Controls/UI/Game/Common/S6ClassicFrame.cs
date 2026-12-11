@@ -587,9 +587,9 @@ namespace Client.Main.Controls.UI.Game.Common
                 sb.Draw(pixel, new Rectangle(divX, bar.Y + (bar.Height - divH) / 2, 1, divH), new Color(138, 112, 66) * (0.45f * alpha));
             }
 
-            int textLeft = divX + 6;
+            int textLeft = divX + 7;
             var zenArea = new Rectangle(textLeft, bar.Y, Math.Max(10, bar.Right - textLeft - 9), bar.Height);
-            OrnateDraw.TextRight(sb, text, zenArea, 12.5f, textColor, alpha, bold: true);
+            OrnateDraw.TextLeft(sb, text, zenArea, 12.5f, textColor, alpha, bold: true);
         }
 
         /// <summary>
