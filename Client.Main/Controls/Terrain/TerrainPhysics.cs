@@ -178,6 +178,47 @@ namespace Client.Main.Controls.Terrain
         }
 
         /// <summary>
+        /// Samples only the baked static terrain lightmap (FinalLightMap, normalized 0..1) without adding
+        /// dynamic point lights or extra ambient, for shaders that already compute dynamic lights on GPU.
+        /// </summary>
+        public Vector3 RequestStaticTerrainLight(float xf, float yf)
+        {
+            if (_data.FinalLightMap == null || xf < 0f || yf < 0f)
+                return Vector3.One;
+
+            xf /= Constants.TERRAIN_SCALE;
+            yf /= Constants.TERRAIN_SCALE;
+
+            int xi = (int)xf, yi = (int)yf;
+            float xd = xf - xi, yd = yf - yi;
+
+            int i1 = xi + yi * Constants.TERRAIN_SIZE;
+            int i2 = (xi + 1) + yi * Constants.TERRAIN_SIZE;
+            int i3 = (xi + 1) + (yi + 1) * Constants.TERRAIN_SIZE;
+            int i4 = xi + (yi + 1) * Constants.TERRAIN_SIZE;
+
+            if ((uint)i1 >= (uint)_data.FinalLightMap.Length ||
+                (uint)i2 >= (uint)_data.FinalLightMap.Length ||
+                (uint)i3 >= (uint)_data.FinalLightMap.Length ||
+                (uint)i4 >= (uint)_data.FinalLightMap.Length)
+                return Vector3.Zero;
+
+            float r = MathHelper.Lerp(
+                MathHelper.Lerp(GetChannel(_data.FinalLightMap[i1], 0), GetChannel(_data.FinalLightMap[i4], 0), yd),
+                MathHelper.Lerp(GetChannel(_data.FinalLightMap[i2], 0), GetChannel(_data.FinalLightMap[i3], 0), yd), xd);
+
+            float g = MathHelper.Lerp(
+                MathHelper.Lerp(GetChannel(_data.FinalLightMap[i1], 1), GetChannel(_data.FinalLightMap[i4], 1), yd),
+                MathHelper.Lerp(GetChannel(_data.FinalLightMap[i2], 1), GetChannel(_data.FinalLightMap[i3], 1), yd), xd);
+
+            float b = MathHelper.Lerp(
+                MathHelper.Lerp(GetChannel(_data.FinalLightMap[i1], 2), GetChannel(_data.FinalLightMap[i4], 2), yd),
+                MathHelper.Lerp(GetChannel(_data.FinalLightMap[i2], 2), GetChannel(_data.FinalLightMap[i3], 2), yd), xd);
+
+            return Vector3.Clamp(new Vector3(r, g, b) / 255f, Vector3.Zero, Vector3.One);
+        }
+
+        /// <summary>
         /// Returns the texture that visually dominates the terrain tile.
         /// Grass uses this instead of requiring alpha to be exactly 255.
         /// </summary>

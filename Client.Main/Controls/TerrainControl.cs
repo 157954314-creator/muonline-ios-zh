@@ -516,6 +516,7 @@ namespace Client.Main.Controls
                 : ground;
         }
         public Vector3 EvaluateTerrainLight(float xf, float yf) => _physics?.RequestTerrainLight(xf, yf, AmbientLight) ?? Vector3.Zero;
+        public Vector3 EvaluateStaticTerrainLight(float xf, float yf) => _physics?.RequestStaticTerrainLight(xf, yf) ?? Vector3.One;
         public Vector3 EvaluateDynamicLight(Vector2 position) => _lightManager.EvaluateDynamicLight(position);
         public byte GetBaseTextureIndexAt(int x, int y) => _physics.GetBaseTextureIndexAt(x, y);
         public float GetWindValue(int x, int y) => _wind.GetWindValue(x, y);

@@ -1498,6 +1498,10 @@ namespace Client.Main.Controls.Terrain
                             _cachedVertexPositions[i2],
                             _cachedVertexPositions[i3],
                             _cachedVertexPositions[i4],
+                            i1,
+                            i2,
+                            i3,
+                            i4,
                             a1i,
                             a2i,
                             a3i,
@@ -1523,6 +1527,10 @@ namespace Client.Main.Controls.Terrain
                         _cachedVertexPositions[i2],
                         _cachedVertexPositions[i3],
                         _cachedVertexPositions[i4],
+                        i1,
+                        i2,
+                        i3,
+                        i4,
                         a1i,
                         a2i,
                         a3i,
@@ -1592,6 +1600,10 @@ namespace Client.Main.Controls.Terrain
                     _tempTerrainVertex[1],
                     _tempTerrainVertex[2],
                     _tempTerrainVertex[3],
+                    i1,
+                    i2,
+                    i3,
+                    i4,
                     a1,
                     a2,
                     a3,
@@ -1668,6 +1680,10 @@ namespace Client.Main.Controls.Terrain
             Vector3 vertex1,
             Vector3 vertex2,
             Vector3 vertex3,
+            int index0,
+            int index1,
+            int index2,
+            int index3,
             byte alpha0,
             byte alpha1,
             byte alpha2,
@@ -1694,11 +1710,12 @@ namespace Client.Main.Controls.Terrain
             Vector2 uv2 = new(u1, v1);
             Vector2 uv3 = new(u0, v1);
 
-            // Mapping alpha is an RGB intensity multiplier in the original additive pass.
-            Color color0 = new(alpha0, alpha0, alpha0, byte.MaxValue);
-            Color color1 = new(alpha1, alpha1, alpha1, byte.MaxValue);
-            Color color2 = new(alpha2, alpha2, alpha2, byte.MaxValue);
-            Color color3 = new(alpha3, alpha3, alpha3, byte.MaxValue);
+            // Modulate the greyscale wt00..wt31 caustics by the seabed's baked TerrainLight
+            // (matching original MU's deep-blue underwater ripples instead of adding pure white haze).
+            Color color0 = ComputeWaterCausticsVertexColor(index0, alpha0);
+            Color color1 = ComputeWaterCausticsVertexColor(index1, alpha1);
+            Color color2 = ComputeWaterCausticsVertexColor(index2, alpha2);
+            Color color3 = ComputeWaterCausticsVertexColor(index3, alpha3);
 
             int destination = _waterCausticsVertexCount;
             _waterCausticsVertices[destination + 0] = new VertexPositionColorTexture(vertex0, color0, uv0);
@@ -1708,6 +1725,25 @@ namespace Client.Main.Controls.Terrain
             _waterCausticsVertices[destination + 4] = new VertexPositionColorTexture(vertex3, color3, uv3);
             _waterCausticsVertices[destination + 5] = new VertexPositionColorTexture(vertex0, color0, uv0);
             _waterCausticsVertexCount = requiredVertexCount;
+        }
+
+        private Color ComputeWaterCausticsVertexColor(int terrainIndex, byte alpha)
+        {
+            if (alpha == 0)
+                return Color.Black;
+
+            var lightMap = _data.FinalLightMap;
+            if (lightMap == null || (uint)terrainIndex >= (uint)lightMap.Length)
+                return new Color(alpha, alpha, alpha, byte.MaxValue);
+
+            const float CausticsLightScale = 0.78f;
+            float factor = (alpha / 255f) * CausticsLightScale;
+            Color light = lightMap[terrainIndex];
+            return new Color(
+                (byte)Math.Min(255, (int)(light.R * factor)),
+                (byte)Math.Min(255, (int)(light.G * factor)),
+                (byte)Math.Min(255, (int)(light.B * factor)),
+                byte.MaxValue);
         }
 
         private void EnsureWaterCausticsVertexCapacity(int requiredVertexCount)

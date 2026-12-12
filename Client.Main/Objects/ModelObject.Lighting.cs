@@ -395,8 +395,10 @@ namespace Client.Main.Objects
                 sunDir = new Vector3(1f, 0f, -0.6f);
             sunDir = Vector3.Normalize(sunDir);
 
-            bool worldAllowsSun = World is WorldControl wc ? wc.IsSunWorld : true;
-            bool sunEnabled = Constants.SUN_ENABLED && worldAllowsSun && UseSunLight && !HasWalkerAncestor();
+            bool hasWalkerAncestor = HasWalkerAncestor();
+            WorldControl worldControl = World as WorldControl;
+            bool worldAllowsSun = worldControl != null ? worldControl.IsSunWorld : true;
+            bool sunEnabled = Constants.SUN_ENABLED && worldAllowsSun && UseSunLight && !hasWalkerAncestor;
 
             bindings.SunDirection?.SetValue(sunDir);
             bindings.SunColor?.SetValue(_sunColor);
@@ -410,7 +412,8 @@ namespace Client.Main.Objects
             bindings.TextureCoordinateOffset?.SetValue(Vector2.Zero);
             bindings.AdditiveAlphaCutoff?.SetValue(0f);
             bindings.TerrainDynamicIntensityScale?.SetValue(1.5f);
-            bindings.AmbientLight?.SetValue(_ambientLightVector * SunCycleManager.AmbientMultiplier);
+            Vector3 effectiveAmbient = ResolveObjectShaderAmbient(worldControl, worldTranslation, hasWalkerAncestor);
+            bindings.AmbientLight?.SetValue(effectiveAmbient * SunCycleManager.AmbientMultiplier);
             bindings.DebugLightingAreas?.SetValue(Constants.DEBUG_LIGHTING_AREAS ? 1.0f : 0.0f);
             // Shared effect: set every draw so map objects never inherit a character's rim.
             bindings.RimStrength?.SetValue(ResolveRimStrength());
@@ -548,6 +551,37 @@ namespace Client.Main.Objects
                 return 32f;
 
             return radius;
+        }
+
+        private Vector3 ResolveObjectShaderAmbient(WorldControl worldControl, Vector3 worldTranslation, bool hasWalkerAncestor)
+        {
+            if (worldControl == null)
+                return _ambientLightVector;
+
+            if (worldControl.UseTerrainLightForObjects && worldControl.Terrain != null)
+            {
+                if (!LightEnabled)
+                    return _ambientLightVector * Vector3.Lerp(Vector3.One, worldControl.ObjectAmbientTint, 0.45f);
+
+                Vector3 terrainLight = worldControl.Terrain.EvaluateStaticTerrainLight(worldTranslation.X, worldTranslation.Y);
+                if (hasWalkerAncestor)
+                {
+                    Vector3 walkerAmbient = Vector3.Max(
+                        terrainLight * 1.15f + new Vector3(0.10f, 0.14f, 0.18f),
+                        new Vector3(0.18f, 0.28f, 0.36f));
+                    return Vector3.Clamp(walkerAmbient, Vector3.Zero, _ambientLightVector);
+                }
+
+                return Vector3.Clamp(
+                    Vector3.Max(terrainLight, new Vector3(0.06f, 0.14f, 0.20f)),
+                    Vector3.Zero,
+                    _ambientLightVector);
+            }
+
+            if (worldControl.ObjectAmbientTint != Vector3.One)
+                return _ambientLightVector * worldControl.ObjectAmbientTint;
+
+            return _ambientLightVector;
         }
     }
 }

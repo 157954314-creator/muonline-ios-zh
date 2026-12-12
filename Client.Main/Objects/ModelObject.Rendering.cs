@@ -1177,9 +1177,13 @@ namespace Client.Main.Objects
             bindings.ItemAncientColor?.SetValue(Core.Utilities.ItemVisualRules.GetAncientColor(group, index));
 
             // Same body lighting inputs as the DynamicLighting shader used for the rest of the model.
-            bool worldAllowsSun = World is WorldControl wc ? wc.IsSunWorld : true;
+            WorldControl worldControl = World as WorldControl;
+            bool worldAllowsSun = worldControl != null ? worldControl.IsSunWorld : true;
             bool sunEnabled = Constants.SUN_ENABLED && worldAllowsSun && UseSunLight && !HasWalkerAncestor();
-            bindings.AmbientLight?.SetValue(_ambientLightVector * SunCycleManager.AmbientMultiplier);
+            Vector3 itemAmbient = _ambientLightVector;
+            if (worldControl != null && worldControl.ObjectAmbientTint != Vector3.One)
+                itemAmbient *= Vector3.Lerp(Vector3.One, worldControl.ObjectAmbientTint, 0.40f);
+            bindings.AmbientLight?.SetValue(itemAmbient * SunCycleManager.AmbientMultiplier);
             bindings.SunColor?.SetValue(_sunColor);
             bindings.SunStrength?.SetValue(sunEnabled ? SunCycleManager.GetEffectiveSunStrength() : 0f);
             bindings.RimStrength?.SetValue(ResolveRimStrength());

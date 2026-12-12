@@ -2028,7 +2028,8 @@ namespace Client.Main.Objects
             bindings.SunColor?.SetValue(_sunColor);
             bindings.SunStrength?.SetValue(sunEnabled ? SunCycleManager.GetEffectiveSunStrength() : 0f);
             bindings.ShadowStrength?.SetValue(sunEnabled ? SunCycleManager.GetEffectiveShadowStrength() : 0f);
-            bindings.AmbientLight?.SetValue(_ambientLightVector * SunCycleManager.AmbientMultiplier);
+            Vector3 instancingAmbient = _ambientLightVector * (world?.ObjectAmbientTint ?? Vector3.One);
+            bindings.AmbientLight?.SetValue(instancingAmbient * SunCycleManager.AmbientMultiplier);
             bindings.RimStrength?.SetValue(0f); // map placements: no character rim light
 
             GraphicsManager.Instance.ShadowMapRenderer?.ApplyShadowParameters(effect);

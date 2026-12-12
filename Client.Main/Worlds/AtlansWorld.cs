@@ -11,23 +11,28 @@ namespace Client.Main.Worlds
         // Gameplay colour grade / atmosphere (World Glow, height fog).
         private protected override void ConfigureWorldGlow(Client.Main.Graphics.SceneBloom glow)
         {
-            glow.Tint = new Microsoft.Xna.Framework.Vector3(0.700f, 0.950f, 1.000f);
+            glow.Tint = new Microsoft.Xna.Framework.Vector3(0.750f, 0.940f, 1.000f);
             glow.Saturation = 1.05f;
-            glow.Contrast = 1.04f;
-            glow.Lift = new Microsoft.Xna.Framework.Vector3(0.000f, 0.020f, 0.035f);
-            glow.Vignette = 0.25f;
+            glow.Contrast = 1.08f;
+            glow.Lift = Microsoft.Xna.Framework.Vector3.Zero;
+            glow.Vignette = 0.30f;
         }
 
         public override Client.Main.Graphics.HeightFogPreset HeightFog { get; } =
             new(new Microsoft.Xna.Framework.Vector3(0.080f, 0.280f, 0.380f), 0.5f, Falloff: 1f / 200f);
 
+        public override bool UseTerrainLightForObjects => true;
+        public override Vector3 ObjectAmbientTint => new(0.22f, 0.48f, 0.62f);
+
         private BoidManager _boidManager;
-        private Objects.Worlds.Noria.NoriaLeafAmbientEffect _leafEffect;
 
         public AtlansWorld() : base(worldIndex: 8)
         {
             BackgroundMusicPath = "Music/atlans.mp3";
             Name = "Atlans";
+            // SourceMain lights Atlans directly from World8/TerrainLight.OZB (deep ocean blue),
+            // without extra white ambient wash (+0.25 RGB) that bleaches the seabed grey.
+            Terrain.AmbientLight = 0f;
         }
         public override void AfterLoad()
         {
@@ -63,9 +68,6 @@ namespace Client.Main.Worlds
 
             // Initialize fish boid system for underwater areas
             _boidManager = new BoidManager(this);
-            _leafEffect = new Objects.Worlds.Noria.NoriaLeafAmbientEffect(this, new Client.Main.Configuration.NoriaLeafEffectSettings());
-            if (_leafEffect != null)
-                Objects.Add(_leafEffect);
 
             base.AfterLoad();
         }

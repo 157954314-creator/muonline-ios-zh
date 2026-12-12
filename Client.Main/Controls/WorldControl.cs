@@ -242,6 +242,15 @@ namespace Client.Main.Controls
         /// <summary>Ground-hugging height fog of this world (<see cref="Graphics.HeightFogPreset.None"/> = off).</summary>
         public virtual Graphics.HeightFogPreset HeightFog => Graphics.HeightFogPreset.None;
 
+        /// <summary>Optional RGB multiplier applied to object shader AmbientLight (default 1,1,1 = unchanged).</summary>
+        public virtual Vector3 ObjectAmbientTint => Vector3.One;
+
+        /// <summary>
+        /// When true, objects in this world modulate shader AmbientLight with the local static TerrainLight map
+        /// (matching original MU per-object terrain lighting in dark/underwater worlds such as Atlans).
+        /// </summary>
+        public virtual bool UseTerrainLightForObjects => false;
+
         /// <summary>Per-world tuning of the gameplay glow and colour grade.</summary>
         private protected virtual void ConfigureWorldGlow(Graphics.SceneBloom glow)
         {
