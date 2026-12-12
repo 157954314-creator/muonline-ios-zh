@@ -45,14 +45,14 @@ namespace Client.Main.Controls.UI.Game
         private const int COL_ZEN_X = 145;
 
         // Modern theme: ornate window drawn immediate-mode (no child controls), layout relative to the window.
-        private const int ORNATE_WIDTH = 480;
+        private const int ORNATE_WIDTH = 360;
         private const int ORNATE_HEIGHT = 708;
         private const int ORNATE_PAD = 18;
-        private const int ORNATE_HEADER_Y = 54;
-        private const int ORNATE_LIST_Y = 76;
+        private const int ORNATE_HEADER_Y = 52;
+        private const int ORNATE_LIST_Y = 80;
         private const int ORNATE_ROW_HEIGHT = 38;
         private const int ORNATE_PAGER_HEIGHT = 38;
-        private const int ORNATE_FOOTER_HEIGHT = 40;
+        private const int ORNATE_FOOTER_HEIGHT = 42;
         private const int ORNATE_SECTION_GAP = 10;
         private const int ORNATE_BOTTOM_PAD = 16;
         private const int ORNATE_SCROLL_WIDTH = 0;
@@ -764,7 +764,7 @@ namespace Client.Main.Controls.UI.Game
             get
             {
                 Rectangle pager = OrnatePagerRect;
-                return new Rectangle(pager.X, pager.Y, 136, pager.Height);
+                return new Rectangle(pager.X, pager.Y, 108, pager.Height);
             }
         }
 
@@ -773,7 +773,7 @@ namespace Client.Main.Controls.UI.Game
             get
             {
                 Rectangle pager = OrnatePagerRect;
-                return new Rectangle(pager.Right - 136, pager.Y, 136, pager.Height);
+                return new Rectangle(pager.Right - 108, pager.Y, 108, pager.Height);
             }
         }
 
@@ -942,8 +942,7 @@ namespace Client.Main.Controls.UI.Game
             Rectangle list = OrnateListRect;
             Rectangle well = list;
             well.Inflate(4, 4);
-            OrnateDraw.Inset(sb, well, alpha, 0.5f);
-            UiDrawHelper.DrawBorder(sb, new Rectangle(well.X - 1, well.Y - 1, well.Width + 2, well.Height + 2), OrnateItemUi.Rim * (0.9f * alpha));
+            OrnateDraw.Inset(sb, well, alpha, 0.58f);
 
             int visible = Math.Min(_maxVisibleItems, _currentlyDisplayableMaps.Count - _currentScrollOffset);
             for (int i = 0; i < visible; i++)
@@ -994,43 +993,25 @@ namespace Client.Main.Controls.UI.Game
             string warpLabel = hasSelection
                 ? (Localization.Loc.IsChinese ? $"传送至：{_currentlyDisplayableMaps[_ornateSelectedIndex].DisplayName}" : $"Warp: {_currentlyDisplayableMaps[_ornateSelectedIndex].DisplayName}")
                 : (Localization.Loc.IsChinese ? "点击上方地图选择" : "Select a map");
-            DrawOrnatePagerButton(sb, OrnateWarpButtonRect, warpLabel, _ornateWarpHovered && hasSelection, !hasSelection, alpha);
+            DrawOrnatePagerButton(sb, OrnateWarpButtonRect, warpLabel, _ornateWarpHovered && hasSelection, !hasSelection, alpha, primary: true);
 
             OrnateWidgets.CloseButton(sb, OrnateCloseRect, _ornateCloseHovered, alpha);
             OrnateDraw.TitlePlaque(sb, Localization.Loc.IsChinese ? "地图传送" : "Warp", frame.Center.X, frame.Y + 2, 40, alpha);
         }
 
-        private static void DrawOrnatePagerButton(SpriteBatch sb, Rectangle rect, string label, bool hover, bool disabled, float alpha)
+        private static void DrawOrnatePagerButton(SpriteBatch sb, Rectangle rect, string label, bool hover, bool disabled, float alpha, bool primary = false)
         {
-            Texture2D pixel = GraphicsManager.Instance?.Pixel;
-            if (pixel != null)
-            {
-                Color top = disabled
-                    ? new Color(24, 22, 20, 170) * alpha
-                    : hover
-                        ? new Color(110, 78, 28, 235) * alpha
-                        : new Color(64, 46, 20, 225) * alpha;
-                Color bot = disabled
-                    ? new Color(14, 13, 12, 170) * alpha
-                    : hover
-                        ? new Color(72, 48, 16, 235) * alpha
-                        : new Color(36, 26, 12, 225) * alpha;
-                Color border = disabled
-                    ? new Color(70, 62, 50, 150) * alpha
-                    : hover
-                        ? new Color(255, 226, 124) * alpha
-                        : new Color(196, 154, 72) * alpha;
-
-                UiDrawHelper.DrawVerticalGradient(sb, rect, top, bot);
-                UiDrawHelper.DrawBorder(sb, rect, border, 1);
-            }
-
-            Color textColor = disabled
-                ? OrnateStyle.TextDisabled
-                : hover
-                    ? Color.White
-                    : OrnateStyle.Gold;
-            OrnateDraw.TextCentered(sb, label, rect, 12f, textColor, alpha, bold: !disabled);
+            S6ClassicFrame.DrawClassicButton(
+                sb,
+                rect,
+                label,
+                hovered: hover && !disabled,
+                pressed: false,
+                selected: false,
+                disabled: disabled,
+                primary: primary,
+                alpha: alpha,
+                maxFontSize: primary ? 14.5f : 13f);
         }
 
         public void ProcessKeyInput(Keys key, bool isRepeated)
