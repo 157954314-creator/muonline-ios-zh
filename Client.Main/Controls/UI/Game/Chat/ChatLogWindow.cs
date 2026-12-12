@@ -573,9 +573,11 @@ namespace Client.Main.Controls.UI
             }
 
             // Frameless live feed: return to Top-Left flush with Coordinate Bar / Pet Bar / Party Panel,
-            // strictly stacked below whichever of Pet Bar and Party Panel is currently visible.
+            // strictly stacked below the top-left mobile icon medallions and whichever of Pet Bar / Party Panel is visible.
             int targetX = UiScaler.SafeInsetLeft + 18;
-            int targetY = 64;
+            int topBarBottom = Math.Max(74, Client.Main.Controls.UI.Game.Map.CurrentLocationControl.MobileTopBarBottomY);
+            int baseTopY = topBarBottom + 10;
+            int targetY = baseTopY;
 
             int petBottom = Client.Main.Controls.UI.Game.Hud.ModernBottomHud.MobileCompanionBottomY;
             if (petBottom > 0)
@@ -588,8 +590,9 @@ namespace Client.Main.Controls.UI
                     targetY = Math.Max(targetY, partyBottom + 6);
             }
 
-            // Keep well above the lower-left virtual joystick even with a full 5-player party.
-            int maxY = Math.Max(64, virtualSize.Y - 220 - Math.Max(48, ViewSize.Y));
+            // Keep well above the lower-left virtual joystick even with a full 5-player party,
+            // while never pushing back up over the top-left icon row.
+            int maxY = Math.Max(baseTopY, virtualSize.Y - 220 - Math.Max(48, ViewSize.Y));
             targetY = Math.Min(targetY, maxY);
 
             if (X != targetX) X = targetX;

@@ -64,6 +64,12 @@ namespace Client.Main.Controls.UI.Game.Map
         /// <summary>Optional horizontal offset reserved by controls docked to the right (e.g. MU Helper icons).</summary>
         public int ExtraRightOffset { get; set; }
 
+        /// <summary>
+        /// Bottom Y (in virtual UI coordinates) of the top-left mobile icon bar so PartyPanel and ChatLog
+        /// always stack cleanly underneath without overlapping medallion labels.
+        /// </summary>
+        public static int MobileTopBarBottomY { get; private set; }
+
         public Point GetBuffAnchor(int gap)
         {
             var rect = DisplayRectangle;
@@ -193,6 +199,10 @@ namespace Client.Main.Controls.UI.Game.Map
 
             ControlSize = new Point(width, height);
             ViewSize = ControlSize;
+            if (IsMobile)
+            {
+                MobileTopBarBottomY = Y + height;
+            }
             if (_font != null)
             {
                 _lastSizedMapName = _mapName;

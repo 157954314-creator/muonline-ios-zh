@@ -610,6 +610,8 @@ namespace Client.Main.Controls.UI.Game.Market
                 });
                 _isBusy = false;
                 await FetchMyAsync().ConfigureAwait(false);
+                await FetchStockBoardAsync().ConfigureAwait(false);
+                await FetchMyStockOrdersAsync().ConfigureAwait(false);
             }
             finally
             {
@@ -654,6 +656,8 @@ namespace Client.Main.Controls.UI.Game.Market
                 });
                 _isBusy = false;
                 await FetchMyAsync().ConfigureAwait(false);
+                await FetchStockBoardAsync().ConfigureAwait(false);
+                await FetchMyStockOrdersAsync().ConfigureAwait(false);
                 if (_activeTab == MarketTab.Browse)
                     await FetchBrowseAsync().ConfigureAwait(false);
             }
@@ -687,6 +691,8 @@ namespace Client.Main.Controls.UI.Game.Market
                 });
                 _isBusy = false;
                 await FetchMyAsync().ConfigureAwait(false);
+                await FetchStockBoardAsync().ConfigureAwait(false);
+                await FetchMyStockOrdersAsync().ConfigureAwait(false);
             }
             finally
             {
@@ -1990,6 +1996,8 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private string GetListingTitle(MarketListingDto item)
         {
+            if (item.Id < 0 && !string.IsNullOrWhiteSpace(item.ItemName))
+                return item.ItemName;
             var preview = GetOrBuildPreview($"L:{item.Id}", item.ItemBytesBase64, item.Group, item.Number, item.Durability, item.Level);
             return MarketClient.GetLocalizedItemTitle(preview, item.ItemName, item.Level, item.IsAncient, item.ExcellentCount);
         }

@@ -60,9 +60,11 @@ namespace Client.Main.Controls.UI.Game.Party
 
             if (IsMobile)
             {
-                // On mobile, strictly stack Top-Left as: Coordinate bar (Y<=58) -> Pet bar -> Party panel -> Chat/System log.
+                // On mobile, strictly stack Top-Left below the top medallion bar -> Pet bar -> Party panel -> Chat/System log.
+                int topBarBottom = Math.Max(74, Client.Main.Controls.UI.Game.Map.CurrentLocationControl.MobileTopBarBottomY);
+                int baseTop = topBarBottom + 8;
                 int petBottom = Client.Main.Controls.UI.Game.Hud.ModernBottomHud.MobileCompanionBottomY;
-                top = petBottom > 0 ? petBottom + 6 : 64;
+                top = petBottom > 0 ? Math.Max(baseTop, petBottom + 6) : baseTop;
             }
             else
             {
