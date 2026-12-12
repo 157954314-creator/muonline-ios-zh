@@ -20,8 +20,11 @@ namespace Client.Main.Controls.UI.Game.Hud
     public sealed class MiniMapToggleButtonControl : UIControl
     {
         private readonly MiniMapControl _miniMap;
-        private const int BtnWidth = 48;
-        private const int BtnHeight = 48;
+        private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+        internal const int MobileBtnSize = 58;
+        internal const int MobileTopY = 20;
+        private static int BtnWidth => IsMobile ? MobileBtnSize : 48;
+        private static int BtnHeight => IsMobile ? MobileBtnSize : 48;
         private static readonly string[] OrnatePreload = { "Emblems/hud_map" };
         private bool _pressed;
         private bool _hovered;
@@ -50,7 +53,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             X = classic
                 ? Math.Max(12, UiScaler.VirtualSize.X - safeRight - 248)
                 : Math.Max(12, UiScaler.VirtualSize.X - safeRight - BtnWidth - 14);
-            Y = 26;
+            Y = IsMobile ? MobileTopY : 26;
         }
 
         protected override void OnScreenSizeChanged()
@@ -149,14 +152,16 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             // Soft borderless dark-shadow micro-caption at lower rim matching top HUD medallions
             string label = Localization.Loc.IsChinese ? "地图" : "Map";
-            var caption = new Rectangle(drawRect.Center.X - 18, drawRect.Bottom - 12, 36, 13);
+            int capW = IsMobile ? 44 : 36;
+            int capH = IsMobile ? 15 : 13;
+            var caption = new Rectangle(drawRect.Center.X - capW / 2, drawRect.Bottom - (capH - 1), capW, capH);
             int halfCap = caption.Width / 2;
             Color capMid = new Color(6, 5, 4, 185) * Alpha;
             Color capEdge = new Color(6, 5, 4, 0);
             UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(caption.X, caption.Y + 1, halfCap, caption.Height - 1), capEdge, capMid, 8);
             UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(caption.X + halfCap, caption.Y + 1, halfCap, caption.Height - 1), capMid, capEdge, 8);
             OrnateDraw.TextCentered(sb, label, new Rectangle(caption.X, caption.Y - 1, caption.Width, caption.Height + 1),
-                9.5f, active ? new Color(255, 242, 184) : new Color(238, 226, 198), Alpha, bold: active);
+                IsMobile ? 11f : 9.5f, active ? new Color(255, 242, 184) : new Color(238, 226, 198), Alpha, bold: active);
 
             base.Draw(gameTime);
         }

@@ -68,10 +68,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _pressCollapse;
 
         private const int GapFromLocation = -1; // Seamlessly connect to CurrentLocationControl right edge
-        private const int MobileTrayHeight = 48;
-        private const int MobileTrayPadding = 8;
-        private const int MobileMedallionSize = 40;
-        private const int MobileMedallionGap = 5;
+        private const int MobileTrayHeight = 58;
+        private const int MobileTrayPadding = 9;
+        private const int MobileMedallionSize = 48;
+        private const int MobileMedallionGap = 6;
 
         private static readonly string[] OrnatePreload =
         {
@@ -253,7 +253,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int gap = mobile ? MobileMedallionGap : 4;
             int btnH = mobile ? MobileMedallionSize : Math.Max(20, barHeight - pad * 2);
             int btnYOffset = (barHeight - btnH) / 2;
-            int collapseW = mobile ? (_isCollapsed ? 38 : 30) : (_isCollapsed ? 44 : 38);
+            int collapseW = mobile ? (_isCollapsed ? 44 : 36) : (_isCollapsed ? 44 : 38);
 
             if (_isCollapsed)
             {
@@ -663,7 +663,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
 
             // Soft borderless dark-shadow micro-caption along lower rim of medallion (no boxy border)
-            var caption = new Rectangle(drawRect.Center.X - 18, drawRect.Bottom - 12, 36, 13);
+            var caption = new Rectangle(drawRect.Center.X - 22, drawRect.Bottom - 14, 44, 15);
             int halfCap = caption.Width / 2;
             Color capMid = new Color(6, 5, 4, 185) * Alpha;
             Color capEdge = new Color(6, 5, 4, 0);
@@ -674,7 +674,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 ? (activeLabelColor ?? new Color(255, 240, 182))
                 : (idleLabelColor ?? new Color(238, 226, 198));
             OrnateDraw.TextCentered(sb, microLabel, new Rectangle(caption.X, caption.Y - 1, caption.Width, caption.Height + 1),
-                9.5f, labelColor, Alpha, bold: active);
+                11f, labelColor, Alpha, bold: active);
         }
 
         private void DrawCollapseButton(
@@ -695,11 +695,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Texture2D? arrow = OrnateAssets.ArrowLeft;
             if (arrow != null && !arrow.IsDisposed)
             {
-                const int arrowW = 14;
-                const int arrowH = 20;
+                const int arrowW = 17;
+                const int arrowH = 24;
                 var arrowRect = new Rectangle(
                     drawRect.Center.X - arrowW / 2,
-                    drawRect.Y + 4,
+                    drawRect.Y + 5,
                     arrowW,
                     arrowH);
                 Color tint = pressed
@@ -710,8 +710,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
             else
             {
-                OrnateDraw.TextCentered(sb, expanded ? "<" : ">", new Rectangle(drawRect.X, drawRect.Y + 2, drawRect.Width, 22),
-                    13f, new Color(246, 224, 168), Alpha, bold: true);
+                OrnateDraw.TextCentered(sb, expanded ? "<" : ">", new Rectangle(drawRect.X, drawRect.Y + 3, drawRect.Width, 24),
+                    14.5f, new Color(246, 224, 168), Alpha, bold: true);
             }
 
             string cap = expanded
@@ -720,8 +720,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Color capColor = running && !expanded
                 ? new Color(255, 232, 168)
                 : new Color(224, 212, 184);
-            OrnateDraw.TextCentered(sb, cap, new Rectangle(drawRect.X - 2, drawRect.Bottom - 13, drawRect.Width + 4, 13),
-                9.5f, capColor, Alpha, bold: !expanded && running);
+            OrnateDraw.TextCentered(sb, cap, new Rectangle(drawRect.X - 2, drawRect.Bottom - 15, drawRect.Width + 4, 15),
+                11f, capColor, Alpha, bold: !expanded && running);
 
             if (running && !expanded)
             {

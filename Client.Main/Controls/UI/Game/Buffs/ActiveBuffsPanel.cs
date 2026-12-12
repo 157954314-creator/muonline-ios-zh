@@ -177,10 +177,10 @@ namespace Client.Main.Controls.UI.Game.Buffs
 
             if (IsMobile)
             {
-                // Slightly larger, crisp touch-friendly buff & passive-charm icons on the fixed second row.
-                _slotWidth = ScaleValue(36, scale);
-                _slotHeight = ScaleValue(46, scale);
-                _spacing = ScaleValue(5, scale);
+                // Crisp touch-friendly buff, pet & passive-charm icons aligned with the enlarged top HUD bar.
+                _slotWidth = ScaleValue(43, scale);
+                _slotHeight = ScaleValue(55, scale);
+                _spacing = ScaleValue(6, scale);
             }
             else
             {
@@ -313,16 +313,18 @@ namespace Client.Main.Controls.UI.Game.Buffs
             Point anchor;
             if (IsMobile)
             {
-                // Top-right zone immediately to the left of the MiniMap button (48x48 at Y=26, right inset 14),
+                // Top-right zone immediately to the left of the MiniMap button,
                 // and when the corner MiniMap is open, smoothly shifts left of the radar to avoid overlapping it.
-                int rightAnchor = virtualSize.X - UiScaler.SafeInsetRight - 48 - 14 - 10;
+                int mapBtnSize = Client.Main.Controls.UI.Game.Hud.MiniMapToggleButtonControl.MobileBtnSize;
+                int mapTopY = Client.Main.Controls.UI.Game.Hud.MiniMapToggleButtonControl.MobileTopY;
+                int rightAnchor = virtualSize.X - UiScaler.SafeInsetRight - mapBtnSize - 14 - 10;
                 Rectangle openMiniMap = MiniMapControl.ActiveMobileBounds;
                 if (!openMiniMap.IsEmpty)
                 {
                     rightAnchor = Math.Min(rightAnchor, openMiniMap.Left - 8);
                 }
                 int alignedX = rightAnchor - ViewSize.X;
-                int alignedY = 26 + Math.Max(0, (48 - _slotHeight) / 2);
+                int alignedY = mapTopY + Math.Max(0, (mapBtnSize - _slotHeight) / 2);
                 anchor = new Point(alignedX, alignedY);
             }
             else
