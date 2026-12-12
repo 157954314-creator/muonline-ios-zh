@@ -1,6 +1,7 @@
 using System;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
+using Client.Main.Controls.UI.Game.Common;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -19,56 +20,54 @@ namespace Client.Main.Controls.UI.Ornate
 
         // --- Buttons ------------------------------------------------------------------------------------
 
-        /// <summary>Large menu button: plate, medallion icon on the left, bold label.</summary>
+        /// <summary>Large menu button: classic S6 carved stone plate, medallion icon on the left, bold label.</summary>
         public static void MenuButton(SpriteBatch sb, Rectangle rect, string label, string icon, WidgetState state,
             float alpha, bool danger = false)
         {
-            if (state.Pressed)
-                rect.Y += 1;
-
             float a = (state.Disabled ? 0.55f : 1f) * alpha;
             bool hover = state.Hover && !state.Disabled;
-            OrnateDraw.Plate(sb, rect, hover, (hover ? Color.White : new Color(225, 218, 205)) * a, overhang: 0.35f);
+            S6ClassicFrame.DrawClassicButton(sb, rect, string.Empty, hover, state.Pressed, state.Selected, state.Disabled, primary: false, alpha: a);
 
-            int iconSize = hover ? 42 : 38;
-            OrnateDraw.Icon(sb, icon, new Rectangle(rect.X + 58 - iconSize / 2, rect.Center.Y - iconSize / 2, iconSize, iconSize), a);
+            Rectangle drawRect = state.Pressed ? new Rectangle(rect.X, rect.Y + 1, rect.Width, rect.Height) : rect;
+            int iconSize = hover ? 38 : 34;
+            OrnateDraw.Icon(sb, icon, new Rectangle(drawRect.X + 46 - iconSize / 2, drawRect.Center.Y - iconSize / 2, iconSize, iconSize), a);
 
             Color text = danger
                 ? (hover ? OrnateStyle.DangerHover : OrnateStyle.Danger)
-                : hover ? Color.White : OrnateStyle.Gold;
-            OrnateDraw.TextLeft(sb, label, new Rectangle(rect.X + 92, rect.Y, rect.Width - 92, rect.Height), 17f, text, a, bold: true);
+                : hover ? new Color(255, 242, 196) : new Color(240, 238, 232);
+            OrnateDraw.TextLeft(sb, label, new Rectangle(drawRect.X + 78, drawRect.Y, drawRect.Width - 86, drawRect.Height), 16.5f, text, a, bold: true);
         }
 
-        /// <summary>
-        /// Compact button with a centred label (Back, Accept, ...). Keep <paramref name="overhang"/> at 1 wherever
-        /// there is room; lower values crop the ornaments above/below the plate (only for tightly stacked rows).
-        /// </summary>
+        /// <summary>Compact classic S6 stone button with a centred label.</summary>
         public static void Button(SpriteBatch sb, Rectangle rect, string label, WidgetState state, float alpha, float overhang = 1f)
         {
-            if (state.Pressed)
-                rect.Y += 1;
-
-            float a = (state.Disabled ? 0.55f : 1f) * alpha;
-            bool hover = state.Hover && !state.Disabled;
-            OrnateDraw.Plate(sb, rect, hover, Color.White * a, overhang);
-            Rectangle inner = OrnateDraw.PlateInner(hover ? OrnateAssets.ButtonHover : OrnateAssets.Button,
-                hover ? OrnateStyle.ButtonHover : OrnateStyle.Button, rect);
-            OrnateDraw.TextCentered(sb, label, rect, OrnateDraw.FitSize(label, 15f, inner.Width), hover ? Color.White : OrnateStyle.Gold, a, bold: true);
+            S6ClassicFrame.DrawClassicButton(
+                sb,
+                rect,
+                label,
+                hovered: state.Hover && !state.Disabled,
+                pressed: state.Pressed && !state.Disabled,
+                selected: state.Selected,
+                disabled: state.Disabled,
+                primary: false,
+                alpha: alpha,
+                maxFontSize: 14.5f);
         }
 
-        /// <summary>Main call to action (Enter Game, Accept): crimson plate with winged caps.</summary>
+        /// <summary>Main call to action (Enter Game, Accept): warm-gold tinted classic S6 stone button.</summary>
         public static void PrimaryButton(SpriteBatch sb, Rectangle rect, string label, WidgetState state, float alpha)
         {
-            if (state.Pressed)
-                rect.Y += 1;
-
-            float a = (state.Disabled ? 0.45f : 1f) * alpha;
-            bool hover = state.Hover && !state.Disabled;
-            Texture2D texture = hover ? OrnateAssets.ButtonPrimaryHover : OrnateAssets.ButtonPrimary;
-            PlateLayout layout = hover ? OrnateStyle.ButtonPrimaryHover : OrnateStyle.ButtonPrimary;
-            OrnateDraw.Plate(sb, texture, layout, rect, hover, Color.White * a, overhang: 1f);
-            Rectangle inner = OrnateDraw.PlateInner(texture, layout, rect);
-            OrnateDraw.TextCentered(sb, label, rect, OrnateDraw.FitSize(label, 19f, inner.Width), hover ? Color.White : OrnateStyle.Gold, a, bold: true);
+            S6ClassicFrame.DrawClassicButton(
+                sb,
+                rect,
+                label,
+                hovered: state.Hover && !state.Disabled,
+                pressed: state.Pressed && !state.Disabled,
+                selected: state.Selected,
+                disabled: state.Disabled,
+                primary: true,
+                alpha: alpha,
+                maxFontSize: 15.5f);
         }
 
         /// <summary>
@@ -120,27 +119,36 @@ namespace Client.Main.Controls.UI.Ornate
             bool active = state.Selected;
             bool hover = state.Hover;
 
-            Color tint = active ? Color.White : hover ? new Color(235, 225, 205) : new Color(170, 165, 158);
-            OrnateDraw.Plate(sb, rect, active, tint * alpha, overhang: 0.12f);
+            S6ClassicFrame.DrawClassicButton(sb, rect, string.Empty, hover, state.Pressed, active, state.Disabled, primary: active, alpha: alpha);
 
-            var iconRect = new Rectangle(rect.X + 26, rect.Center.Y - 17, 34, 34);
+            var iconRect = new Rectangle(rect.X + 16, rect.Center.Y - 15, 30, 30);
             OrnateDraw.Icon(sb, icon, iconRect, (active || hover ? 1f : 0.8f) * alpha);
 
-            Color text = active ? OrnateStyle.Gold : hover ? OrnateStyle.TextLight : OrnateStyle.TextMuted;
-            OrnateDraw.TextLeft(sb, label, new Rectangle(iconRect.Right + 10, rect.Y, rect.Right - iconRect.Right - 10, rect.Height),
-                15f, text, alpha, bold: active);
+            Color text = active ? new Color(255, 236, 168) : hover ? Color.White : new Color(206, 206, 214);
+            OrnateDraw.TextLeft(sb, label, new Rectangle(iconRect.Right + 10, rect.Y, rect.Right - iconRect.Right - 14, rect.Height),
+                14.5f, text, alpha, bold: active);
         }
 
         public static void CloseButton(SpriteBatch sb, Rectangle rect, bool hover, float alpha)
         {
-            Texture2D texture = OrnateAssets.Close;
-            if (hover)
-                rect.Inflate(2, 2);
+            // Classic S6 frame (newui_item_back04.tga) already embeds the iconic golden ornate (X) at GetBuiltInCloseRect.
+            // Render a crisp golden hover highlight ring when hovered instead of drawing a duplicate X icon.
+            if (S6ClassicFrame.Top != null && !S6ClassicFrame.Top.IsDisposed)
+            {
+                if (hover && Pixel != null)
+                {
+                    sb.Draw(Pixel, rect, new Color(255, 220, 120) * (0.24f * alpha));
+                    UiDrawHelper.DrawBorder(sb, rect, new Color(255, 224, 130) * (0.82f * alpha), 1);
+                }
+                return;
+            }
 
-            if (texture != null)
-                sb.Draw(texture, rect, (hover ? Color.White : new Color(215, 205, 190)) * alpha);
-            else
-                OrnateDraw.TextCentered(sb, "X", rect, 16f, OrnateStyle.Gold, alpha, bold: true);
+            if (Pixel != null)
+            {
+                sb.Draw(Pixel, rect, (hover ? new Color(110, 42, 36) : new Color(56, 36, 28)) * alpha);
+                UiDrawHelper.DrawBorder(sb, rect, new Color(220, 188, 108) * alpha, 1);
+            }
+            OrnateDraw.TextCentered(sb, "X", rect, 14f, Color.White, alpha, bold: true);
         }
 
         // --- Value controls -----------------------------------------------------------------------------
@@ -265,16 +273,12 @@ namespace Client.Main.Controls.UI.Ornate
 
         // --- Lists --------------------------------------------------------------------------------------
 
-        /// <summary>Gold section caption with a fading rule after it, aligned to the bottom of <paramref name="row"/>.</summary>
+        /// <summary>Classic MU Season 6 carved stone section header bar (matches CharacterInfo stat bars).</summary>
         public static void SectionHeader(SpriteBatch sb, Rectangle row, string label, float alpha)
         {
-            string caption = label.ToUpperInvariant();
-            Vector2 size = OrnateDraw.Measure(caption, 14f);
-            float textY = row.Bottom - size.Y - 5;
-            OrnateDraw.Text(sb, caption, new Vector2(row.X + 6, textY), 14f, OrnateStyle.GoldDim, alpha, bold: true);
-            float lineX = row.X + 16 + size.X;
-            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle((int)lineX, (int)(textY + size.Y * 0.55f), (int)(row.Right - lineX), 1),
-                OrnateStyle.Bronze * (0.9f * alpha), Color.Transparent, 24);
+            S6ClassicFrame.DrawStatHeaderBox(sb, row, alpha);
+            OrnateDraw.TextLeft(sb, label, new Rectangle(row.X + 12, row.Y, Math.Max(10, row.Width - 20), row.Height),
+                14f, new Color(235, 212, 118), alpha, bold: true);
         }
 
         /// <summary>Striped list row with a gold hover band and accent bar.</summary>

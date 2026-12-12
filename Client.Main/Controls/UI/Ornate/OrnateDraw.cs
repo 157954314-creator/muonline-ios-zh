@@ -1,6 +1,7 @@
 using System;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
+using Client.Main.Controls.UI.Game.Common;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -94,21 +95,23 @@ namespace Client.Main.Controls.UI.Ornate
 
         // --- Frames -------------------------------------------------------------------------------------
 
-        /// <summary>Full window: drop shadow, tiled stone background, metal border and ornamental corners.</summary>
+        /// <summary>Full window: authentic MU Season 6 carved granite stone + silver-iron scrollwork frame.</summary>
         public static void Window(SpriteBatch sb, Rectangle rect, float alpha)
         {
+            if (S6ClassicFrame.Top == null)
+                _ = S6ClassicFrame.EnsureLoadedAsync();
+
+            if (S6ClassicFrame.Top != null && !S6ClassicFrame.Top.IsDisposed)
+            {
+                S6ClassicFrame.DrawWindowFrame(sb, rect, title: null, alpha: alpha);
+                return;
+            }
+
+            // Clean granite-iron fallback while textures are warming up on first frame.
             SoftShadow(sb, rect, alpha);
-
-            Tiled(sb, OrnateAssets.Background, rect, OrnateStyle.BackgroundTile, alpha, new Color(14, 16, 22));
-
-            // Soft light from the top, darker toward the bottom.
-            UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(rect.X, rect.Y, rect.Width, rect.Height / 3),
-                new Color(90, 70, 40) * (0.16f * alpha), Color.Transparent, 16);
-            UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(rect.X, rect.Bottom - rect.Height / 3, rect.Width, rect.Height / 3),
-                Color.Transparent, Color.Black * (0.47f * alpha), 16);
-
-            Border(sb, rect, alpha);
-            Corners(sb, rect, OrnateStyle.CornerSize, alpha);
+            sb.Draw(Pixel, rect, new Color(28, 28, 32) * (0.96f * alpha));
+            UiDrawHelper.DrawBorder(sb, rect, new Color(128, 128, 134) * alpha, 2);
+            UiDrawHelper.DrawBorder(sb, new Rectangle(rect.X + 3, rect.Y + 3, Math.Max(0, rect.Width - 6), Math.Max(0, rect.Height - 6)), Color.Black * (0.85f * alpha), 1);
         }
 
         /// <summary>
@@ -127,15 +130,13 @@ namespace Client.Main.Controls.UI.Ornate
             }
         }
 
-        /// <summary>Recessed dark area inside a window (sidebar, description box, selector).</summary>
+        /// <summary>Recessed dark metallic table box (authentic MU Season 6 newui_item_table01~03).</summary>
         public static void Inset(SpriteBatch sb, Rectangle rect, float alpha, float darkness = 0.45f)
         {
-            Color light = new(150, 118, 70);
-            sb.Draw(Pixel, rect, Color.Black * (darkness * alpha));
-            sb.Draw(Pixel, new Rectangle(rect.X, rect.Y, rect.Width, 2), Color.Black * (0.5f * alpha));
-            sb.Draw(Pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1), light * (0.35f * alpha));
-            sb.Draw(Pixel, new Rectangle(rect.X, rect.Y, 1, rect.Height), Color.Black * (0.5f * alpha));
-            sb.Draw(Pixel, new Rectangle(rect.Right - 1, rect.Y, 1, rect.Height), light * (0.22f * alpha));
+            if (S6ClassicFrame.TableTL == null)
+                _ = S6ClassicFrame.EnsureLoadedAsync();
+
+            S6ClassicFrame.DrawTableBox(sb, rect, alpha, MathF.Max(darkness, 0.54f));
         }
 
         private static void Tiled(SpriteBatch sb, Texture2D texture, Rectangle rect, int tile, float alpha, Color fallback)
@@ -195,62 +196,25 @@ namespace Client.Main.Controls.UI.Ornate
         }
 
         /// <summary>
-        /// Winged title plaque centred on <paramref name="centerX"/>; its dark plate is <paramref name="plateHeight"/>
-        /// tall. Long titles widen the plate (the wings keep their size) instead of shrinking the text.
+        /// Classic MU Season 6 header title centred cleanly inside the top scrollwork cutout bar
+        /// (matches CharacterInfo / Inventory classic header with zero overhanging wings).
         /// </summary>
         public static void TitlePlaque(SpriteBatch sb, string title, int centerX, int plateCenterY, int plateHeight, float alpha)
         {
-            float fontSize = plateHeight * 0.46f;
-            float textWidth = Measure(title, fontSize).X;
-            int plateTop = plateCenterY - plateHeight / 2;
-            Rectangle plate;
+            if (string.IsNullOrEmpty(title))
+                return;
 
-            Texture2D texture = OrnateAssets.Title;
-            if (texture != null)
-            {
-                float scale = plateHeight / ((OrnateStyle.TitleBandBottom - OrnateStyle.TitleBandTop) * texture.Height);
-                float naturalWidth = texture.Width * scale;
-                float extra = Math.Max(0f, textWidth + 40f - naturalWidth * OrnateStyle.TitleTextWidth);
-                int width = (int)MathF.Round(naturalWidth + extra);
-                plate = new Rectangle(centerX - width / 2, plateTop, width, plateHeight);
-                Plate(sb, texture, OrnateStyle.Title, plate, false, Color.White * alpha, overhang: 1f);
-            }
-            else
-            {
-                int width = Math.Max(280, (int)textWidth + 60);
-                plate = new Rectangle(centerX - width / 2, plateTop, width, plateHeight);
-                sb.Draw(Pixel, plate, new Color(24, 20, 16) * alpha);
-                UiDrawHelper.DrawBorder(sb, plate, OrnateStyle.Bronze * alpha, 2);
-            }
-
-            TextCentered(sb, title, new Rectangle(plate.X, plate.Y, plate.Width, plate.Height + 2), fontSize, OrnateStyle.Gold, alpha, bold: true);
+            float fontSize = Math.Clamp(plateHeight * 0.40f, 14.5f, 16.5f);
+            int textW = Math.Max(200, (int)MathF.Ceiling(Measure(title, fontSize).X) + 24);
+            // Callers pass plateCenterY = frame.Y + 2; center vertically inside the S6 top cutout (frame.Y + 10..36).
+            var titleRect = new Rectangle(centerX - textW / 2, plateCenterY + 9, textW, 24);
+            TextCentered(sb, title, titleRect, fontSize, new Color(246, 246, 248), alpha, bold: true);
         }
 
-        /// <summary>Ornamental divider: faded line with the gem ornament kept at its native aspect in the middle.</summary>
+        /// <summary>Classic MU Season 6 horizontal carved divider line.</summary>
         public static void Divider(SpriteBatch sb, Rectangle area, float alpha)
         {
-            Texture2D texture = OrnateAssets.Divider;
-            if (texture == null)
-            {
-                UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(area.X, area.Center.Y, area.Width / 2, 1), Color.Transparent, OrnateStyle.Bronze * alpha, 16);
-                UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(area.Center.X, area.Center.Y, area.Width / 2, 1), OrnateStyle.Bronze * alpha, Color.Transparent, 16);
-                return;
-            }
-
-            int texW = texture.Width;
-            int centerSrcX = (int)(texW * OrnateStyle.DividerCenterFrom);
-            int centerSrcW = (int)(texW * (OrnateStyle.DividerCenterTo - OrnateStyle.DividerCenterFrom));
-            float scale = (float)area.Height / texture.Height;
-            int centerW = Math.Min(area.Width, (int)MathF.Round(centerSrcW * scale));
-            int centerX = area.Center.X - centerW / 2;
-            Color color = Color.White * alpha;
-
-            sb.Draw(texture, new Rectangle(area.X, area.Y, centerX - area.X, area.Height),
-                new Rectangle(0, 0, centerSrcX, texture.Height), color);
-            sb.Draw(texture, new Rectangle(centerX, area.Y, centerW, area.Height),
-                new Rectangle(centerSrcX, 0, centerSrcW, texture.Height), color);
-            sb.Draw(texture, new Rectangle(centerX + centerW, area.Y, area.Right - centerX - centerW, area.Height),
-                new Rectangle(centerSrcX + centerSrcW, 0, texW - centerSrcX - centerSrcW, texture.Height), color);
+            S6ClassicFrame.DrawTradeDividerLine(sb, area, alpha);
         }
 
         // --- Plates -------------------------------------------------------------------------------------

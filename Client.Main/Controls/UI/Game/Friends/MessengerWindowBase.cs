@@ -45,7 +45,7 @@ namespace Client.Main.Controls.UI.Game.Friends
         protected abstract string Title { get; }
         protected virtual string? Subtitle => null;
 
-        private Rectangle CloseLocal => new(WindowWidth - 34, 12, 22, 22);
+        private Rectangle CloseLocal => S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WindowWidth, WindowHeight));
 
         public virtual void Show()
         {

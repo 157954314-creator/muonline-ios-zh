@@ -36,7 +36,7 @@ namespace Client.Main.Controls.UI.Game.Guild
         private const int ButtonHeight = 42;
         private const int WindowHeight = ButtonY + ButtonHeight + Pad; // ~636
 
-        private static readonly Rectangle CloseLocal = new(WindowWidth - 34, 12, 22, 22);
+        private static readonly Rectangle CloseLocal = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WindowWidth, WindowHeight));
         private static readonly Rectangle EditorLocal = new(Pad, EditorY, MarkPixels, MarkPixels);
         private static readonly Rectangle PreviewLocal = new(Pad + MarkPixels + 20, EditorY + 40, 88, 88);
         private static readonly Rectangle CreateLocal = new(Pad, ButtonY, (WindowWidth - Pad * 2 - 8) / 2, ButtonHeight);

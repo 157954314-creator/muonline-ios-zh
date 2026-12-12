@@ -35,7 +35,7 @@ namespace Client.Main.Controls.UI.Game.Friends
 
         private static readonly string[] TabNames = { "FRIENDS", "LETTERS" };
         private static readonly Rectangle ListLocal = new(Pad, ListY, Width - Pad * 2, ListHeight);
-        private static readonly Rectangle OnlineLocal = new(16, 15, 64, 20);
+        private static readonly Rectangle OnlineLocal = new(56, 14, 62, 20);
         private static readonly Rectangle AddLocal = new(Width - Pad - 78, InputY, 78, InputHeight);
 
         private readonly FriendManager _friends;
@@ -281,8 +281,7 @@ namespace Client.Main.Controls.UI.Game.Friends
                 bool active = (int)_tab == i;
                 string tabLabel = zh ? (i == 0 ? "好友" : "信箱") : TabNames[i];
                 string caption = i == 1 && _friends.UnreadLetterCount > 0 ? $"{tabLabel} ({_friends.UnreadLetterCount})" : tabLabel;
-                PlayerShopUi.DrawButton(sb, Translate(TabLocal(i)), caption, _hoveredTab == i || active, true,
-                    active ? ModernHudTheme.AccentBright : ModernHudTheme.Accent, Alpha, 12f);
+                S6ClassicFrame.DrawTabButton(sb, Translate(TabLocal(i)), caption, active, _hoveredTab == i, Alpha);
             }
 
             var list = Translate(ListLocal);

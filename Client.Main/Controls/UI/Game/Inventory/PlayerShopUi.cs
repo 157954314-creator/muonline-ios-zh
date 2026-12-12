@@ -177,45 +177,45 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         public static void DrawWindow(SpriteBatch sb, Rectangle rect, float alpha) => OrnateDraw.Window(sb, rect, alpha);
 
-        /// <summary>Gold title (and muted subtitle) centred in the header, with an ornamental divider under it.</summary>
+        /// <summary>Classic MU Season 6 header title (and muted subtitle) centred inside the top scrollwork cutout.</summary>
         public static void DrawHeader(SpriteBatch sb, Rectangle header, string title, string? subtitle, float alpha)
         {
             const float titleSize = 15f, subtitleSize = 12f;
-            float maxWidth = header.Width - 84;
+            float maxWidth = Math.Max(60f, header.Width - 116);
             title = Ellipsize(title, titleSize, maxWidth);
-            var titleMeasure = OrnateDraw.Measure(title, titleSize);
-            float totalHeight = titleMeasure.Y + (subtitle != null ? OrnateDraw.Measure(subtitle, subtitleSize).Y : 0);
-            float y = header.Y + 4 + (header.Height - 14 - totalHeight) / 2f;
-
-            OrnateDraw.Text(sb, title, new Vector2(header.Center.X - titleMeasure.X / 2f, y), titleSize, OrnateStyle.Gold, alpha, bold: true);
             if (subtitle != null)
             {
+                OrnateDraw.TextCentered(sb, title, new Rectangle(header.X + 48, header.Y + 7, Math.Max(20, header.Width - 96), 22), titleSize, new Color(246, 246, 248), alpha, bold: true);
                 subtitle = Ellipsize(subtitle, subtitleSize, maxWidth);
-                var subMeasure = OrnateDraw.Measure(subtitle, subtitleSize);
-                OrnateDraw.Text(sb, subtitle, new Vector2(header.Center.X - subMeasure.X / 2f, y + titleMeasure.Y), subtitleSize, OrnateStyle.TextMuted, alpha);
+                OrnateDraw.TextCentered(sb, subtitle, new Rectangle(header.X + 48, header.Y + 29, Math.Max(20, header.Width - 96), 18), subtitleSize, new Color(216, 220, 228), alpha);
             }
-
-            OrnateDraw.Divider(sb, new Rectangle(header.X + 24, header.Bottom - 12, header.Width - 48, 12), alpha);
+            else
+            {
+                OrnateDraw.TextCentered(sb, title, new Rectangle(header.X + 48, header.Y + 11, Math.Max(20, header.Width - 96), 24), titleSize, new Color(246, 246, 248), alpha, bold: true);
+            }
         }
 
         public static void DrawCloseButton(SpriteBatch sb, Rectangle rect, bool hovered, float alpha)
             => OrnateWidgets.CloseButton(sb, rect, hovered, alpha);
 
-        /// <summary>Recessed panel (summaries, editor area); the colour argument is kept for callers and ignored.</summary>
+        /// <summary>Classic MU Season 6 recessed metallic table box.</summary>
         public static void DrawPanel(SpriteBatch sb, Rectangle rect, Color background, float alpha)
-        {
-            OrnateDraw.Inset(sb, rect, alpha, 0.4f);
-            UiDrawHelper.DrawBorder(sb, new Rectangle(rect.X - 1, rect.Y - 1, rect.Width + 2, rect.Height + 2), OrnateItemUi.Rim * (0.8f * alpha));
-        }
+            => S6ClassicFrame.DrawTableBox(sb, rect, alpha, 0.62f);
 
-        /// <summary>Ornate button: the crimson plate for positive actions (open, confirm), the bronze one for the rest.</summary>
+        /// <summary>Classic MU Season 6 carved stone bevel button.</summary>
         public static void DrawButton(SpriteBatch sb, Rectangle rect, string text, bool hovered, bool enabled, Color accent, float alpha, float textSize = 13f)
         {
-            var state = new WidgetState(Hover: hovered, Disabled: !enabled);
-            if (accent == ModernHudTheme.Success)
-                OrnateWidgets.PrimaryButton(sb, rect, text, state, alpha);
-            else
-                OrnateWidgets.Button(sb, rect, text, state, alpha, overhang: 0.6f);
+            S6ClassicFrame.DrawClassicButton(
+                sb,
+                rect,
+                text,
+                hovered: hovered && enabled,
+                pressed: false,
+                selected: accent == ModernHudTheme.AccentBright,
+                disabled: !enabled,
+                primary: accent == ModernHudTheme.Success,
+                alpha: alpha,
+                maxFontSize: textSize);
         }
 
         /// <summary>Open/closed state with a green or dull red gem.</summary>

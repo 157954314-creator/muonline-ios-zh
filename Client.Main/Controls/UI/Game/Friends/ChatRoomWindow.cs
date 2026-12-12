@@ -30,7 +30,7 @@ namespace Client.Main.Controls.UI.Game.Friends
 
         private static readonly Rectangle LogLocal = new(Pad, LogY, Width - Pad * 2, LogHeight);
         private static readonly Rectangle SendLocal = new(Width - Pad - 84, InputY, 84, InputHeight);
-        private static readonly Rectangle InviteLocal = new(Width - 34 - 76, 14, 70, 22);
+        private static readonly Rectangle InviteLocal = new(Width - 134, 13, 72, 22);
         private const int PickerRowHeight = 30;
 
         private readonly ChatRoomSession _session;

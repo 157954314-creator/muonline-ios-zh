@@ -7,6 +7,7 @@ using Client.Data.BMD;
 using Client.Main.Content;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
+using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Ornate;
 using Client.Main.Core.Client;
 using Client.Main.Core.Utilities;
@@ -148,7 +149,7 @@ namespace Client.Main.Controls.UI.Game.Skills
 
         private Rectangle At(Rectangle local) => new(DisplayRectangle.X + local.X, DisplayRectangle.Y + local.Y, local.Width, local.Height);
 
-        private Rectangle CloseRect => At(new Rectangle(ViewSize.X - 52, 14, 32, 32));
+        private Rectangle CloseRect => S6ClassicFrame.GetBuiltInCloseRect(DisplayRectangle);
 
         public override void Update(GameTime gameTime)
         {

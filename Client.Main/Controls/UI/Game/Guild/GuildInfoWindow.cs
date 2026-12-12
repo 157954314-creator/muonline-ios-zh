@@ -40,7 +40,7 @@ namespace Client.Main.Controls.UI.Game.Guild
         private const int WindowHeight = ButtonY + ButtonHeight + 16; // 704
         private const int BodyWidth = WindowWidth - Pad * 2;
 
-        private static readonly Rectangle CloseLocal = new(WindowWidth - 34, 12, 22, 22);
+        private static readonly Rectangle CloseLocal = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WindowWidth, WindowHeight));
         private static readonly Rectangle BodyLocal = new(Pad, BodyY, BodyWidth, ListHeight);
         private static readonly string[] TabNames = Localization.Loc.IsChinese
             ? new[] { "战盟", "成员", "同盟" }
@@ -344,8 +344,7 @@ namespace Client.Main.Controls.UI.Game.Guild
                 for (int i = 0; i < TabNames.Length; i++)
                 {
                     bool active = (int)_tab == i;
-                    PlayerShopUi.DrawButton(sb, Translate(TabLocal(i)), TabNames[i], _hoveredTab == i || active, true,
-                        active ? ModernHudTheme.AccentBright : ModernHudTheme.Accent, Alpha, 12f);
+                    S6ClassicFrame.DrawTabButton(sb, Translate(TabLocal(i)), TabNames[i], active, _hoveredTab == i, Alpha);
                 }
 
                 var body = Translate(BodyLocal);

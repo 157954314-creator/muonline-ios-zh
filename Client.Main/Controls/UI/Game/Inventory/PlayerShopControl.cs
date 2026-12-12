@@ -25,7 +25,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
         private static readonly Rectangle MobileBuyLocal = new(Pad, InfoY + 46, PlayerShopUi.GridWidth, 32);
         private static int WindowHeight => IsMobileTouch ? InfoY + 86 : InfoY + 50;
-        private static readonly Rectangle CloseLocal = new(WindowWidth - 40, 10, 28, 28);
+        private static Rectangle CloseLocal => S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WindowWidth, WindowHeight));
 
         private string _storeName = string.Empty;
         private ushort _ownerId;

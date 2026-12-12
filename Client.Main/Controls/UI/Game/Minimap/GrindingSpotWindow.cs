@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI;
 using Client.Main.Controls.UI.Common;
+using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Ornate;
 using Client.Main.Core.Utilities;
 using Client.Main.Graphics;
@@ -154,7 +155,7 @@ namespace Client.Main.Controls.UI.Game
             Y = Math.Max(8, (vs.Y - h) / 2);
         }
 
-        private Rectangle CloseRect => new(DisplayRectangle.Right - 42, DisplayRectangle.Y + 12, 28, 28);
+        private Rectangle CloseRect => S6ClassicFrame.GetBuiltInCloseRect(DisplayRectangle);
         private Rectangle SortDistRect => new(DisplayRectangle.X + PadX, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
         private Rectangle SortLevelRect => new(DisplayRectangle.X + PadX + 86, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
         private Rectangle FilterZoneRect => new(DisplayRectangle.X + PadX + 180, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);

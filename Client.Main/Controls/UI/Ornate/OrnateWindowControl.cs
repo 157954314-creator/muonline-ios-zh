@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Client.Main.Controllers;
+using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Models;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -64,11 +65,12 @@ namespace Client.Main.Controls.UI.Ornate
         /// <summary>Rectangle relative to the window's top-left corner.</summary>
         protected Rectangle At(int x, int y, int width, int height) => new(Frame.X + x, Frame.Y + y, width, height);
 
-        protected virtual Rectangle CloseButtonBounds => At(Frame.Width - 56, 16, 34, 34);
+        protected virtual Rectangle CloseButtonBounds => S6ClassicFrame.GetBuiltInCloseRect(Frame);
 
         public override async Task Load()
         {
             await base.Load();
+            await S6ClassicFrame.EnsureLoadedAsync();
             await OrnateAssets.PreloadAsync(PreloadPaths);
         }
 

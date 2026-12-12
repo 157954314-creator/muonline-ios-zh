@@ -1,5 +1,6 @@
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
+using Client.Main.Controls.UI.Game.Common;
 using Client.Main.Controls.UI.Ornate;
 using Client.Main.Helpers;
 using Microsoft.Xna.Framework.Graphics;
@@ -724,7 +725,7 @@ namespace Client.Main.Controls.UI.Game
         private Rectangle OrnateAt(int x, int y, int width, int height) =>
             new(DisplayRectangle.X + x, DisplayRectangle.Y + y, width, height);
 
-        private Rectangle OrnateCloseRect => OrnateAt(ORNATE_WIDTH - 46, 12, 32, 32);
+        private Rectangle OrnateCloseRect => S6ClassicFrame.GetBuiltInCloseRect(DisplayRectangle);
 
         private Rectangle OrnateListRect =>
             OrnateAt(ORNATE_PAD, ORNATE_LIST_Y, ORNATE_WIDTH - ORNATE_PAD * 2, _maxVisibleItems * ORNATE_ROW_HEIGHT);

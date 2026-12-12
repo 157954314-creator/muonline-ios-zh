@@ -35,7 +35,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private static readonly int EditorY = SummaryY + 34;
         private static readonly int ActionY = EditorY + 74;
         private static readonly int WindowHeight = Math.Max(ActionY + 56, IsMobileTouch ? 640 : ActionY + 44);
-        private static readonly Rectangle CloseLocal = new(WindowWidth - 40, 10, 28, 28);
+        private static readonly Rectangle CloseLocal = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WindowWidth, WindowHeight));
         private static readonly Rectangle ActionLocal = new(Pad, WindowHeight - 54, PlayerShopUi.GridWidth, 40);
         private static readonly Rectangle ConfirmLocal = new(Pad + 150, EditorY + 26, 54, 24);
         private static readonly Rectangle CancelLocal = new(Pad + 210, EditorY + 26, 62, 24);

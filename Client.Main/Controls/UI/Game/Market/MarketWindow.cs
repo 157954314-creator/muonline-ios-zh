@@ -699,11 +699,11 @@ namespace Client.Main.Controls.UI.Game.Market
             Rectangle r = DisplayRectangle;
             int pad = 12;
 
-            // Header bar (34px) + live ticker strip (22px)
-            _headerRect = new Rectangle(r.X + pad, r.Y + 6, r.Width - pad * 2, 34);
-            _closeBtnRect = new Rectangle(_headerRect.Right - 34, _headerRect.Y + 2, 32, 28);
-            _refreshBtnRect = new Rectangle(_closeBtnRect.X - 66, _headerRect.Y + 2, 60, 28);
-            _tickerBarRect = new Rectangle(r.X + pad, _headerRect.Bottom + 4, r.Width - pad * 2, 22);
+            // Header bar inset inside S6 top scrollwork cutout + built-in golden (X) close hit area
+            _headerRect = new Rectangle(r.X + 46, r.Y + 8, Math.Max(200, r.Width - 92), 32);
+            _closeBtnRect = S6ClassicFrame.GetBuiltInCloseRect(r);
+            _refreshBtnRect = new Rectangle(_headerRect.Right - 66, _headerRect.Y + 2, 62, 28);
+            _tickerBarRect = new Rectangle(r.X + pad, _headerRect.Bottom + 6, r.Width - pad * 2, 22);
 
             // Top 5 mode tabs (30px)
             int tabY = _tickerBarRect.Bottom + 5;
@@ -1270,37 +1270,32 @@ namespace Client.Main.Controls.UI.Game.Market
                 // Soft backdrop dim
                 sb.Draw(pixel, new Rectangle(0, 0, UiScaler.VirtualSize.X, Math.Max(0, UiScaler.VirtualSize.Y - 50)), Color.Black * (0.56f * Alpha));
 
-                // Flagship MU Dark-Fantasy Ornate Window (stone tile, drop shadow, ambient gold lighting, metallic border & sculpted corners)
+                // Classic MU Season 6 carved granite + silver-iron scrollwork frame
                 OrnateDraw.Window(sb, r, Alpha);
+                S6ClassicFrame.DrawBuiltInCloseHover(sb, r, _hoverClose, Alpha);
 
-                // Header bar with warm obsidian-to-bronze metallic gradient & gold hairline
-                UiDrawHelper.DrawVerticalGradient(sb, _headerRect, new Color(46, 36, 22) * (0.96f * Alpha), new Color(22, 18, 16) * (0.96f * Alpha), 10);
-                UiDrawHelper.DrawBorder(sb, _headerRect, new Color(158, 124, 66) * (0.85f * Alpha), 1);
-                sb.Draw(pixel, new Rectangle(_headerRect.X + 1, _headerRect.Y + 1, _headerRect.Width - 2, 1), new Color(236, 198, 118) * (0.38f * Alpha));
-
-                // Left golden medallion emblem + title
-                int titleOffsetX = 12;
+                // Left golden medallion emblem + title inside S6 top bar
+                int titleOffsetX = 6;
                 Texture2D emblemTex = TextureLoader.Instance.GetTexture2D("BundledUi/Interface/Ornate/Emblems/hud_market.webp");
                 if (emblemTex != null && !emblemTex.IsDisposed)
                 {
-                    int emSz = _headerRect.Height - 6;
-                    sb.Draw(emblemTex, new Rectangle(_headerRect.X + 6, _headerRect.Y + 3, emSz, emSz), Color.White * Alpha);
-                    titleOffsetX = emSz + 12;
+                    int emSz = _headerRect.Height - 4;
+                    sb.Draw(emblemTex, new Rectangle(_headerRect.X + 2, _headerRect.Y + 2, emSz, emSz), Color.White * Alpha);
+                    titleOffsetX = emSz + 8;
                 }
-                OrnateDraw.TextLeft(sb, "全服交易行 · 积分股市", new Rectangle(_headerRect.X + titleOffsetX, _headerRect.Y, 270, _headerRect.Height), 15f, new Color(255, 232, 152), Alpha, bold: true);
+                OrnateDraw.TextLeft(sb, "全服交易行 · 积分股市", new Rectangle(_headerRect.X + titleOffsetX, _headerRect.Y, 270, _headerRect.Height), 15f, new Color(246, 246, 248), Alpha, bold: true);
 
                 // Glowing antique-gold Points balance pill
                 int pts = GetDisplayPoints();
                 string ptsText = $"积分：{pts:N0}";
                 int pillW = Math.Clamp((int)Math.Ceiling(OrnateDraw.Measure(ptsText, 13.5f).X) + 26, 118, 196);
-                Rectangle ptsPill = new(_refreshBtnRect.X - pillW - 10, _headerRect.Y + 3, pillW, _headerRect.Height - 6);
-                UiDrawHelper.DrawVerticalGradient(sb, ptsPill, new Color(56, 42, 18) * Alpha, new Color(28, 22, 14) * Alpha, 8);
-                UiDrawHelper.DrawBorder(sb, ptsPill, new Color(214, 174, 88) * (0.88f * Alpha), 1);
+                Rectangle ptsPill = new(_refreshBtnRect.X - pillW - 10, _headerRect.Y + 2, pillW, _headerRect.Height - 4);
+                UiDrawHelper.DrawVerticalGradient(sb, ptsPill, new Color(36, 32, 22) * Alpha, new Color(16, 16, 18) * Alpha, 8);
+                UiDrawHelper.DrawBorder(sb, ptsPill, new Color(188, 162, 102) * (0.85f * Alpha), 1);
                 OrnateDraw.TextCentered(sb, ptsText, ptsPill, 13.5f, new Color(255, 224, 112), Alpha, bold: true);
 
-                // Refresh & Close buttons
+                // Refresh button (built-in golden X in top-right scrollwork handles Close)
                 DrawButton(sb, pixel, _refreshBtnRect, _isBusy || _stockBusy ? "同步..." : "刷新", _hoverRefresh, accent: false);
-                DrawButton(sb, pixel, _closeBtnRect, "×", _hoverClose, danger: true);
 
                 // Live Market Ticker Strip (clickable!)
                 DrawTickerBar(sb, pixel);

@@ -259,12 +259,12 @@ namespace Client.Main.Controls.UI.Game.Common
         public static Rectangle GetBuiltInCloseRect(Rectangle frame)
         {
             float sx = frame.Width / 190f;
-            float capScale = MathF.Min(sx, 1.75f);
+            float capScale = MathF.Min(sx, 1.55f);
             int topH = Math.Min(frame.Height / 3, (int)MathF.Round(64f * capScale));
             float sy = topH / 64f;
-            int w = Math.Max(24, (int)MathF.Round(20f * capScale));
-            int h = Math.Max(24, (int)MathF.Round(20f * sy));
-            int x = frame.Right - (int)MathF.Round(23f * capScale);
+            int w = Math.Max(26, (int)MathF.Round(21f * capScale));
+            int h = Math.Max(26, (int)MathF.Round(21f * sy));
+            int x = frame.Right - (int)MathF.Round(24f * capScale);
             int y = frame.Y + (int)MathF.Round(4f * sy);
             return new Rectangle(x, y, w, h);
         }
@@ -307,11 +307,12 @@ namespace Client.Main.Controls.UI.Game.Common
                 sb.Draw(pixel, new Rectangle(rect.X + 4, rect.Y + 5, rect.Width, rect.Height), Color.Black * (0.48f * alpha));
             }
 
-            // Native S6 proportions (190x429 -> top=64, bottom=45, side=21), clamped for wider panels like MU Helper
+            // Native S6 proportions (190x429 -> top=64, bottom=45, side=21), clamped cleanly for wider panels
             float scaleX = rect.Width / 190f;
-            int topH = Math.Min(rect.Height / 3, (int)MathF.Round(64f * MathF.Min(scaleX, 1.75f)));
-            int botH = Math.Min(rect.Height / 4, (int)MathF.Round(45f * MathF.Min(scaleX, 1.75f)));
-            int sideW = Math.Max(20, (int)MathF.Round(21f * MathF.Min(scaleX, 1.65f)));
+            float capScale = MathF.Min(scaleX, 1.55f);
+            int topH = Math.Min(rect.Height / 3, (int)MathF.Round(64f * capScale));
+            int botH = Math.Min(rect.Height / 4, (int)MathF.Round(45f * capScale));
+            int sideW = Math.Max(20, (int)MathF.Round(21f * MathF.Min(scaleX, 1.50f)));
             int midH = Math.Max(0, rect.Height - topH - botH);
 
             // Stone background inset strictly inside the scrollwork frame
@@ -326,11 +327,11 @@ namespace Client.Main.Controls.UI.Game.Common
 
             if (IsUsable(Top))
             {
-                if (scaleX > 1.75f)
+                if (scaleX > 1.55f)
                 {
                     // 3-slice top scrollwork so left/right corners and the close (X) icon never stretch horizontally.
-                    const int srcCap = 42;
-                    int dstCap = Math.Min(rect.Width / 3, (int)MathF.Round(srcCap * MathF.Min(scaleX, 1.75f)));
+                    const int srcCap = 44;
+                    int dstCap = Math.Min(rect.Width / 3, (int)MathF.Round(srcCap * capScale));
                     int midDstW = Math.Max(0, rect.Width - dstCap * 2);
                     Rectangle fullTop = ClampSrc(Top, TopSrc);
                     sb.Draw(Top, new Rectangle(rect.X, rect.Y, dstCap, topH),
@@ -354,10 +355,10 @@ namespace Client.Main.Controls.UI.Game.Common
                 sb.Draw(Right, new Rectangle(rect.Right - sideW, rect.Y + topH, sideW, midH), ClampSrc(Right, SideSrc), tint);
             if (IsUsable(Bottom))
             {
-                if (scaleX > 1.75f)
+                if (scaleX > 1.55f)
                 {
-                    const int srcCap = 42;
-                    int dstCap = Math.Min(rect.Width / 3, (int)MathF.Round(srcCap * MathF.Min(scaleX, 1.75f)));
+                    const int srcCap = 44;
+                    int dstCap = Math.Min(rect.Width / 3, (int)MathF.Round(srcCap * capScale));
                     int midDstW = Math.Max(0, rect.Width - dstCap * 2);
                     Rectangle fullBot = ClampSrc(Bottom, BottomSrc);
                     sb.Draw(Bottom, new Rectangle(rect.X, rect.Bottom - botH, dstCap, botH),
@@ -901,6 +902,83 @@ namespace Client.Main.Controls.UI.Game.Common
 
             if (!string.IsNullOrEmpty(text))
                 OrnateDraw.TextCentered(sb, text, dest, 12f, textColor ?? new Color(242, 240, 232), alpha);
+        }
+
+        /// <summary>
+        /// Adaptive authentic S6 stone button that automatically picks the best native S6 texture
+        /// (very_small / small / medium / big) for the given destination width, preserving crisp bevel edges.
+        /// </summary>
+        public static void DrawClassicButton(
+            SpriteBatch sb,
+            Rectangle dest,
+            string text,
+            bool hovered,
+            bool pressed,
+            bool selected = false,
+            bool disabled = false,
+            bool primary = false,
+            float alpha = 1f,
+            float maxFontSize = 14.5f)
+        {
+            if (Top == null)
+                _ = EnsureLoadedAsync();
+
+            var pixel = GraphicsManager.Instance?.Pixel;
+            Texture2D tex;
+            int fw, fh;
+            if (dest.Width >= 150 && IsUsable(BtnBigPill))
+            {
+                tex = BtnBigPill; fw = BigPillW; fh = BigPillH;
+            }
+            else if (dest.Width >= 96 && IsUsable(BtnMediumPill))
+            {
+                tex = BtnMediumPill; fw = MediumPillW; fh = MediumPillH;
+            }
+            else if (dest.Width >= 60 && IsUsable(BtnSmallPill))
+            {
+                tex = BtnSmallPill; fw = SmallPillW; fh = SmallPillH;
+            }
+            else
+            {
+                tex = BtnPill; fw = VerySmallPillW; fh = VerySmallPillH;
+            }
+
+            if (IsUsable(tex))
+            {
+                int frame = disabled ? 0 : (pressed || selected) ? 2 : hovered ? 1 : 0;
+                var src = ClampSrc(tex, new Rectangle(0, frame * fh, fw, fh));
+                Color tint = disabled
+                    ? new Color(128, 128, 134) * (0.72f * alpha)
+                    : (selected || primary)
+                        ? new Color(255, 232, 166) * alpha
+                        : hovered
+                            ? new Color(255, 248, 228) * alpha
+                            : Color.White * alpha;
+                sb.Draw(tex, dest, src, tint);
+                if (selected && pixel != null)
+                    UiDrawHelper.DrawBorder(sb, dest, new Color(238, 196, 98) * (0.85f * alpha), 1);
+            }
+            else if (pixel != null)
+            {
+                Color bg = disabled ? new Color(32, 32, 36)
+                    : (selected || primary) ? new Color(84, 62, 26)
+                    : hovered ? new Color(64, 64, 68)
+                    : new Color(40, 40, 44);
+                sb.Draw(pixel, dest, bg * alpha);
+                UiDrawHelper.DrawBorder(sb, dest, (selected || primary ? new Color(224, 186, 98) : new Color(156, 152, 146)) * alpha, 1);
+            }
+
+            if (!string.IsNullOrEmpty(text))
+            {
+                float fit = OrnateDraw.FitSize(text, maxFontSize, Math.Max(20, dest.Width - 12), 10f);
+                Color textCol = disabled
+                    ? new Color(145, 145, 152)
+                    : (selected || primary || hovered)
+                        ? new Color(255, 242, 196)
+                        : new Color(240, 238, 232);
+                Rectangle textRect = pressed ? new Rectangle(dest.X, dest.Y + 1, dest.Width, dest.Height) : dest;
+                OrnateDraw.TextCentered(sb, text, textRect, fit, textCol, alpha, bold: selected || primary || hovered);
+            }
         }
 
         /// <summary>
