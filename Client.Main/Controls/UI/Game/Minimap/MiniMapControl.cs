@@ -644,11 +644,7 @@ namespace Client.Main.Controls.UI.Game
 
             if (IsMobile)
             {
-                Rectangle bounds = DisplayRectangle;
-                Rectangle spotPanel = _gameScene.GrindingSpotOverlay?.ActivePanelBounds ?? Rectangle.Empty;
-                ActiveMobileBounds = !spotPanel.IsEmpty
-                    ? Rectangle.Union(bounds, spotPanel)
-                    : bounds;
+                ActiveMobileBounds = DisplayRectangle;
             }
 
             if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Escape) &&
@@ -1071,8 +1067,8 @@ namespace Client.Main.Controls.UI.Game
                 return;
 
             var activeSpot = _gameScene.AutoWalk?.IsActive == true ? _gameScene.AutoWalk.ActiveSpot : null;
-            int outerRadius = IsMobile ? 11 : 8;
-            int innerRadius = IsMobile ? 8 : 6;
+            int outerRadius = IsMobile ? 8 : 6;
+            int innerRadius = IsMobile ? 6 : 4;
             Rectangle destination = GetMapScreenRectangle();
 
             for (int i = 0; i < spots.Count; i++)
@@ -1093,10 +1089,10 @@ namespace Client.Main.Controls.UI.Game
 
                 DrawDiamond(spriteBatch, pixel, localPos, outerRadius, Color.Black * 0.9f);
                 DrawDiamond(spriteBatch, pixel, localPos, innerRadius, isActive ? GrindingSpotActiveColor : GrindingSpotColor);
-                DrawDiamond(spriteBatch, pixel, localPos, 3, Color.White * 0.95f);
+                DrawDiamond(spriteBatch, pixel, localPos, 2, Color.White * 0.95f);
 
                 string lvl = spot.MinLevel == spot.MaxLevel ? $"Lv.{spot.MinLevel}" : $"Lv.{spot.MinLevel}-{spot.MaxLevel}";
-                AddHoverTarget(localPos, $"挂机点：{spot.Name} ({lvl}) [{spot.X},{spot.Y}]");
+                AddHoverTarget(localPos, $"挂点：{spot.Monsters} ({lvl}) [{spot.X},{spot.Y}]");
                 _spotClickTargets.Add((
                     new Vector2(
                         destination.X + localPos.X / MapSize * destination.Width,

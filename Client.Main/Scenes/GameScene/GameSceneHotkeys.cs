@@ -243,6 +243,12 @@ namespace Client.Main.Scenes
                 return;
             }
 
+            if (_scene.GrindingSpotWindow?.Visible == true)
+            {
+                _scene.GrindingSpotWindow.Hide();
+                return;
+            }
+
             if (_scene.CommandWindow?.Visible == true)
             {
                 _scene.CommandWindow.Hide();

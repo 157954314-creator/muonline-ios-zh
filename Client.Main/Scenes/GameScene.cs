@@ -85,6 +85,7 @@ namespace Client.Main.Scenes
         private MiniMapToggleButtonControl _miniMapToggleButton;
         private AutoWalkController _autoWalk;
         private GrindingSpotOverlayControl _grindingSpotOverlay;
+        private GrindingSpotWindow _grindingSpotWindow;
         private ILogger _logger = MuGame.AppLoggerFactory?.CreateLogger<GameScene>() ?? NullLogger<GameScene>.Instance;
         private LabelControl _pingLabel; // Displays current ping
         private LabelControl _fpsLabel; // Displays current FPS independently of DebugPanel
@@ -300,6 +301,7 @@ namespace Client.Main.Scenes
         internal MuHelperWindow MuHelperWindow => _muHelperWindow;
         internal AutoWalkController AutoWalk => _autoWalk;
         internal GrindingSpotOverlayControl GrindingSpotOverlay => _grindingSpotOverlay;
+        internal GrindingSpotWindow GrindingSpotWindow => _grindingSpotWindow;
         internal PartyWindow PartyWindow => _partyWindow;
         internal CommandWindow CommandWindow => _commandWindow;
         internal Controls.UI.Game.Skills.MasterSkillTreeControl MasteryTree => _masteryTree;
@@ -538,8 +540,10 @@ namespace Client.Main.Scenes
             _miniMapToggleButton = new MiniMapToggleButtonControl(_miniMap);
             Controls.Add(_miniMapToggleButton);
             _autoWalk = new AutoWalkController(this);
-            _grindingSpotOverlay = new GrindingSpotOverlayControl(this, _miniMap, _autoWalk);
+            _grindingSpotOverlay = new GrindingSpotOverlayControl(_autoWalk);
             Controls.Add(_grindingSpotOverlay);
+            _grindingSpotWindow = new GrindingSpotWindow(this, _autoWalk);
+            Controls.Add(_grindingSpotWindow);
             _partyPanel = new PartyPanelControl();
             Controls.Add(_partyPanel);
 
@@ -631,7 +635,8 @@ namespace Client.Main.Scenes
                 openSettings: () => _muHelperWindow.Toggle(),
                 startOffLevel: () => _xShopWindow.PromptStartOfflineLeveling(),
                 openXShop: () => _xShopWindow.Toggle(),
-                openMarket: () => _marketWindow.Toggle());
+                openMarket: () => _marketWindow.Toggle(),
+                openSpots: () => _grindingSpotWindow.Toggle());
             _equipmentDurabilityHud.TopBarBottomProvider = () =>
                 Math.Max(
                     _currentLocationControl?.DisplayRectangle.Bottom ?? 0,

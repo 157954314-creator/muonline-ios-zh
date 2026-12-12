@@ -32,12 +32,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private readonly Action? _startOffLevel;
         private readonly Action? _openXShop;
         private readonly Action? _openMarket;
+        private readonly Action? _openSpots;
 
         private Texture2D? _setupTex;
         private Texture2D? _startTex;
         private Texture2D? _stopTex;
         private SpriteFont? _font;
 
+        private Rectangle _spotsBtnRect;
         private Rectangle _settingsBtnRect;
         private Rectangle _toggleBtnRect;
         private Rectangle _offLevelBtnRect;
@@ -48,6 +50,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle _chatBtnRect;
         private Rectangle _collapseBtnRect;
         private static bool _isCollapsed;
+        private bool _hoverSpots;
         private bool _hoverSettings;
         private bool _hoverToggle;
         private bool _hoverOffLevel;
@@ -57,6 +60,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _hoverCommand;
         private bool _hoverChat;
         private bool _hoverCollapse;
+        private bool _pressSpots;
         private bool _pressSettings;
         private bool _pressToggle;
         private bool _pressOffLevel;
@@ -84,7 +88,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             "Emblems/hud_xshop",
             "Emblems/hud_market",
             "Emblems/hud_items",
-            "Emblems/hud_chat"
+            "Emblems/hud_chat",
+            "Emblems/hud_map"
         };
 
         public MuHelperBarControl(
@@ -93,7 +98,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Action openSettings,
             Action? startOffLevel = null,
             Action? openXShop = null,
-            Action? openMarket = null)
+            Action? openMarket = null,
+            Action? openSpots = null)
         {
             _controller = controller;
             _locationBar = locationBar;
@@ -101,6 +107,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _startOffLevel = startOffLevel;
             _openXShop = openXShop;
             _openMarket = openMarket;
+            _openSpots = openSpots;
 
             AutoViewSize = false;
             Interactive = true;
@@ -128,8 +135,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             if (Status != GameControlStatus.Ready || !Visible)
             {
-                _hoverSettings = _hoverToggle = _hoverOffLevel = _hoverXShop = _hoverMarket = _hoverShowItems = _hoverCommand = _hoverChat = _hoverCollapse = false;
-                _pressSettings = _pressToggle = _pressOffLevel = _pressXShop = _pressMarket = _pressShowItems = _pressCommand = _pressChat = _pressCollapse = false;
+                _hoverSpots = _hoverSettings = _hoverToggle = _hoverOffLevel = _hoverXShop = _hoverMarket = _hoverShowItems = _hoverCommand = _hoverChat = _hoverCollapse = false;
+                _pressSpots = _pressSettings = _pressToggle = _pressOffLevel = _pressXShop = _pressMarket = _pressShowItems = _pressCommand = _pressChat = _pressCollapse = false;
                 return;
             }
 
@@ -144,6 +151,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 : new Rectangle(r.X - hitPad, r.Y - hitPad, r.Width + hitPad * 2, r.Height + hitPad * 2);
 
             Rectangle collapseHit = ExpandHit(_collapseBtnRect);
+            Rectangle spotsHit = !_isCollapsed && _openSpots != null ? ExpandHit(_spotsBtnRect) : Rectangle.Empty;
             Rectangle settingsHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_settingsBtnRect);
             Rectangle toggleHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_toggleBtnRect);
             Rectangle offHit = !_isCollapsed && _startOffLevel != null ? ExpandHit(_offLevelBtnRect) : Rectangle.Empty;
@@ -153,8 +161,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Rectangle commandHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_commandBtnRect);
             Rectangle chatHit = !_isCollapsed ? ExpandHit(_chatBtnRect) : Rectangle.Empty;
 
-            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || collapseHit.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || marketHit.Contains(pos) || showItemsHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
+            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || collapseHit.Contains(pos) || spotsHit.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || marketHit.Contains(pos) || showItemsHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
             _hoverCollapse = isTopmostHover && !collapseHit.IsEmpty && collapseHit.Contains(pos);
+            _hoverSpots = isTopmostHover && !spotsHit.IsEmpty && spotsHit.Contains(pos);
             _hoverSettings = isTopmostHover && !settingsHit.IsEmpty && settingsHit.Contains(pos);
             _hoverToggle = isTopmostHover && !toggleHit.IsEmpty && toggleHit.Contains(pos);
             _hoverOffLevel = isTopmostHover && !offHit.IsEmpty && offHit.Contains(pos);
@@ -165,6 +174,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _hoverChat = isTopmostHover && !chatHit.IsEmpty && chatHit.Contains(pos);
             bool down = mouse.LeftButton == ButtonState.Pressed;
             _pressCollapse = _hoverCollapse && down;
+            _pressSpots = _hoverSpots && down;
             _pressSettings = _hoverSettings && down;
             _pressToggle = _hoverToggle && down;
             _pressOffLevel = _hoverOffLevel && down;
@@ -185,6 +195,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
                     _isCollapsed = !_isCollapsed;
                     SyncLayout();
+                    Scene?.SetMouseInputConsumed();
+                }
+                else if (_hoverSpots && _openSpots != null)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    _openSpots();
                     Scene?.SetMouseInputConsumed();
                 }
                 else if (_hoverSettings)
@@ -269,6 +285,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
                 Rectangle collapsedRect = DisplayRectangle;
                 _collapseBtnRect = new Rectangle(collapsedRect.X + pad, collapsedRect.Y + btnYOffset, collapseW, btnH);
+                _spotsBtnRect = Rectangle.Empty;
                 _settingsBtnRect = Rectangle.Empty;
                 _toggleBtnRect = Rectangle.Empty;
                 _offLevelBtnRect = Rectangle.Empty;
@@ -280,6 +297,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return;
             }
 
+            int spotsW = _openSpots != null ? (mobile ? MobileMedallionSize : 42) : 0;
             int settingsW = mobile ? MobileMedallionSize : Math.Max(34, (int)MathF.Round(btnH * (18f / 13f)));
             int toggleW = mobile ? MobileMedallionSize : settingsW;
             int offW = _startOffLevel != null ? (mobile ? MobileMedallionSize : 42) : 0;
@@ -290,6 +308,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int chatW = mobile ? MobileMedallionSize : 0;
 
             int width = pad * 2 + settingsW + gap + toggleW + gap + showItemsW + gap + commandW + gap + collapseW;
+            if (spotsW > 0) width += gap + spotsW;
             if (offW > 0) width += gap + offW;
             if (xShopW > 0) width += gap + xShopW;
             if (marketW > 0) width += gap + marketW;
@@ -306,7 +325,17 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             Rectangle rect = DisplayRectangle;
             int btnY = rect.Y + btnYOffset;
-            _settingsBtnRect = new Rectangle(rect.X + pad, btnY, settingsW, btnH);
+            int startX = rect.X + pad;
+            if (spotsW > 0)
+            {
+                _spotsBtnRect = new Rectangle(startX, btnY, spotsW, btnH);
+                startX = _spotsBtnRect.Right + gap;
+            }
+            else
+            {
+                _spotsBtnRect = Rectangle.Empty;
+            }
+            _settingsBtnRect = new Rectangle(startX, btnY, settingsW, btnH);
             _toggleBtnRect = new Rectangle(_settingsBtnRect.Right + gap, btnY, toggleW, btnH);
             int nextX = _toggleBtnRect.Right;
             if (offW > 0)
@@ -440,9 +469,21 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
                 if (mobile)
                 {
+                    var gs = Scene as Scenes.GameScene;
                     bool showItems = Objects.DroppedItemObject.ShowGroundItemNames;
-                    bool cmdOpen = (Scene as Scenes.GameScene)?.CommandWindow?.Visible == true;
-                    bool chatOpen = (Scene as Scenes.GameScene)?.ChatInput?.Visible == true;
+                    bool cmdOpen = gs?.CommandWindow?.Visible == true;
+                    bool chatOpen = gs?.ChatInput?.Visible == true;
+                    bool spotsActive = gs?.GrindingSpotWindow?.Visible == true || gs?.AutoWalk?.IsActive == true;
+
+                    if (_openSpots != null && !_spotsBtnRect.IsEmpty)
+                    {
+                        DrawMedallionButton(spriteBatch, pixel, _spotsBtnRect, "hud_map",
+                            Localization.Loc.IsChinese ? "挂点" : "Spot",
+                            _hoverSpots, _pressSpots, active: spotsActive,
+                            activeGlowColor: new Color(110, 232, 152),
+                            activeLabelColor: new Color(255, 236, 168),
+                            idleLabelColor: new Color(255, 228, 158));
+                    }
 
                     DrawMedallionButton(spriteBatch, pixel, _settingsBtnRect, "settings",
                         Localization.Loc.IsChinese ? "设置" : "Set",
@@ -521,6 +562,21 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 Color activeGoldRim = new(246, 204, 104);
                 Color activeGoldText = new(255, 246, 208);
                 Color activeGoldDot = new(255, 216, 108);
+
+                if (_openSpots != null && !_spotsBtnRect.IsEmpty)
+                {
+                    var gs = Scene as Scenes.GameScene;
+                    bool spotsActive = gs?.GrindingSpotWindow?.Visible == true || gs?.AutoWalk?.IsActive == true;
+                    DrawStoneButton(
+                        spriteBatch, pixel, null, _spotsBtnRect,
+                        Localization.Loc.IsChinese ? "挂点" : "Spots",
+                        _hoverSpots, _pressSpots,
+                        stoneTint: spotsActive ? activeGoldStone : goldStone,
+                        rimColor: spotsActive ? activeGoldRim : goldRim,
+                        textColor: spotsActive ? activeGoldText : goldText,
+                        indicatorDot: gs?.AutoWalk?.IsActive == true ? new Color(102, 242, 146) : null,
+                        scaleOverride: 0.42f);
+                }
 
                 DrawSpriteButton(spriteBatch, pixel, setupTex, _settingsBtnRect, _hoverSettings, _pressSettings, new Color(75, 75, 78));
                 Texture2D? playTex = running ? stopTex : startTex;
