@@ -50,6 +50,18 @@ namespace Client.Main.Controls.UI.Game
         private readonly List<(string Label, int Count)> _monsterChips = new();
         private readonly List<GrindingSpot> _filteredSpots = new();
 
+        // Reusable 256x256 terrain BFS buffers for exact walkable step distances (zero per-frame GC)
+        private readonly int[] _bfsDist = new int[256 * 256];
+        private readonly int[] _bfsQueue = new int[256 * 256];
+        private readonly Dictionary<(byte X, byte Y), int> _spotWalkSteps = new();
+        private ushort _bfsMapId = ushort.MaxValue;
+        private Point _bfsOriginTile = new(-999, -999);
+        private static readonly (int Dx, int Dy)[] BfsDirs =
+        {
+            (0, -1), (0, 1), (-1, 0), (1, 0),
+            (-1, -1), (1, -1), (-1, 1), (1, 1)
+        };
+
         private bool _filterByZone = true;
         private string? _selectedFilter; // null = 全部 (either Zone or Monster depending on _filterByZone)
         private bool _sortByDistance = true;
@@ -173,14 +185,17 @@ namespace Client.Main.Controls.UI.Game
             if (world == null)
             {
                 _cachedMapId = ushort.MaxValue;
+                _bfsMapId = ushort.MaxValue;
                 _allMapSpots = Array.Empty<GrindingSpot>();
                 _zoneChips.Clear();
                 _monsterChips.Clear();
                 _filteredSpots.Clear();
+                _spotWalkSteps.Clear();
                 return;
             }
 
-            if (world.MapId != _cachedMapId)
+            bool mapChanged = world.MapId != _cachedMapId;
+            if (mapChanged)
             {
                 _cachedMapId = world.MapId;
                 _allMapSpots = GrindingSpotCatalog.GetSpotsForMap(world.MapId);
@@ -190,11 +205,10 @@ namespace Client.Main.Controls.UI.Game
                 RebuildZoneChips();
                 RebuildMonsterChips();
                 _filterByZone = _zoneChips.Count >= 2;
-                RebuildFilteredSpots();
-                return;
             }
 
-            if (forceRebuild)
+            bool bfsUpdated = EnsureWalkDistancesFresh(world, force: forceRebuild || mapChanged);
+            if (mapChanged || forceRebuild || bfsUpdated)
             {
                 RebuildFilteredSpots();
             }
@@ -269,6 +283,138 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
+        private bool EnsureWalkDistancesFresh(WorldControl world, bool force)
+        {
+            var hero = _scene.Hero;
+            if (hero == null || world.Terrain == null || _allMapSpots.Count == 0)
+            {
+                _spotWalkSteps.Clear();
+                return false;
+            }
+
+            int hx = Math.Clamp((int)MathF.Round(hero.Location.X), 0, 255);
+            int hy = Math.Clamp((int)MathF.Round(hero.Location.Y), 0, 255);
+
+            if (!force &&
+                _bfsMapId == world.MapId &&
+                Math.Abs(hx - _bfsOriginTile.X) <= 2 &&
+                Math.Abs(hy - _bfsOriginTile.Y) <= 2)
+            {
+                return false;
+            }
+
+            _bfsMapId = world.MapId;
+            _bfsOriginTile = new Point(hx, hy);
+            Array.Fill(_bfsDist, -1);
+            _spotWalkSteps.Clear();
+
+            // Match Pathfinding.cs escape bridge when standing on a minor unwalkable border tile
+            int startX = hx, startY = hy;
+            if (!world.IsWalkable(new Vector2(startX, startY)))
+            {
+                bool foundStart = false;
+                for (int r = 1; r <= 4 && !foundStart; r++)
+                {
+                    for (int dy = -r; dy <= r && !foundStart; dy++)
+                    {
+                        for (int dx = -r; dx <= r; dx++)
+                        {
+                            if (Math.Abs(dx) != r && Math.Abs(dy) != r)
+                                continue;
+                            int nx = hx + dx, ny = hy + dy;
+                            if ((uint)nx < 256 && (uint)ny < 256 && world.IsWalkable(new Vector2(nx, ny)))
+                            {
+                                startX = nx;
+                                startY = ny;
+                                foundStart = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (!foundStart)
+                    return true;
+            }
+
+            int head = 0, tail = 0;
+            int startIdx = (startY << 8) | startX;
+            _bfsDist[startIdx] = 0;
+            _bfsQueue[tail++] = startIdx;
+
+            while (head < tail)
+            {
+                int cur = _bfsQueue[head++];
+                int cx = cur & 0xFF;
+                int cy = cur >> 8;
+                int nextDist = _bfsDist[cur] + 1;
+
+                for (int d = 0; d < BfsDirs.Length; d++)
+                {
+                    int nx = cx + BfsDirs[d].Dx;
+                    int ny = cy + BfsDirs[d].Dy;
+                    if ((uint)nx >= 256 || (uint)ny >= 256)
+                        continue;
+
+                    int nIdx = (ny << 8) | nx;
+                    if (_bfsDist[nIdx] >= 0)
+                        continue;
+
+                    if (!world.IsWalkable(new Vector2(nx, ny)))
+                        continue;
+
+                    _bfsDist[nIdx] = nextDist;
+                    _bfsQueue[tail++] = nIdx;
+                }
+            }
+
+            for (int i = 0; i < _allMapSpots.Count; i++)
+            {
+                var spot = _allMapSpots[i];
+                int steps = ResolveSpotWalkSteps(spot.X, spot.Y);
+                _spotWalkSteps[(spot.X, spot.Y)] = steps;
+            }
+
+            return true;
+        }
+
+        private int ResolveSpotWalkSteps(byte sx, byte sy)
+        {
+            int direct = _bfsDist[(sy << 8) | sx];
+            if (direct >= 0)
+                return direct;
+
+            // Match AutoWalkController.FindNearestWalkableTile(radius = 4) when spot center sits on a pillar
+            for (int r = 1; r <= 4; r++)
+            {
+                int best = int.MaxValue;
+                for (int dy = -r; dy <= r; dy++)
+                {
+                    for (int dx = -r; dx <= r; dx++)
+                    {
+                        if (Math.Abs(dx) != r && Math.Abs(dy) != r)
+                            continue;
+                        int nx = sx + dx, ny = sy + dy;
+                        if ((uint)nx < 256 && (uint)ny < 256)
+                        {
+                            int d = _bfsDist[(ny << 8) | nx];
+                            if (d >= 0 && d < best)
+                                best = d;
+                        }
+                    }
+                }
+                if (best < int.MaxValue)
+                    return best;
+            }
+
+            return -1;
+        }
+
+        private int GetWalkSteps(GrindingSpot spot)
+        {
+            return _spotWalkSteps.TryGetValue((spot.X, spot.Y), out int steps) ? steps : -1;
+        }
+
         private void RebuildFilteredSpots()
         {
             _filteredSpots.Clear();
@@ -296,12 +442,30 @@ namespace Client.Main.Controls.UI.Game
             {
                 _filteredSpots.Sort((a, b) =>
                 {
-                    float da = Vector2.DistanceSquared(heroTile, new Vector2(a.X, a.Y));
-                    float db = Vector2.DistanceSquared(heroTile, new Vector2(b.X, b.Y));
-                    int cmp = da.CompareTo(db);
-                    if (cmp != 0) return cmp;
-                    cmp = b.TotalCount.CompareTo(a.TotalCount);
-                    return cmp != 0 ? cmp : a.MaxLevel.CompareTo(b.MaxLevel);
+                    int sa = GetWalkSteps(a);
+                    int sb = GetWalkSteps(b);
+                    bool ra = sa >= 0;
+                    bool rb = sb >= 0;
+                    if (ra != rb)
+                        return ra ? -1 : 1; // Reachable on foot always first
+
+                    if (ra)
+                    {
+                        int cmp = sa.CompareTo(sb);
+                        if (cmp != 0) return cmp;
+                    }
+                    else
+                    {
+                        int zcmp = ExtractZoneOrderKey(a.Zone).CompareTo(ExtractZoneOrderKey(b.Zone));
+                        if (zcmp != 0) return zcmp;
+                        float da = Vector2.DistanceSquared(heroTile, new Vector2(a.X, a.Y));
+                        float db = Vector2.DistanceSquared(heroTile, new Vector2(b.X, b.Y));
+                        int dcmp = da.CompareTo(db);
+                        if (dcmp != 0) return dcmp;
+                    }
+
+                    int ccmp = b.TotalCount.CompareTo(a.TotalCount);
+                    return ccmp != 0 ? ccmp : a.MaxLevel.CompareTo(b.MaxLevel);
                 });
             }
             else
@@ -312,6 +476,12 @@ namespace Client.Main.Controls.UI.Game
                     if (cmp != 0) return cmp;
                     cmp = b.TotalCount.CompareTo(a.TotalCount);
                     if (cmp != 0) return cmp;
+                    int sa = GetWalkSteps(a);
+                    int sb = GetWalkSteps(b);
+                    bool ra = sa >= 0;
+                    bool rb = sb >= 0;
+                    if (ra != rb) return ra ? -1 : 1;
+                    if (ra) return sa.CompareTo(sb);
                     float da = Vector2.DistanceSquared(heroTile, new Vector2(a.X, a.Y));
                     float db = Vector2.DistanceSquared(heroTile, new Vector2(b.X, b.Y));
                     return da.CompareTo(db);
@@ -749,7 +919,6 @@ namespace Client.Main.Controls.UI.Game
         {
             int pageStart = _pageIndex * RowsPerPage;
             int pageCount = Math.Min(RowsPerPage, Math.Max(0, _filteredSpots.Count - pageStart));
-            Vector2 heroTile = _scene.Hero?.Location ?? Vector2.Zero;
             float pulse = 0.55f + 0.45f * MathF.Sin((float)gameTime.TotalGameTime.TotalSeconds * 5f);
 
             for (int i = 0; i < pageCount; i++)
@@ -800,9 +969,18 @@ namespace Client.Main.Controls.UI.Game
 
                 OrnateDraw.TextCentered(sb, $"({spot.X},{spot.Y})", colPos, 12.5f, new Color(224, 218, 204), alpha);
 
-                int dist = (int)MathF.Round(Vector2.Distance(heroTile, new Vector2(spot.X, spot.Y)));
-                Color distColor = dist <= 45 ? new Color(112, 232, 168) : (dist <= 110 ? new Color(242, 208, 128) : OrnateStyle.TextMuted);
-                OrnateDraw.TextCentered(sb, $"{dist}格", colDist, 12.5f, distColor, alpha);
+                int walkSteps = active ? _autoWalk.RemainingTiles : GetWalkSteps(spot);
+                if (walkSteps >= 0)
+                {
+                    Color distColor = walkSteps <= 55
+                        ? new Color(112, 232, 168)
+                        : (walkSteps <= 130 ? new Color(242, 208, 128) : OrnateStyle.TextMuted);
+                    OrnateDraw.TextCentered(sb, $"{walkSteps}格", colDist, 12.5f, distColor, alpha);
+                }
+                else
+                {
+                    OrnateDraw.TextCentered(sb, "需传送", colDist, 11.5f, new Color(188, 152, 108), alpha);
+                }
 
                 // Action button
                 Rectangle btnRect = GetActionButtonRect(row);

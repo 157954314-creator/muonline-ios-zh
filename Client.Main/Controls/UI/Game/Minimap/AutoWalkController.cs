@@ -355,7 +355,7 @@ namespace Client.Main.Controls.UI.Game
                     if (!isRetry)
                     {
                         Notify(
-                            $"开始自动寻路：前往「{TargetLabel}」({(int)TargetTile.X}, {(int)TargetTile.Y})，约 {path.Count} 格。",
+                            $"开始自动寻路：前往「{TargetLabel}」({(int)TargetTile.X}, {(int)TargetTile.Y})，约 {Math.Max(0, path.Count - 1)} 格。",
                             toast: false);
                     }
                 }, MainThreadDispatcher.WorkPriority.High, "AutoWalk.ApplyFullPath");
