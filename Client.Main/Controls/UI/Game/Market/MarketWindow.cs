@@ -939,13 +939,8 @@ namespace Client.Main.Controls.UI.Game.Market
                 }
             }
 
-            // Desktop drag on header bar
-            if (!IsMobile && leftPressed && _headerRect.Contains(pos) && !_hoverClose && !_hoverRefresh)
-            {
-                _isDragging = true;
-                _dragOffset = new Point(pos.X - X, pos.Y - Y);
-            }
-            else if (leftReleased)
+            // Window dragging disabled so interactive Market window stays locked in place.
+            if (leftReleased)
             {
                 _isDragging = false;
             }

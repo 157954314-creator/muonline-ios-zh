@@ -14,9 +14,9 @@ namespace Client.Main.Controls.UI.Game
     // Zen, Repair / Repair All buttons for repairing NPCs and ornate tooltips with the price.
     public partial class NpcShopControl
     {
-        private const int OrnateSidePad = 22;
+        private const int OrnateSidePad = 18;
         private const int OrnateMinCellSize = 32;
-        private static int OrnateMaxCellSize => IsMobileLargeShop ? 108 : 56;
+        private static int OrnateMaxCellSize => IsMobileLargeShop ? 120 : (IsMobileEnlargedShop ? 64 : 56);
 
         private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
@@ -78,17 +78,22 @@ namespace Client.Main.Controls.UI.Game
 
             int maxByHeight = (usableHeight - chromeHeight) / VisibleShopRows;
 
-            // Keep generous middle space between Shop (left) and Inventory (right).
+            // Keep generous middle space between Shop (left) and Inventory (right) at 80-110%,
+            // and use tight dual-pane alignment (gap ~10px) in enlarged full-height mode (120-300%).
             var invRef = InventoryControl.Instance;
             int actualInvW = invRef != null && invRef.ViewSize.X > 0
                 ? (int)MathF.Round(invRef.ViewSize.X * invRef.Scale)
                 : (IsMobilePagedShop ? 420 : 312);
             int rightPanelReserved = IsMobilePagedShop ? actualInvW : 312;
-            int tooltipClearance = IsMobileLargeShop ? 12 : (IsMobilePagedShop ? 260 : 360);
-            int maxShopWidth = Math.Max(320, virtualW - rightPanelReserved - tooltipClearance - 24);
+            int tooltipClearance = IsMobileEnlargedShop ? 10 : (IsMobilePagedShop ? 260 : 360);
+            int maxShopWidth = Math.Max(320, virtualW - rightPanelReserved - tooltipClearance - 16);
             int maxByWidth = (maxShopWidth - OrnateSidePad * 2) / SHOP_COLUMNS;
 
-            return Math.Clamp(Math.Min(maxByHeight, maxByWidth), OrnateMinCellSize, OrnateMaxCellSize);
+            int desiredCell = IsMobileEnlargedShop
+                ? (int)MathF.Round(44f * MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 3.00f))
+                : OrnateMaxCellSize;
+            int capped = Math.Min(desiredCell, Math.Min(maxByHeight, maxByWidth));
+            return Math.Clamp(capped, OrnateMinCellSize, OrnateMaxCellSize);
         }
 
         private void BuildOrnateLayout()

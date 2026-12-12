@@ -879,10 +879,8 @@ namespace Client.Main.Controls.UI.Game.XShop
                 }
                 else
                 {
-                    _isDragging = true;
-                    _dragOffset = new Point(pos.X - X, pos.Y - Y);
-                    Align = ControlAlign.None;
-                    _lastClickTime = now;
+                    // Window dragging disabled so X-Shop window stays locked in place.
+                    _isDragging = false;
                 }
             }
             else if (leftReleased)

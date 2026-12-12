@@ -266,9 +266,8 @@ namespace Client.Main.Controls.UI.Game.Guild
 
             if (Translate(new Rectangle(0, 0, WindowWidth, HeaderHeight)).Contains(position))
             {
-                _isDragging = true;
-                _dragOffset = new Point(position.X - X, position.Y - Y);
-                Align = ControlAlign.None;
+                // Window dragging disabled so Guild window stays locked in place.
+                _isDragging = false;
             }
         }
 

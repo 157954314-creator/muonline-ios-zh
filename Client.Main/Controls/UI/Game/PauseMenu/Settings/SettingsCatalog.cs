@@ -567,13 +567,17 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 list.Add(new SettingSlider
                 {
                     Label = "背包与仓库大小",
-                    Description = "调节背包/仓库/商店格子大小（80%~110% 为 8×8 全显；120%~300% 自动切换 8×4 分页超大格，单格等比放大最高约 105px）。",
+                    Description = "调节背包/仓库/商店格子大小（80%~110% 为经典 8×8；120%~140% 为满屏高清 8×8；150%~300% 为满屏高清 8×4 分页超大格）。",
                     Min = 80f,
                     Max = 300f,
                     Step = 10f,
                     Suffix = "%",
                     Get = () => MathF.Round(Constants.MOBILE_PANEL_SCALE * 100f),
-                    Set = v => Constants.MOBILE_PANEL_SCALE = MathHelper.Clamp(v, 80f, 300f) / 100f
+                    Set = v =>
+                    {
+                        Constants.MOBILE_PANEL_SCALE = MathHelper.Clamp(v, 80f, 300f) / 100f;
+                        Inventory.InventoryControl.NotifyMobilePanelScaleChanged();
+                    }
                 });
 
                 list.Add(new SettingHeader { Label = "右侧技能轮盘（手机端）" });

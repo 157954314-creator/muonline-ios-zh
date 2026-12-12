@@ -303,15 +303,8 @@ namespace Client.Main.Controls.UI.Game.Character
                 return;
             }
 
-            // Drag by the S6 ornamental top header bar
-            Rectangle dragArea = OrnateAt(new Rectangle(0, 0, OrnateWidth - 42, HeaderDragHeight));
-            if (pressed && dragArea.Contains(hit) && !_closeHovered)
-            {
-                _ornateDragging = true;
-                _ornateMoved = true;
-                _ornateDragOffset = new Point(mouse.X - X, mouse.Y - Y);
-                Align = ControlAlign.None;
-            }
+            // Window dragging disabled so Character Info window stays locked in place.
+            _ornateDragging = false;
             if (_ornateDragging)
             {
                 if (!down)

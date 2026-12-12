@@ -448,9 +448,8 @@ namespace Client.Main.Controls.UI.Game
 
             if (leftJustPressed && Translate(_headerRect).Contains(mousePos) && !_topCloseHovered)
             {
-                _isDragging = true;
-                _dragOffset = new Point(mousePos.X - X, mousePos.Y - Y);
-                _mouseCaptured = true;
+                // Window dragging disabled so Devil Square dialog stays locked in place.
+                _isDragging = false;
             }
 
             if (_isDragging)

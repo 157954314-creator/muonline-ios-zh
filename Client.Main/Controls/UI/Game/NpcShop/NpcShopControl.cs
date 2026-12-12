@@ -40,7 +40,8 @@ namespace Client.Main.Controls.UI.Game
         private const int SHOP_COLUMNS = 8;
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static bool IsMobilePagedShop => IsMobileTouch && !IsSeason6;
-        private static bool IsMobileLargeShop => IsMobilePagedShop && Constants.MOBILE_PANEL_SCALE > 1.12f;
+        private static bool IsMobileEnlargedShop => IsMobilePagedShop && Constants.MOBILE_PANEL_SCALE > 1.12f;
+        private static bool IsMobileLargeShop => IsMobilePagedShop && Constants.MOBILE_PANEL_SCALE > 1.45f;
         private static int SHOP_ROWS => IsSeason6 ? NpcShopLayout.GridRows : 15;
         private static int VisibleShopRows => IsMobileLargeShop ? 4 : (IsMobilePagedShop ? 8 : SHOP_ROWS);
         private static int MobilePageCount => IsMobileLargeShop ? 4 : 2;
@@ -256,9 +257,20 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
+        internal void OnMobilePanelScaleChanged()
+        {
+            if (IsSeason6 || !IsMobilePagedShop)
+                return;
+
+            _appliedPanelScale = Constants.MOBILE_PANEL_SCALE;
+            _mobilePage = Math.Clamp(_mobilePage, 0, MobilePageCount - 1);
+            UpdateLayoutForCurrentViewport(realignIfVisible: Visible);
+        }
+
         private void UpdateLayoutForCurrentViewport(bool realignIfVisible = false)
         {
             int previousSquare = _shopSquareSize;
+            _appliedPanelScale = Constants.MOBILE_PANEL_SCALE;
             BuildLayoutMetrics();
             var newSize = new Point(WINDOW_WIDTH, WindowHeight);
             if (ControlSize != newSize || ViewSize != newSize)
@@ -471,44 +483,11 @@ namespace Client.Main.Controls.UI.Game
                     }
                 }
 
-                // Handle window dragging
-                if (leftJustPressed && IsMouseOverDragArea(mousePos) && !_isDragging)
-                {
-                    DateTime now = DateTime.Now;
-                    if ((now - _lastClickTime).TotalMilliseconds < 500)
-                    {
-                        // Double-click to reset position
-                        DockNextToInventory();
-                        _lastClickTime = DateTime.MinValue;
-                    }
-                    else
-                    {
-                        _isDragging = true;
-                        _dragOffset = new Point(mousePos.X - X, mousePos.Y - Y);
-                        Align = ControlAlign.None;
-                        _lastClickTime = now;
-                    }
-                }
-                else if (leftJustReleased && _isDragging)
-                {
-                    _isDragging = false;
-                }
-                else if (_isDragging && leftPressed)
-                {
-                    X = mousePos.X - _dragOffset.X;
-                    Y = mousePos.Y - _dragOffset.Y;
-                }
-
-                if (!_isDragging)
-                {
-                    UpdateHoldBuy1Repeat(gameTime, leftPressed, mousePos);
-                    UpdateHoverState();
-                    HandleMouseInput();
-                }
-                else
-                {
-                    _holdingBuy1 = false;
-                }
+                // Window dragging is intentionally disabled so interactive NPC shop stays locked beside Inventory.
+                _isDragging = false;
+                UpdateHoldBuy1Repeat(gameTime, leftPressed, mousePos);
+                UpdateHoverState();
+                HandleMouseInput();
             }
             else if (_wasVisible)
             {

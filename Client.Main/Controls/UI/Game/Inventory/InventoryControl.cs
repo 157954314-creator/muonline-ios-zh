@@ -52,25 +52,29 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private int WINDOW_WIDTH => IsSeason6
             ? Hud.InventoryLayout.PanelW
-            : (IsMobileLargeBagView ? MobileLargePagedWindowWidth : S6ClassicFrame.PanelWidth);
+            : (IsMobileEnlargedBagView ? _mobileAdaptiveWindowWidth : S6ClassicFrame.PanelWidth);
         private int WINDOW_HEIGHT => IsSeason6
             ? Hud.InventoryLayout.PanelH
-            : (IsMobileLargeBagView ? MobileLargePagedWindowHeight : (IsMobilePagedLayout ? MobilePagedWindowHeight : S6ClassicFrame.PanelHeight));
+            : (IsMobileEnlargedBagView ? _mobileAdaptiveWindowHeight : (IsMobilePagedLayout ? MobilePagedWindowHeight : S6ClassicFrame.PanelHeight));
 
-        private int HEADER_HEIGHT => IsSeason6 ? Hud.InventoryLayout.DragBarH : (IsMobileLargeBagView ? 40 : 52);
+        private int HEADER_HEIGHT => IsSeason6 ? Hud.InventoryLayout.DragBarH : 52;
         private const int SECTION_SPACING = 16;
         private const int PANEL_PADDING = 14;
         private const int EQUIP_SECTION_HEIGHT = 228;
         private const int MobilePagedWindowHeight = 468;
-        private const int MobileLargePagedWindowWidth = 416;  // 8 * 48 + 32px slim side margins
-        private const int MobileLargePagedWindowHeight = 326; // 4 * 48 (192px) grid + slim chrome (~60% pure grid)
-        private const int MobileLargeCellSize = 48;
+        private const int MobileAdaptiveSidePad = 18;
+        private int _mobileAdaptiveCellSize = 56;
+        private int _mobileAdaptiveWindowWidth = 484;
+        private int _mobileAdaptiveWindowHeight = 708;
 
         // The window is drawn at this fraction of its layout. Layout, item rects and hit tests stay in layout units
         // around the window's top-left (LayoutRectangle, ToLayout); UiScaler.PushLocalScale scales the drawing.
-        // 80%-110% uses 8x8 full bag (468px); 120%-300% automatically switches Bag to 8x4 two-page extra-large cells (250px).
+        // 80%-110% uses classic 8x8 scaled bag (304x468); 120%-140% uses crisp 1:1 full-height 8x8;
+        // 150%-300% switches to crisp 1:1 full-height 8x4 two-page extra-large cells.
         private static bool IsMobilePagedLayout => IsMobileTouch && !IsSeason6;
-        private static bool IsMobileLargeGrid => IsMobilePagedLayout && Constants.MOBILE_PANEL_SCALE > 1.12f;
+        internal static bool IsMobileEnlarged => IsMobilePagedLayout && Constants.MOBILE_PANEL_SCALE > 1.12f;
+        internal static bool IsMobileLargeGrid => IsMobilePagedLayout && Constants.MOBILE_PANEL_SCALE > 1.45f;
+        private bool IsMobileEnlargedBagView => IsMobileEnlarged && _mobilePage == 0;
         private bool IsMobileLargeBagView => IsMobileLargeGrid && _mobilePage == 0;
         private int BagVisibleRowStart => (IsMobileLargeBagView && _bagSection == 0) ? (_bagSubPage * 4) : 0;
         private int BagVisibleRowCount => IsMobileLargeBagView ? 4 : ActiveBagRows;
@@ -83,55 +87,120 @@ namespace Client.Main.Controls.UI.Game.Inventory
                    Client.Main.Controls.UI.Game.ChaosMixControl.Instance?.Visible == true;
         }
 
+        private void ComputeMobileAdaptiveMetrics(bool forceDualWidth, out int cellSize, out int winW, out int winH)
+        {
+            float userFactor = MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 3.00f);
+            int vw = UiScaler.VirtualSize.X > 0 ? UiScaler.VirtualSize.X : Constants.BASE_UI_WIDTH;
+            int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
+
+            // Always utilize full vertical screen height cleanly (6px top + 6px bottom margin).
+            winH = Math.Max(468, vh - 12);
+
+            int visibleRows = IsMobileLargeGrid ? 4 : 8;
+            // Crisp 1:1 native chrome: Header(52) + Tabs(40) + top/bot gaps(22) + Zen(38) + gap(8) + Actions(46) + bottomPad(16) = 222px
+            const int chromeH = 222;
+            int maxCellH = Math.Max(32, (winH - chromeH) / visibleRows);
+
+            bool dualOpen = forceDualWidth || IsDualCompanionVisible();
+            int maxWinW = dualOpen
+                ? Math.Max(320, (vw - 20) / 2)
+                : Math.Max(320, vw - 24);
+            int maxCellW = Math.Max(32, (maxWinW - MobileAdaptiveSidePad * 2) / Columns);
+
+            int desiredCell = (int)MathF.Round(44f * userFactor);
+            int minCell = IsMobileLargeGrid ? 64 : 46;
+            cellSize = Math.Clamp(desiredCell, minCell, Math.Max(minCell, Math.Min(maxCellH, maxCellW)));
+            // Keep cell strictly inside both bounds even on very compact viewports.
+            cellSize = Math.Clamp(cellSize, 32, Math.Max(32, Math.Min(maxCellH, maxCellW)));
+            winW = Columns * cellSize + MobileAdaptiveSidePad * 2;
+        }
+
         private float ComputeWindowScale(bool forceDualWidth = false)
         {
             if (!IsMobilePagedLayout)
                 return 0.96f;
 
             float userFactor = MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 3.00f);
-            int vw = UiScaler.VirtualSize.X > 0 ? UiScaler.VirtualSize.X : Constants.BASE_UI_WIDTH;
             int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
 
             if (userFactor <= 1.12f)
             {
                 float desired = 1.38f * userFactor;
-                float maxFit = MathF.Max(1.0f, (vh - 8f) / MobilePagedWindowHeight);
+                float maxFit = MathF.Max(1.0f, (vh - 12f) / MobilePagedWindowHeight);
                 return MathF.Min(desired, maxFit);
             }
 
             if (_mobilePage != 0)
             {
-                // Equipment paperdoll tab keeps its full 468px frame fitted cleanly to screen height.
-                float equipMaxFit = MathF.Max(1.0f, (vh - 8f) / MobilePagedWindowHeight);
-                return MathF.Min(1.52f, equipMaxFit);
+                // Equipment paperdoll tab fills the exact same full screen height (vh - 12) smoothly.
+                return MathF.Max(1.0f, (vh - 12f) / MobilePagedWindowHeight);
             }
 
-            // 8x4 large-cell paged mode (48x48 cells inside 416x326 slim frame):
-            // True proportional cell scaling (100% = 44px -> 200% = 88px -> 240%~300% up to 105px single / 91px dual on 20:9),
-            // keeping cells strictly 1:1 square while filling screen height & width evenly.
-            float desiredCell = 44f * userFactor;
-            float largeDesired = desiredCell / MobileLargeCellSize;
-            float maxFitH = MathF.Max(1.0f, (vh - 8f) / MobileLargePagedWindowHeight);
-            bool dualOpen = forceDualWidth || IsDualCompanionVisible();
-            float maxFitW = dualOpen
-                ? MathF.Max(1.0f, ((vw - 16f) * 0.5f) / MobileLargePagedWindowWidth)
-                : MathF.Max(1.0f, (vw - 16f) / MobileLargePagedWindowWidth);
-            return MathF.Min(largeDesired, MathF.Min(maxFitH, maxFitW));
+            // Enlarged Bag views (120%-300%) render at crisp 1:1 native scale (no blurry header blowup).
+            return 1.0f;
         }
 
         private float WindowScale => ComputeWindowScale();
+        private bool _appliedEnlargedBagView;
         private bool _appliedLargeBagView;
+        private int _appliedAdaptiveCellSize;
+        private int _appliedAdaptiveWinH;
 
-        internal void SyncPanelScaleIfNeeded(bool forceDock = false, bool forceDualWidth = false)
+        /// <summary>
+        /// Immediately re-syncs Inventory, Shop, and Vault when the user changes MOBILE_PANEL_SCALE
+        /// in Settings so scaling up and scaling back down always restores cleanly and symmetrically.
+        /// </summary>
+        internal static void NotifyMobilePanelScaleChanged()
+        {
+            var inv = _instance;
+            if (inv != null)
+            {
+                inv._userDragged = false;
+                if (!IsMobileLargeGrid)
+                    inv._bagSubPage = 0;
+                inv.SyncPanelScaleIfNeeded(forceDock: true, forceRebuild: true);
+            }
+
+            if (NpcShopControl.IsOpen || NpcShopControl.Instance != null)
+            {
+                NpcShopControl.Instance.OnMobilePanelScaleChanged();
+            }
+
+            if (VaultControl.Instance != null)
+            {
+                VaultControl.Instance.OnMobilePanelScaleChanged();
+            }
+        }
+
+        internal void SyncPanelScaleIfNeeded(bool forceDock = false, bool forceDualWidth = false, bool forceRebuild = false)
         {
             if (IsSeason6)
                 return;
 
+            bool enlargedBag = IsMobileEnlargedBagView;
             bool largeBag = IsMobileLargeBagView;
-            bool layoutChanged = largeBag != _appliedLargeBagView || ViewSize.X != WINDOW_WIDTH || ViewSize.Y != WINDOW_HEIGHT;
+
+            if (enlargedBag)
+            {
+                ComputeMobileAdaptiveMetrics(forceDualWidth, out int cell, out int w, out int h);
+                _mobileAdaptiveCellSize = cell;
+                _mobileAdaptiveWindowWidth = w;
+                _mobileAdaptiveWindowHeight = h;
+            }
+
+            bool layoutChanged = forceRebuild ||
+                                 enlargedBag != _appliedEnlargedBagView ||
+                                 largeBag != _appliedLargeBagView ||
+                                 (enlargedBag && (_mobileAdaptiveCellSize != _appliedAdaptiveCellSize || _mobileAdaptiveWindowHeight != _appliedAdaptiveWinH)) ||
+                                 ViewSize.X != WINDOW_WIDTH ||
+                                 ViewSize.Y != WINDOW_HEIGHT;
+
             if (layoutChanged)
             {
+                _appliedEnlargedBagView = enlargedBag;
                 _appliedLargeBagView = largeBag;
+                _appliedAdaptiveCellSize = _mobileAdaptiveCellSize;
+                _appliedAdaptiveWinH = _mobileAdaptiveWindowHeight;
                 if (!largeBag || _bagSection != 0)
                     _bagSubPage = 0;
                 BuildLayoutMetrics();
@@ -152,8 +221,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         public const int INVENTORY_SQUARE_WIDTH = 34;
         public const int INVENTORY_SQUARE_HEIGHT = 34;
-        private int GridCellWidth => IsSeason6 ? INVENTORY_SQUARE_WIDTH : (IsMobileLargeBagView ? MobileLargeCellSize : 32);
-        private int GridCellHeight => IsSeason6 ? INVENTORY_SQUARE_HEIGHT : (IsMobileLargeBagView ? MobileLargeCellSize : 32);
+        private int GridCellWidth => IsSeason6 ? INVENTORY_SQUARE_WIDTH : (IsMobileEnlargedBagView ? _mobileAdaptiveCellSize : 32);
+        private int GridCellHeight => IsSeason6 ? INVENTORY_SQUARE_HEIGHT : (IsMobileEnlargedBagView ? _mobileAdaptiveCellSize : 32);
 
         public static int Columns => IsSeason6 ? Hud.InventoryLayout.GridCols : 8;
         public static int Rows => IsSeason6 ? Hud.InventoryLayout.GridRows : 8;
@@ -617,7 +686,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (!IsSeason6)
             {
                 _ = S6ClassicFrame.EnsureLoadedAsync();
-                SyncPanelScaleIfNeeded();
+                _userDragged = false;
+                SyncPanelScaleIfNeeded(forceDock: true);
             }
 
             // Force correct position BEFORE first draw to prevent flash on wrong side
@@ -635,7 +705,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             // or docks at the far right edge when opened alone.
             if (!IsSeason6)
             {
-                DockForS6Layout();
+                DockForS6Layout(force: true);
             }
 
             _zenText.Visible = IsSeason6; // the Modern theme draws the amount inside its ornate Zen field
@@ -662,11 +732,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
             Point screen = Parent?.DisplaySize ?? UiScaler.VirtualSize;
             int w = ViewSize.X > 0 ? (int)MathF.Round(ViewSize.X * Scale) : DisplaySize.X;
             int h = ViewSize.Y > 0 ? (int)MathF.Round(ViewSize.Y * Scale) : DisplaySize.Y;
-            int rightMargin = Math.Max(10, UiScaler.SafeInsetRight + 6);
-            int bottomReserve = h > screen.Y - 68 ? 4 : 56;
-            int minTop = h > screen.Y - 68 ? 4 : 10;
+            int rightMargin = Math.Max(6, UiScaler.SafeInsetRight + 4);
+            bool fullHeight = h >= screen.Y - 40;
+            int bottomReserve = fullHeight ? 6 : (h > screen.Y - 68 ? 6 : 56);
+            int minTop = fullHeight ? 6 : (h > screen.Y - 68 ? 6 : 10);
             int availH = Math.Max(h, screen.Y - bottomReserve);
-            int targetY = Math.Clamp((availH - h) / 2, minTop, Math.Max(minTop, screen.Y - h - bottomReserve));
+            int targetY = fullHeight
+                ? Math.Max(4, (screen.Y - h) / 2)
+                : Math.Clamp((availH - h) / 2, minTop, Math.Max(minTop, screen.Y - h - bottomReserve));
 
             if (Scene is Client.Main.Scenes.GameScene gs && gs.CharacterInfoWindow is { Visible: true } ci && ci.X - w - 2 >= 8)
             {
@@ -703,14 +776,16 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 int invW = inv.ViewSize.X > 0 ? (int)MathF.Round(inv.ViewSize.X * inv.Scale) : inv.DisplaySize.X;
                 int invH = inv.ViewSize.Y > 0 ? (int)MathF.Round(inv.ViewSize.Y * inv.Scale) : inv.DisplaySize.Y;
 
-                int invBottomReserve = invH > screen.Y - 68 ? 4 : bottomHudReserve;
-                int invMinTop = invH > screen.Y - 68 ? 4 : 10;
+                int invBottomReserve = invH >= screen.Y - 40 ? 6 : (invH > screen.Y - 68 ? 6 : bottomHudReserve);
+                int invMinTop = invH >= screen.Y - 40 ? 6 : (invH > screen.Y - 68 ? 6 : 10);
                 int invX = inv.Visible
                     ? inv.X
-                    : Math.Max(8, screen.X - invW - rightMargin);
+                    : Math.Max(6, screen.X - invW - Math.Max(6, UiScaler.SafeInsetRight + 4));
                 int invY = inv.Visible
                     ? inv.Y
-                    : Math.Clamp((Math.Max(invH, screen.Y - invBottomReserve) - invH) / 2, invMinTop, Math.Max(invMinTop, screen.Y - invH - invBottomReserve));
+                    : (invH >= screen.Y - 40
+                        ? Math.Max(4, (screen.Y - invH) / 2)
+                        : Math.Clamp((Math.Max(invH, screen.Y - invBottomReserve) - invH) / 2, invMinTop, Math.Max(invMinTop, screen.Y - invH - invBottomReserve)));
 
                 control.X = Math.Clamp(invX - winW - gap, 4, Math.Max(4, screen.X - winW - 4));
                 if (alignToInventoryY)
@@ -972,40 +1047,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return;
             }
 
-            if (leftJustPressed && IsMouseOverDragArea() && !_isDragging)
-            {
-                DateTime now = DateTime.Now;
-                if ((now - _lastClickTime).TotalMilliseconds < 500)
-                {
-                    _userDragged = false;
-                    if (!IsSeason6)
-                    {
-                        DockForS6Layout(force: true);
-                    }
-                    else
-                    {
-                        Align = ControlAlign.VerticalCenter | ControlAlign.Right;
-                    }
-                    _lastClickTime = DateTime.MinValue;
-                }
-                else
-                {
-                    _isDragging = true;
-                    _userDragged = true;
-                    _dragOffset = new Point(screenMousePos.X - X, screenMousePos.Y - Y);
-                    Align = ControlAlign.None;
-                    _lastClickTime = now;
-                }
-            }
-            else if (leftJustReleased && _isDragging)
-            {
-                _isDragging = false;
-            }
-            else if (_isDragging && leftPressed)
-            {
-                X = screenMousePos.X - _dragOffset.X;
-                Y = screenMousePos.Y - _dragOffset.Y;
-            }
+            // Window dragging is intentionally disabled so interactive inventory stays locked in place.
+            _isDragging = false;
 
             if (IsMouseOver && !_isDragging)
             {
@@ -1651,38 +1694,52 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (IsMobilePagedLayout)
             {
-                if (IsMobileLargeBagView)
+                if (IsMobileEnlargedBagView)
                 {
-                    // Spacious 8x4 large-cell paged Inventory (416x326, 48x48 cells):
-                    // Header (0..40), Tabs (42..70), 8x4 Grid (76..268), Zen (273..293), Actions (296..322).
+                    // Crisp 1:1 native full-height Inventory (fills vh - 12 cleanly, zero stretched chrome):
+                    // Header (0..52), Tabs (56..96), Grid centered cleanly in middle well, Zen + Actions anchored at bottom.
                     _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
-                    const int lTabY = 42;
-                    const int lTabH = 28;
-                    const int lTabGap = 6;
-                    int lTabW = (WINDOW_WIDTH - 32 - lTabGap) / 2;
-                    _mobileTabBagRect = new Rectangle(16, lTabY, lTabW, lTabH);
-                    _mobileTabEquipRect = new Rectangle(16 + lTabW + lTabGap, lTabY, lTabW, lTabH);
+                    const int sidePad = MobileAdaptiveSidePad;
+                    const int eTabY = 56;
+                    const int eTabH = 40;
+                    const int eTabGap = 6;
+                    int eTabW = (WINDOW_WIDTH - sidePad * 2 - eTabGap) / 2;
+                    _mobileTabBagRect = new Rectangle(sidePad, eTabY, eTabW, eTabH);
+                    _mobileTabEquipRect = new Rectangle(sidePad + eTabW + eTabGap, eTabY, eTabW, eTabH);
 
-                    _paperdollPanelRect = new Rectangle(16, 98, WINDOW_WIDTH - 32, EQUIP_SECTION_HEIGHT);
+                    _paperdollPanelRect = new Rectangle(sidePad, 102, WINDOW_WIDTH - sidePad * 2, EQUIP_SECTION_HEIGHT);
 
-                    int lGridW = Columns * GridCellWidth;   // 384
-                    int lGridH = 4 * GridCellHeight;        // 192
-                    int lGridX = (WINDOW_WIDTH - lGridW) / 2; // 16
-                    const int lGridY = 76;
+                    int actionsH = 46;
+                    int actionsY = WINDOW_HEIGHT - 16 - actionsH;
+                    int zenH = 38;
+                    int zenY = actionsY - 8 - zenH;
 
-                    _gridRect = new Rectangle(lGridX, lGridY, lGridW, lGridH);
-                    _gridFrameRect = new Rectangle(lGridX - 4, lGridY - 4, lGridW + 8, lGridH + 8);
+                    int eGridRows = IsMobileLargeBagView ? 4 : Rows;
+                    int eGridW = Columns * GridCellWidth;
+                    int eGridH = eGridRows * GridCellHeight;
+                    int eGridX = (WINDOW_WIDTH - eGridW) / 2;
+                    int wellTop = eTabY + eTabH + 10;
+                    int wellBot = zenY - 10;
+                    int extraSlack = Math.Max(0, (wellBot - wellTop) - eGridH);
+                    int eGridY = wellTop + extraSlack / 2;
 
-                    _zenFieldRect = new Rectangle(16, 273, WINDOW_WIDTH - 32, 20);
+                    _gridRect = new Rectangle(eGridX, eGridY, eGridW, eGridH);
+                    _gridFrameRect = new Rectangle(eGridX - 4, eGridY - 4, eGridW + 8, eGridH + 8);
+
+                    _zenFieldRect = new Rectangle(sidePad, zenY, WINDOW_WIDTH - sidePad * 2, zenH);
                     _zenIconRect = Rectangle.Empty;
 
                     _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
 
-                    _footerRect = new Rectangle(16, 296, WINDOW_WIDTH - 32, 26);
-                    _footerExitButtonRect = new Rectangle(16, 296, 66, 26);
-                    _footerRightButtonRect = new Rectangle(88, 296, 66, 26);
-                    _footerLeftButtonRect = new Rectangle(160, 296, 66, 26);
-                    _footerSortButtonRect = new Rectangle(232, 296, WINDOW_WIDTH - 16 - 232, 26);
+                    int totalActW = WINDOW_WIDTH - sidePad * 2;
+                    const int actGap = 10;
+                    const int smallBtnW = 60; // Matches native 36x29 icon aspect ratio at 46px height without stretching
+                    int sortBtnW = Math.Clamp(totalActW - smallBtnW * 3 - actGap * 3, 110, 180);
+                    _footerRect = new Rectangle(sidePad, actionsY, totalActW, actionsH);
+                    _footerExitButtonRect = new Rectangle(sidePad, actionsY, smallBtnW, actionsH);
+                    _footerRightButtonRect = new Rectangle(_footerExitButtonRect.Right + actGap, actionsY, smallBtnW, actionsH);
+                    _footerLeftButtonRect = new Rectangle(_footerRightButtonRect.Right + actGap, actionsY, smallBtnW, actionsH);
+                    _footerSortButtonRect = new Rectangle(WINDOW_WIDTH - sidePad - sortBtnW, actionsY, sortBtnW, actionsH);
                     _beamRect = Rectangle.Empty;
                     return;
                 }
@@ -2230,8 +2287,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (IsMobilePagedLayout)
             {
                 var tabs = GetBagHeaderTabs(unlockedExt, zh);
-                float tabFontSize = IsMobileLargeBagView
-                    ? (tabs.Count >= 5 ? 10.5f : (tabs.Count == 4 ? 11f : 11.5f))
+                float tabFontSize = IsMobileEnlargedBagView
+                    ? 14f
                     : (tabs.Count >= 4 ? 12f : (tabs.Count == 3 ? 12.5f : 13.5f));
                 for (int i = 0; i < tabs.Count; i++)
                 {
@@ -6658,9 +6715,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var tabs = new List<BagHeaderTab>(5);
             if (IsMobilePagedLayout)
             {
-                int tabY = IsMobileLargeBagView ? 42 : 54;
-                int tabH = IsMobileLargeBagView ? 28 : 36;
-                int totalX = IsMobileLargeBagView ? 16 : 18;
+                int tabY = IsMobileEnlargedBagView ? 56 : 54;
+                int tabH = IsMobileEnlargedBagView ? 40 : 36;
+                int totalX = 18;
                 int totalW = WINDOW_WIDTH - totalX * 2;
                 if (IsMobileLargeGrid)
                 {

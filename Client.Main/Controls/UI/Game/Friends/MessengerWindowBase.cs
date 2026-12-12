@@ -195,9 +195,8 @@ namespace Client.Main.Controls.UI.Game.Friends
 
             if (Translate(new Rectangle(0, 0, WindowWidth, HeaderHeight)).Contains(MousePosition))
             {
-                _isDragging = true;
-                _dragOffset = new Point(MousePosition.X - X, MousePosition.Y - Y);
-                Align = ControlAlign.None;
+                // Window dragging disabled so Messenger dialog stays locked in place.
+                _isDragging = false;
             }
         }
 

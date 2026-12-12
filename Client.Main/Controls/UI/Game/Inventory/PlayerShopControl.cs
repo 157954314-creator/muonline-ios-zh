@@ -262,9 +262,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (Translate(new Rectangle(0, 0, WindowWidth, HeaderHeight)).Contains(hit))
             {
-                _isDragging = true;
-                _dragOffset = new Point(position.X - X, position.Y - Y);
-                Align = ControlAlign.None;
+                // Window dragging disabled so interactive Player Shop stays locked in place.
                 return;
             }
 

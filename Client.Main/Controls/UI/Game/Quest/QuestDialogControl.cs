@@ -646,10 +646,8 @@ namespace Client.Main.Controls.UI.Game.Quest
                 }
                 else
                 {
-                    _isDragging = true;
-                    _dragOffset = new Point(mousePos.X - X, mousePos.Y - Y);
-                    Align = ControlAlign.None;
-                    _lastClickTime = now;
+                    // Window dragging disabled so interactive Quest dialog stays locked in place.
+                    _isDragging = false;
                 }
             }
             else if (leftJustReleased && _isDragging)

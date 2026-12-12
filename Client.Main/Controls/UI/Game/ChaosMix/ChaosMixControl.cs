@@ -1109,11 +1109,8 @@ namespace Client.Main.Controls.UI.Game
                 }
                 else
                 {
-                    _isDraggingWindow = true;
-                    _userDraggedWindow = true;
-                    _windowDragOffset = new Point(mousePos.X - X, mousePos.Y - Y);
-                    Align = ControlAlign.None;
-                    _lastClickTime = now;
+                    // Window dragging disabled so Chaos Machine stays locked beside Inventory.
+                    _isDraggingWindow = false;
                 }
             }
             else if (leftJustReleased && _isDraggingWindow)
