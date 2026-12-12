@@ -40,9 +40,10 @@ namespace Client.Main.Controls.UI.Game
         private const int SHOP_COLUMNS = 8;
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static bool IsMobilePagedShop => IsMobileTouch && !IsSeason6;
+        private static bool IsMobileLargeShop => IsMobilePagedShop && Constants.MOBILE_PANEL_SCALE > 1.12f;
         private static int SHOP_ROWS => IsSeason6 ? NpcShopLayout.GridRows : 15;
-        private static int VisibleShopRows => IsMobilePagedShop ? 8 : SHOP_ROWS;
-        private const int MobilePageCount = 2;
+        private static int VisibleShopRows => IsMobileLargeShop ? 4 : (IsMobilePagedShop ? 8 : SHOP_ROWS);
+        private static int MobilePageCount => IsMobileLargeShop ? 4 : 2;
         private int _shopSquareSize = 38;
         private int SHOP_SQUARE_WIDTH => IsSeason6 ? 32 : _shopSquareSize;
         private int SHOP_SQUARE_HEIGHT => IsSeason6 ? 32 : _shopSquareSize;

@@ -34,23 +34,25 @@ namespace Client.Main.Controls.UI.Game
         public const int Rows = 15;
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static bool IsMobilePaged => IsMobileTouch && !IsSeason6;
+        private static bool IsMobileLargePaged => IsMobilePaged && Constants.MOBILE_PANEL_SCALE > 1.12f;
         private static bool IsPaged => IsSeason6 || IsMobilePaged;
-        private static int VisibleRows => IsSeason6 ? VaultLayout.GridRows : (IsMobilePaged ? 8 : Rows);
+        private static int VisibleRows => IsSeason6 ? VaultLayout.GridRows : (IsMobileLargePaged ? 4 : (IsMobilePaged ? 8 : Rows));
         private static int Season6PageCount => (Rows + VisibleRows - 1) / VisibleRows;
         private const int VAULT_SQUARE_WIDTH = 32;
         private const int VAULT_SQUARE_HEIGHT = 32;
 
-        private static int HEADER_HEIGHT => IsSeason6 ? VaultLayout.DragBarH : (IsMobilePaged ? 52 : 58);
+        private static int HEADER_HEIGHT => IsSeason6 ? VaultLayout.DragBarH : (IsMobileLargePaged ? 38 : (IsMobilePaged ? 52 : 58));
         private const int SECTION_HEADER_HEIGHT = 22;
         private const int GRID_PADDING = 10;
-        private const int MobilePageBarHeight = 36;
+        private static int MobilePageBarHeight => IsMobileLargePaged ? 24 : 36;
         private const int MobilePagedWindowHeight = 468; // Matches InventoryControl.MobilePagedWindowHeight exactly
+        private const int MobileLargePagedWindowHeight = 250; // Matches InventoryControl.MobileLargePagedWindowHeight (8x4 large-cell mode)
+        private static int MobileActivePagedWindowHeight => IsMobileLargePaged ? MobileLargePagedWindowHeight : MobilePagedWindowHeight;
         private const int FOOTER_HEIGHT = 50;
         private const int WINDOW_MARGIN = 12;
 
         // Modern: drawn at this fraction of its layout (matching InventoryControl's exact top/bottom borders).
-        // On mobile, both Vault and Inventory share 304x468 @ 1.38x (420x646 px).
-        // On desktop, scale Vault's 15-row frame to match Inventory's 644 * 0.96 = 618.24 px height.
+        // On mobile, 80%-110% keeps 8x8 (304x468), while 120%-300% switches to 8x4 paged large-cell mode (304x250).
         private static float ModernWindowScale
         {
             get
@@ -58,21 +60,47 @@ namespace Client.Main.Controls.UI.Game
                 if (!IsMobilePaged)
                     return (S6ClassicFrame.PanelHeight * 0.96f) / DesktopOrnateWindowHeight;
 
-                float userFactor = MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 1.12f);
-                float desired = 1.38f * userFactor;
+                float userFactor = MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 3.00f);
+                int vw = UiScaler.VirtualSize.X > 0 ? UiScaler.VirtualSize.X : Constants.BASE_UI_WIDTH;
                 int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
-                float maxFit = MathF.Max(1.0f, (vh - 8f) / MobilePagedWindowHeight);
-                return MathF.Min(desired, maxFit);
+
+                if (userFactor <= 1.12f)
+                {
+                    float desired = 1.38f * userFactor;
+                    float maxFit = MathF.Max(1.0f, (vh - 8f) / MobilePagedWindowHeight);
+                    return MathF.Min(desired, maxFit);
+                }
+
+                // 8x4 large-cell paged mode: Vault always opens alongside Inventory, so fit both cleanly side-by-side.
+                float largeDesired = 1.52f + ((userFactor - 1.10f) / 1.90f) * 1.33f;
+                float maxFitH = MathF.Max(1.0f, (vh - 8f) / MobileLargePagedWindowHeight);
+                float maxFitW = MathF.Max(1.0f, ((vw - 24f) * 0.5f) / S6ClassicFrame.PanelWidth);
+                return MathF.Min(largeDesired, MathF.Min(maxFitH, maxFitW));
             }
         }
+
+        private bool _appliedMobileLargePaged;
 
         private void SyncPanelScaleIfNeeded(bool redock = false)
         {
             if (IsSeason6)
                 return;
 
+            bool largePaged = IsMobileLargePaged;
+            bool layoutChanged = largePaged != _appliedMobileLargePaged || ViewSize.Y != WINDOW_HEIGHT;
+            if (layoutChanged)
+            {
+                _appliedMobileLargePaged = largePaged;
+                _season6Page = Math.Clamp(_season6Page, 0, Math.Max(0, Season6PageCount - 1));
+                BuildLayoutMetrics();
+                RebuildVisibleVaultGrid();
+                ControlSize = new Point(WINDOW_WIDTH, WINDOW_HEIGHT);
+                ViewSize = ControlSize;
+                InvalidateStaticSurface();
+            }
+
             float target = ModernWindowScale;
-            if (MathF.Abs(Scale - target) > 0.001f)
+            if (MathF.Abs(Scale - target) > 0.001f || layoutChanged)
             {
                 Scale = target;
                 InvalidateStaticSurface();
@@ -95,7 +123,7 @@ namespace Client.Main.Controls.UI.Game
             : S6ClassicFrame.PanelWidth;
         private static int WINDOW_HEIGHT => IsSeason6
             ? VaultLayout.PanelH
-            : (IsMobilePaged ? MobilePagedWindowHeight : DesktopOrnateWindowHeight);
+            : (IsMobilePaged ? MobileActivePagedWindowHeight : DesktopOrnateWindowHeight);
 
         // ═══════════════════════════════════════════════════════════════
         // MODERN DARK THEME
@@ -315,13 +343,42 @@ namespace Client.Main.Controls.UI.Game
 
             if (IsMobilePaged)
             {
+                if (IsMobileLargePaged)
+                {
+                    // Compact 8x4 large-cell paged Vault (304x250) matching InventoryControl edge-to-edge:
+                    // Header (0..38), Page Bar (40..64), 8x4 Grid (69..197), Zen (200..216), Fee (217..227), Actions (228..246).
+                    _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
+                    const int pageY = 40;
+                    const int pageBtnW = 92;
+                    _pagePreviousRect = new Rectangle(18, pageY, pageBtnW, MobilePageBarHeight);
+                    _pageNextRect = new Rectangle(WINDOW_WIDTH - 18 - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
+
+                    int lGridX = (WINDOW_WIDTH - GRID_WIDTH) / 2; // 24
+                    const int lGridY = 69;                        // 69..197 (4 * 32 = 128)
+                    _gridRect = new Rectangle(lGridX, lGridY, GRID_WIDTH, GRID_HEIGHT);
+                    _gridFrameRect = new Rectangle(_gridRect.X - 4, _gridRect.Y - 4, _gridRect.Width + 8, _gridRect.Height + 8);
+
+                    _zenFieldRect = new Rectangle(16, 200, WINDOW_WIDTH - 32, 16);
+                    _feeFieldRect = new Rectangle(16, 217, WINDOW_WIDTH - 32, 10);
+                    const int lBtnY = 228;
+                    const int lBtnH = 18;
+                    _depositButtonRect = new Rectangle(18, lBtnY, 44, lBtnH);
+                    _withdrawButtonRect = new Rectangle(70, lBtnY, 44, lBtnH);
+                    _lockButtonRect = new Rectangle(122, lBtnY, 44, lBtnH);
+                    _quickTransferButtonRect = new Rectangle(174, lBtnY, 60, lBtnH);
+                    _expandButtonRect = new Rectangle(242, lBtnY, 44, lBtnH);
+                    _footerRect = new Rectangle(16, 200, WINDOW_WIDTH - 32, (lBtnY + lBtnH) - 200);
+                    _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
+                    return;
+                }
+
                 // Mobile paged Vault matches InventoryControl (304x468 @ 1.38x) edge-to-edge:
                 // Header (0..52), Page Bar (54..90), 8x8 Grid (98..354), Zen (362..388), Fee (391..411), Actions (415..451).
                 _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
-                const int pageY = 54;
-                const int pageBtnW = 98;
-                _pagePreviousRect = new Rectangle(18, pageY, pageBtnW, MobilePageBarHeight);
-                _pageNextRect = new Rectangle(WINDOW_WIDTH - 18 - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
+                const int pageY8 = 54;
+                const int pageBtnW8 = 98;
+                _pagePreviousRect = new Rectangle(18, pageY8, pageBtnW8, MobilePageBarHeight);
+                _pageNextRect = new Rectangle(WINDOW_WIDTH - 18 - pageBtnW8, pageY8, pageBtnW8, MobilePageBarHeight);
 
                 int mGridX = (WINDOW_WIDTH - GRID_WIDTH) / 2; // 24 (matches InventoryControl)
                 const int mGridY = 98;                        // 98..354 (matches InventoryControl)
@@ -1049,15 +1106,16 @@ namespace Client.Main.Controls.UI.Game
             if (IsMobilePaged)
             {
                 bool zh = Localization.Loc.IsChinese;
+                float pageBtnFont = IsMobileLargePaged ? 11f : 13f;
                 S6ClassicFrame.DrawThreeFramePillButton(
                     spriteBatch, prevTranslated, zh ? "< 上一页" : "< Prev",
                     hovered: _pagePreviousHovered && prevEnabled, pressed: false, selected: false,
-                    disabled: !prevEnabled, fontSize: 13f, alpha: Alpha, useSmall: true);
+                    disabled: !prevEnabled, fontSize: pageBtnFont, alpha: Alpha, useSmall: true);
 
                 S6ClassicFrame.DrawThreeFramePillButton(
                     spriteBatch, nextTranslated, zh ? "下一页 >" : "Next >",
                     hovered: _pageNextHovered && nextEnabled, pressed: false, selected: false,
-                    disabled: !nextEnabled, fontSize: 13f, alpha: Alpha, useSmall: true);
+                    disabled: !nextEnabled, fontSize: pageBtnFont, alpha: Alpha, useSmall: true);
 
                 // Recessed S6 bronze-framed page counter badge with generous spacing between the two pills
                 int badgeX = prevTranslated.Right + 6;

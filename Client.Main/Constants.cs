@@ -172,7 +172,7 @@ namespace Client.Main
         public static float MOBILE_SKILL_OFFSET_X = 0f;
         public static float MOBILE_SKILL_OFFSET_Y = 0f;
         public static float MOBILE_CONTROLS_OPACITY = 0.95f;
-        /// <summary>Mobile Inventory/Vault/Shop panel scale multiplier (0.80..1.10, default 1.0).</summary>
+        /// <summary>Mobile Inventory/Vault/Shop panel scale multiplier (0.80..3.00, default 1.0; >1.12 switches to 8x4 large-cell paged mode).</summary>
         public static float MOBILE_PANEL_SCALE = 1.0f;
         /// <summary>The camera follows the hero's height smoothly instead of every terrain step.</summary>
         public static bool SMOOTH_CAMERA_HEIGHT = true;

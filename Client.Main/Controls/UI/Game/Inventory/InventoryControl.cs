@@ -51,42 +51,91 @@ namespace Client.Main.Controls.UI.Game.Inventory
         // ═══════════════════════════════════════════════════════════════
         private static bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static int WINDOW_WIDTH => IsSeason6 ? Hud.InventoryLayout.PanelW : S6ClassicFrame.PanelWidth;
-        private static int WINDOW_HEIGHT => IsSeason6
+        private int WINDOW_HEIGHT => IsSeason6
             ? Hud.InventoryLayout.PanelH
-            : (IsMobilePagedLayout ? MobilePagedWindowHeight : S6ClassicFrame.PanelHeight);
+            : (IsMobileLargeBagView ? MobileLargePagedWindowHeight : (IsMobilePagedLayout ? MobilePagedWindowHeight : S6ClassicFrame.PanelHeight));
 
-        private static int HEADER_HEIGHT => IsSeason6 ? Hud.InventoryLayout.DragBarH : 52;
+        private int HEADER_HEIGHT => IsSeason6 ? Hud.InventoryLayout.DragBarH : (IsMobileLargeBagView ? 38 : 52);
         private const int SECTION_SPACING = 16;
         private const int PANEL_PADDING = 14;
         private const int EQUIP_SECTION_HEIGHT = 228;
         private const int MobilePagedWindowHeight = 468;
+        private const int MobileLargePagedWindowHeight = 250;
 
         // The window is drawn at this fraction of its layout. Layout, item rects and hit tests stay in layout units
         // around the window's top-left (LayoutRectangle, ToLayout); UiScaler.PushLocalScale scales the drawing.
-        // On mobile touch screens, paging Equipment and Bag allows a crisp 1.38x zoom (~44px cells) within 720px height.
+        // 80%-110% uses 8x8 full bag (468px); 120%-300% automatically switches Bag to 8x4 two-page extra-large cells (250px).
         private static bool IsMobilePagedLayout => IsMobileTouch && !IsSeason6;
-        private static float WindowScale
-        {
-            get
-            {
-                if (!IsMobilePagedLayout)
-                    return 0.96f;
+        private static bool IsMobileLargeGrid => IsMobilePagedLayout && Constants.MOBILE_PANEL_SCALE > 1.12f;
+        private bool IsMobileLargeBagView => IsMobileLargeGrid && _mobilePage == 0;
+        private int BagVisibleRowStart => (IsMobileLargeBagView && _bagSection == 0) ? (_bagSubPage * 4) : 0;
+        private int BagVisibleRowCount => IsMobileLargeBagView ? 4 : ActiveBagRows;
 
-                float userFactor = MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 1.12f);
+        private static bool IsDualCompanionVisible()
+        {
+            return VaultControl.Instance?.Visible == true ||
+                   NpcShopControl.Instance?.Visible == true ||
+                   Client.Main.Controls.UI.Game.Trade.TradeControl.Instance?.Visible == true ||
+                   Client.Main.Controls.UI.Game.ChaosMixControl.Instance?.Visible == true;
+        }
+
+        private float ComputeWindowScale(bool forceDualWidth = false)
+        {
+            if (!IsMobilePagedLayout)
+                return 0.96f;
+
+            float userFactor = MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 3.00f);
+            int vw = UiScaler.VirtualSize.X > 0 ? UiScaler.VirtualSize.X : Constants.BASE_UI_WIDTH;
+            int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
+
+            if (userFactor <= 1.12f)
+            {
                 float desired = 1.38f * userFactor;
-                int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
                 float maxFit = MathF.Max(1.0f, (vh - 8f) / MobilePagedWindowHeight);
                 return MathF.Min(desired, maxFit);
             }
+
+            if (_mobilePage != 0)
+            {
+                // Equipment paperdoll tab keeps its full 468px frame fitted cleanly to screen height.
+                float equipMaxFit = MathF.Max(1.0f, (vh - 8f) / MobilePagedWindowHeight);
+                return MathF.Min(1.52f, equipMaxFit);
+            }
+
+            // 8x4 large-cell paged mode: smoothly scales up to ~2.85x (~91px/cell on 720p),
+            // automatically fitting half-width when paired with Vault / Shop / Trade / ChaosMix.
+            float largeDesired = 1.52f + ((userFactor - 1.10f) / 1.90f) * 1.33f;
+            float maxFitH = MathF.Max(1.0f, (vh - 8f) / MobileLargePagedWindowHeight);
+            bool dualOpen = forceDualWidth || IsDualCompanionVisible();
+            float maxFitW = dualOpen
+                ? MathF.Max(1.0f, ((vw - 24f) * 0.5f) / WINDOW_WIDTH)
+                : MathF.Max(1.0f, (vw - 24f) / WINDOW_WIDTH);
+            return MathF.Min(largeDesired, MathF.Min(maxFitH, maxFitW));
         }
 
-        internal void SyncPanelScaleIfNeeded(bool forceDock = false)
+        private float WindowScale => ComputeWindowScale();
+        private bool _appliedLargeBagView;
+
+        internal void SyncPanelScaleIfNeeded(bool forceDock = false, bool forceDualWidth = false)
         {
             if (IsSeason6)
                 return;
 
-            float target = WindowScale;
-            if (MathF.Abs(Scale - target) > 0.001f)
+            bool largeBag = IsMobileLargeBagView;
+            bool layoutChanged = largeBag != _appliedLargeBagView || ViewSize.Y != WINDOW_HEIGHT;
+            if (layoutChanged)
+            {
+                _appliedLargeBagView = largeBag;
+                if (!largeBag || _bagSection != 0)
+                    _bagSubPage = 0;
+                BuildLayoutMetrics();
+                ControlSize = new Point(WINDOW_WIDTH, WINDOW_HEIGHT);
+                ViewSize = ControlSize;
+                InvalidateStaticSurface();
+            }
+
+            float target = ComputeWindowScale(forceDualWidth);
+            if (MathF.Abs(Scale - target) > 0.001f || layoutChanged)
             {
                 Scale = target;
                 InvalidateStaticSurface();
@@ -272,9 +321,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private Rectangle _footerLeftButtonRect;
         private Rectangle _footerRightButtonRect;
         private int _mobilePage; // 0 = 背包格 (Bag), 1 = 装备栏 (Equipment)
-        private int _bagSection; // 0 = 主背包 (12..75, 8x8), 1 = 扩展背包1 (76..139, 8x8), 2 = 扩展背包2 (140..203, 8x8)
+        private int _bagSection; // 0 = 主背包 (12..75, 8x8), 1 = 扩展背包1 (76..139, 8x4), 2 = 扩展背包2 (140..203, 8x4)
+        private int _bagSubPage; // 0 = rows 0..3 (主1), 1 = rows 4..7 (主2) in 8x4 large-cell paged mode
         private int _pickedFromBagSection = -1;
         private int _hoveredBagTabIndex = -1; // 0..2 = bag sections, 3 = mobile equip tab
+        private int _hoveredBagSubPage = -1;
         private Rectangle _mobileTabBagRect;
         private Rectangle _mobileTabEquipRect;
         private bool _mobileTabBagHovered;
@@ -642,7 +693,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var inv = Instance;
             if (inv != null && inv.Parent != null)
             {
-                inv.SyncPanelScaleIfNeeded();
+                inv.SyncPanelScaleIfNeeded(forceDock: inv.Visible, forceDualWidth: true);
                 int invW = inv.ViewSize.X > 0 ? (int)MathF.Round(inv.ViewSize.X * inv.Scale) : inv.DisplaySize.X;
                 int invH = inv.ViewSize.Y > 0 ? (int)MathF.Round(inv.ViewSize.Y * inv.Scale) : inv.DisplaySize.Y;
 
@@ -1013,9 +1064,17 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     return;
                 }
 
-                // Support drag-and-release directly onto a bag section tab ([主包]/[扩1]/[扩2]) to move items across bags.
-                if (TryHitBagSectionTab(mousePos, out int dropTabSection) && dropTabSection >= 0)
+                // Support drag-and-release directly onto a bag section tab ([主包]/[扩1]/[扩2]) or [主1]/[主2] sub-page tab.
+                if (TryHitBagSectionTab(mousePos, out int dropTabSection, out int dropTabSubPage) && dropTabSection >= 0)
                 {
+                    if (IsMobileLargeBagView && dropTabSection == _bagSection && dropTabSection == 0 && dropTabSubPage != _bagSubPage)
+                    {
+                        _bagSubPage = Math.Clamp(dropTabSubPage, 0, 1);
+                        _hoveredItem = null;
+                        _hoveredSlot = new Point(-1, -1);
+                        SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                        return;
+                    }
                     if (TryQuickDropPickedItemToBagSection(dropTabSection))
                     {
                         return;
@@ -1586,6 +1645,42 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (IsMobilePagedLayout)
             {
+                if (IsMobileLargeBagView)
+                {
+                    // Compact 8x4 large-cell paged Inventory (304x250):
+                    // Header (0..38), Tabs (40..64), 8x4 Grid (69..197), Zen (202..220), Actions (223..245).
+                    _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
+                    const int lTabY = 40;
+                    const int lTabH = 24;
+                    const int lTabGap = 6;
+                    int lTabW = (WINDOW_WIDTH - 36 - lTabGap) / 2;
+                    _mobileTabBagRect = new Rectangle(18, lTabY, lTabW, lTabH);
+                    _mobileTabEquipRect = new Rectangle(18 + lTabW + lTabGap, lTabY, lTabW, lTabH);
+
+                    _paperdollPanelRect = new Rectangle(16, 98, WINDOW_WIDTH - 32, EQUIP_SECTION_HEIGHT);
+
+                    int lGridW = Columns * GridCellWidth;   // 256
+                    int lGridH = 4 * GridCellHeight;        // 128
+                    int lGridX = (WINDOW_WIDTH - lGridW) / 2; // 24
+                    const int lGridY = 69;
+
+                    _gridRect = new Rectangle(lGridX, lGridY, lGridW, lGridH);
+                    _gridFrameRect = new Rectangle(lGridX - 4, lGridY - 4, lGridW + 8, lGridH + 8);
+
+                    _zenFieldRect = new Rectangle(16, 202, WINDOW_WIDTH - 32, 18);
+                    _zenIconRect = Rectangle.Empty;
+
+                    _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
+
+                    _footerRect = new Rectangle(18, 223, WINDOW_WIDTH - 36, 22);
+                    _footerExitButtonRect = new Rectangle(18, 223, 56, 22);
+                    _footerRightButtonRect = new Rectangle(78, 223, 56, 22);
+                    _footerLeftButtonRect = new Rectangle(138, 223, 56, 22);
+                    _footerSortButtonRect = new Rectangle(198, 223, 88, 22);
+                    _beamRect = Rectangle.Empty;
+                    return;
+                }
+
                 _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
                 const int tabY = 54;
                 const int tabH = 36;
@@ -2067,8 +2162,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         IsAnyRepairModeActive ? 2 : 1);
                 }
 
-                int activeRows = ActiveBagRows;
-                for (int r = 0; r < activeRows; r++)
+                int visibleRows = BagVisibleRowCount;
+                for (int r = 0; r < visibleRows; r++)
                 {
                     for (int c = 0; c < Columns; c++)
                     {
@@ -2081,10 +2176,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     }
                 }
 
-                if (_bagSection > 0 && activeRows < Rows && pixel != null)
+                if (!IsMobileLargeBagView && _bagSection > 0 && visibleRows < Rows && pixel != null)
                 {
-                    int inactiveY = grid.Y + activeRows * GridCellHeight;
-                    int inactiveH = (Rows - activeRows) * GridCellHeight;
+                    int inactiveY = grid.Y + visibleRows * GridCellHeight;
+                    int inactiveH = (Rows - visibleRows) * GridCellHeight;
                     var inactiveRect = new Rectangle(grid.X, inactiveY, grid.Width, inactiveH);
                     spriteBatch.Draw(pixel, inactiveRect, new Color(8, 10, 14) * (0.86f * alpha));
                     UiDrawHelper.DrawBorder(spriteBatch, inactiveRect, new Color(96, 84, 62) * (0.6f * alpha), 1);
@@ -2129,12 +2224,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (IsMobilePagedLayout)
             {
                 var tabs = GetBagHeaderTabs(unlockedExt, zh);
-                float tabFontSize = tabs.Count >= 4 ? 12f : (tabs.Count == 3 ? 12.5f : 13.5f);
+                float tabFontSize = IsMobileLargeBagView
+                    ? (tabs.Count >= 5 ? 10.5f : (tabs.Count == 4 ? 11f : 11.5f))
+                    : (tabs.Count >= 4 ? 12f : (tabs.Count == 3 ? 12.5f : 13.5f));
                 for (int i = 0; i < tabs.Count; i++)
                 {
                     var tab = tabs[i];
-                    bool selected = tab.IsEquip ? _mobilePage == 1 : (_mobilePage == 0 && _bagSection == tab.Section);
-                    bool hovered = tab.IsEquip ? _hoveredBagTabIndex == 3 : _hoveredBagTabIndex == tab.Section;
+                    bool selected = tab.IsEquip
+                        ? _mobilePage == 1
+                        : (_mobilePage == 0 && _bagSection == tab.Section && (!IsMobileLargeGrid || tab.Section != 0 || _bagSubPage == tab.SubPage));
+                    bool hovered = tab.IsEquip
+                        ? _hoveredBagTabIndex == 3
+                        : (_hoveredBagTabIndex == tab.Section && (!IsMobileLargeGrid || tab.Section != 0 || _hoveredBagSubPage == tab.SubPage));
                     S6ClassicFrame.DrawThreeFramePillButton(spriteBatch, Translate(tab.Rect),
                         tab.Label,
                         hovered: hovered, pressed: false, selected: selected,
@@ -2342,6 +2443,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             _closeHovered = closeRect.Contains(mousePos);
             _hoveredBagTabIndex = -1;
+            _hoveredBagSubPage = -1;
             _mobileTabBagHovered = false;
             _mobileTabEquipHovered = false;
             int unlockedExt = GetUnlockedBagExtensionCount();
@@ -2353,6 +2455,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     if (Translate(tabs[i].Rect).Contains(mousePos))
                     {
                         _hoveredBagTabIndex = tabs[i].IsEquip ? 3 : tabs[i].Section;
+                        _hoveredBagSubPage = tabs[i].IsEquip ? -1 : tabs[i].SubPage;
                         _mobileTabBagHovered = !tabs[i].IsEquip;
                         _mobileTabEquipHovered = tabs[i].IsEquip;
                         break;
@@ -2380,11 +2483,12 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         _hoveredSlot = new Point(-1, -1);
                         _hoveredEquipSlot = -1;
                         ClearMobilePreview();
+                        SyncPanelScaleIfNeeded(forceDock: true);
                     }
                 }
                 else
                 {
-                    SwitchBagSection(_hoveredBagTabIndex);
+                    SwitchBagSection(_hoveredBagTabIndex, Math.Max(0, _hoveredBagSubPage));
                 }
                 Scene?.SetMouseInputConsumed();
                 SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
@@ -2441,6 +2545,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             if (IsMobilePagedLayout && _mobilePage == 1)
             {
                 _mobilePage = 0;
+                SyncPanelScaleIfNeeded(forceDock: true);
             }
 
             if (_items.Count <= 1)
@@ -5473,11 +5578,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 if (state?.PendingMoveFromSlot == itemSlotIndex)
                     continue;
 
-                Rectangle itemRect = new(
-                    gridTopLeft.X + item.GridPosition.X * GridCellWidth,
-                    gridTopLeft.Y + item.GridPosition.Y * GridCellHeight,
-                    item.Definition.Width * GridCellWidth,
-                    item.Definition.Height * GridCellHeight);
+                if (!TryGetVisibleBagItemRect(item, gridTopLeft, out Rectangle itemRect))
+                    continue;
 
                 if (!IsSeason6)
                 {
@@ -5721,11 +5823,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         if (candidate == null || !CanJewelTargetItem(dragged, candidate, targetIsEquipped: false, equipSlot: -1, out _))
                             continue;
 
-                        Rectangle itemRect = new(
-                            gridRect.X + candidate.GridPosition.X * GridCellWidth,
-                            gridRect.Y + candidate.GridPosition.Y * GridCellHeight,
-                            candidate.Definition.Width * GridCellWidth,
-                            candidate.Definition.Height * GridCellHeight);
+                        if (!TryGetVisibleBagItemRect(candidate, gridRect.Location, out Rectangle itemRect))
+                            continue;
                         spriteBatch.Draw(pixel, itemRect, new Color(255, 215, 70) * 0.24f);
                     }
                 }
@@ -5763,43 +5862,65 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     if (targetOnSlot != null && IsUpgradeJewel(dragged) &&
                         CanJewelTargetItem(dragged, targetOnSlot, targetIsEquipped: false, equipSlot: -1, out _))
                     {
-                        Rectangle targetRect = new(
-                            gridRect.X + targetOnSlot.GridPosition.X * GridCellWidth,
-                            gridRect.Y + targetOnSlot.GridPosition.Y * GridCellHeight,
-                            targetOnSlot.Definition.Width * GridCellWidth,
-                            targetOnSlot.Definition.Height * GridCellHeight);
-                        spriteBatch.Draw(pixel, targetRect, new Color(110, 245, 130) * 0.45f);
+                        if (TryGetVisibleBagItemRect(targetOnSlot, gridRect.Location, out Rectangle targetRect))
+                            spriteBatch.Draw(pixel, targetRect, new Color(110, 245, 130) * 0.45f);
                     }
                     else
                     {
                         bool canPlace = CanPlaceItem(dragged, _hoveredSlot);
                         Color overlay = canPlace ? Color.GreenYellow * 0.5f : Color.Red * 0.6f;
 
-                        Rectangle dropRect = new(
-                            gridRect.X + _hoveredSlot.X * GridCellWidth,
-                            gridRect.Y + _hoveredSlot.Y * GridCellHeight,
-                            dragged.Definition.Width * GridCellWidth,
-                            dragged.Definition.Height * GridCellHeight);
+                        int visTop = Math.Max(0, _hoveredSlot.Y - BagVisibleRowStart);
+                        int visBot = Math.Min(BagVisibleRowCount, _hoveredSlot.Y + dragged.Definition.Height - BagVisibleRowStart);
+                        if (visBot > visTop)
+                        {
+                            Rectangle dropRect = new(
+                                gridRect.X + _hoveredSlot.X * GridCellWidth,
+                                gridRect.Y + visTop * GridCellHeight,
+                                dragged.Definition.Width * GridCellWidth,
+                                (visBot - visTop) * GridCellHeight);
 
-                        spriteBatch.Draw(pixel, dropRect, overlay);
+                            spriteBatch.Draw(pixel, dropRect, overlay);
+                        }
                     }
                 }
             }
             else
             {
-                // Match vault/NPC shop hover overlays: highlight hovered slot and occupied slots only
-                ItemGridRenderHelper.DrawGridOverlays(
-                    spriteBatch,
-                    pixel,
-                    LayoutRectangle,
-                    _gridRect,
-                    _hoveredItem,
-                    _hoveredSlot,
-                    GridCellWidth,
-                    GridCellHeight,
-                    Theme.SlotHover,
-                    Theme.Secondary,
-                    Alpha);
+                if (IsMobileLargeBagView)
+                {
+                    if (_hoveredItem != null && TryGetVisibleBagItemRect(_hoveredItem, gridRect.Location, out Rectangle hovItemRect))
+                    {
+                        spriteBatch.Draw(pixel, hovItemRect, Theme.SlotHover * (0.45f * Alpha));
+                        UiDrawHelper.DrawBorder(spriteBatch, hovItemRect, Theme.Secondary * Alpha, 1);
+                    }
+                    else if (_hoveredSlot.X >= 0 && _hoveredSlot.Y >= BagVisibleRowStart && _hoveredSlot.Y < BagVisibleRowStart + BagVisibleRowCount)
+                    {
+                        int visRow = _hoveredSlot.Y - BagVisibleRowStart;
+                        Rectangle hovCell = new(
+                            gridRect.X + _hoveredSlot.X * GridCellWidth,
+                            gridRect.Y + visRow * GridCellHeight,
+                            GridCellWidth,
+                            GridCellHeight);
+                        spriteBatch.Draw(pixel, hovCell, Theme.SlotHover * (0.45f * Alpha));
+                    }
+                }
+                else
+                {
+                    // Match vault/NPC shop hover overlays: highlight hovered slot and occupied slots only
+                    ItemGridRenderHelper.DrawGridOverlays(
+                        spriteBatch,
+                        pixel,
+                        LayoutRectangle,
+                        _gridRect,
+                        _hoveredItem,
+                        _hoveredSlot,
+                        GridCellWidth,
+                        GridCellHeight,
+                        Theme.SlotHover,
+                        Theme.Secondary,
+                        Alpha);
+                }
             }
         }
 
@@ -6251,11 +6372,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
             else
             {
                 Point gridTopLeft = Translate(_gridRect).Location;
-                hoveredItemRect = new Rectangle(
-                    gridTopLeft.X + _hoveredItem.GridPosition.X * GridCellWidth,
-                    gridTopLeft.Y + _hoveredItem.GridPosition.Y * GridCellHeight,
-                    _hoveredItem.Definition.Width * GridCellWidth,
-                    _hoveredItem.Definition.Height * GridCellHeight);
+                if (!TryGetVisibleBagItemRect(_hoveredItem, gridTopLeft, out hoveredItemRect))
+                {
+                    hoveredItemRect = new Rectangle(
+                        gridTopLeft.X + _hoveredItem.GridPosition.X * GridCellWidth,
+                        gridTopLeft.Y,
+                        _hoveredItem.Definition.Width * GridCellWidth,
+                        GridCellHeight);
+                }
             }
 
             // The tooltip is drawn at full size outside the scaled window.
@@ -6487,24 +6611,32 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return (byte)(GetSlotOffsetForSection(section) + (_pickedItemOriginalGrid.Y * Columns) + _pickedItemOriginalGrid.X);
         }
 
-        private void SwitchBagSection(int targetSection)
+        private void SwitchBagSection(int targetSection, int targetSubPage = 0)
         {
             int unlocked = GetUnlockedBagExtensionCount();
             int clamped = Math.Clamp(targetSection, 0, unlocked);
+            int clampedSubPage = (IsMobileLargeGrid && clamped == 0) ? Math.Clamp(targetSubPage, 0, 1) : 0;
             bool sectionChanged = _bagSection != clamped;
+            bool subPageChanged = _bagSubPage != clampedSubPage;
             bool pageChanged = IsMobilePagedLayout && _mobilePage != 0;
             _bagSection = clamped;
+            _bagSubPage = clampedSubPage;
             if (IsMobilePagedLayout)
             {
                 _mobilePage = 0;
             }
 
-            if (sectionChanged || pageChanged)
+            if (sectionChanged || subPageChanged || pageChanged)
             {
                 _hoveredItem = null;
                 _hoveredSlot = new Point(-1, -1);
                 _hoveredEquipSlot = -1;
                 ClearMobilePreview();
+            }
+
+            if (pageChanged)
+            {
+                SyncPanelScaleIfNeeded(forceDock: true);
             }
 
             if (sectionChanged)
@@ -6513,18 +6645,51 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
         }
 
-        private readonly record struct BagHeaderTab(Rectangle Rect, string Label, int Section, bool IsEquip);
+        private readonly record struct BagHeaderTab(Rectangle Rect, string Label, int Section, bool IsEquip, int SubPage = 0);
 
         private List<BagHeaderTab> GetBagHeaderTabs(int unlockedExt, bool zh)
         {
-            var tabs = new List<BagHeaderTab>(4);
+            var tabs = new List<BagHeaderTab>(5);
             if (IsMobilePagedLayout)
             {
-                const int tabY = 54;
-                const int tabH = 36;
+                int tabY = IsMobileLargeBagView ? 40 : 54;
+                int tabH = IsMobileLargeBagView ? 24 : 36;
                 const int totalX = 18;
                 int totalW = WINDOW_WIDTH - 36; // 268
-                if (unlockedExt <= 0)
+                if (IsMobileLargeGrid)
+                {
+                    if (unlockedExt <= 0)
+                    {
+                        const int gap = 4;
+                        int tabW = (totalW - gap * 2) / 3;
+                        int curX = totalX;
+                        tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "背包1" : "Bag1", 0, false, 0));
+                        curX += tabW + gap;
+                        tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "背包2" : "Bag2", 0, false, 1));
+                        curX += tabW + gap;
+                        tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, totalX + totalW - curX, tabH), zh ? "装备栏" : "Equip", 0, true, 0));
+                    }
+                    else
+                    {
+                        int count = unlockedExt + 3; // Main1 + Main2 + Ext1 (+ Ext2) + Equip
+                        const int gap = 3;
+                        int tabW = (totalW - gap * (count - 1)) / count;
+                        int curX = totalX;
+                        tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "主1" : "M1", 0, false, 0));
+                        curX += tabW + gap;
+                        tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "主2" : "M2", 0, false, 1));
+                        curX += tabW + gap;
+                        tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "扩1" : "E1", 1, false, 0));
+                        curX += tabW + gap;
+                        if (unlockedExt >= 2)
+                        {
+                            tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, tabW, tabH), zh ? "扩2" : "E2", 2, false, 0));
+                            curX += tabW + gap;
+                        }
+                        tabs.Add(new BagHeaderTab(new Rectangle(curX, tabY, totalX + totalW - curX, tabH), zh ? "装备" : "Eq", 0, true, 0));
+                    }
+                }
+                else if (unlockedExt <= 0)
                 {
                     const int gap = 6;
                     int tabW = (totalW - gap) / 2;
@@ -6569,9 +6734,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return tabs;
         }
 
-        private bool TryHitBagSectionTab(Point layoutPos, out int targetSection)
+        private bool TryHitBagSectionTab(Point layoutPos, out int targetSection, out int targetSubPage)
         {
             targetSection = -1;
+            targetSubPage = 0;
             int unlockedExt = GetUnlockedBagExtensionCount();
             if (!IsMobilePagedLayout && unlockedExt <= 0)
                 return false;
@@ -6583,6 +6749,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 if (!tabs[i].IsEquip && Translate(tabs[i].Rect).Contains(hitPoint))
                 {
                     targetSection = tabs[i].Section;
+                    targetSubPage = tabs[i].SubPage;
                     return true;
                 }
             }
@@ -6673,12 +6840,45 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return Translate(_headerRect).Contains(PointerForHitTest(mousePos));
         }
 
+        private bool TryGetVisibleBagItemRect(InventoryItem item, Point gridTopLeft, out Rectangle rect)
+        {
+            if (item?.Definition == null)
+            {
+                rect = Rectangle.Empty;
+                return false;
+            }
+
+            int rowStart = BagVisibleRowStart;
+            int visRows = BagVisibleRowCount;
+            int visTop = Math.Max(0, item.GridPosition.Y - rowStart);
+            int visBot = Math.Min(visRows, item.GridPosition.Y + item.Definition.Height - rowStart);
+            if (visBot <= visTop)
+            {
+                rect = Rectangle.Empty;
+                return false;
+            }
+
+            rect = new Rectangle(
+                gridTopLeft.X + item.GridPosition.X * GridCellWidth,
+                gridTopLeft.Y + visTop * GridCellHeight,
+                item.Definition.Width * GridCellWidth,
+                (visBot - visTop) * GridCellHeight);
+            return true;
+        }
+
         private Point GetSlotAtScreenPosition(Point screenPos)
         {
             if (IsMobilePagedLayout && _mobilePage != 0)
                 return new Point(-1, -1);
 
-            return ItemGridRenderHelper.GetSlotAtScreenPosition(LayoutRectangle, _gridRect, Columns, ActiveBagRows, GridCellWidth, GridCellHeight, screenPos);
+            Point slot = ItemGridRenderHelper.GetSlotAtScreenPosition(LayoutRectangle, _gridRect, Columns, BagVisibleRowCount, GridCellWidth, GridCellHeight, screenPos);
+            if (slot.X >= 0 && slot.Y >= 0)
+            {
+                slot.Y += BagVisibleRowStart;
+                if (slot.Y >= ActiveBagRows)
+                    return new Point(-1, -1);
+            }
+            return slot;
         }
 
         private int GetEquipSlotAtScreenPosition(Point screenPos)

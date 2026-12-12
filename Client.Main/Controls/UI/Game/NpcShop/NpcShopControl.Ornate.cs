@@ -16,7 +16,7 @@ namespace Client.Main.Controls.UI.Game
     {
         private const int OrnateSidePad = 22;
         private const int OrnateMinCellSize = 32;
-        private const int OrnateMaxCellSize = 56;
+        private static int OrnateMaxCellSize => IsMobileLargeShop ? 96 : 56;
 
         private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
@@ -84,7 +84,7 @@ namespace Client.Main.Controls.UI.Game
                 ? (int)MathF.Round(invRef.ViewSize.X * invRef.Scale)
                 : (IsMobilePagedShop ? 420 : 312);
             int rightPanelReserved = IsMobilePagedShop ? actualInvW : 312;
-            int tooltipClearance = IsMobilePagedShop ? 260 : 360;
+            int tooltipClearance = IsMobileLargeShop ? 12 : (IsMobilePagedShop ? 260 : 360);
             int maxShopWidth = Math.Max(320, virtualW - rightPanelReserved - tooltipClearance - 24);
             int maxByWidth = (maxShopWidth - OrnateSidePad * 2) / SHOP_COLUMNS;
 
@@ -93,6 +93,9 @@ namespace Client.Main.Controls.UI.Game
 
         private void BuildOrnateLayout()
         {
+            if (IsMobilePagedShop)
+                _mobilePage = Math.Clamp(_mobilePage, 0, MobilePageCount - 1);
+
             _shopSquareSize = ComputeOrnateSquareSize(out _ornateCompactVert);
 
             int naturalHeight = GRID_HEIGHT + GetOrnateChromeHeight(_ornateCompactVert);
