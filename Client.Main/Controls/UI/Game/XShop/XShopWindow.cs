@@ -493,12 +493,12 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             int sideMargin = IsMobile ? Math.Max(10, safeInset + 8) : 20;
             int topMargin = IsMobile ? 6 : 12;
-            int bottomReserve = IsMobile ? 54 : 74;
+            int bottomReserve = IsMobile ? 6 : 74;
 
             float availW = Math.Max(640f, virt.X - sideMargin * 2);
             float availH = Math.Max(429f, virt.Y - topMargin - bottomReserve);
 
-            float maxScale = IsMobile ? 1.62f : 1.50f;
+            float maxScale = IsMobile ? 1.66f : 1.50f;
             float scale = Math.Clamp(Math.Min(availW / NativeW, availH / NativeH), 1.0f, maxScale);
             _currentScale = scale;
 

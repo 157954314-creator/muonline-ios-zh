@@ -704,12 +704,21 @@ namespace Client.Main.Controls.UI.Game.Character
                 return;
 
             Point screen = UiScaler.VirtualSize;
+            bool isMobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            if (isMobile && ViewSize.Y > 0)
+            {
+                float fullHScale = Math.Clamp((screen.Y - 12f) / ViewSize.Y, 0.96f, 1.35f);
+                if (MathF.Abs(Scale - fullHScale) > 0.001f)
+                    Scale = fullHScale;
+            }
+
             int w = (int)MathF.Round(ViewSize.X * Scale);
             int h = (int)MathF.Round(ViewSize.Y * Scale);
-            int rightMargin = Math.Max(10, UiScaler.SafeInsetRight + 6);
-            const int bottomHudReserve = 56;
+            int rightMargin = Math.Max(8, UiScaler.SafeInsetRight + 6);
+            int minTop = isMobile ? 6 : OrnateMinTop;
+            int bottomHudReserve = isMobile ? 6 : 56;
             int availH = Math.Max(h, screen.Y - bottomHudReserve);
-            int targetY = Math.Clamp((availH - h) / 2, OrnateMinTop, Math.Max(OrnateMinTop, screen.Y - h - bottomHudReserve));
+            int targetY = Math.Clamp((availH - h) / 2, minTop, Math.Max(minTop, screen.Y - h - bottomHudReserve));
 
             X = Math.Max(8, screen.X - w - rightMargin);
             Y = targetY;

@@ -35,8 +35,9 @@ namespace Client.Main.Controls.UI.Game.Skills
             BackgroundColor = new Color(12, 14, 20, 240);
             BorderColor = ModernHudTheme.BorderOuter;
             BorderThickness = 2;
-            ControlSize = new Point(TreeWidth + 40, 420);
+            ControlSize = new Point(TreeWidth + 60, 704);
             ViewSize = ControlSize;
+            Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
             Visible = false;
 
             _nodes.Add(new MasterSkillNode { SkillId = 300, Name = "Evil Spirit Up", X = 1, Y = 0, RequiredSkillId = 9 });

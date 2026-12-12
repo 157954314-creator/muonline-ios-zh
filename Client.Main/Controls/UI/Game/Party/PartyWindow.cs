@@ -20,13 +20,14 @@ namespace Client.Main.Controls.UI.Game.Party
     /// </summary>
     public sealed class PartyWindow : OrnateWindowControl
     {
-        private const int WindowWidth = 460;
-        private const int WindowHeight = 420;
+        private const int WindowWidth = 540;
+        private const int WindowHeight = 704;
+        private const int MaxNearbyDisplay = 7;
 
         private const int HitRefresh = FirstHitId + 0;
         private const int HitCloseBtn = FirstHitId + 1;
         private const int HitMemberActionBase = FirstHitId + 10; // +0..4
-        private const int HitInviteBase = FirstHitId + 30;       // +0..3
+        private const int HitInviteBase = FirstHitId + 30;       // +0..6
 
         private readonly List<PartyMemberInfo> _members = new();
         private readonly List<PlayerScopeObject> _nearbyPlayers = new();
@@ -36,7 +37,7 @@ namespace Client.Main.Controls.UI.Game.Party
             Title = "队伍";
             ShowCloseButton = true;
             ModalDim = 0.2f;
-            Margin = new Margin { Bottom = 56 };
+            Margin = Margin.Empty;
             Visible = false;
             CloseRequested += (_, _) => Hide();
         }
@@ -95,7 +96,7 @@ namespace Client.Main.Controls.UI.Game.Party
                         && (pm == null || !pm.IsMember(player.Id)))
                     {
                         _nearbyPlayers.Add(player);
-                        if (_nearbyPlayers.Count >= 4)
+                        if (_nearbyPlayers.Count >= MaxNearbyDisplay)
                             break;
                     }
                 }
@@ -104,24 +105,24 @@ namespace Client.Main.Controls.UI.Game.Party
 
         // --- Layout helpers -------------------------------------------------------------------------
 
-        private const int PadX = 30;
+        private const int PadX = 28;
         private int ContentW => WindowWidth - PadX * 2;
-        private const int YSecMembers = 54;
-        private const int YMembersStart = 88;
-        private const int MemberRowH = 26;
+        private const int YSecMembers = 56;
+        private const int YMembersStart = 94;
+        private const int MemberRowH = 42;
 
-        private const int YSecNearby = 228;
-        private const int YNearbyStart = 260;
-        private const int NearbyRowH = 24;
+        private const int YSecNearby = 314;
+        private const int YNearbyStart = 352;
+        private const int NearbyRowH = 38;
 
-        private Rectangle MemberRowRect(int i) => At(PadX, YMembersStart + i * MemberRowH, ContentW, MemberRowH - 2);
-        private Rectangle MemberActionRect(int i) => At(WindowWidth - PadX - 66, YMembersStart + i * MemberRowH + 1, 64, MemberRowH - 4);
+        private Rectangle MemberRowRect(int i) => At(PadX, YMembersStart + i * MemberRowH, ContentW, MemberRowH - 4);
+        private Rectangle MemberActionRect(int i) => At(WindowWidth - PadX - 84, YMembersStart + i * MemberRowH + 2, 80, MemberRowH - 8);
 
-        private Rectangle NearbyRowRect(int i) => At(PadX, YNearbyStart + i * NearbyRowH, ContentW, NearbyRowH - 2);
-        private Rectangle InviteBtnRect(int i) => At(WindowWidth - PadX - 78, YNearbyStart + i * NearbyRowH + 1, 76, NearbyRowH - 4);
+        private Rectangle NearbyRowRect(int i) => At(PadX, YNearbyStart + i * NearbyRowH, ContentW, NearbyRowH - 4);
+        private Rectangle InviteBtnRect(int i) => At(WindowWidth - PadX - 98, YNearbyStart + i * NearbyRowH + 2, 94, NearbyRowH - 8);
 
-        private Rectangle RefreshBtnRect => At(WindowWidth / 2 - 150, WindowHeight - 54, 136, 34);
-        private Rectangle CloseFooterBtnRect => At(WindowWidth / 2 + 14, WindowHeight - 54, 136, 34);
+        private Rectangle RefreshBtnRect => At(WindowWidth / 2 - 166, WindowHeight - 62, 152, 42);
+        private Rectangle CloseFooterBtnRect => At(WindowWidth / 2 + 14, WindowHeight - 62, 152, 42);
 
         private bool IsSelf(PartyMemberInfo m)
         {
@@ -187,7 +188,7 @@ namespace Client.Main.Controls.UI.Game.Party
                 return;
             }
 
-            if (hit >= HitInviteBase && hit < HitInviteBase + 4)
+            if (hit >= HitInviteBase && hit < HitInviteBase + MaxNearbyDisplay)
             {
                 int idx = hit - HitInviteBase;
                 if (idx >= 0 && idx < _nearbyPlayers.Count && svc != null)
@@ -236,17 +237,17 @@ namespace Client.Main.Controls.UI.Game.Party
                     OrnateWidgets.RowBackground(sb, row, i, false, alpha);
 
                     string displayName = i == 0 ? $"[队长] {m.Name}" : m.Name;
-                    OrnateDraw.TextLeft(sb, displayName, new Rectangle(row.X + 6, row.Y, 130, row.Height), 13f,
+                    OrnateDraw.TextLeft(sb, displayName, new Rectangle(row.X + 8, row.Y, 150, row.Height), 14f,
                         i == 0 ? OrnateStyle.Gold : OrnateStyle.TextLight, alpha, bold: i == 0);
 
                     string map = MapDatabase.GetMapName(m.MapId);
                     string loc = $"{map} ({m.PositionX},{m.PositionY})";
-                    OrnateDraw.TextLeft(sb, loc, new Rectangle(row.X + 138, row.Y, 128, row.Height), 11.5f, OrnateStyle.TextMuted, alpha);
+                    OrnateDraw.TextLeft(sb, loc, new Rectangle(row.X + 162, row.Y, 144, row.Height), 12.5f, OrnateStyle.TextMuted, alpha);
 
                     // Compact HP bar
                     if (pixel != null)
                     {
-                        var bar = new Rectangle(row.X + 268, row.Center.Y - 4, 60, 8);
+                        var bar = new Rectangle(row.X + 310, row.Center.Y - 6, 80, 12);
                         sb.Draw(pixel, bar, new Color(25, 14, 14) * alpha);
                         int fillW = (int)MathF.Round(bar.Width * Math.Clamp(m.HealthPercentage, 0f, 1f));
                         if (fillW > 0)
@@ -290,8 +291,8 @@ namespace Client.Main.Controls.UI.Game.Party
                     var row = NearbyRowRect(i);
                     OrnateWidgets.RowBackground(sb, row, i, false, alpha);
 
-                    OrnateDraw.TextLeft(sb, pl.Name, new Rectangle(row.X + 8, row.Y, 190, row.Height), 13f, OrnateStyle.TextLight, alpha);
-                    OrnateDraw.TextLeft(sb, $"({pl.PositionX}, {pl.PositionY})", new Rectangle(row.X + 204, row.Y, 110, row.Height), 12f, OrnateStyle.TextMuted, alpha);
+                    OrnateDraw.TextLeft(sb, pl.Name, new Rectangle(row.X + 10, row.Y, 224, row.Height), 14f, OrnateStyle.TextLight, alpha);
+                    OrnateDraw.TextLeft(sb, $"({pl.PositionX}, {pl.PositionY})", new Rectangle(row.X + 240, row.Y, 130, row.Height), 12.5f, OrnateStyle.TextMuted, alpha);
 
                     int hitId = HitInviteBase + i;
                     OrnateWidgets.Button(

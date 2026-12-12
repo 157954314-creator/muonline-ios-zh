@@ -14,12 +14,12 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
     /// </summary>
     internal sealed class SettingsWindow : OrnateWindowControl
     {
-        private const int WindowWidth = 880;
-        private const int WindowHeight = 600;
-        private const int TabX = 30, TabY = 76, TabWidth = 212, TabHeight = 44, TabStep = 52;
-        private const int ContentX = 272, ContentRight = WindowWidth - 26;
-        private const int RowsTop = 146, RowHeight = 34, VisibleRows = 9;
-        private const int ControlWidth = 250;
+        private const int WindowWidth = 940;
+        private const int WindowHeight = 704;
+        private const int TabX = 30, TabY = 74, TabWidth = 216, TabHeight = 50, TabStep = 58;
+        private const int ContentX = 278, ContentRight = WindowWidth - 26;
+        private const int RowsTop = 138, RowHeight = 40, VisibleRows = 10;
+        private const int ControlWidth = 266;
 
         // Hit ids: buttons, tabs (HitTab + index), rows (HitRow + index * 4 + part).
         private const int HitBack = FirstHitId, HitResume = FirstHitId + 1, HitReset = FirstHitId + 2, HitPrevPage = FirstHitId + 3, HitNextPage = FirstHitId + 4, HitTab = 100, HitRow = 1000;
@@ -41,8 +41,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
         {
             Title = Localization.Loc.IsChinese ? "系统设置" : "SETTINGS";
             ShowCloseButton = true;
-            if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
-                Margin = new Client.Main.Models.Margin { Bottom = 56 };
+            Margin = Client.Main.Models.Margin.Empty;
             _categories = SettingsCatalog.Create(() => _rebuildRequested = true);
             SelectCategory(0);
         }
@@ -85,14 +84,14 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
 
         // --- Layout -------------------------------------------------------------------------------------
 
-        private Rectangle ResumeBounds => At(ContentRight - 190, WindowHeight - 58, 190, 40);
-        private Rectangle BackBounds => At(ContentRight - 190 - 18 - 150, WindowHeight - 58, 150, 40);
-        private Rectangle ResetBounds => At(ContentX, WindowHeight - 58, 170, 40);
+        private Rectangle ResumeBounds => At(ContentRight - 196, WindowHeight - 60, 196, 42);
+        private Rectangle BackBounds => At(ContentRight - 196 - 18 - 156, WindowHeight - 60, 156, 42);
+        private Rectangle ResetBounds => At(ContentX, WindowHeight - 60, 176, 42);
         private Rectangle TabBounds(int i) => At(TabX, TabY + i * TabStep, TabWidth, TabHeight);
-        private Rectangle InfoBounds => At(ContentX, WindowHeight - 110, ContentRight - ContentX, 40);
-        private Rectangle PrevPageBounds => At(ContentX, RowsTop + VisibleRows * RowHeight + 2, 136, 36);
-        private Rectangle NextPageBounds => At(ContentRight - 136, RowsTop + VisibleRows * RowHeight + 2, 136, 36);
-        private Rectangle PageInfoBounds => At(ContentX + 142, RowsTop + VisibleRows * RowHeight + 2, ContentRight - ContentX - 284, 36);
+        private Rectangle InfoBounds => At(ContentX, WindowHeight - 114, ContentRight - ContentX, 42);
+        private Rectangle PrevPageBounds => At(ContentX, RowsTop + VisibleRows * RowHeight + 4, 142, 38);
+        private Rectangle NextPageBounds => At(ContentRight - 142, RowsTop + VisibleRows * RowHeight + 4, 142, 38);
+        private Rectangle PageInfoBounds => At(ContentX + 148, RowsTop + VisibleRows * RowHeight + 4, ContentRight - ContentX - 296, 38);
         private int RowsWidth => ContentRight - ContentX;
         private Rectangle RowBounds(int visibleIndex) => At(ContentX, RowsTop + visibleIndex * RowHeight, RowsWidth, RowHeight - 2);
         private static Rectangle ControlBounds(Rectangle row) => new(row.Right - ControlWidth - 10, row.Y, ControlWidth, row.Height);

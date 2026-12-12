@@ -18,20 +18,21 @@ namespace Client.Main.Controls.UI.Game.Friends
     /// </summary>
     public sealed class LetterComposeWindow : MessengerWindowBase
     {
-        private const int Width = 340;
-        private const int ToY = HeaderHeight + 24;
-        private const int SubjectY = ToY + 46;
-        private const int BodyY = SubjectY + 46;
-        private const int BodyHeight = 200;
-        private const int StatusY = BodyY + BodyHeight + 6;
-        private const int ButtonY = StatusY + 22;
-        private const int Height = ButtonY + 32 + Pad;
-        private const float TextSize = 12f;
-        private const int LineHeight = 17;
+        private const int Width = 480;
+        private const int ToY = HeaderHeight + 26;
+        private const int SubjectY = ToY + 54;
+        private const int BodyY = SubjectY + 54;
+        private const int BodyHeight = 434;
+        private const int StatusY = BodyY + BodyHeight + 8;
+        private const int ButtonY = StatusY + 24;
+        private const int ButtonHeight = 42;
+        private const int Height = ButtonY + ButtonHeight + Pad; // 704
+        private const float TextSize = 14f;
+        private const int LineHeight = 22;
 
         private static readonly Rectangle BodyLocal = new(Pad, BodyY, Width - Pad * 2, BodyHeight);
-        private static readonly Rectangle SendLocal = new(Pad, ButtonY, (Width - Pad * 2 - 6) / 2, 32);
-        private static readonly Rectangle CancelLocal = new(Pad + (Width - Pad * 2 - 6) / 2 + 6, ButtonY, (Width - Pad * 2 - 6) / 2, 32);
+        private static readonly Rectangle SendLocal = new(Pad, ButtonY, (Width - Pad * 2 - 8) / 2, ButtonHeight);
+        private static readonly Rectangle CancelLocal = new(Pad + (Width - Pad * 2 - 8) / 2 + 8, ButtonY, (Width - Pad * 2 - 8) / 2, ButtonHeight);
 
         private readonly FriendManager _friends;
         private readonly TextFieldControl _to;
@@ -47,9 +48,15 @@ namespace Client.Main.Controls.UI.Game.Friends
             _friends = friends;
             Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
             _to = AddField(Pad, ToY, Width - Pad * 2, FriendManager.MaxNameLength);
+            _to.ViewSize = new Point(Width - Pad * 2, 32);
+            _to.ControlSize = _to.ViewSize;
+            _to.FontSize = 13.5f;
             _to.Label = "收件人";
             _to.Placeholder = "输入收件人角色名";
             _subject = AddField(Pad, SubjectY, Width - Pad * 2, FriendManager.MaxSubjectLength);
+            _subject.ViewSize = new Point(Width - Pad * 2, 32);
+            _subject.ControlSize = _subject.ViewSize;
+            _subject.FontSize = 13.5f;
             _subject.Label = "信件主题";
             _subject.Placeholder = "输入主题";
             // The body field only collects keyboard input; the window draws the wrapped text over it.

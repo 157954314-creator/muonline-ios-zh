@@ -32,14 +32,14 @@ namespace Client.Main.Controls.UI.Game.Trade
         // Matches InventoryControl width (S6ClassicFrame.PanelWidth = 304)
         // and fits comfortably between top MuHelperBar and bottom HUD even on 720p phones.
         // ═══════════════════════════════════════════════════════════════
-        private const int WINDOW_WIDTH = S6ClassicFrame.PanelWidth; // 304
-        private const int WINDOW_HEIGHT = 536;
+        private static readonly int WINDOW_WIDTH = IsMobileTouch ? 400 : S6ClassicFrame.PanelWidth; // 400 mobile / 304 desktop
+        private static readonly int WINDOW_HEIGHT = IsMobileTouch ? 704 : 536;
 
-        private const int HEADER_HEIGHT = 46;
+        private const int HEADER_HEIGHT = 48;
         private const int TRADE_COLUMNS = 8;
         private const int TRADE_ROWS = 4;
-        private const int TRADE_SQUARE_WIDTH = 32;
-        private const int TRADE_SQUARE_HEIGHT = 30;
+        private static readonly int TRADE_SQUARE_WIDTH = IsMobileTouch ? 44 : 32;
+        private static readonly int TRADE_SQUARE_HEIGHT = IsMobileTouch ? 44 : 30;
         // Matches the original client behavior (~150 frames @ 60fps).
         private const int TRADE_RED_SECONDS = 3;
 
@@ -323,11 +323,36 @@ namespace Client.Main.Controls.UI.Game.Trade
             _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
             _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
 
+            int gridX = (WINDOW_WIDTH - GRID_WIDTH) / 2;
+
+            if (IsMobileTouch)
+            {
+                // Full-height 400x704 crisp 1:1 mobile trade panel with 44x44 touch-friendly slots
+                _partnerInfoRect = new Rectangle(16, 52, WINDOW_WIDTH - 32, 30);
+                _partnerGridRect = new Rectangle(gridX, 88, GRID_WIDTH, GRID_HEIGHT);
+                _partnerGridFrameRect = new Rectangle(gridX - 4, 84, GRID_WIDTH + 8, GRID_HEIGHT + 8);
+                _partnerMoneyRect = new Rectangle(16, 274, WINDOW_WIDTH - 32, 32);
+
+                _warningRect = new Rectangle(18, 312, 286, 40);
+                _partnerConfirmRect = new Rectangle(312, 312, 70, 40);
+                _dividerRect = new Rectangle(10, 356, WINDOW_WIDTH - 20, 12);
+
+                _myInfoRect = new Rectangle(16, 372, WINDOW_WIDTH - 32, 30);
+                _myGridRect = new Rectangle(gridX, 408, GRID_WIDTH, GRID_HEIGHT);
+                _myGridFrameRect = new Rectangle(gridX - 4, 404, GRID_WIDTH + 8, GRID_HEIGHT + 8);
+                _myMoneyInputRect = new Rectangle(16, 594, WINDOW_WIDTH - 32, 32);
+
+                _cancelButtonRect = new Rectangle(20, 636, 68, 52);
+                _statusHintRect = new Rectangle(94, 636, 132, 52);
+                _moneyButtonRect = new Rectangle(232, 636, 68, 52);
+                _tradeButtonRect = new Rectangle(312, 636, 68, 52);
+                return;
+            }
+
             // Partner name plaque (newui_Account_title.tga 170x28 -> 272x26)
             _partnerInfoRect = new Rectangle(16, 47, WINDOW_WIDTH - 32, 26);
 
             // Partner 8x4 grid (256x120 centered inside 304px width)
-            int gridX = (WINDOW_WIDTH - GRID_WIDTH) / 2; // 24
             _partnerGridRect = new Rectangle(gridX, 79, GRID_WIDTH, GRID_HEIGHT);
             _partnerGridFrameRect = new Rectangle(gridX - 4, 75, GRID_WIDTH + 8, GRID_HEIGHT + 8);
 

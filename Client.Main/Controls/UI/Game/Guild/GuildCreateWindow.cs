@@ -21,25 +21,26 @@ namespace Client.Main.Controls.UI.Game.Guild
     /// </summary>
     public sealed class GuildCreateWindow : UIControl
     {
-        private const int Pad = 14;
+        private const int Pad = 18;
         private const int HeaderHeight = 48;
-        private const int WindowWidth = 300;
-        private const int Cell = 20;
-        private const int MarkPixels = GuildInfo.MarkSize * Cell;
-        private const int NameLabelY = HeaderHeight + 8;
-        private const int NameFieldY = NameLabelY + 16;
-        private const int EditorY = NameFieldY + 36;
-        private const int PaletteY = EditorY + MarkPixels + 12;
-        private const int PaletteCell = (WindowWidth - Pad * 2) / 8;
-        private const int HintY = PaletteY + PaletteCell * 2 + 8;
-        private const int ButtonY = HintY + 22;
-        private const int WindowHeight = ButtonY + 32 + Pad;
+        private const int WindowWidth = 440;
+        private const int Cell = 36;
+        private const int MarkPixels = GuildInfo.MarkSize * Cell; // 288
+        private const int NameLabelY = HeaderHeight + 10;
+        private const int NameFieldY = NameLabelY + 20;
+        private const int EditorY = NameFieldY + 46;
+        private const int PaletteY = EditorY + MarkPixels + 16;
+        private const int PaletteCell = (WindowWidth - Pad * 2) / 8; // 50
+        private const int HintY = PaletteY + PaletteCell * 2 + 12;
+        private const int ButtonY = HintY + 28;
+        private const int ButtonHeight = 42;
+        private const int WindowHeight = ButtonY + ButtonHeight + Pad; // ~636
 
         private static readonly Rectangle CloseLocal = new(WindowWidth - 34, 12, 22, 22);
         private static readonly Rectangle EditorLocal = new(Pad, EditorY, MarkPixels, MarkPixels);
-        private static readonly Rectangle PreviewLocal = new(Pad + MarkPixels + 20, EditorY + 24, 64, 64);
-        private static readonly Rectangle CreateLocal = new(Pad, ButtonY, (WindowWidth - Pad * 2 - 6) / 2, 32);
-        private static readonly Rectangle CancelLocal = new(Pad + (WindowWidth - Pad * 2 - 6) / 2 + 6, ButtonY, (WindowWidth - Pad * 2 - 6) / 2, 32);
+        private static readonly Rectangle PreviewLocal = new(Pad + MarkPixels + 20, EditorY + 40, 88, 88);
+        private static readonly Rectangle CreateLocal = new(Pad, ButtonY, (WindowWidth - Pad * 2 - 8) / 2, ButtonHeight);
+        private static readonly Rectangle CancelLocal = new(Pad + (WindowWidth - Pad * 2 - 8) / 2 + 8, ButtonY, (WindowWidth - Pad * 2 - 8) / 2, ButtonHeight);
 
         private readonly TextFieldControl _name;
         private readonly byte[] _mark = new byte[GuildInfo.MarkSize * GuildInfo.MarkSize];
@@ -64,8 +65,9 @@ namespace Client.Main.Controls.UI.Game.Guild
             _name = TextFieldControl.Create();
             _name.X = Pad;
             _name.Y = NameFieldY;
-            _name.ViewSize = new Point(WindowWidth - Pad * 2, 24);
-            _name.FontSize = 12f;
+            _name.ViewSize = new Point(WindowWidth - Pad * 2, 32);
+            _name.ControlSize = _name.ViewSize;
+            _name.FontSize = 13.5f;
             _name.TextColor = ModernHudTheme.TextWhite;
             _name.BackgroundColor = ModernHudTheme.SlotBg;
             _name.BorderColor = ModernHudTheme.BorderInner;

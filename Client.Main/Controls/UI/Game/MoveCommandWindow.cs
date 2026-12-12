@@ -44,8 +44,8 @@ namespace Client.Main.Controls.UI.Game
         private const int COL_ZEN_X = 145;
 
         // Modern theme: ornate window drawn immediate-mode (no child controls), layout relative to the window.
-        private const int ORNATE_WIDTH = 440;
-        private const int ORNATE_HEIGHT = 684;
+        private const int ORNATE_WIDTH = 480;
+        private const int ORNATE_HEIGHT = 708;
         private const int ORNATE_PAD = 18;
         private const int ORNATE_HEADER_Y = 54;
         private const int ORNATE_LIST_Y = 76;
@@ -225,7 +225,7 @@ namespace Client.Main.Controls.UI.Game
         {
             int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
             int chrome = ORNATE_LIST_Y + ORNATE_SECTION_GAP + ORNATE_PAGER_HEIGHT + ORNATE_SECTION_GAP + ORNATE_FOOTER_HEIGHT + ORNATE_BOTTOM_PAD;
-            int maxWindowH = Math.Clamp(vh - 36, 460, ORNATE_HEIGHT);
+            int maxWindowH = Math.Clamp(vh - 12, 460, ORNATE_HEIGHT);
             int rows = Math.Max(6, (maxWindowH - chrome) / ORNATE_ROW_HEIGHT);
             return chrome + rows * ORNATE_ROW_HEIGHT;
         }
@@ -242,7 +242,7 @@ namespace Client.Main.Controls.UI.Game
             ControlSize = modern ? new Point(ORNATE_WIDTH, targetOrnateH) : new Point(WINDOW_TARGET_WIDTH, WINDOW_TARGET_HEIGHT);
             ViewSize = ControlSize;
             int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
-            Y = modern ? Math.Max(18, (vh - targetOrnateH) / 2) : WINDOW_Y_OFFSET_FROM_TOP;
+            Y = modern ? Math.Max(6, (vh - targetOrnateH) / 2) : WINDOW_Y_OFFSET_FROM_TOP;
             BackgroundColor = modern ? Color.Transparent : new Color(15, 15, 25, 220);
             if (_titleLabel != null) _titleLabel.Visible = !modern;
             if (_closeButton != null) _closeButton.Visible = !modern;

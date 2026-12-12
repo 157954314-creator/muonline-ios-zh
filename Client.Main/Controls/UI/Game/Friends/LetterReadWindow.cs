@@ -16,14 +16,15 @@ namespace Client.Main.Controls.UI.Game.Friends
     /// </summary>
     public sealed class LetterReadWindow : MessengerWindowBase
     {
-        private const int Width = 340;
+        private const int Width = 480;
         private const int InfoY = HeaderHeight + 8;
-        private const int BodyY = InfoY + 58;
-        private const int BodyHeight = 240;
-        private const int ButtonY = BodyY + BodyHeight + 10;
-        private const int Height = ButtonY + 32 + Pad;
-        private const float TextSize = 12f;
-        private const int LineHeight = 17;
+        private const int BodyY = InfoY + 66;
+        private const int BodyHeight = 514;
+        private const int ButtonY = BodyY + BodyHeight + 12;
+        private const int ButtonHeight = 42;
+        private const int Height = ButtonY + ButtonHeight + Pad; // 704
+        private const float TextSize = 14f;
+        private const int LineHeight = 22;
 
         private static readonly Rectangle BodyLocal = new(Pad, BodyY, Width - Pad * 2, BodyHeight);
 
@@ -87,7 +88,7 @@ namespace Client.Main.Controls.UI.Game.Friends
         private static Rectangle ButtonLocal(int index)
         {
             int width = (Width - Pad * 2 - 12) / 3;
-            return new Rectangle(Pad + index * (width + 6), ButtonY, width, 32);
+            return new Rectangle(Pad + index * (width + 6), ButtonY, width, ButtonHeight);
         }
 
         private void Reply()

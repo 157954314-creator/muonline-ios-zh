@@ -29,11 +29,11 @@ namespace Client.Main.Controls.UI.Game.Skills
         private const int HeaderHeight = 58;
         private const int FooterHeight = 30;
         private const int SlotGap = 8;
-        private const int MaxSlotSize = 52, MinSlotSize = 40;
-        private const int GridInset = 12;
-        private const int DetailWidth = 316;
-        private const int ContentGap = 14;
-        private const int MinContentHeight = 340;
+        private const int MaxSlotSize = 62, MinSlotSize = 44;
+        private const int GridInset = 14;
+        private const int DetailWidth = 356;
+        private const int ContentGap = 16;
+        private const int MinContentHeight = 588;
         private const float OpenDuration = 0.18f;
         private const int OpenOffsetY = 18;
 
@@ -90,14 +90,15 @@ namespace Client.Main.Controls.UI.Game.Skills
                 .ThenBy(s => s.SkillId));
 
             int rows = Math.Max(1, (int)Math.Ceiling(_skills.Count / (float)Columns));
-            int maxGridHeight = Math.Max(200, UiScaler.VirtualSize.Y - 200 - HeaderHeight - FooterHeight);
+            int availH = Math.Max(340, UiScaler.VirtualSize.Y - 16 - HeaderHeight - FooterHeight - Padding / 2);
+            int maxGridHeight = availH;
             _slotSize = MaxSlotSize;
             while (_slotSize > MinSlotSize && rows * (_slotSize + SlotGap) - SlotGap + GridInset * 2 > maxGridHeight)
                 _slotSize -= 2;
 
             int gridWidth = Columns * (_slotSize + SlotGap) - SlotGap + GridInset * 2;
             int gridHeight = rows * (_slotSize + SlotGap) - SlotGap + GridInset * 2;
-            int contentHeight = Math.Max(MinContentHeight, gridHeight);
+            int contentHeight = Math.Min(availH, Math.Max(MinContentHeight, gridHeight));
             int width = Padding * 2 + gridWidth + ContentGap + DetailWidth;
             int height = HeaderHeight + contentHeight + FooterHeight + Padding / 2;
 

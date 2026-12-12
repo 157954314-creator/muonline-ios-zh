@@ -1761,7 +1761,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 _mobileTabBagRect = new Rectangle(18, tabY, tabW, tabH);
                 _mobileTabEquipRect = new Rectangle(18 + tabW + tabGap, tabY, tabW, tabH);
 
-                _paperdollPanelRect = new Rectangle(16, 98, WINDOW_WIDTH - 32, EQUIP_SECTION_HEIGHT);
+                _paperdollPanelRect = new Rectangle(12, 94, WINDOW_WIDTH - 24, 268);
 
                 int mobileGridW = Columns * GridCellWidth;   // 256
                 int mobileGridH = Rows * GridCellHeight;    // 256
@@ -1843,25 +1843,49 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (!IsSeason6)
             {
-                int yOff = IsMobilePagedLayout ? 42 : 0;
+                if (IsMobilePagedLayout)
+                {
+                    // Mobile full-height Equipment tab: enlarge all paperdoll slots to fill the entire
+                    // vertical span (Y=96..360) down to the Zen bar (Y=364) with zero dead stone band,
+                    // keeping exact horizontal symmetry around X=152 (12px side margins).
+                    // Row 0 (Y=96, H=74): PET | HELM | WINGS
+                    AddEquipSlot(8, new Rectangle(12, 96, 68, 74), "PET");
+                    AddEquipSlot(2, new Rectangle(118, 96, 68, 74), "HELM");
+                    AddEquipSlot(7, new Rectangle(190, 96, 102, 74), "WINGS");
+
+                    // Row 1 (Y=174, H=108): L.HAND | PEND | ARMOR | R.HAND
+                    AddEquipSlot(0, new Rectangle(12, 174, 68, 108), "L.HAND");
+                    AddEquipSlot(9, new Rectangle(82, 178, 34, 38), "PEND");
+                    AddEquipSlot(3, new Rectangle(118, 174, 68, 108), "ARMOR");
+                    AddEquipSlot(1, new Rectangle(224, 174, 68, 108), "R.HAND");
+
+                    // Row 2 (Y=286, H=74): GLOVES | RING_L | PANTS | RING_R | BOOTS
+                    AddEquipSlot(5, new Rectangle(12, 286, 68, 74), "GLOVES");
+                    AddEquipSlot(10, new Rectangle(82, 298, 34, 38), "RING");
+                    AddEquipSlot(4, new Rectangle(118, 286, 68, 74), "PANTS");
+                    AddEquipSlot(11, new Rectangle(188, 298, 34, 38), "RING");
+                    AddEquipSlot(6, new Rectangle(224, 286, 68, 74), "BOOTS");
+                    return;
+                }
+
                 // Authentic MU Season 6 vertical equipment paperdoll (Image 1 exact proportions, symmetric 18px side margins).
                 // Row 0 (Y=58, H=64): PET | HELM | WINGS
-                AddEquipSlot(8, new Rectangle(18, 58 + yOff, 66, 64), "PET");
-                AddEquipSlot(2, new Rectangle(119, 58 + yOff, 66, 64), "HELM");
-                AddEquipSlot(7, new Rectangle(189, 58 + yOff, 97, 64), "WINGS");
+                AddEquipSlot(8, new Rectangle(18, 58, 66, 64), "PET");
+                AddEquipSlot(2, new Rectangle(119, 58, 66, 64), "HELM");
+                AddEquipSlot(7, new Rectangle(189, 58, 97, 64), "WINGS");
 
                 // Row 1 (Y=124, H=92): L.HAND | PEND | ARMOR | R.HAND
-                AddEquipSlot(0, new Rectangle(18, 124 + yOff, 66, 92), "L.HAND");
-                AddEquipSlot(9, new Rectangle(85, 126 + yOff, 33, 33), "PEND");
-                AddEquipSlot(3, new Rectangle(119, 124 + yOff, 66, 92), "ARMOR");
-                AddEquipSlot(1, new Rectangle(220, 124 + yOff, 66, 92), "R.HAND");
+                AddEquipSlot(0, new Rectangle(18, 124, 66, 92), "L.HAND");
+                AddEquipSlot(9, new Rectangle(85, 126, 33, 33), "PEND");
+                AddEquipSlot(3, new Rectangle(119, 124, 66, 92), "ARMOR");
+                AddEquipSlot(1, new Rectangle(220, 124, 66, 92), "R.HAND");
 
                 // Row 2 (Y=218, H=64): GLOVES | RING_L | PANTS | RING_R | BOOTS
-                AddEquipSlot(5, new Rectangle(18, 218 + yOff, 66, 64), "GLOVES");
-                AddEquipSlot(10, new Rectangle(85, 226 + yOff, 33, 33), "RING");
-                AddEquipSlot(4, new Rectangle(119, 218 + yOff, 66, 64), "PANTS");
-                AddEquipSlot(11, new Rectangle(186, 226 + yOff, 33, 33), "RING");
-                AddEquipSlot(6, new Rectangle(220, 218 + yOff, 66, 64), "BOOTS");
+                AddEquipSlot(5, new Rectangle(18, 218, 66, 64), "GLOVES");
+                AddEquipSlot(10, new Rectangle(85, 226, 33, 33), "RING");
+                AddEquipSlot(4, new Rectangle(119, 218, 66, 64), "PANTS");
+                AddEquipSlot(11, new Rectangle(186, 226, 33, 33), "RING");
+                AddEquipSlot(6, new Rectangle(220, 218, 66, 64), "BOOTS");
                 return;
             }
 

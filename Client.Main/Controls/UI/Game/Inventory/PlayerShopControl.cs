@@ -19,7 +19,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
     {
         private const int Pad = 14;
         private const int HeaderHeight = 48;
-        private const int WindowWidth = PlayerShopUi.GridWidth + Pad * 2;
+        private static readonly int WindowWidth = PlayerShopUi.GridWidth + Pad * 2;
         private static readonly Rectangle GridLocal = new(Pad, HeaderHeight + 10, PlayerShopUi.GridWidth, PlayerShopUi.GridHeight);
         private static readonly int InfoY = GridLocal.Bottom + 10;
         private static bool IsMobileTouch => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();

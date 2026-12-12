@@ -25,14 +25,14 @@ namespace Client.Main.Controls.UI.Game
     public sealed class DevilSquareEnterControl : UIControl
     {
         private const int ENTRY_COUNT = 7;
-        private const int WINDOW_WIDTH = 288;
-        private const int WINDOW_HEIGHT = 552;
+        private const int WINDOW_WIDTH = 360;
+        private const int WINDOW_HEIGHT = 704;
         private const int HEADER_DRAG_HEIGHT = 48;
-        private const int BUTTON_X = 16;
-        private const int BUTTON_WIDTH = WINDOW_WIDTH - BUTTON_X * 2; // 256
-        private const int BUTTON_HEIGHT = 36;
-        private const int BUTTON_GAP = 5;
-        private const int BUTTON_LIST_TOP = 198;
+        private const int BUTTON_X = 18;
+        private const int BUTTON_WIDTH = WINDOW_WIDTH - BUTTON_X * 2; // 324
+        private const int BUTTON_HEIGHT = 52;
+        private const int BUTTON_GAP = 8;
+        private const int BUTTON_LIST_TOP = 204;
 
         private static readonly (int Min, int Max)[] NormalLevelRanges =
         {
@@ -112,7 +112,7 @@ namespace Client.Main.Controls.UI.Game
             Interactive = true;
             Visible = false;
             Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
-            Margin = new Margin { Bottom = 48 };
+            Margin = Margin.Empty;
 
             BuildLayoutMetrics();
             EnsureCharacterState();

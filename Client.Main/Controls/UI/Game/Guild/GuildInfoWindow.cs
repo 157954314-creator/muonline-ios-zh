@@ -26,17 +26,18 @@ namespace Client.Main.Controls.UI.Game.Guild
 
         private const int Pad = 14;
         private const int HeaderHeight = 48;
-        private const int WindowWidth = 300;
+        private const int WindowWidth = 380;
         private const int TabY = HeaderHeight + 8;
-        private const int TabHeight = 24;
+        private const int TabHeight = 32;
         private const int BodyY = TabY + TabHeight + 8;
-        private const int RowHeight = 20;
-        private const int VisibleRows = 13;
-        private const int MemberVisibleRows = 11;
-        private const int ListHeaderHeight = 20;
-        private const int ListHeight = ListHeaderHeight + RowHeight * VisibleRows;
-        private const int ButtonY = BodyY + ListHeight + 12;
-        private const int WindowHeight = ButtonY + 32 + Pad;
+        private const int RowHeight = 34;
+        private const int VisibleRows = 15;
+        private const int MemberVisibleRows = 14;
+        private const int ListHeaderHeight = 26;
+        private const int ListHeight = ListHeaderHeight + RowHeight * VisibleRows; // 26 + 510 = 536
+        private const int ButtonY = BodyY + ListHeight + 12; // 644
+        private const int ButtonHeight = 44;
+        private const int WindowHeight = ButtonY + ButtonHeight + 16; // 704
         private const int BodyWidth = WindowWidth - Pad * 2;
 
         private static readonly Rectangle CloseLocal = new(WindowWidth - 34, 12, 22, 22);
@@ -133,7 +134,7 @@ namespace Client.Main.Controls.UI.Game.Guild
         private static Rectangle ButtonLocal(int index, int count)
         {
             int width = (BodyWidth - (count - 1) * 6) / count;
-            return new Rectangle(Pad + index * (width + 6), ButtonY, width, 32);
+            return new Rectangle(Pad + index * (width + 6), ButtonY, width, ButtonHeight);
         }
 
         private static Rectangle RowLocal(int visibleIndex)
@@ -438,18 +439,18 @@ namespace Client.Main.Controls.UI.Game.Guild
         {
             bool zh = Localization.Loc.IsChinese;
             var pixel = GraphicsManager.Instance.Pixel;
-            int nameX = body.X + 10, roleX = body.X + 130, serverX = body.Right - 54;
+            int nameX = body.X + 12, roleX = body.X + 168, serverX = body.Right - 66;
             var header = new Rectangle(body.X + 1, body.Y + 1, body.Width - 2, ListHeaderHeight - 1);
             sb.Draw(pixel, header, ModernHudTheme.BgMid * Alpha);
-            PlayerShopUi.DrawText(sb, zh ? "角色名" : "Name", new Vector2(nameX, header.Y + 3), ModernHudTheme.TextGold, 11f, Alpha);
-            PlayerShopUi.DrawText(sb, zh ? "职位" : "Position", new Vector2(roleX, header.Y + 3), ModernHudTheme.TextGold, 11f, Alpha);
-            PlayerShopUi.DrawText(sb, zh ? "线路" : "Server", new Vector2(serverX, header.Y + 3), ModernHudTheme.TextGold, 11f, Alpha);
+            PlayerShopUi.DrawText(sb, zh ? "角色名" : "Name", new Vector2(nameX, header.Y + 5), ModernHudTheme.TextGold, 12.5f, Alpha);
+            PlayerShopUi.DrawText(sb, zh ? "职位" : "Position", new Vector2(roleX, header.Y + 5), ModernHudTheme.TextGold, 12.5f, Alpha);
+            PlayerShopUi.DrawText(sb, zh ? "线路" : "Server", new Vector2(serverX, header.Y + 5), ModernHudTheme.TextGold, 12.5f, Alpha);
 
             var members = _guilds.GetMembers();
             if (members.Count == 0)
             {
-                PlayerShopUi.DrawTextCentered(sb, zh ? "正在加载成员列表..." : "Loading member list...", new Rectangle(body.X, body.Y + body.Height / 2 - 8, body.Width, 16),
-                    ModernHudTheme.TextGray, 12f, Alpha);
+                PlayerShopUi.DrawTextCentered(sb, zh ? "正在加载成员列表..." : "Loading member list...", new Rectangle(body.X, body.Y + body.Height / 2 - 10, body.Width, 20),
+                    ModernHudTheme.TextGray, 13.5f, Alpha);
                 return;
             }
 
@@ -463,13 +464,13 @@ namespace Client.Main.Controls.UI.Game.Guild
                 else if (i % 2 == 1) sb.Draw(pixel, row, Color.White * 0.025f * Alpha);
 
                 Color nameColor = member.IsOnline ? (member.Name == OwnName ? new Color(200, 255, 0) : ModernHudTheme.TextWhite) : ModernHudTheme.TextGray * 0.8f;
-                PlayerShopUi.DrawText(sb, PlayerShopUi.Ellipsize(member.Name, 12f, roleX - nameX - 6), new Vector2(nameX, row.Y + 3), nameColor, 12f, Alpha);
+                PlayerShopUi.DrawText(sb, PlayerShopUi.Ellipsize(member.Name, 13.5f, roleX - nameX - 8), new Vector2(nameX, row.Y + 8), nameColor, 13.5f, Alpha);
                 Color roleColor = member.Role == GuildMemberRole.GuildMaster ? ModernHudTheme.TextGold
                                 : member.Role == GuildMemberRole.BattleMaster ? new Color(255, 160, 70)
                                 : ModernHudTheme.TextGray;
-                PlayerShopUi.DrawText(sb, GuildManager.GetRoleName(member.Role), new Vector2(roleX, row.Y + 3), roleColor, 11f, Alpha);
-                string server = member.IsOnline ? $"GS {member.ServerId + 1}" : "Offline";
-                PlayerShopUi.DrawText(sb, server, new Vector2(serverX, row.Y + 3), member.IsOnline ? ModernHudTheme.Success : ModernHudTheme.TextGray * 0.7f, 11f, Alpha);
+                PlayerShopUi.DrawText(sb, GuildManager.GetRoleName(member.Role), new Vector2(roleX, row.Y + 9), roleColor, 12.5f, Alpha);
+                string server = member.IsOnline ? $"GS {member.ServerId + 1}" : (zh ? "离线" : "Offline");
+                PlayerShopUi.DrawText(sb, server, new Vector2(serverX, row.Y + 9), member.IsOnline ? ModernHudTheme.Success : ModernHudTheme.TextGray * 0.7f, 12f, Alpha);
             }
 
             if (members.Count > MemberVisibleRows)

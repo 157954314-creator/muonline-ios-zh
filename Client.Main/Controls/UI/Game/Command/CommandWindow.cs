@@ -45,9 +45,9 @@ namespace Client.Main.Controls.UI.Game.Command
             Shop = 3
         }
 
-        private const int WindowWidth = 448;
-        private const int WindowHeight = 578;
-        private const int VisiblePlayerRows = 6;
+        private const int WindowWidth = 520;
+        private const int WindowHeight = 704;
+        private const int VisiblePlayerRows = 7;
 
         private const int HitCmdBase = FirstHitId + 0;        // +0..7
         private const int HitTargetPrev = FirstHitId + 20;
@@ -111,14 +111,14 @@ namespace Client.Main.Controls.UI.Game.Command
             Title = "附近玩家 · 交互";
             ShowCloseButton = true;
             ModalDim = 0.15f;
-            Margin = new Margin { Bottom = 58 };
+            Margin = Margin.Empty;
             Visible = false;
             CloseRequested += (_, _) => Hide();
 
             _searchField = TextFieldControl.Create();
             _searchField.X = PadX;
             _searchField.Y = SearchY;
-            _searchField.ViewSize = new Point(ContentW - 58, SearchH);
+            _searchField.ViewSize = new Point(ContentW - 64, SearchH);
             _searchField.ControlSize = _searchField.ViewSize;
             _searchField.FontSize = 12.5f;
             _searchField.TextColor = ModernHudTheme.TextWhite;
@@ -438,17 +438,17 @@ namespace Client.Main.Controls.UI.Game.Command
 
         // --- Layout ---------------------------------------------------------------------------------
 
-        private const int PadX = 22;
+        private const int PadX = 24;
         private int ContentW => WindowWidth - PadX * 2;
-        private const int SearchY = 50;
-        private const int SearchH = 28;
-        private const int FilterY = 84;
-        private const int FilterH = 26;
-        private const int ListStartY = 118;
-        private const int PlayerRowH = 31;
+        private const int SearchY = 52;
+        private const int SearchH = 34;
+        private const int FilterY = 94;
+        private const int FilterH = 30;
+        private const int ListStartY = 132;
+        private const int PlayerRowH = 38;
         private const int PlayerRowGap = 4;
 
-        private Rectangle ClearSearchBtnRect => At(WindowWidth - PadX - 52, SearchY, 52, SearchH);
+        private Rectangle ClearSearchBtnRect => At(WindowWidth - PadX - 56, SearchY, 56, SearchH);
 
         private Rectangle FilterChipRect(int idx)
         {
@@ -460,21 +460,21 @@ namespace Client.Main.Controls.UI.Game.Command
         private Rectangle PlayerRowRect(int visIdx)
             => At(PadX, ListStartY + visIdx * (PlayerRowH + PlayerRowGap), ContentW, PlayerRowH);
 
-        private Rectangle PagePrevBtnRect => At(PadX, ListStartY + VisiblePlayerRows * (PlayerRowH + PlayerRowGap) + 4, 96, 26);
-        private Rectangle PageNextBtnRect => At(WindowWidth - PadX - 96, ListStartY + VisiblePlayerRows * (PlayerRowH + PlayerRowGap) + 4, 96, 26);
+        private Rectangle PagePrevBtnRect => At(PadX, ListStartY + VisiblePlayerRows * (PlayerRowH + PlayerRowGap) + 4, 108, 30);
+        private Rectangle PageNextBtnRect => At(WindowWidth - PadX - 108, ListStartY + VisiblePlayerRows * (PlayerRowH + PlayerRowGap) + 4, 108, 30);
 
         private Rectangle CommandBtnRect(int idx)
         {
             int col = idx % 2;
             int row = idx / 2;
-            int gapX = 12;
+            int gapX = 14;
             int gapY = 8;
             int btnW = (ContentW - gapX) / 2;
-            int btnH = 33;
-            return At(PadX + col * (btnW + gapX), 388 + row * (btnH + gapY), btnW, btnH);
+            int btnH = 38;
+            return At(PadX + col * (btnW + gapX), 498 + row * (btnH + gapY), btnW, btnH);
         }
 
-        private Rectangle StopFollowBtnRect => At(WindowWidth / 2 - 96, WindowHeight - 40, 192, 28);
+        private Rectangle StopFollowBtnRect => At(WindowWidth / 2 - 110, WindowHeight - 30, 220, 24);
 
         protected override int HitTest(Point p)
         {
@@ -676,7 +676,7 @@ namespace Client.Main.Controls.UI.Game.Command
             string selectedCaption = (_selectedTargetIndex >= 0 && _selectedTargetIndex < _filteredPlayers.Count)
                 ? $"一键交互 · {_filteredPlayers[_selectedTargetIndex].Name}"
                 : "一键交互";
-            OrnateWidgets.SectionHeader(sb, At(PadX, 358, ContentW, 26), selectedCaption, alpha);
+            OrnateWidgets.SectionHeader(sb, At(PadX, 466, ContentW, 28), selectedCaption, alpha);
 
             for (int i = 0; i < Commands.Length; i++)
             {
@@ -724,7 +724,7 @@ namespace Client.Main.Controls.UI.Game.Command
                     : (_armedCommand != SocialCommand.None
                         ? "请右键点击画面中的目标玩家执行指令"
                         : "点选上方玩家执行，或点击聊天名字 / ALT+右键场景角色");
-                OrnateDraw.TextCentered(sb, hint, At(PadX, WindowHeight - 36, ContentW, 22), 11.5f,
+                OrnateDraw.TextCentered(sb, hint, At(PadX, WindowHeight - 28, ContentW, 20), 11.5f,
                     _armedCommand != SocialCommand.None ? OrnateStyle.Gold : OrnateStyle.TextMuted, alpha);
             }
         }

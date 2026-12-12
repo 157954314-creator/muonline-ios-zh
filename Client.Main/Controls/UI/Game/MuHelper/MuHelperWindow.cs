@@ -28,8 +28,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
     public sealed class MuHelperWindow : OrnateWindowControl
     {
         private const int WindowWidth = 704;
-        private const int WindowHeight = 648;
-        private const int MaxVisibleExtraRows = 9;
+        private const int WindowHeight = 704;
+        private const int MaxVisibleExtraRows = 10;
 
         private enum SubPanel
         {
@@ -283,7 +283,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private const int NavY = 56;
         private const int NavH = 40;
         private const int BodyY = 106;
-        private const int BodyH = 468;                        // 106..574
+        private const int BodyH = 524;                        // 106..630
 
         private Rectangle NavBarRect => At(PadX, NavY, ContentW, NavH);
 
@@ -296,10 +296,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private Rectangle StatusPillRect => At(WindowWidth - PadX - 106, NavY + 6, 106, NavH - 10);
 
-        // Tab 0 cards (Left: Range/Potion + Movement + Buffs = 144 + 12 + 128 + 12 + 172 = 468; Right: Skills = 468)
+        // Tab 0 cards (Left: Range/Potion + Movement + Buffs = 144 + 12 + 128 + 12 + 228 = 524; Right: Skills = 524)
         private Rectangle HuntTopCard => At(PadX, BodyY, ColW, 144);
         private Rectangle HuntMoveCard => At(PadX, BodyY + 156, ColW, 128);
-        private Rectangle HuntBuffCard => At(PadX, BodyY + 296, ColW, 172);
+        private Rectangle HuntBuffCard => At(PadX, BodyY + 296, ColW, 228);
         private Rectangle HuntSkillCard => At(RightColX, BodyY, ColW, BodyH);
 
         // Tab 0 controls (Left column)
@@ -351,10 +351,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle DrCeaseRect => At(RightColX + 114, BodyY + 346, 98, 30);
         private Rectangle DrTogetherRect => At(RightColX + 214, BodyY + 346, 102, 30);
 
-        // Tab 1 controls (Left: Range/Repair 126 + Filters 266 + Expansion 52; Right: Extra Items 468)
+        // Tab 1 controls (Left: Range/Repair 126 + Filters 266 + Expansion 108; Right: Extra Items 524)
         private Rectangle PickupTopCard => At(PadX, BodyY, ColW, 126);
         private Rectangle PickupFilterCard => At(PadX, BodyY + 138, ColW, 266);
-        private Rectangle ExpansionCard => At(PadX, BodyY + 416, ColW, 52);
+        private Rectangle ExpansionCard => At(PadX, BodyY + 416, ColW, 108);
         private Rectangle PickupExtraCard => At(RightColX, BodyY, ColW, BodyH);
 
         private Rectangle PickupRangeDecRect => At(PadX + 14, BodyY + 86, 30, 30);
@@ -380,14 +380,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             return At(RightColX + 14 + idx * (w + gap), BodyY + 84, w, 30);
         }
 
-        private Rectangle ExtraListBoxRect => At(RightColX + 14, BodyY + 124, ColW - 28, 330);
-        private Rectangle ExtraRowRect(int idx) => At(RightColX + 18, BodyY + 130 + idx * 35, ColW - 36, 32);
-        private Rectangle ExtraRowDelRect(int idx) => At(RightColX + ColW - 44, BodyY + 134 + idx * 35, 24, 24);
+        private Rectangle ExtraListBoxRect => At(RightColX + 14, BodyY + 124, ColW - 28, 386);
+        private Rectangle ExtraRowRect(int idx) => At(RightColX + 18, BodyY + 130 + idx * 37, ColW - 36, 33);
+        private Rectangle ExtraRowDelRect(int idx) => At(RightColX + ColW - 44, BodyY + 134 + idx * 37, 24, 24);
 
         // Tab 2 controls (Two generous cards + bottom Expansion card)
-        private Rectangle OtherTopCard => At(PadX, BodyY, ColW, 388);
-        private Rectangle OtherPvpCard => At(RightColX, BodyY, ColW, 388);
-        private Rectangle OtherExpansionCard => At(PadX, BodyY + 402, ContentW, 66);
+        private Rectangle OtherTopCard => At(PadX, BodyY, ColW, 438);
+        private Rectangle OtherPvpCard => At(RightColX, BodyY, ColW, 438);
+        private Rectangle OtherExpansionCard => At(PadX, BodyY + 450, ContentW, 74);
 
         private Rectangle AutoFriendCheckRect => At(PadX + 16, BodyY + 52, 290, 34);
         private Rectangle AutoGuildCheckRect => At(PadX + 16, BodyY + 126, 290, 34);

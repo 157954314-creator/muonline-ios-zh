@@ -26,15 +26,15 @@ namespace Client.Main.Controls.UI.Game.Quest
         // ═══════════════════════════════════════════════════════════════
         // WINDOW DIMENSIONS (S6 Classic Frame)
         // ═══════════════════════════════════════════════════════════════
-        private const int WINDOW_WIDTH = 360;
-        private const int MIN_WINDOW_HEIGHT = 420;
-        private const int MAX_WINDOW_HEIGHT = 644;
+        private const int WINDOW_WIDTH = 440;
+        private const int MIN_WINDOW_HEIGHT = 580;
+        private const int MAX_WINDOW_HEIGHT = 704;
         private const int HEADER_HEIGHT = 62;
-        private const int SECTION_SPACING = 8;
-        private const int PANEL_PADDING = 14;
-        private const int BUTTON_HEIGHT = 32;
-        private const int BUTTON_WIDTH = 96;
-        private const int BUTTON_GAP = 16;
+        private const int SECTION_SPACING = 10;
+        private const int PANEL_PADDING = 16;
+        private const int BUTTON_HEIGHT = 40;
+        private const int BUTTON_WIDTH = 120;
+        private const int BUTTON_GAP = 18;
 
         // Font scales
         private const float FONT_SCALE_BODY = 0.36f;

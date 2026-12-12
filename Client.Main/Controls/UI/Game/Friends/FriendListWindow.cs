@@ -19,21 +19,24 @@ namespace Client.Main.Controls.UI.Game.Friends
     {
         private enum Tab { Friends, Mail }
 
-        private const int Width = 300;
+        private const int Width = 400;
         private const int TabY = HeaderHeight + 8;
-        private const int TabHeight = 24;
+        private const int TabHeight = 32;
         private const int ListY = TabY + TabHeight + 8;
-        private const int RowHeight = 20;
-        private const int VisibleRows = 10;
-        private const int ListHeight = RowHeight * 12 + 20;
+        private const int ListHeaderH = 26;
+        private const int RowHeight = 34;
+        private const int VisibleRows = 13;
+        private const int ListHeight = ListHeaderH + RowHeight * VisibleRows + 36; // 26 + 442 + 36 = 504
         private const int InputY = ListY + ListHeight + 8;
-        private const int ButtonY = InputY + 32;
-        private const int Height = ButtonY + 32 + Pad;
+        private const int InputHeight = 32;
+        private const int ButtonY = InputY + InputHeight + 8;
+        private const int ButtonHeight = 42;
+        private const int Height = ButtonY + ButtonHeight + Pad; // 704
 
         private static readonly string[] TabNames = { "FRIENDS", "LETTERS" };
         private static readonly Rectangle ListLocal = new(Pad, ListY, Width - Pad * 2, ListHeight);
-        private static readonly Rectangle OnlineLocal = new(16, 17, 56, 16);
-        private static readonly Rectangle AddLocal = new(Width - Pad - 70, InputY, 70, 24);
+        private static readonly Rectangle OnlineLocal = new(16, 15, 64, 20);
+        private static readonly Rectangle AddLocal = new(Width - Pad - 78, InputY, 78, InputHeight);
 
         private readonly FriendManager _friends;
         private readonly TextFieldControl _nameField;
@@ -48,8 +51,11 @@ namespace Client.Main.Controls.UI.Game.Friends
         {
             _friends = friends;
             Align = ControlAlign.Right | ControlAlign.VerticalCenter;
-            Margin = new Margin { Right = 320 };
-            _nameField = AddField(Pad, InputY, Width - Pad * 2 - 78, FriendManager.MaxNameLength);
+            Margin = new Margin { Right = 400 };
+            _nameField = AddField(Pad, InputY, Width - Pad * 2 - 86, FriendManager.MaxNameLength);
+            _nameField.ViewSize = new Point(Width - Pad * 2 - 86, InputHeight);
+            _nameField.ControlSize = _nameField.ViewSize;
+            _nameField.FontSize = 13f;
             _nameField.Label = "添加好友";
             _nameField.Placeholder = "输入角色名称";
             _nameField.EnterKeyPressed += (_, _) => MuGame.ScheduleOnMainThread(AddFriend);
@@ -83,11 +89,11 @@ namespace Client.Main.Controls.UI.Game.Friends
         private static Rectangle ButtonLocal(int index, int count)
         {
             int width = (Width - Pad * 2 - (count - 1) * 6) / count;
-            return new Rectangle(Pad + index * (width + 6), ButtonY, width, 32);
+            return new Rectangle(Pad + index * (width + 6), ButtonY, width, ButtonHeight);
         }
 
         private static Rectangle RowLocal(int visibleIndex)
-            => new(Pad + 1, ListY + 20 + visibleIndex * RowHeight, Width - Pad * 2 - 2, RowHeight);
+            => new(Pad + 1, ListY + ListHeaderH + visibleIndex * RowHeight, Width - Pad * 2 - 2, RowHeight);
 
         private int RowCount => _tab == Tab.Friends ? _friends.GetFriends().Count : _friends.GetLetters().Count;
 
@@ -281,7 +287,7 @@ namespace Client.Main.Controls.UI.Game.Friends
 
             var list = Translate(ListLocal);
             PlayerShopUi.DrawPanel(sb, list, ModernHudTheme.BgDarkest, Alpha);
-            var header = new Rectangle(list.X + 1, list.Y + 1, list.Width - 2, 19);
+            var header = new Rectangle(list.X + 1, list.Y + 1, list.Width - 2, ListHeaderH - 1);
             sb.Draw(pixel, header, ModernHudTheme.BgMid * Alpha);
 
             if (_tab == Tab.Friends) DrawFriends(sb, list, header);
@@ -308,15 +314,15 @@ namespace Client.Main.Controls.UI.Game.Friends
         private void DrawFriends(SpriteBatch sb, Rectangle list, Rectangle header)
         {
             bool zh = Localization.Loc.IsChinese;
-            int nameX = list.X + 10, stateX = list.Right - 90;
-            PlayerShopUi.DrawText(sb, zh ? "角色名" : "Name", new Vector2(nameX, header.Y + 3), ModernHudTheme.TextGold, 11f, Alpha);
-            PlayerShopUi.DrawText(sb, zh ? "线路" : "Server", new Vector2(stateX, header.Y + 3), ModernHudTheme.TextGold, 11f, Alpha);
+            int nameX = list.X + 12, stateX = list.Right - 96;
+            PlayerShopUi.DrawText(sb, zh ? "角色名" : "Name", new Vector2(nameX, header.Y + 5), ModernHudTheme.TextGold, 12.5f, Alpha);
+            PlayerShopUi.DrawText(sb, zh ? "线路" : "Server", new Vector2(stateX, header.Y + 5), ModernHudTheme.TextGold, 12.5f, Alpha);
 
             var friends = _friends.GetFriends();
             if (friends.Count == 0)
             {
                 PlayerShopUi.DrawTextCentered(sb, _friends.IsInitialized ? (zh ? "好友列表为空。" : "Your friend list is empty.") : (zh ? "加载中..." : "Loading..."),
-                    new Rectangle(list.X, list.Y + list.Height / 2 - 8, list.Width, 16), ModernHudTheme.TextGray, 12f, Alpha);
+                    new Rectangle(list.X, list.Y + list.Height / 2 - 10, list.Width, 20), ModernHudTheme.TextGray, 13.5f, Alpha);
                 return;
             }
 
@@ -325,27 +331,27 @@ namespace Client.Main.Controls.UI.Game.Friends
                 var friend = friends[_scroll + i];
                 var row = Translate(RowLocal(i));
                 DrawRowBackground(sb, row, _scroll + i, friend.Name == _selectedFriend);
-                var dot = new Rectangle(row.X + 4, row.Y + RowHeight / 2 - 3, 6, 6);
+                var dot = new Rectangle(row.X + 6, row.Y + RowHeight / 2 - 4, 8, 8);
                 sb.Draw(GraphicsManager.Instance.Pixel, dot, (friend.IsOnline ? ModernHudTheme.Success : ModernHudTheme.TextGray * 0.5f) * Alpha);
-                PlayerShopUi.DrawText(sb, friend.Name, new Vector2(nameX + 6, row.Y + 3),
-                    friend.IsOnline ? ModernHudTheme.TextWhite : ModernHudTheme.TextGray * 0.8f, 12f, Alpha);
-                PlayerShopUi.DrawText(sb, friend.IsOnline ? (zh ? $"线路 {friend.ServerId + 1}" : $"Server {friend.ServerId + 1}") : (zh ? "离线" : "Offline"), new Vector2(stateX, row.Y + 3),
-                    friend.IsOnline ? ModernHudTheme.Success : ModernHudTheme.TextGray * 0.7f, 11f, Alpha);
+                PlayerShopUi.DrawText(sb, friend.Name, new Vector2(nameX + 8, row.Y + 8),
+                    friend.IsOnline ? ModernHudTheme.TextWhite : ModernHudTheme.TextGray * 0.8f, 13.5f, Alpha);
+                PlayerShopUi.DrawText(sb, friend.IsOnline ? (zh ? $"线路 {friend.ServerId + 1}" : $"Server {friend.ServerId + 1}") : (zh ? "离线" : "Offline"), new Vector2(stateX, row.Y + 9),
+                    friend.IsOnline ? ModernHudTheme.Success : ModernHudTheme.TextGray * 0.7f, 12.5f, Alpha);
             }
         }
 
         private void DrawLetters(SpriteBatch sb, Rectangle list, Rectangle header)
         {
             bool zh = Localization.Loc.IsChinese;
-            int fromX = list.X + 10, subjectX = list.X + 100;
-            PlayerShopUi.DrawText(sb, zh ? "发件人" : "From", new Vector2(fromX, header.Y + 3), ModernHudTheme.TextGold, 11f, Alpha);
-            PlayerShopUi.DrawText(sb, zh ? "主题" : "Subject", new Vector2(subjectX, header.Y + 3), ModernHudTheme.TextGold, 11f, Alpha);
+            int fromX = list.X + 12, subjectX = list.X + 128;
+            PlayerShopUi.DrawText(sb, zh ? "发件人" : "From", new Vector2(fromX, header.Y + 5), ModernHudTheme.TextGold, 12.5f, Alpha);
+            PlayerShopUi.DrawText(sb, zh ? "主题" : "Subject", new Vector2(subjectX, header.Y + 5), ModernHudTheme.TextGold, 12.5f, Alpha);
 
             var letters = _friends.GetLetters();
             if (letters.Count == 0)
             {
-                PlayerShopUi.DrawTextCentered(sb, zh ? "信箱为空。" : "Your letter box is empty.", new Rectangle(list.X, list.Y + list.Height / 2 - 8, list.Width, 16),
-                    ModernHudTheme.TextGray, 12f, Alpha);
+                PlayerShopUi.DrawTextCentered(sb, zh ? "信箱为空。" : "Your letter box is empty.", new Rectangle(list.X, list.Y + list.Height / 2 - 10, list.Width, 20),
+                    ModernHudTheme.TextGray, 13.5f, Alpha);
                 return;
             }
 
@@ -356,9 +362,9 @@ namespace Client.Main.Controls.UI.Game.Friends
                 DrawRowBackground(sb, row, _scroll + i, letter.Index == _selectedLetter);
                 Color color = letter.IsRead ? ModernHudTheme.TextGray : ModernHudTheme.TextWhite;
                 if (!letter.IsRead)
-                    sb.Draw(GraphicsManager.Instance.Pixel, new Rectangle(row.X + 4, row.Y + RowHeight / 2 - 3, 6, 6), ModernHudTheme.TextGold * Alpha);
-                PlayerShopUi.DrawText(sb, PlayerShopUi.Ellipsize(letter.Sender, 12f, subjectX - fromX - 12), new Vector2(fromX + 6, row.Y + 3), color, 12f, Alpha);
-                PlayerShopUi.DrawText(sb, PlayerShopUi.Ellipsize(letter.Subject, 12f, row.Right - subjectX - 8), new Vector2(subjectX, row.Y + 3), color, 12f, Alpha);
+                    sb.Draw(GraphicsManager.Instance.Pixel, new Rectangle(row.X + 6, row.Y + RowHeight / 2 - 4, 8, 8), ModernHudTheme.TextGold * Alpha);
+                PlayerShopUi.DrawText(sb, PlayerShopUi.Ellipsize(letter.Sender, 13f, subjectX - fromX - 14), new Vector2(fromX + 8, row.Y + 8), color, 13f, Alpha);
+                PlayerShopUi.DrawText(sb, PlayerShopUi.Ellipsize(letter.Subject, 13f, row.Right - subjectX - 10), new Vector2(subjectX, row.Y + 8), color, 13f, Alpha);
             }
         }
 

@@ -22,10 +22,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
         public const int FirstShopSlot = 204;
         public const int Columns = 8;
         public const int Rows = 4;
-        public const int Cell = 34;
+        public static readonly int Cell = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 56 : 34;
         public const int SlotCount = Columns * Rows;
-        public const int GridWidth = Columns * Cell;
-        public const int GridHeight = Rows * Cell;
+        public static readonly int GridWidth = Columns * Cell;
+        public static readonly int GridHeight = Rows * Cell;
         public const uint MaxPrice = int.MaxValue;
 
         public static bool IsShopSlot(byte slot) => slot >= FirstShopSlot && slot < FirstShopSlot + SlotCount;

@@ -212,12 +212,12 @@ namespace Client.Main.Controls.UI.Game.Market
             _lastViewport = virt;
             _lastSafeInset = safeInset;
 
-            int sideMargin = IsMobile ? Math.Max(14, safeInset + 10) : 32;
-            int topMargin = IsMobile ? 8 : 16;
-            int bottomReserve = IsMobile ? 54 : 74;
+            int sideMargin = IsMobile ? Math.Max(12, safeInset + 8) : 32;
+            int topMargin = IsMobile ? 6 : 16;
+            int bottomReserve = IsMobile ? 6 : 74;
 
-            int w = Math.Clamp(virt.X - sideMargin * 2, 700, IsMobile ? 1080 : 1020);
-            int h = Math.Clamp(virt.Y - topMargin - bottomReserve, 460, IsMobile ? 640 : 620);
+            int w = Math.Clamp(virt.X - sideMargin * 2, 700, IsMobile ? 1140 : 1020);
+            int h = Math.Clamp(virt.Y - topMargin - bottomReserve, 460, IsMobile ? 708 : 620);
 
             ControlSize = new Point(w, h);
             ViewSize = ControlSize;

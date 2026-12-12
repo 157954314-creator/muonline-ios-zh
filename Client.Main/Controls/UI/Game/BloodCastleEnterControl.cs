@@ -24,14 +24,14 @@ namespace Client.Main.Controls.UI.Game
     public sealed class BloodCastleEnterControl : UIControl
     {
         private const int ENTRY_COUNT = 8;
-        private const int WINDOW_WIDTH = 288;
-        private const int WINDOW_HEIGHT = 544;
+        private const int WINDOW_WIDTH = 360;
+        private const int WINDOW_HEIGHT = 704;
         private const int HEADER_DRAG_HEIGHT = 48;
-        private const int BUTTON_X = 16;
-        private const int BUTTON_WIDTH = WINDOW_WIDTH - BUTTON_X * 2; // 256
-        private const int BUTTON_HEIGHT = 36;
-        private const int BUTTON_GAP = 5;
-        private const int BUTTON_LIST_TOP = 148;
+        private const int BUTTON_X = 18;
+        private const int BUTTON_WIDTH = WINDOW_WIDTH - BUTTON_X * 2; // 324
+        private const int BUTTON_HEIGHT = 50;
+        private const int BUTTON_GAP = 8;
+        private const int BUTTON_LIST_TOP = 160;
 
         // Normal level ranges (for most classes)
         private static readonly (int Min, int Max)[] NormalLevelRanges =
@@ -95,7 +95,7 @@ namespace Client.Main.Controls.UI.Game
             Interactive = true;
             Visible = false;
             Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
-            Margin = new Margin { Bottom = 48 };
+            Margin = Margin.Empty;
 
             BuildLayoutMetrics();
             EnsureCharacterState();

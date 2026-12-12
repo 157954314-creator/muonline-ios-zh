@@ -18,19 +18,20 @@ namespace Client.Main.Controls.UI.Game.Friends
     /// </summary>
     public sealed class ChatRoomWindow : MessengerWindowBase
     {
-        private const int Width = 320;
+        private const int Width = 480;
         private const int LogY = HeaderHeight + 8;
-        private const int LogHeight = 230;
+        private const int LogHeight = 584;
         private const int InputY = LogY + LogHeight + 8;
-        private const int Height = InputY + 24 + Pad;
-        private const float TextSize = 12f;
-        private const int LineHeight = 17;
+        private const int InputHeight = 36;
+        private const int Height = InputY + InputHeight + Pad; // 698
+        private const float TextSize = 14f;
+        private const int LineHeight = 22;
         private const int MaxHistory = 200;
 
         private static readonly Rectangle LogLocal = new(Pad, LogY, Width - Pad * 2, LogHeight);
-        private static readonly Rectangle SendLocal = new(Width - Pad - 64, InputY, 64, 24);
-        private static readonly Rectangle InviteLocal = new(Width - 34 - 66, 14, 60, 18);
-        private const int PickerRowHeight = 20;
+        private static readonly Rectangle SendLocal = new(Width - Pad - 84, InputY, 84, InputHeight);
+        private static readonly Rectangle InviteLocal = new(Width - 34 - 76, 14, 70, 22);
+        private const int PickerRowHeight = 30;
 
         private readonly ChatRoomSession _session;
         private readonly string _ownName;
@@ -52,7 +53,10 @@ namespace Client.Main.Controls.UI.Game.Friends
             _session = session;
             _ownName = ownName;
             Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter;
-            _input = AddField(Pad, InputY, Width - Pad * 2 - 70, 60);
+            _input = AddField(Pad, InputY, Width - Pad * 2 - 92, 60);
+            _input.ViewSize = new Point(Width - Pad * 2 - 92, InputHeight);
+            _input.ControlSize = _input.ViewSize;
+            _input.FontSize = 13.5f;
             _input.Label = "发送消息";
             _input.Placeholder = "输入聊天内容";
             _input.EnterKeyPressed += (_, _) => MuGame.ScheduleOnMainThread(SendInput);

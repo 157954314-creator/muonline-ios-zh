@@ -26,8 +26,8 @@ namespace Client.Main.Controls.UI.Game
     /// </summary>
     public sealed class GrindingSpotWindow : UIControl
     {
-        private const int BaseWidth = 728;
-        private const int BaseHeight = 588;
+        private const int BaseWidth = 840;
+        private const int BaseHeight = 704;
         private const int PadX = 20;
         private const int ToolbarY = 54;
         private const int ToolbarH = 34;
@@ -36,10 +36,10 @@ namespace Client.Main.Controls.UI.Game
         private const int TableHeaderY = 134;
         private const int TableHeaderH = 26;
         private const int ListTopY = 162;
-        private const int RowHeight = 50;
-        private const int RowsPerPage = 7;
-        private const int FooterH = 38;
-        private const int BottomPad = 18;
+        private const int RowHeight = 52;
+        private const int RowsPerPage = 9;
+        private const int FooterH = 42;
+        private const int BottomPad = 16;
 
         private readonly GameScene _scene;
         private readonly AutoWalkController _autoWalk;
@@ -146,12 +146,12 @@ namespace Client.Main.Controls.UI.Game
         private void CenterOnScreen()
         {
             Point vs = UiScaler.VirtualSize;
-            int w = Math.Min(BaseWidth, Math.Max(460, vs.X - 24));
-            int h = Math.Min(BaseHeight, Math.Max(460, vs.Y - 24));
+            int w = Math.Min(BaseWidth, Math.Max(460, vs.X - 16));
+            int h = Math.Min(BaseHeight, Math.Max(460, vs.Y - 16));
             ControlSize = new Point(w, h);
             ViewSize = ControlSize;
-            X = Math.Max(12, (vs.X - w) / 2);
-            Y = Math.Max(12, (vs.Y - h) / 2);
+            X = Math.Max(8, (vs.X - w) / 2);
+            Y = Math.Max(8, (vs.Y - h) / 2);
         }
 
         private Rectangle CloseRect => new(DisplayRectangle.Right - 42, DisplayRectangle.Y + 12, 28, 28);
