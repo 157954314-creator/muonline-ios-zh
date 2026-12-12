@@ -246,6 +246,13 @@ namespace Client.Main.Scenes
             if (World?.Players == null || _hero == null)
                 return null;
 
+            bool duelActive = MuGame.Network?.GetCharacterState()?.IsDuelActive == true;
+            if (!IsPkModeEnabled && !duelActive)
+            {
+                LockedPvpTargetId = 0;
+                return null;
+            }
+
             var candidates = new List<PlayerObject>();
             float maxSq = maxTiles * maxTiles;
             var players = World.Players;
@@ -2085,7 +2092,7 @@ namespace Client.Main.Scenes
                 return;
             if (Client.Main.Diagnostics.StressHarness.Enabled)
                 return;
-            if (MuGame.Network?.IsIntentionalLogout == true)
+            if (MuGame.Network?.IsIntentionalLogout == true || MuGame.Network?.IsAppExiting == true)
                 return;
             if (_isDisconnectedFromServer || MuGame.Network?.IsAutoReconnecting == true)
                 return;
@@ -2150,14 +2157,7 @@ namespace Client.Main.Scenes
                 onReject: () =>
                 {
                     MuGame.Network?.CancelAutoReconnect();
-#if !IOS
-                    MuGame.ScheduleOnMainThread(() =>
-                    {
-                        MuGame.Instance?.Exit();
-                        if (OperatingSystem.IsAndroid())
-                            Environment.Exit(0);
-                    });
-#endif
+                    MuGame.QuitApplication();
                 },
                 acceptText: acceptLabel,
                 rejectText: cancelLabel);
@@ -2276,6 +2276,8 @@ namespace Client.Main.Scenes
         private void HandleNetworkLogoutResponse(object sender, MUnique.OpenMU.Network.Packets.LogOutType type)
         {
             if (type != MUnique.OpenMU.Network.Packets.LogOutType.CloseGame || _isDisconnectedFromServer)
+                return;
+            if (MuGame.Network?.IsAppExiting == true)
                 return;
 
             MuGame.ScheduleOnMainThread(() =>

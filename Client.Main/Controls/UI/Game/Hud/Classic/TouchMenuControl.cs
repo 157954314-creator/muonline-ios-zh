@@ -228,9 +228,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             UpdateBounds();
             RequestDialog.Show("确定要退出游戏吗？", () =>
             {
-#if !IOS
-                MuGame.ScheduleOnMainThread(() => MuGame.Instance.Exit());
-#endif
+                MuGame.QuitApplication();
             });
         }
 

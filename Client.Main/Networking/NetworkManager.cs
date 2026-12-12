@@ -54,6 +54,7 @@ namespace Client.Main.Networking
         private ClientConnectionState _currentState = ClientConnectionState.Initial;
         private bool _isAuthenticated;
         private volatile bool _isIntentionalLogout;
+        private volatile bool _isAppExiting;
         private long _lastPacketReceivedMs;
         private CancellationTokenSource _watchdogCts;
         private List<ServerInfo> _serverList = new();
@@ -91,6 +92,16 @@ namespace Client.Main.Networking
         public ClientConnectionState CurrentState => _currentState;
         public bool IsConnected => _connectionManager.IsConnected;
         public bool IsIntentionalLogout => _isIntentionalLogout;
+        public bool IsAppExiting => _isAppExiting;
+
+        public void MarkIntentionalExit()
+        {
+            _isAppExiting = true;
+            _isIntentionalLogout = true;
+            ClearAutoReconnectSession();
+            StopGameServerWatchdog();
+            CancelAutoReconnect();
+        }
         public bool IsAutoReconnecting => _isAutoReconnecting;
         public bool CanAutoReconnect =>
             !string.IsNullOrWhiteSpace(_lastLoginUsername) &&

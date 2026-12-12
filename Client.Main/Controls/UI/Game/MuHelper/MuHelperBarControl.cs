@@ -79,10 +79,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private const double ToggleLongPressThresholdSeconds = 0.38;
 
         private const int GapFromLocation = -1; // Seamlessly connect to CurrentLocationControl right edge
-        private const int MobileTrayHeight = 58;
+        private const int MobileTrayHeight = 66;
         private const int MobileTrayPadding = 2;
-        private const int MobileMedallionSize = 48;
-        private const int MobileMedallionGap = 14;
+        private const int MobileMedallionSize = 56;
+        private const int MobileMedallionGap = 12;
         private const int MobileGapFromLocation = 10; // 2 (loc right pad) + 10 + 2 (bar left pad) == 14px uniform gap
 
         private static readonly string[] OrnatePreload =
@@ -339,7 +339,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int gap = mobile ? MobileMedallionGap : 4;
             int btnH = mobile ? MobileMedallionSize : Math.Max(20, barHeight - pad * 2);
             int btnYOffset = (barHeight - btnH) / 2;
-            int collapseW = mobile ? (_isCollapsed ? 44 : 36) : (_isCollapsed ? 44 : 38);
+            int collapseW = mobile ? (_isCollapsed ? 48 : 40) : (_isCollapsed ? 44 : 38);
 
             if (_isCollapsed)
             {
@@ -419,7 +419,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
             _toggleBtnRect = new Rectangle(startX, btnY, toggleW, btnH);
             _toggleGearBadgeRect = mobile
-                ? new Rectangle(_toggleBtnRect.Right - 14, _toggleBtnRect.Y - 3, 20, 20)
+                ? new Rectangle(_toggleBtnRect.Right - 16, _toggleBtnRect.Y - 3, 22, 22)
                 : Rectangle.Empty;
             int nextX = _toggleBtnRect.Right;
             if (offW > 0)
@@ -810,7 +810,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
 
             // Soft borderless dark-shadow micro-caption along lower rim of medallion (no boxy border)
-            var caption = new Rectangle(drawRect.Center.X - 22, drawRect.Bottom - 14, 44, 15);
+            var caption = new Rectangle(drawRect.Center.X - 25, drawRect.Bottom - 16, 50, 17);
             int halfCap = caption.Width / 2;
             Color capMid = new Color(6, 5, 4, 185) * Alpha;
             Color capEdge = new Color(6, 5, 4, 0);
@@ -821,7 +821,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 ? (activeLabelColor ?? new Color(255, 240, 182))
                 : (idleLabelColor ?? new Color(238, 226, 198));
             OrnateDraw.TextCentered(sb, microLabel, new Rectangle(caption.X, caption.Y - 1, caption.Width, caption.Height + 1),
-                11f, labelColor, Alpha, bold: active);
+                12.5f, labelColor, Alpha, bold: active);
         }
 
         private void DrawHelperGearCornerBadge(SpriteBatch sb, Texture2D pixel, Rectangle rect, bool hover, bool pressed)
@@ -865,11 +865,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Texture2D? arrow = OrnateAssets.ArrowLeft;
             if (arrow != null && !arrow.IsDisposed)
             {
-                const int arrowW = 17;
-                const int arrowH = 24;
+                const int arrowW = 19;
+                const int arrowH = 27;
                 var arrowRect = new Rectangle(
                     drawRect.Center.X - arrowW / 2,
-                    drawRect.Y + 5,
+                    drawRect.Y + 6,
                     arrowW,
                     arrowH);
                 Color tint = pressed
@@ -890,8 +890,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Color capColor = running && !expanded
                 ? new Color(255, 232, 168)
                 : new Color(224, 212, 184);
-            OrnateDraw.TextCentered(sb, cap, new Rectangle(drawRect.X - 2, drawRect.Bottom - 15, drawRect.Width + 4, 15),
-                11f, capColor, Alpha, bold: !expanded && running);
+            OrnateDraw.TextCentered(sb, cap, new Rectangle(drawRect.X - 2, drawRect.Bottom - 16, drawRect.Width + 4, 16),
+                12.5f, capColor, Alpha, bold: !expanded && running);
 
             if (running && !expanded)
             {

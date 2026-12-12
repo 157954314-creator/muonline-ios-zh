@@ -475,14 +475,7 @@ namespace Client.Main.Scenes
 
         private static void ExitApplication()
         {
-#if !IOS
-            MuGame.ScheduleOnMainThread(() =>
-            {
-                MuGame.Instance?.Exit();
-                if (OperatingSystem.IsAndroid())
-                    Environment.Exit(0);
-            });
-#endif
+            MuGame.QuitApplication();
         }
 
         public override void Update(GameTime gameTime)

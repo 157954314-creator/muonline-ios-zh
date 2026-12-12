@@ -253,6 +253,10 @@ namespace Client.Main.Controls.UI.Game.PauseMenu
                 CloseSettings();
 
                 var net = MuGame.Network;
+                // Mark intentional exit BEFORE sending logout so neither disconnect/auto-reconnect
+                // nor the off-level logout dialog can pop up while the app is closing.
+                net?.MarkIntentionalExit();
+
                 if (net != null && net.IsConnected)
                 {
                     UnsubscribeLogoutHandler(net);
@@ -280,24 +284,17 @@ namespace Client.Main.Controls.UI.Game.PauseMenu
                         logoutTcs.TrySetResult(false);
                     }
 
-                    await Task.WhenAny(logoutTcs.Task, Task.Delay(3000));
+                    await Task.WhenAny(logoutTcs.Task, Task.Delay(1200));
 
                     UnsubscribeLogoutHandler(net);
                 }
 
-                MuGame.ScheduleOnMainThread(() =>
-                {
-#if !IOS
-                    MuGame.Instance.Exit();
-#endif
-                });
+                MuGame.QuitApplication();
             }
             catch (Exception ex)
             {
                 _logger?.LogError(ex, "PauseMenu: Error while exiting the game. Forcing shutdown.");
-#if !IOS
-                MuGame.ScheduleOnMainThread(() => MuGame.Instance.Exit());
-#endif
+                MuGame.QuitApplication();
             }
         }
 

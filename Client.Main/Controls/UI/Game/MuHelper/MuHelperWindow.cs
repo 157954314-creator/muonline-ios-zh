@@ -1237,8 +1237,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             DrawCheckBox(sb, PickExtraCheckRect, "添加指定道具关键词", cfg.PickupExtraEnabled, Clicks.IsHover(HitPickupExtra), alpha);
 
             // Left Card 3: Expansion status
-            DrawCardFrame(sb, ExpansionCard, alpha);
-            OrnateDraw.TextLeft(sb, "扩张功能：当前没有使用中的扩张功能。", At(PadX + 14, BodyY + 432, ColW - 28, 22), 12f, OrnateStyle.GoldDim, alpha);
+            var expCard = ExpansionCard;
+            DrawCardFrame(sb, expCard, alpha);
+            OrnateDraw.TextLeft(sb, "扩张功能：当前没有使用中的扩张功能。",
+                new Rectangle(expCard.X + 14, expCard.Y, expCard.Width - 28, expCard.Height),
+                12f, OrnateStyle.GoldDim, alpha);
 
             // Right Card: Extra Item Input + Quick Presets + List Box
             DrawCardWithHeader(sb, PickupExtraCard, "自定义关键词拾取", alpha, bgOpacity: 0.72f);
@@ -1304,8 +1307,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             DrawCheckBox(sb, DeathScreenshotCheckRect, "死亡自动记录", cfg.DeathScreenshot, Clicks.IsHover(HitDeathScreenshot), alpha);
             OrnateDraw.TextLeft(sb, "角色在挂机中阵亡时记录时间与击杀者", At(RightColX + 40, BodyY + 160, ColW - 56, 22), 11.5f, OrnateStyle.TextMuted, alpha);
 
-            DrawCardFrame(sb, OtherExpansionCard, alpha);
-            OrnateDraw.TextLeft(sb, "扩张功能：当前没有使用中的扩张功能。", At(PadX + 16, BodyY + 424, ContentW - 32, 22), 12.5f, OrnateStyle.GoldDim, alpha);
+            var otherExpCard = OtherExpansionCard;
+            DrawCardFrame(sb, otherExpCard, alpha);
+            OrnateDraw.TextLeft(sb, "扩张功能：当前没有使用中的扩张功能。",
+                new Rectangle(otherExpCard.X + 16, otherExpCard.Y, otherExpCard.Width - 32, otherExpCard.Height),
+                12.5f, OrnateStyle.GoldDim, alpha);
         }
 
         private void DrawFooter(SpriteBatch sb, float alpha)

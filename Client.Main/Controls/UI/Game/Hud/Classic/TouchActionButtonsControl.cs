@@ -208,21 +208,14 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             if (mode != 2)
             {
-                // ── Compact Ergonomic Right-Thumb Combat Cluster ─────────────────────────
+                // ── Clean Ergonomic Right-Thumb Combat Cluster ─────────────────────────
                 // Anchored cleanly above the bottom HUD tray with zero overlap against the MP orb.
                 var ac = new Vector2(cornerX - 68f * s, cornerY - 56f * s);
                 _attackRect = CenteredRect(ac, 46f * s);
 
-                // Dual micro-target buttons hugging Basic Attack with clean breathing room:
-                // Lower-left (156°): [补刀] Monster-only attack
-                float radMinion = MathHelper.ToRadians(156f);
-                var minionCenter = ac + new Vector2(MathF.Cos(radMinion), MathF.Sin(radMinion)) * (72f * s);
-                _minionAttackRect = CenteredRect(minionCenter, 20f * s);
-
-                // Upper-right (-68°): [锁敌] PvP enemy cycle/lock
-                float radLock = MathHelper.ToRadians(-68f);
-                var lockCenter = ac + new Vector2(MathF.Cos(radLock), MathF.Sin(radLock)) * (74f * s);
-                _resetRect = CenteredRect(lockCenter, 20f * s);
+                // [补刀] and [换技] removed to eliminate clutter; tap bottom skill bar or long-press an idle/safe-zone skill slot to rebind.
+                _minionAttackRect = Rectangle.Empty;
+                _rebindRect = Rectangle.Empty;
 
                 // Tight, natural thumb-sweep skill fan around Basic Attack
                 if (mode == 0)
@@ -248,13 +241,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                     }
                 }
 
-                // Frequent [拾取] tucked cleanly outside Skill 1/2, above the MP orb ring
-                _pickupRect = CenteredRect(new Vector2(cornerX - 246f * s, cornerY - 122f * s), 22f * s);
+                // Large 52px contextual [拾取] (only shown when ground drops are nearby)
+                _pickupRect = CenteredRect(new Vector2(cornerX - 248f * s, cornerY - 124f * s), 26f * s);
 
-                // Infrequent toggles stacked neatly along the right screen edge above [锁敌]
-                // so they never obstruct combat vision or collide with the bottom MP orb.
-                _rebindRect = CenteredRect(new Vector2(cornerX - 30f * s, cornerY - 196f * s), 18f * s);
-                _pkModeRect = CenteredRect(new Vector2(cornerX - 30f * s, cornerY - 246f * s), 18f * s);
+                // Large 52px right-edge column: [锁敌] (only shown in PK/Duel) below [和平/PK]
+                _resetRect = CenteredRect(new Vector2(cornerX - 30f * s, cornerY - 138f * s), 26f * s);
+                _pkModeRect = CenteredRect(new Vector2(cornerX - 30f * s, cornerY - 216f * s), 26f * s);
             }
             else
             {
@@ -427,6 +419,10 @@ namespace Client.Main.Controls.UI.Game.Hud
             bool hitPickup = false;
             bool hitRebind = false;
 
+            bool canLockPvp = !hokMode || IsPvpLockAvailable(gs);
+            bool hasNearbyLoot = HasNearbyGroundDrop(gs);
+            const int AuxHitPad = 6;
+
             if (touches.Count > 0)
             {
                 for (int tIdx = 0; tIdx < touches.Count; tIdx++)
@@ -459,9 +455,9 @@ namespace Client.Main.Controls.UI.Game.Hud
                     }
 
                     if (_rebindRect != Rectangle.Empty && _rebindRect.Contains(tp)) { hitRebind = true; down = true; continue; }
-                    if (_pickupRect != Rectangle.Empty && _pickupRect.Contains(tp)) { hitPickup = true; down = true; continue; }
-                    if (_pkModeRect != Rectangle.Empty && _pkModeRect.Contains(tp)) { hitPk = true; down = true; continue; }
-                    if (_resetRect != Rectangle.Empty && _resetRect.Contains(tp)) { hitLock = true; down = true; continue; }
+                    if (hasNearbyLoot && _pickupRect != Rectangle.Empty && Expand(_pickupRect, AuxHitPad).Contains(tp)) { hitPickup = true; down = true; continue; }
+                    if (_pkModeRect != Rectangle.Empty && Expand(_pkModeRect, AuxHitPad).Contains(tp)) { hitPk = true; down = true; continue; }
+                    if (canLockPvp && _resetRect != Rectangle.Empty && Expand(_resetRect, AuxHitPad).Contains(tp)) { hitLock = true; down = true; continue; }
                     if (_minionAttackRect != Rectangle.Empty && _minionAttackRect.Contains(tp)) { hitMinion = true; down = true; continue; }
                     if (_attackRect.Contains(tp)) { hitAttack = true; down = true; }
                 }
@@ -493,9 +489,9 @@ namespace Client.Main.Controls.UI.Game.Hud
                     if (newSkillPress < 0)
                     {
                         hitRebind = _rebindRect != Rectangle.Empty && _rebindRect.Contains(p);
-                        hitPickup = !hitRebind && _pickupRect != Rectangle.Empty && _pickupRect.Contains(p);
-                        hitPk = !hitRebind && !hitPickup && _pkModeRect != Rectangle.Empty && _pkModeRect.Contains(p);
-                        hitLock = !hitRebind && !hitPickup && !hitPk && _resetRect != Rectangle.Empty && _resetRect.Contains(p);
+                        hitPickup = !hitRebind && hasNearbyLoot && _pickupRect != Rectangle.Empty && Expand(_pickupRect, AuxHitPad).Contains(p);
+                        hitPk = !hitRebind && !hitPickup && _pkModeRect != Rectangle.Empty && Expand(_pkModeRect, AuxHitPad).Contains(p);
+                        hitLock = !hitRebind && !hitPickup && !hitPk && canLockPvp && _resetRect != Rectangle.Empty && Expand(_resetRect, AuxHitPad).Contains(p);
                         hitMinion = !hitRebind && !hitPickup && !hitPk && !hitLock && _minionAttackRect != Rectangle.Empty && _minionAttackRect.Contains(p);
                         hitAttack = !hitRebind && !hitPickup && !hitPk && !hitLock && !hitMinion && _attackRect.Contains(p);
                     }
@@ -659,6 +655,16 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             if (stillDown)
             {
+                // Long-press (0.55s) without dragging when not actively casting (e.g., in safe zone) opens skill picker.
+                if (!_isDraggingAim && !_holdCastStarted && (nowSec - _pressStartSec) >= 0.55)
+                {
+                    int slotToRebind = _aimingSlot;
+                    ResetSkillAim();
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    gs.ModernHud?.BeginSkillAssignment(slotToRebind);
+                    return;
+                }
+
                 // Stationary press-and-hold engages continuous MU skill casting (Evil Spirit, Twisting Slash, etc.)
                 if (!_isDraggingAim && (nowSec - _pressStartSec) >= 0.12)
                 {
@@ -798,6 +804,24 @@ namespace Client.Main.Controls.UI.Game.Hud
             bestDistSq = best;
             nearbyCount = count;
             return nearest;
+        }
+
+        private static bool IsPvpLockAvailable(GameScene gs)
+        {
+            if (gs.IsPkModeEnabled)
+                return true;
+            return MuGame.Network?.GetCharacterState()?.IsDuelActive == true;
+        }
+
+        private static bool HasNearbyGroundDrop(GameScene gs)
+        {
+            if (gs.Hero == null)
+                return false;
+            var scope = MuGame.Network?.GetScopeManager();
+            if (scope == null)
+                return false;
+            FindNearestGroundDrop(gs.Hero.Location, scope, maxDistTiles: 9f, out _, out int nearbyDrops);
+            return nearbyDrops > 0;
         }
 
         private static void DoPrimaryAttack(GameScene gs)
@@ -974,8 +998,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                 }
             }
 
-            // 3. [锁敌] PvP Target Lock/Cycle Micro-Button (Honor of Kings upper-right of Basic Attack, or Classic Reset)
-            if (_resetRect != Rectangle.Empty)
+            // 3. [锁敌] PvP Target Lock/Cycle Button (shown only when PK/Duel active or in HUD layout preview, or Classic Reset)
+            if (_resetRect != Rectangle.Empty && (!hokMode || layoutPreview || IsPvpLockAvailable(gs)))
             {
                 float a = (_lockPressed ? 0.75f : 1f) * baseAlpha;
                 var rect = _lockPressed ? Shrink(_resetRect, 2) : _resetRect;
@@ -1000,7 +1024,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                     string text = isPvpBtn
                         ? (Localization.Loc.IsChinese ? "锁敌" : "PVP")
                         : "R";
-                    float ts = Math.Clamp(0.46f * EffectiveScale, 0.38f, 0.58f);
+                    float ts = Math.Clamp(0.54f * EffectiveScale, 0.44f, 0.66f);
                     Color textCol = hasLock ? new Color(255, 175, 160) : new Color(245, 214, 138);
                     DrawCenteredShadowText(sb, font, text, rect, ts, textCol * a, a);
                 }
@@ -1030,7 +1054,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 }
             }
 
-            // 5. [拾取] Dedicated Manual Pickup Button + Loot Count Badge
+            // 5. [拾取] Contextual Manual Pickup Button + Loot Count Badge (shown only when nearby drops exist or in layout preview)
             if (_pickupRect != Rectangle.Empty)
             {
                 int nearbyDrops = 0;
@@ -1039,40 +1063,43 @@ namespace Client.Main.Controls.UI.Game.Hud
                     FindNearestGroundDrop(gs.Hero.Location, scope, maxDistTiles: 9f, out _, out nearbyDrops);
 
                 bool hasLoot = nearbyDrops > 0;
-                float a = (_pickupPressed ? 0.74f : 1f) * baseAlpha;
-                var rect = _pickupPressed ? Shrink(_pickupRect, 2) : _pickupRect;
-
-                if (modernStyle && Tex(_medallionGold))
+                if (hasLoot || layoutPreview)
                 {
-                    sb.Draw(_medallionGold, ScaledRect(rect, 1.08f), (hasLoot ? Color.White : new Color(215, 215, 215)) * a);
-                    if (hasLoot && pixel != null)
-                        DrawRing(sb, pixel, Mid(rect), rect.Width / 2f + 1.5f, 2.2f, new Color(255, 224, 112) * (0.95f * a));
-                }
-                else if (pixel != null)
-                {
-                    Color ringTint = hasLoot ? new Color(255, 216, 102) : new Color(185, 158, 108);
-                    Color fill = hasLoot ? new Color(62, 44, 16) : new Color(18, 20, 26);
-                    DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 1f, fill * (0.86f * a));
-                    DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, hasLoot ? 3.0f : 2.2f, ringTint * (0.95f * a));
-                }
+                    float a = (_pickupPressed ? 0.74f : 1f) * baseAlpha;
+                    var rect = _pickupPressed ? Shrink(_pickupRect, 2) : _pickupRect;
 
-                if (font != null)
-                {
-                    float ts = Math.Clamp(0.50f * EffectiveScale, 0.40f, 0.60f);
-                    string text = Localization.Loc.IsChinese ? "拾取" : "LOOT";
-                    Color textCol = hasLoot ? new Color(255, 236, 148) : new Color(220, 204, 165);
-                    DrawCenteredShadowText(sb, font, text, rect, ts, textCol * a, a);
-
-                    if (hasLoot && pixel != null)
+                    if (modernStyle && Tex(_medallionGold))
                     {
-                        string badge = nearbyDrops > 9 ? "9+" : nearbyDrops.ToString();
-                        const float bScale = 0.44f;
-                        var bsz = font.MeasureString(badge) * bScale;
-                        var badgeCenter = new Vector2(rect.Right - 5f, rect.Y + 5f);
-                        DrawDisc(sb, pixel, badgeCenter, 9.5f, new Color(195, 118, 22) * (0.95f * a));
-                        DrawRing(sb, pixel, badgeCenter, 10f, 1.5f, new Color(255, 236, 160) * a);
-                        var bpos = new Vector2(badgeCenter.X - bsz.X / 2f, badgeCenter.Y - bsz.Y / 2f);
-                        sb.DrawString(font, badge, bpos, Color.White * a, 0f, Vector2.Zero, bScale, SpriteEffects.None, 0f);
+                        sb.Draw(_medallionGold, ScaledRect(rect, 1.08f), (hasLoot ? Color.White : new Color(215, 215, 215)) * a);
+                        if (hasLoot && pixel != null)
+                            DrawRing(sb, pixel, Mid(rect), rect.Width / 2f + 1.5f, 2.2f, new Color(255, 224, 112) * (0.95f * a));
+                    }
+                    else if (pixel != null)
+                    {
+                        Color ringTint = hasLoot ? new Color(255, 216, 102) : new Color(185, 158, 108);
+                        Color fill = hasLoot ? new Color(62, 44, 16) : new Color(18, 20, 26);
+                        DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 1f, fill * (0.86f * a));
+                        DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, hasLoot ? 3.0f : 2.2f, ringTint * (0.95f * a));
+                    }
+
+                    if (font != null)
+                    {
+                        float ts = Math.Clamp(0.54f * EffectiveScale, 0.44f, 0.66f);
+                        string text = Localization.Loc.IsChinese ? "拾取" : "LOOT";
+                        Color textCol = hasLoot ? new Color(255, 236, 148) : new Color(220, 204, 165);
+                        DrawCenteredShadowText(sb, font, text, rect, ts, textCol * a, a);
+
+                        if (hasLoot && pixel != null)
+                        {
+                            string badge = nearbyDrops > 9 ? "9+" : nearbyDrops.ToString();
+                            const float bScale = 0.46f;
+                            var bsz = font.MeasureString(badge) * bScale;
+                            var badgeCenter = new Vector2(rect.Right - 5f, rect.Y + 5f);
+                            DrawDisc(sb, pixel, badgeCenter, 10f, new Color(195, 118, 22) * (0.95f * a));
+                            DrawRing(sb, pixel, badgeCenter, 10.5f, 1.5f, new Color(255, 236, 160) * a);
+                            var bpos = new Vector2(badgeCenter.X - bsz.X / 2f, badgeCenter.Y - bsz.Y / 2f);
+                            sb.DrawString(font, badge, bpos, Color.White * a, 0f, Vector2.Zero, bScale, SpriteEffects.None, 0f);
+                        }
                     }
                 }
             }
@@ -1098,7 +1125,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
                 if (font != null)
                 {
-                    float ts = Math.Clamp(0.50f * EffectiveScale, 0.40f, 0.60f);
+                    float ts = Math.Clamp(0.54f * EffectiveScale, 0.44f, 0.66f);
                     string text = pkOn ? "PK" : (Localization.Loc.IsChinese ? "和平" : "SAFE");
                     Color textCol = pkOn ? new Color(255, 175, 160) : new Color(165, 250, 195);
                     DrawCenteredShadowText(sb, font, text, rect, ts, textCol * a, a);

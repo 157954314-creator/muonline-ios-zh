@@ -1108,6 +1108,19 @@ namespace MuAndroid
             // Keep screen awake during gameplay and first-launch 1.77 GB Data.zip download/extract.
             Window?.AddFlags(WindowManagerFlags.KeepScreenOn);
             MuGame.PlatformLoggerProvider = new AndroidLogcatLoggerProvider();
+            MuGame.PlatformExitHandler = () =>
+            {
+                RunOnUiThread(() =>
+                {
+                    try { FinishAndRemoveTask(); }
+                    catch
+                    {
+                        try { FinishAffinity(); } catch { }
+                    }
+                    try { Android.OS.Process.KillProcess(Android.OS.Process.MyPid()); } catch { }
+                    Environment.Exit(0);
+                });
+            };
             Constants.SETTINGS_PATH = EnsureAndroidConfig();
             string dataRoot = GetExternalFilesDir(null)?.AbsolutePath ?? FilesDir!.AbsolutePath;
             Constants.DataPath = Path.Combine(dataRoot, "Data");

@@ -75,6 +75,7 @@ namespace Client.Main.Controls.UI.Game
         private bool _hoverFilterZone;
         private bool _hoverFilterMonster;
         private bool _hoverHelperSettings;
+        private bool _pressHelperSettings;
         private bool _hoverAutoToggle;
         private bool _hoverPrevPage;
         private bool _hoverNextPage;
@@ -110,7 +111,7 @@ namespace Client.Main.Controls.UI.Game
         public override async Task Load()
         {
             await base.Load();
-            await OrnateAssets.PreloadAsync();
+            await OrnateAssets.PreloadAsync(new[] { "Hud/Dark/icon_settings", "Emblems/settings" });
         }
 
         public void Show()
@@ -128,6 +129,7 @@ namespace Client.Main.Controls.UI.Game
         {
             Visible = false;
             _swiping = false;
+            _pressHelperSettings = false;
             if (Scene?.FocusControl == this)
                 Scene.FocusControl = null;
         }
@@ -160,7 +162,7 @@ namespace Client.Main.Controls.UI.Game
         private Rectangle SortLevelRect => new(DisplayRectangle.X + PadX + 86, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
         private Rectangle FilterZoneRect => new(DisplayRectangle.X + PadX + 180, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
         private Rectangle FilterMonsterRect => new(DisplayRectangle.X + PadX + 266, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
-        private Rectangle HelperSettingsRect => new(AutoToggleRect.X - 92 - 8, DisplayRectangle.Y + ToolbarY, 92, ToolbarH);
+        private Rectangle HelperSettingsRect => new(AutoToggleRect.X - 116 - 10, DisplayRectangle.Y + ToolbarY, 116, ToolbarH);
         private Rectangle AutoToggleRect => new(DisplayRectangle.Right - PadX - 210, DisplayRectangle.Y + ToolbarY, 210, ToolbarH);
         private Rectangle ListWellRect => new(DisplayRectangle.X + PadX, DisplayRectangle.Y + ListTopY, DisplayRectangle.Width - PadX * 2, RowsPerPage * RowHeight);
         private Rectangle FooterRect => new(DisplayRectangle.X + PadX, DisplayRectangle.Bottom - BottomPad - FooterH, DisplayRectangle.Width - PadX * 2, FooterH);
@@ -587,6 +589,7 @@ namespace Client.Main.Controls.UI.Game
             _hoverFilterZone = _zoneChips.Count > 0 && FilterZoneRect.Contains(pos);
             _hoverFilterMonster = FilterMonsterRect.Contains(pos);
             _hoverHelperSettings = HelperSettingsRect.Contains(pos);
+            _pressHelperSettings = _hoverHelperSettings && ptr.Down;
             _hoverAutoToggle = AutoToggleRect.Contains(pos);
 
             int totalPages = Math.Max(1, (_filteredSpots.Count + RowsPerPage - 1) / RowsPerPage);
@@ -843,7 +846,7 @@ namespace Client.Main.Controls.UI.Game
                     DrawFilterPill(sb, pixel, FilterZoneRect, "按位置", selected: _filterByZone, hover: _hoverFilterZone, alpha);
                     DrawFilterPill(sb, pixel, FilterMonsterRect, "按怪物", selected: !_filterByZone, hover: _hoverFilterMonster, alpha);
                 }
-                DrawFilterPill(sb, pixel, HelperSettingsRect, "助手设置", selected: false, hover: _hoverHelperSettings, alpha);
+                DrawHelperSettingsButton(sb, pixel, HelperSettingsRect, _hoverHelperSettings, _pressHelperSettings, alpha);
                 DrawAutoHelperToggle(sb, pixel, AutoToggleRect, _autoWalk.AutoStartHelperOnArrival, _hoverAutoToggle, alpha);
 
                 // 3. Monster Filter Chip Bar
@@ -1049,6 +1052,87 @@ namespace Client.Main.Controls.UI.Game
 
             float fit = OrnateDraw.FitSize(label, fontSize, rect.Width - 10, 10.5f);
             OrnateDraw.TextCentered(sb, label, rect, fit, text, alpha, bold: selected);
+        }
+
+        private static void DrawHelperSettingsButton(SpriteBatch sb, Texture2D pixel, Rectangle rect, bool hover, bool pressed, float alpha)
+        {
+            // Drop shadow beneath the raised 3D button
+            int shadowOffset = pressed ? 1 : 3;
+            sb.Draw(pixel, new Rectangle(rect.X + 1, rect.Y + shadowOffset, rect.Width, rect.Height), Color.Black * (0.62f * alpha));
+            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + shadowOffset + 1, Math.Max(1, rect.Width - 2), rect.Height), Color.Black * (0.34f * alpha));
+
+            // Tactile 1px press depression
+            Rectangle drawRect = pressed ? new Rectangle(rect.X, rect.Y + 1, rect.Width, rect.Height) : rect;
+
+            // Deep dark outer well rim for strong separation against window stone
+            var outer = new Rectangle(drawRect.X - 1, drawRect.Y - 1, drawRect.Width + 2, drawRect.Height + 2);
+            UiDrawHelper.DrawBorder(sb, outer, Color.Black * (0.85f * alpha), 1);
+
+            // Warm 3D bronze-gold metallic gradient body
+            Color topCol = pressed
+                ? new Color(76, 54, 24, 245)
+                : hover
+                    ? new Color(168, 122, 48, 248)
+                    : new Color(132, 94, 36, 244);
+            Color botCol = pressed
+                ? new Color(112, 82, 34, 248)
+                : hover
+                    ? new Color(74, 50, 18, 250)
+                    : new Color(52, 36, 14, 248);
+            UiDrawHelper.DrawVerticalGradient(sb, drawRect, topCol * alpha, botCol * alpha, 8);
+
+            // Inner 3D bevel highlights & shadows (inverted when pressed)
+            int innerW = Math.Max(1, drawRect.Width - 2);
+            int innerH = Math.Max(1, drawRect.Height - 2);
+            if (!pressed)
+            {
+                // Upper specular bevel lip + subtle left rim light
+                sb.Draw(pixel, new Rectangle(drawRect.X + 1, drawRect.Y + 1, innerW, 1), new Color(255, 236, 168) * ((hover ? 0.65f : 0.48f) * alpha));
+                sb.Draw(pixel, new Rectangle(drawRect.X + 2, drawRect.Y + 2, Math.Max(1, innerW - 2), 1), new Color(255, 222, 138) * ((hover ? 0.28f : 0.18f) * alpha));
+                sb.Draw(pixel, new Rectangle(drawRect.X + 1, drawRect.Y + 2, 1, Math.Max(1, innerH - 2)), new Color(255, 226, 148) * (0.28f * alpha));
+
+                // Lower & right shaded bevel edges
+                sb.Draw(pixel, new Rectangle(drawRect.X + 1, drawRect.Bottom - 2, innerW, 1), Color.Black * (0.62f * alpha));
+                sb.Draw(pixel, new Rectangle(drawRect.X + 2, drawRect.Bottom - 3, Math.Max(1, innerW - 2), 1), new Color(24, 16, 6) * (0.45f * alpha));
+                sb.Draw(pixel, new Rectangle(drawRect.Right - 2, drawRect.Y + 2, 1, Math.Max(1, innerH - 2)), Color.Black * (0.48f * alpha));
+            }
+            else
+            {
+                // Sunken pressed inner shadow on top/left, faint lip at bottom
+                sb.Draw(pixel, new Rectangle(drawRect.X + 1, drawRect.Y + 1, innerW, 2), Color.Black * (0.58f * alpha));
+                sb.Draw(pixel, new Rectangle(drawRect.X + 1, drawRect.Y + 1, 1, innerH), Color.Black * (0.42f * alpha));
+                sb.Draw(pixel, new Rectangle(drawRect.X + 1, drawRect.Bottom - 2, innerW, 1), new Color(235, 196, 118) * (0.32f * alpha));
+            }
+
+            // Crisp antique-gold rim border + corner bronze/gold rivets
+            Color rimCol = hover
+                ? new Color(255, 228, 136)
+                : pressed
+                    ? new Color(214, 170, 82)
+                    : new Color(234, 186, 92);
+            UiDrawHelper.DrawBorder(sb, drawRect, rimCol * (0.96f * alpha), 1);
+
+            Color rivetCol = (hover ? new Color(255, 242, 188) : new Color(255, 214, 124)) * (0.92f * alpha);
+            sb.Draw(pixel, new Rectangle(drawRect.X + 2, drawRect.Y + 2, 2, 2), rivetCol);
+            sb.Draw(pixel, new Rectangle(drawRect.Right - 4, drawRect.Y + 2, 2, 2), rivetCol);
+            sb.Draw(pixel, new Rectangle(drawRect.X + 2, drawRect.Bottom - 4, 2, 2), rivetCol);
+            sb.Draw(pixel, new Rectangle(drawRect.Right - 4, drawRect.Bottom - 4, 2, 2), rivetCol);
+
+            // Gear icon on left + bold label
+            const int iconSize = 18;
+            var iconRect = new Rectangle(drawRect.X + 11, drawRect.Center.Y - iconSize / 2, iconSize, iconSize);
+            Texture2D? gear = OrnateAssets.Get("Hud/Dark/icon_settings") ?? OrnateAssets.Emblem("settings");
+            if (gear != null && !gear.IsDisposed)
+            {
+                sb.Draw(gear, new Rectangle(iconRect.X + 1, iconRect.Y + 1, iconSize, iconSize), Color.Black * (0.65f * alpha));
+                sb.Draw(gear, iconRect, (hover ? Color.White : new Color(255, 240, 198)) * alpha);
+            }
+
+            int textX = gear != null && !gear.IsDisposed ? iconRect.Right + 5 : drawRect.X + 8;
+            var textRect = new Rectangle(textX, drawRect.Y, Math.Max(20, drawRect.Right - textX - 8), drawRect.Height);
+            Color textCol = hover ? Color.White : new Color(255, 242, 200);
+            float fit = OrnateDraw.FitSize("助手设置", 13.5f, textRect.Width, 10.5f);
+            OrnateDraw.TextCentered(sb, "助手设置", textRect, fit, textCol, alpha, bold: true);
         }
 
         private static void DrawAutoHelperToggle(SpriteBatch sb, Texture2D pixel, Rectangle rect, bool enabled, bool hover, float alpha)

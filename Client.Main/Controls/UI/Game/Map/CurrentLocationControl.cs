@@ -39,8 +39,8 @@ namespace Client.Main.Controls.UI.Game.Map
         private const int PadX = 10;
         private const int PadY = 5;
         private const int MobilePadX = 10;
-        private const int MobileBarHeight = 58;
-        private const int MobileWarpMedallionSize = 48;
+        private const int MobileBarHeight = 66;
+        private const int MobileWarpMedallionSize = 56;
 
         private static readonly string[] OrnatePreload = { "Emblems/hud_warp" };
 
@@ -316,14 +316,14 @@ namespace Client.Main.Controls.UI.Game.Map
 
                 // Soft borderless dark-shadow caption along lower rim of medallion
                 string badgeText = Localization.Loc.IsChinese ? "传送" : "Warp";
-                var captionRect = new Rectangle(drawRect.Center.X - 22, drawRect.Bottom - 14, 44, 15);
+                var captionRect = new Rectangle(drawRect.Center.X - 25, drawRect.Bottom - 16, 50, 17);
                 int halfCap = captionRect.Width / 2;
                 Color capMid = new Color(6, 5, 4, 185) * Alpha;
                 Color capEdge = new Color(6, 5, 4, 0);
                 UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(captionRect.X, captionRect.Y + 1, halfCap, captionRect.Height - 1), capEdge, capMid, 8);
                 UiDrawHelper.DrawHorizontalGradient(spriteBatch, new Rectangle(captionRect.X + halfCap, captionRect.Y + 1, halfCap, captionRect.Height - 1), capMid, capEdge, 8);
                 OrnateDraw.TextCentered(spriteBatch, badgeText, new Rectangle(captionRect.X, captionRect.Y - 1, captionRect.Width, captionRect.Height + 1),
-                    11f, new Color(255, 234, 174), Alpha, bold: true);
+                    12.5f, new Color(255, 234, 174), Alpha, bold: true);
 
                 return;
             }

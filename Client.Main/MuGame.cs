@@ -99,6 +99,26 @@ namespace Client.Main
         public static IConfiguration AppConfiguration { get; private set; }
         public static ILoggerFactory AppLoggerFactory { get; private set; }
         public static ILoggerProvider PlatformLoggerProvider { get; set; }
+        public static Action PlatformExitHandler { get; set; }
+
+        public static void QuitApplication()
+        {
+            try { Network?.MarkIntentionalExit(); } catch { }
+            ScheduleOnMainThread(() =>
+            {
+                var handler = PlatformExitHandler;
+                if (handler != null)
+                {
+                    handler();
+                    return;
+                }
+#if !IOS
+                Instance?.Exit();
+                if (OperatingSystem.IsAndroid())
+                    Environment.Exit(0);
+#endif
+            });
+        }
         public static MuOnlineSettings AppSettings { get; private set; }
         public static NetworkManager Network { get; private set; }
         public static string ConfigDirectory { get; private set; }
