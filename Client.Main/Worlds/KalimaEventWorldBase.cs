@@ -33,6 +33,14 @@ namespace Client.Main.Worlds
         protected KalimaEventWorldBase(short worldIndex, string name)
             : base(worldIndex, name)
         {
+            // World25/TileWater01.OZJ is a leftover bright yellow sand-ripple texture (SourceMain
+            // renders Kalima's tex-5 basin via CSWaterTerrain instead). Use the seamless dark-teal
+            // terrain water tile so Kalima's flooded basin renders as deep underwater temple water.
+            Terrain.TextureMappingFiles[5] = "World1/TileWater01.OZJ";
+
+            // World25/TerrainLight.OZB already averages ~(188,190,191) with cyan temple highlights;
+            // disable the extra +0.25 (+64) white ambient wash so terrain tones stay crisp and deep.
+            Terrain.AmbientLight = 0f;
         }
 
         public override Task Load()

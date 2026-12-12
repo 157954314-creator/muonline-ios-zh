@@ -171,7 +171,11 @@ namespace Client.Main.Controls.Terrain
             var textureMapFiles = new string[256];
             foreach (var kvp in _terrainData.TextureMappingFiles)
             {
-                textureMapFiles[kvp.Key] = GetActualPath(Path.Combine(fullPathWorldFolder, kvp.Value));
+                string rawPath = kvp.Value;
+                string combined = !string.IsNullOrEmpty(rawPath) && (rawPath.Contains('/') || rawPath.Contains('\\'))
+                    ? Path.Combine(Constants.DataPath, rawPath)
+                    : Path.Combine(fullPathWorldFolder, rawPath);
+                textureMapFiles[kvp.Key] = GetActualPath(combined);
             }
             if (!_replaceTextureMapping)
             {
