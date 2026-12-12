@@ -63,15 +63,99 @@ namespace MuAndroid
             [JsonPropertyName("changelog")]
             public string? Changelog { get; set; }
 
+            [JsonPropertyName("serverHost")]
+            public string? ServerHost { get; set; }
+
+            [JsonPropertyName("serverPort")]
+            public int ServerPort { get; set; }
+
+            [JsonPropertyName("marketHost")]
+            public string? MarketHost { get; set; }
+
+            [JsonPropertyName("marketPort")]
+            public int MarketPort { get; set; }
+
+            [JsonPropertyName("fallbackServers")]
+            public System.Collections.Generic.List<Client.Main.Networking.ServerRouteResolver.ServerEndpointEntry>? FallbackServers { get; set; }
+
             public string? DisplayNotes => !string.IsNullOrWhiteSpace(Changelog) ? Changelog : Notes;
         }
+
+        private const string ExpectedReleaseCertSha256 =
+            "F230BBFB0C0BA21C19B4F38BEB1DEE2B4FDC213CCECA1C2896BC1088903CBCD2";
 
         public static void CheckInBackground(Activity activity)
         {
             if (Interlocked.Exchange(ref _checkedOnce, 1) != 0)
                 return;
 
-            _ = Task.Run(() => CheckAndPromptAsync(activity));
+            _ = Task.Run(async () =>
+            {
+#if !DEBUG
+                if (!VerifyApkSignature(activity))
+                {
+                    activity.RunOnUiThread(() =>
+                    {
+                        if (activity.IsFinishing || activity.IsDestroyed)
+                            return;
+                        new AlertDialog.Builder(activity)
+                            .SetTitle("客户端安全校验失败")
+                            .SetMessage("检测到安装包签名已被篡改，请从官方渠道下载正版客户端。")
+                            .SetCancelable(false)
+                            .SetPositiveButton("退出", (_, _) => activity.FinishAffinity())
+                            .Show();
+                    });
+                    return;
+                }
+#endif
+                await CheckAndPromptAsync(activity).ConfigureAwait(false);
+            });
+        }
+
+        private static bool VerifyApkSignature(Context context)
+        {
+            try
+            {
+                var pm = context.PackageManager;
+                if (pm == null || string.IsNullOrEmpty(context.PackageName))
+                    return true;
+
+                byte[]? certBytes = null;
+#pragma warning disable CA1422
+                if (Build.VERSION.SdkInt >= BuildVersionCodes.P)
+                {
+                    var pkg = Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu
+                        ? pm.GetPackageInfo(context.PackageName, PackageManager.PackageInfoFlags.Of((long)PackageInfoFlags.SigningCertificates))
+                        : pm.GetPackageInfo(context.PackageName, PackageInfoFlags.SigningCertificates);
+                    var signingInfo = pkg?.SigningInfo;
+                    var sigs = signingInfo?.HasMultipleSigners == true
+                        ? signingInfo.GetApkContentsSigners()
+                        : signingInfo?.GetSigningCertificateHistory();
+                    certBytes = sigs != null && sigs.Length > 0 ? sigs[0].ToByteArray() : null;
+                }
+                else
+                {
+                    var pkg = pm.GetPackageInfo(context.PackageName, PackageInfoFlags.Signatures);
+                    var sigs = pkg?.Signatures;
+                    certBytes = sigs != null && sigs.Count > 0 ? sigs[0]?.ToByteArray() : null;
+                }
+#pragma warning restore CA1422
+
+                if (certBytes == null || certBytes.Length == 0)
+                    return true;
+
+                string actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(certBytes));
+                if (string.Equals(actual, ExpectedReleaseCertSha256, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                Log.Error(Tag, $"APK signature mismatch: {actual}");
+                return false;
+            }
+            catch
+            {
+                // Never block legitimate users on unexpected OEM PackageManager quirks.
+                return true;
+            }
         }
 
         private static async Task CheckAndPromptAsync(Activity activity)
@@ -95,6 +179,15 @@ namespace MuAndroid
 
                 if (remote == null || string.IsNullOrWhiteSpace(remote.ApkUrl))
                     return;
+
+                // Seed dynamic server routing immediately from the already-fetched version.json.
+                Client.Main.Networking.ServerRouteResolver.SeedFromManifest(
+                    remote.ServerHost,
+                    remote.ServerPort,
+                    remote.MarketHost,
+                    remote.MarketPort,
+                    remote.FallbackServers);
+                Client.Main.Networking.ServerRouteResolver.ApplyCachedToSettings(Client.Main.MuGame.AppSettings);
 
                 Log.Info(Tag, $"Current: v{currentName} ({currentCode}), Remote: v{remote.VersionName} ({remote.VersionCode})");
 

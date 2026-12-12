@@ -280,7 +280,33 @@ namespace Client.Main.Networking
             UpdateState(ClientConnectionState.ConnectingToConnectServer);
             _packetRouter.SetRoutingMode(true); // Set routing to CS mode
 
-            if (await _connectionManager.ConnectAsync(_settings.ConnectServerHost, _settings.ConnectServerPort, false, cancellationToken))
+            // Dynamic OSS route resolution: allows zero-reinstall server migration & instant DDoS-shield switchover.
+            await ServerRouteResolver.TryRefreshAsync(_settings, force: false, ct: cancellationToken);
+
+            bool connected = await _connectionManager.ConnectAsync(_settings.ConnectServerHost, _settings.ConnectServerPort, false, cancellationToken);
+            if (!connected && ServerRouteResolver.ShouldUseDynamicRouting(_settings))
+            {
+                // Primary failed: force-fetch latest OSS version.json and attempt new primary / fallback endpoints.
+                await ServerRouteResolver.TryRefreshAsync(_settings, force: true, ct: cancellationToken);
+                var candidates = ServerRouteResolver.GetFallbackEndpoints(_settings);
+                foreach (var (host, port, marketHost, marketPort) in candidates)
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                        break;
+
+                    _logger.LogWarning("Primary ConnectServer unreachable; trying dynamic route {Host}:{Port}", host, port);
+                    if (await _connectionManager.ConnectAsync(host, port, false, cancellationToken))
+                    {
+                        _settings.ConnectServerHost = host;
+                        _settings.ConnectServerPort = port;
+                        ServerRouteResolver.SetActiveMarketEndpoint(marketHost, marketPort);
+                        connected = true;
+                        break;
+                    }
+                }
+            }
+
+            if (connected)
             {
                 _currentHost = _settings.ConnectServerHost;
                 _currentPort = _settings.ConnectServerPort;

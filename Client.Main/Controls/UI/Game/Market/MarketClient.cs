@@ -197,6 +197,8 @@ namespace Client.Main.Controls.UI.Game.Market
     {
         private const int MarketHttpPort = 5018;
         private const string TokenHeader = "X-Market-Token";
+        private const string ClientGateHeader = "X-Mu-Client";
+        private const string ClientGateSecret = "mm-s6-7f3a9c2e8b41";
 
         private static readonly object s_lock = new();
         private static readonly HttpClient s_http = new()
@@ -329,16 +331,13 @@ namespace Client.Main.Controls.UI.Game.Market
 
         private static string GetBaseUrl()
         {
-            string host = MuGame.AppSettings?.ConnectServerHost;
-            if (string.IsNullOrWhiteSpace(host))
-                host = "47.107.70.67";
-            host = host.Trim();
-            return $"http://{host}:{MarketHttpPort}/api/market";
+            return Client.Main.Networking.ServerRouteResolver.ResolveMarketBaseUrl(MuGame.AppSettings);
         }
 
         private static HttpRequestMessage CreateRequest(HttpMethod method, string pathAndQuery, object payload = null)
         {
             var req = new HttpRequestMessage(method, GetBaseUrl() + pathAndQuery);
+            req.Headers.TryAddWithoutValidation(ClientGateHeader, ClientGateSecret);
             string tok = Token;
             if (!string.IsNullOrEmpty(tok))
                 req.Headers.TryAddWithoutValidation(TokenHeader, tok);
