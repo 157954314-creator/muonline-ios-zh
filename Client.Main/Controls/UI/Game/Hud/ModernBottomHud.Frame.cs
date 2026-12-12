@@ -20,11 +20,11 @@ namespace Client.Main.Controls.UI.Game.Hud
     // The orbs sit in winged rings at both ends of the slot bar; everything is centred at the bottom of the screen.
     public sealed partial class ModernBottomHud
     {
-        private const int SlotSize = 40, SlotGap = 3, PotionGroupGap = 10;
+        private const int SlotSize = 44, SlotGap = 3, PotionGroupGap = 8;
         private const int OrbDiameter = 112;
-        private const int BarBandHeight = 80, BarEndOverlap = 70;
-        private const int ExpHeight = 12, BottomMargin = 2;
-        private const int MenuButtonSize = 42, MenuButtonGap = 4, TrayPadding = 18, TrayBandHeight = 58;
+        private const int BarBandHeight = 90, BarEndOverlap = 69;
+        private const int ExpHeight = 16, BottomMargin = 2;
+        private const int MenuButtonSize = 47, MenuButtonGap = 4, TrayPadding = 12, TrayBandHeight = 66;
 
         // Measured on Hud/bar (1024x142): rails band, plain stretch segment and the centre gem ornament.
         private static readonly PlateLayout BarLayout = new(0.275f, 0.915f, 0.06f, 0.31f, 0.40f, 0.41f, 0.59f);
@@ -63,7 +63,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             int vw = virtualSize.X;
             int vh = virtualSize.Y;
-            _slotFontScale = 0.36f;
+            _slotFontScale = 0.41f;
 
             // Slot row, centred.
             int slotsWidth = SlotCount * SlotSize + (SlotCount - 1) * SlotGap + PotionGroupGap;
@@ -79,7 +79,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             int channelBottom = bandTop + (int)(BarBandHeight * BarChannelBottom);
 
             // SD / AG gauges on top of the channel, slots under them.
-            const int gaugeHeight = 7;
+            const int gaugeHeight = 9;
             int gaugeY = channelTop + 2;
             int half = slotsWidth / 2;
             _sdBarRect = new Rectangle(slotsLeft + 2, gaugeY, half - 8, gaugeHeight);
@@ -327,7 +327,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             string text = Localization.Loc.IsChinese
                 ? $"等级 {_state.Level}   {percent:F1}%"
                 : $"Lv. {_state.Level}   {percent:F1}%";
-            OrnateDraw.TextCentered(sb, text, new Rectangle(rect.X, rect.Y, rect.Width, rect.Height + 1), 10f, new Color(255, 236, 190), alpha);
+            OrnateDraw.TextCentered(sb, text, new Rectangle(rect.X, rect.Y, rect.Width, rect.Height + 1), 12f, new Color(255, 236, 190), alpha, bold: true);
 
             DrawFloatingExpPopups(sb, time, alpha);
         }
@@ -541,7 +541,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 }
 
                 Color keyColor = active ? OrnateStyle.Gold : hover ? Color.White : new Color(200, 190, 175);
-                OrnateDraw.Text(sb, SlotKeyLabels[i], new Vector2(rect.X + 4, rect.Y + 2), 10f, keyColor, alpha, bold: true);
+                OrnateDraw.Text(sb, SlotKeyLabels[i], new Vector2(rect.X + 4, rect.Y + 2), 11.5f, keyColor, alpha, bold: true);
             }
         }
 

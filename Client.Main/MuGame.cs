@@ -2273,8 +2273,8 @@ namespace Client.Main
                 const string subHighlight = "系统设置";
                 const string subSuffix = " 中关闭";
 
-                float titleScale = Math.Clamp(vp.Height / 1080f * 0.56f, 0.36f, 0.72f);
-                float subScale = titleScale * 0.76f;
+                float titleScale = Math.Clamp(vp.Height / 1080f * 0.66f, 0.42f, 0.88f);
+                float subScale = titleScale * 0.78f;
 
                 Vector2 titleRaw = font.MeasureString(titleText);
                 Vector2 subPrefixRaw = font.MeasureString(subPrefix);
@@ -2282,13 +2282,13 @@ namespace Client.Main
                 Vector2 subSuffixRaw = font.MeasureString(subSuffix);
                 float subRawW = subPrefixRaw.X + subHighRaw.X + subSuffixRaw.X;
 
-                int padX = Math.Max(26, (int)(vp.Height * 0.036f));
-                int padY = Math.Max(12, (int)(vp.Height * 0.016f));
-                int diamondSize = Math.Max(5, (int)(vp.Height * 0.0065f));
-                int diamondGap = Math.Max(10, (int)(vp.Height * 0.013f));
+                int padX = Math.Max(32, (int)(vp.Height * 0.044f));
+                int padY = Math.Max(16, (int)(vp.Height * 0.021f));
+                int diamondSize = Math.Max(6, (int)(vp.Height * 0.0078f));
+                int diamondGap = Math.Max(12, (int)(vp.Height * 0.015f));
                 int titleDecorExtra = (diamondSize + diamondGap) * 2;
 
-                float maxInnerW = Math.Max(220f, vp.Width * 0.84f - padX * 2);
+                float maxInnerW = Math.Max(260f, vp.Width * 0.88f - padX * 2);
                 float maxContentW = MathF.Max(titleRaw.X * titleScale + titleDecorExtra, subRawW * subScale);
                 if (maxContentW > maxInnerW && maxContentW > 0f)
                 {
@@ -2304,7 +2304,7 @@ namespace Client.Main
                 float subTotalW = subPrefixSize.X + subHighSize.X + subSuffixSize.X;
                 float subHeight = MathF.Max(subPrefixSize.Y, MathF.Max(subHighSize.Y, subSuffixSize.Y));
 
-                int dividerGap = Math.Max(7, (int)(vp.Height * 0.009f));
+                int dividerGap = Math.Max(9, (int)(vp.Height * 0.011f));
                 int contentW = (int)MathF.Ceiling(MathF.Max(titleSize.X + titleDecorExtra, subTotalW));
                 int cardW = contentW + padX * 2;
                 int cardH = (int)MathF.Ceiling(titleSize.Y + subHeight) + dividerGap * 2 + 1 + padY * 2;
@@ -2341,7 +2341,7 @@ namespace Client.Main
                 sb.Draw(pixel, new Rectangle(cardRect.Right - 1 - inset, cardY + inset, 1, cardH - inset * 2), innerGold);
 
                 // Ornate gold L-shaped corner brackets.
-                int cornerLen = Math.Max(10, Math.Min(18, cardH / 4));
+                int cornerLen = Math.Max(12, Math.Min(22, cardH / 4));
                 Color cornerGold = new Color(244, 210, 132, (int)(205 + 40 * pulse));
                 // Top-left
                 sb.Draw(pixel, new Rectangle(cardX - 1, cardY - 1, cornerLen, 2), cornerGold);
