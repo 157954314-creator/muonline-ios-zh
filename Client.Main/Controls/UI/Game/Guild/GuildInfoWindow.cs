@@ -157,20 +157,21 @@ namespace Client.Main.Controls.UI.Game.Guild
             var buttons = new List<ButtonSpec>(3);
             if (!_guilds.HasGuild) return buttons;
 
+            bool zh = Localization.Loc.IsChinese;
             switch (_tab)
             {
                 case Tab.Guild:
                     buttons.Add(_guilds.IsGuildMaster
-                        ? new ButtonSpec("DISBAND GUILD", true, ModernHudTheme.Danger, ConfirmDisband)
-                        : new ButtonSpec("LEAVE GUILD", true, ModernHudTheme.Danger, ConfirmLeave));
+                        ? new ButtonSpec(zh ? "解散战盟" : "DISBAND GUILD", true, ModernHudTheme.Danger, ConfirmDisband)
+                        : new ButtonSpec(zh ? "退出战盟" : "LEAVE GUILD", true, ModernHudTheme.Danger, ConfirmLeave));
                     break;
                 case Tab.Members:
                     var selected = GetSelectedMember();
+                    bool isOther = selected != null && !string.Equals(selected.Name, OwnName, StringComparison.OrdinalIgnoreCase);
                     bool canKick = _guilds.IsGuildMaster && selected != null && selected.Role != GuildMemberRole.GuildMaster;
-                    // Position appointment (0xE1) is not implemented by OpenMU 0.9.8.
-                    buttons.Add(new ButtonSpec("APPOINT", false, ModernHudTheme.Accent, () => { }));
-                    buttons.Add(new ButtonSpec("DISMISS", false, ModernHudTheme.Accent, () => { }));
-                    buttons.Add(new ButtonSpec("KICK", canKick, ModernHudTheme.Danger, ConfirmKick));
+                    buttons.Add(new ButtonSpec(zh ? "互动" : "ACTION", isOther, ModernHudTheme.Success, () => OpenMemberMenu(selected!)));
+                    buttons.Add(new ButtonSpec(zh ? "私聊" : "WHISPER", isOther, ModernHudTheme.Accent, () => WhisperMember(selected!)));
+                    buttons.Add(new ButtonSpec(zh ? "移出" : "KICK", canKick, ModernHudTheme.Danger, ConfirmKick));
                     break;
             }
 
@@ -186,6 +187,13 @@ namespace Client.Main.Controls.UI.Game.Guild
         }
 
         private string OwnName => _state.Name ?? string.Empty;
+
+        private void OpenMemberMenu(GuildMemberInfo member)
+            => (Scene as Scenes.GameScene)?.ShowPlayerQuickMenu(member.Name, MuGame.Instance.UiMouseState.Position);
+
+        private void WhisperMember(GuildMemberInfo member)
+            => (Scene as Scenes.GameScene)?.CommandWindow?.ExecuteSocialCommand(
+                Command.CommandWindow.SocialCommand.Whisper, 0, member.Name);
 
         private void ConfirmLeave()
         {
@@ -285,7 +293,11 @@ namespace Client.Main.Controls.UI.Game.Guild
             }
             if (_hoveredRow >= 0)
             {
-                _selectedMember = members[_hoveredRow].Name;
+                var clickedMember = members[_hoveredRow];
+                bool alreadySelected = string.Equals(_selectedMember, clickedMember.Name, StringComparison.Ordinal);
+                _selectedMember = clickedMember.Name;
+                if (alreadySelected && !string.Equals(clickedMember.Name, OwnName, StringComparison.OrdinalIgnoreCase))
+                    OpenMemberMenu(clickedMember);
                 return;
             }
             if (_prevHovered)

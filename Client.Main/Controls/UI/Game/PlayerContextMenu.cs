@@ -1,248 +1,251 @@
+#nullable enable
 using System;
 using Client.Main;
-using Client.Main.Controls.UI.Common;
 using Client.Main.Controllers;
-using Microsoft.Extensions.Logging;
+using Client.Main.Controls.UI.Common;
+using Client.Main.Controls.UI.Game.Command;
+using Client.Main.Controls.UI.Ornate;
+using Client.Main.Core.Models;
+using Client.Main.Graphics;
+using Client.Main.Helpers;
+using Client.Main.Scenes;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace Client.Main.Controls.UI.Game
 {
     /// <summary>
-    /// Context menu for remote player interactions (Party, Trade).
-    /// Triggered by ALT + Right Click on a remote player.
+    /// Unified minimalist dark-obsidian social quick-action popup for any player
+    /// (summoned from Chat names, Friend list, Guild member list, or ALT+RMB).
+    /// Automatically detects whether the player is currently in nearby scope so
+    /// remote players still allow Whisper & Add Friend cleanly.
     /// </summary>
     public class PlayerContextMenu : UIControl
     {
-        private static readonly ILogger _logger = MuGame.AppLoggerFactory?.CreateLogger<PlayerContextMenu>();
-
+        private readonly ButtonControl _whisperButton;
         private readonly ButtonControl _partyButton;
         private readonly ButtonControl _tradeButton;
-        private readonly ButtonControl _duelButton;
         private readonly ButtonControl _storeButton;
-        private readonly ButtonControl _whisperButton;
         private readonly ButtonControl _friendButton;
+        private readonly ButtonControl _followButton;
         private readonly ButtonControl _guildButton;
+        private readonly ButtonControl _duelButton;
 
         private ushort _targetPlayerId;
-        private string _targetPlayerName;
+        private string _targetPlayerName = string.Empty;
 
-        public event Action<string> WhisperRequested;
-        public event Action<ushort, string> DuelRequested;
-
-        public PlayerContextMenu()
-        {
-            AutoViewSize = false;
-            ControlSize = new Point(170, 206);
-            ViewSize = ControlSize;
-            BackgroundColor = new Color(30, 30, 50, 240);
-            BorderColor = new Color(100, 100, 150, 255);
-            BorderThickness = 1;
-            Interactive = true;
-            Visible = false;
-
-            var buttons = CreateButtons();
-            _partyButton = buttons.party;
-            _tradeButton = buttons.trade;
-            _duelButton = buttons.duel;
-            _storeButton = buttons.store;
-            _whisperButton = buttons.whisper;
-            _friendButton = buttons.friend;
-            _guildButton = buttons.guild;
-
-            _partyButton.Click += OnPartyInviteClicked;
-            _tradeButton.Click += OnTradeRequestClicked;
-            _duelButton.Click += OnDuelRequestClicked;
-            _storeButton.Click += OnStoreRequestClicked;
-            _whisperButton.Click += OnWhisperClicked;
-            _friendButton.Click += OnAddFriendClicked;
-            _guildButton.Click += OnGuildJoinClicked;
-
-            Controls.Add(_partyButton);
-            Controls.Add(_tradeButton);
-            Controls.Add(_duelButton);
-            Controls.Add(_storeButton);
-            Controls.Add(_whisperButton);
-            Controls.Add(_friendButton);
-            Controls.Add(_guildButton);
-        }
-
-        /// <summary>
-        /// Sets the target player for context menu actions.
-        /// </summary>
-        public void SetTarget(ushort playerId, string playerName)
-        {
-            _targetPlayerId = playerId;
-            _targetPlayerName = playerName ?? string.Empty;
-        }
+        public event Action<string>? WhisperRequested;
+        public event Action<ushort, string>? DuelRequested;
 
         public ushort TargetPlayerId => _targetPlayerId;
         public string TargetPlayerName => _targetPlayerName;
 
-        public void SetDuelButtonEnabled(bool enabled)
+        public PlayerContextMenu()
         {
-            _duelButton.Enabled = enabled;
+            AutoViewSize = false;
+            ControlSize = new Point(176, 266);
+            ViewSize = ControlSize;
+            BackgroundColor = new Color(14, 14, 19, 244);
+            BorderColor = new Color(166, 136, 84, 240);
+            BorderThickness = 1;
+            Interactive = true;
+            Visible = false;
+
+            const int x = 6;
+            const int startY = 32;
+            const int w = 164;
+            const int h = 28;
+            bool zh = Localization.Loc.IsChinese;
+
+            ButtonControl Make(string text, int row)
+            {
+                var b = new ButtonControl
+                {
+                    Text = text,
+                    X = x,
+                    Y = startY + row * (h + 1),
+                    ControlSize = new Point(w, h),
+                    ViewSize = new Point(w, h),
+                    AutoViewSize = false,
+                    BackgroundColor = new Color(24, 24, 32, 232),
+                    HoverBackgroundColor = new Color(76, 58, 28, 242),
+                    PressedBackgroundColor = new Color(46, 36, 18, 246),
+                    FontSize = 12f,
+                    TextColor = new Color(238, 230, 212)
+                };
+                Controls.Add(b);
+                return b;
+            }
+
+            _whisperButton = Make(zh ? "私聊" : "Whisper", 0);
+            _partyButton = Make(zh ? "邀请组队" : "Party Invite", 1);
+            _tradeButton = Make(zh ? "交易请求" : "Trade Request", 2);
+            _storeButton = Make(zh ? "逛摊位" : "View Store", 3);
+            _friendButton = Make(zh ? "加为好友" : "Add Friend", 4);
+            _followButton = Make(zh ? "跟随玩家" : "Follow", 5);
+            _guildButton = Make(zh ? "加入战盟" : "Join Guild", 6);
+            _duelButton = Make(zh ? "申请决斗" : "Duel Request", 7);
+
+            _whisperButton.Click += (_, _) => Execute(CommandWindow.SocialCommand.Whisper);
+            _partyButton.Click += (_, _) => Execute(CommandWindow.SocialCommand.Party);
+            _tradeButton.Click += (_, _) => Execute(CommandWindow.SocialCommand.Trade);
+            _storeButton.Click += (_, _) => Execute(CommandWindow.SocialCommand.Buy);
+            _friendButton.Click += (_, _) => Execute(CommandWindow.SocialCommand.AddFriend);
+            _followButton.Click += (_, _) => Execute(CommandWindow.SocialCommand.Follow);
+            _guildButton.Click += (_, _) => Execute(CommandWindow.SocialCommand.GuildJoin);
+            _duelButton.Click += (_, _) => Execute(CommandWindow.SocialCommand.Duel);
         }
 
-        /// <summary>
-        /// Shows the context menu at the specified screen position.
-        /// Position is clamped to stay within screen bounds.
-        /// </summary>
+        public void SetTarget(ushort playerId, string playerName)
+        {
+            _targetPlayerName = (playerName ?? string.Empty).Trim();
+            _targetPlayerId = playerId != 0 ? playerId : ResolveNearbyPlayerId(_targetPlayerName);
+            RefreshButtonStates();
+        }
+
+        public void SetDuelButtonEnabled(bool enabled)
+        {
+            _duelButton.Enabled = enabled && _targetPlayerId != 0;
+        }
+
+        private static ushort ResolveNearbyPlayerId(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return 0;
+
+            var scope = MuGame.Network?.GetScopeManager();
+            if (scope != null)
+            {
+                foreach (var obj in scope.GetScopeItems(ScopeObjectType.Player))
+                {
+                    if (obj is PlayerScopeObject p &&
+                        string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return p.Id;
+                    }
+                }
+            }
+            return 0;
+        }
+
+        private void RefreshButtonStates()
+        {
+            bool hasName = !string.IsNullOrWhiteSpace(_targetPlayerName);
+            bool nearby = _targetPlayerId != 0;
+            bool zh = Localization.Loc.IsChinese;
+
+            _whisperButton.Enabled = hasName;
+            _friendButton.Enabled = hasName;
+            _partyButton.Enabled = nearby;
+            _tradeButton.Enabled = nearby;
+            _storeButton.Enabled = nearby;
+            _followButton.Enabled = nearby;
+            _guildButton.Enabled = nearby;
+            _duelButton.Enabled = nearby;
+
+            _partyButton.Text = nearby ? (zh ? "邀请组队" : "Party Invite") : (zh ? "邀请组队 (不在附近)" : "Party (Far)");
+            _tradeButton.Text = nearby ? (zh ? "交易请求" : "Trade Request") : (zh ? "交易请求 (不在附近)" : "Trade (Far)");
+            _storeButton.Text = nearby ? (zh ? "逛摊位" : "View Store") : (zh ? "逛摊位 (不在附近)" : "Store (Far)");
+            _followButton.Text = nearby ? (zh ? "跟随玩家" : "Follow") : (zh ? "跟随玩家 (不在附近)" : "Follow (Far)");
+            _guildButton.Text = nearby ? (zh ? "加入战盟" : "Join Guild") : (zh ? "加入战盟 (不在附近)" : "Guild (Far)");
+            _duelButton.Text = nearby ? (zh ? "申请决斗" : "Duel Request") : (zh ? "申请决斗 (不在附近)" : "Duel (Far)");
+
+            Color activeText = new(238, 230, 212);
+            Color mutedText = new(118, 116, 122);
+            _partyButton.TextColor = nearby ? activeText : mutedText;
+            _tradeButton.TextColor = nearby ? activeText : mutedText;
+            _storeButton.TextColor = nearby ? activeText : mutedText;
+            _followButton.TextColor = nearby ? activeText : mutedText;
+            _guildButton.TextColor = nearby ? activeText : mutedText;
+            _duelButton.TextColor = nearby ? activeText : mutedText;
+        }
+
         public void ShowAt(int x, int y)
         {
             X = x;
             Y = y;
 
-            // Clamp to screen bounds (reserving top helper bar & bottom HUD on mobile)
             bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
             int minX = mobile ? Math.Max(8, UiScaler.SafeInsetLeft + 6) : 0;
             int minY = mobile ? 56 : 0;
-            int maxX = Math.Max(minX, UiScaler.VirtualSize.X - ViewSize.X - (mobile ? 8 : 0));
-            int maxY = Math.Max(minY, UiScaler.VirtualSize.Y - ViewSize.Y - (mobile ? 64 : 0));
+            int maxX = Math.Max(minX, UiScaler.VirtualSize.X - ViewSize.X - 8);
+            int maxY = Math.Max(minY, UiScaler.VirtualSize.Y - ViewSize.Y - (mobile ? 80 : 12));
             X = Math.Clamp(X, minX, maxX);
             Y = Math.Clamp(Y, minY, maxY);
 
             Visible = true;
+            BringToFront();
         }
 
-        /// <summary>
-        /// Adds the player to the friend list (FriendAddRequest 0xC1); the other player has to accept.
-        /// </summary>
-        private void OnAddFriendClicked(object sender, EventArgs e)
+        private void Execute(CommandWindow.SocialCommand cmd)
         {
-            var characterService = MuGame.Network?.GetCharacterService();
-            if (characterService != null && !string.IsNullOrEmpty(_targetPlayerName))
-                _ = characterService.SendFriendAddRequestAsync(_targetPlayerName);
-            Visible = false;
-        }
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
 
-        /// <summary>
-        /// Asks the player (a guild master) to join their guild (GuildJoinRequest 0x50).
-        /// </summary>
-        private void OnGuildJoinClicked(object sender, EventArgs e)
-        {
-            var characterService = MuGame.Network?.GetCharacterService();
-            if (characterService != null)
-                _ = characterService.SendGuildJoinRequestAsync(_targetPlayerId);
-            Visible = false;
-        }
-
-        /// <summary>
-        /// Handles Party Invite button click.
-        /// </summary>
-        private async void OnPartyInviteClicked(object sender, EventArgs e)
-        {
-            _logger?.LogInformation($"Party invite requested for player: {_targetPlayerName} (ID: {_targetPlayerId})");
-
-            var characterService = MuGame.Network?.GetCharacterService();
-            if (characterService != null)
+            if (cmd == CommandWindow.SocialCommand.Whisper)
             {
-                await characterService.SendPartyInviteAsync(_targetPlayerId);
-            }
-            else
-            {
-                _logger?.LogWarning("CharacterService not available for party invite");
+                if (!string.IsNullOrWhiteSpace(_targetPlayerName))
+                    WhisperRequested?.Invoke(_targetPlayerName);
+                Visible = false;
+                return;
             }
 
-            Visible = false;
-        }
-
-        /// <summary>
-        /// Handles Trade Request button click.
-        /// </summary>
-        private async void OnTradeRequestClicked(object sender, EventArgs e)
-        {
-            _logger?.LogInformation($"Trade request sent to player: {_targetPlayerName} (ID: {_targetPlayerId})");
-
-            var characterService = MuGame.Network?.GetCharacterService();
-            if (characterService != null)
+            if (cmd == CommandWindow.SocialCommand.Duel)
             {
-                await characterService.SendTradeRequestAsync(_targetPlayerId);
-            }
-            else
-            {
-                _logger?.LogWarning("CharacterService not available for trade request");
+                if (_targetPlayerId != 0)
+                    DuelRequested?.Invoke(_targetPlayerId, _targetPlayerName);
+                Visible = false;
+                return;
             }
 
-            Visible = false;
-        }
-
-        private void OnDuelRequestClicked(object sender, EventArgs e)
-        {
-            _logger?.LogInformation("Duel request clicked for player: {Name} (ID: {Id})", _targetPlayerName, _targetPlayerId);
-            DuelRequested?.Invoke(_targetPlayerId, _targetPlayerName);
-
-            Visible = false;
-        }
-
-        private async void OnStoreRequestClicked(object sender, EventArgs e)
-        {
-            _logger?.LogInformation($"Requesting store list from player: {_targetPlayerName} (ID: {_targetPlayerId})");
-
-            var characterService = MuGame.Network?.GetCharacterService();
-            if (characterService != null)
+            if (MuGame.Instance?.ActiveScene is GameScene gs && gs.CommandWindow != null)
             {
-                (MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene)?.PlayerShop?.ExpectShop(_targetPlayerId);
-                await characterService.SendPlayerStoreListRequestAsync(_targetPlayerId, _targetPlayerName);
+                if (cmd == CommandWindow.SocialCommand.AddFriend || _targetPlayerId != 0)
+                    gs.CommandWindow.ExecuteSocialCommand(cmd, _targetPlayerId, _targetPlayerName);
             }
-            else
-            {
-                _logger?.LogWarning("CharacterService not available for player store request");
-            }
-
             Visible = false;
         }
 
-        private void OnWhisperClicked(object sender, EventArgs e)
+        public override void Draw(GameTime gameTime)
         {
-            _logger?.LogInformation($"Starting whisper to player: {_targetPlayerName} (ID: {_targetPlayerId})");
-            WhisperRequested?.Invoke(_targetPlayerName);
-            Visible = false;
+            base.Draw(gameTime);
+            if (!Visible)
+                return;
+
+            var sb = GraphicsManager.Instance?.Sprite;
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (sb == null || pixel == null)
+                return;
+
+            SpriteBatchScope? scope = null;
+            if (!SpriteBatchScope.BatchIsBegun)
+            {
+                scope = new SpriteBatchScope(
+                    sb,
+                    SpriteSortMode.Deferred,
+                    BlendState.AlphaBlend,
+                    GraphicsManager.GetQualityLinearSamplerState(),
+                    transform: UiScaler.SpriteTransform);
+            }
+
+            try
+            {
+                Rectangle r = DisplayRectangle;
+                var hdrRect = new Rectangle(r.X + 8, r.Y + 4, r.Width - 16, 22);
+                string title = string.IsNullOrWhiteSpace(_targetPlayerName) ? "玩家互动" : _targetPlayerName;
+                float fit = OrnateDraw.FitSize(title, 13f, hdrRect.Width, 10f);
+                OrnateDraw.TextCentered(sb, title, hdrRect, fit, new Color(238, 206, 132), Alpha, bold: true);
+                sb.Draw(pixel, new Rectangle(r.X + 6, r.Y + 28, r.Width - 12, 1), new Color(110, 92, 58) * (0.85f * Alpha));
+            }
+            finally
+            {
+                scope?.Dispose();
+            }
         }
 
-        /// <summary>
-        /// Override to consume clicks inside menu (prevent click-through).
-        /// </summary>
         public override bool OnClick()
         {
             base.OnClick();
             return true;
-        }
-
-        private (ButtonControl party, ButtonControl trade, ButtonControl duel, ButtonControl store, ButtonControl whisper, ButtonControl friend, ButtonControl guild) CreateButtons()
-        {
-            int x = 5;
-            int y = 5;
-            int width = 160;
-            int height = 28;
-
-            ButtonControl Make(string text, int offsetY)
-            {
-                return new ButtonControl
-                {
-                    Text = text,
-                    X = x,
-                    Y = offsetY,
-                    ControlSize = new Point(width, height),
-                    ViewSize = new Point(width, height),
-                    AutoViewSize = false,
-                    BackgroundColor = new Color(50, 50, 80, 200),
-                    HoverBackgroundColor = new Color(80, 80, 120, 220),
-                    PressedBackgroundColor = new Color(40, 40, 70, 220),
-                    FontSize = 12f,
-                    TextColor = Color.White
-                };
-            }
-
-            bool zh = Localization.Loc.IsChinese;
-            var party = Make(zh ? "邀请组队" : "Party Invite", y);
-            var trade = Make(zh ? "交易请求" : "Trade Request", y + height * 1);
-            var duel = Make(zh ? "申请决斗" : "Duel Request", y + height * 2);
-            var store = Make(zh ? "查看商店" : "View Store", y + height * 3);
-            var whisper = Make(zh ? "私聊" : "Whisper", y + height * 4);
-            var friend = Make(zh ? "加为好友" : "Add Friend", y + height * 5);
-            var guild = Make(zh ? "加入战盟" : "Join Guild", y + height * 6);
-
-            return (party, trade, duel, store, whisper, friend, guild);
         }
     }
 }

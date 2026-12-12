@@ -435,11 +435,11 @@ namespace Client.Main.Controls.UI
                     HandleResizeInteraction(mouse, prevMouse);
                 }
 
-                // Hover over message and right-click (when not dragging UI)
+                // Hover over message and tap/click on player name to open quick social menu (when not dragging UI)
                 if (DisplayRectangle.Contains(mouse.Position) && !_isDraggingScrollbar && !_isDraggingResize && !_isDraggingContent)
                 {
                     DetectHoveredMessage(mouse.Position);
-
+                    HandleChatNameClick(mouse, prevMouse);
                 }
             }
             else
@@ -449,6 +449,95 @@ namespace Client.Main.Controls.UI
                 if (_isDraggingResize && mouse.LeftButton == ButtonState.Released) _isDraggingResize = false;
                 if (_isDraggingContent && mouse.LeftButton == ButtonState.Released) _isDraggingContent = false;
             }
+        }
+
+        private Point _chatTapStart;
+        private bool _chatTapCandidate;
+
+        private void HandleChatNameClick(MouseState mouse, MouseState prevMouse)
+        {
+            if (IsMobile && !_showFrame && GetMobileIdleFade() < 0.25f)
+            {
+                _chatTapCandidate = false;
+                return;
+            }
+
+            bool leftJustPressed = mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released;
+            bool leftJustReleased = mouse.LeftButton == ButtonState.Released && prevMouse.LeftButton == ButtonState.Pressed;
+
+            if (leftJustPressed)
+            {
+                _chatTapStart = mouse.Position;
+                _chatTapCandidate = _hoveredMessageGlobalIndex >= 0;
+                return;
+            }
+
+            if (leftJustReleased && _chatTapCandidate)
+            {
+                _chatTapCandidate = false;
+                if (Vector2.Distance(_chatTapStart.ToVector2(), mouse.Position.ToVector2()) > 10f)
+                    return;
+
+                var list = _messages[_currentViewType];
+                if (_hoveredMessageGlobalIndex < 0 || _hoveredMessageGlobalIndex >= list.Count)
+                    return;
+
+                // Walk backward up to 3 wrapped lines to recover SenderID on multi-line messages
+                int idx = _hoveredMessageGlobalIndex;
+                string sender = list[idx].SenderID;
+                MessageType msgType = list[idx].Type;
+                for (int back = 1; string.IsNullOrWhiteSpace(sender) && back <= 3 && idx - back >= 0; back++)
+                {
+                    if (list[idx - back].Type == msgType && !string.IsNullOrWhiteSpace(list[idx - back].SenderID))
+                    {
+                        sender = list[idx - back].SenderID;
+                        break;
+                    }
+                }
+
+                if (TryExtractPlayerSender(sender, msgType, out string playerName) &&
+                    Scene is Scenes.GameScene gs)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    gs.ShowPlayerQuickMenu(playerName, mouse.Position);
+                    Scene?.SetMouseInputConsumed();
+                }
+            }
+        }
+
+        private bool TryExtractPlayerSender(string? rawSender, MessageType type, out string playerName)
+        {
+            playerName = string.Empty;
+            if (string.IsNullOrWhiteSpace(rawSender))
+                return false;
+
+            if (type is MessageType.System or MessageType.Error or MessageType.Info)
+                return false;
+
+            string s = rawSender.Trim();
+            // Strip optional channel/prefix brackets like "[世界] Name" or "[私聊] Name"
+            while (s.StartsWith("[", StringComparison.Ordinal))
+            {
+                int close = s.IndexOf(']');
+                if (close < 0)
+                    break;
+                s = s[(close + 1)..].Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(s) ||
+                string.Equals(s, "系统", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(s, "System", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(s, "公告", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            string? selfName = (Scene as Scenes.GameScene)?.Hero?.Name;
+            if (!string.IsNullOrWhiteSpace(selfName) && string.Equals(s, selfName, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            playerName = s;
+            return true;
         }
 
         private float GetMobileIdleFade()

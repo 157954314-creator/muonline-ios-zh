@@ -103,7 +103,8 @@ namespace Client.Main.Controls.UI.Game.Friends
                 var friend = SelectedFriend;
                 return new List<ButtonSpec>
                 {
-                    new(zh ? "聊天" : "CHAT", friend?.IsOnline == true, ModernHudTheme.Accent, () => OpenChat(friend!)),
+                    new(zh ? "互动" : "MENU", friend != null, ModernHudTheme.Success, () => OpenQuickMenu(friend!)),
+                    new(zh ? "私聊" : "WHISPER", friend != null, ModernHudTheme.Accent, () => WhisperFriend(friend!)),
                     new(zh ? "写信" : "LETTER", friend != null, ModernHudTheme.Accent, () => ComposeTo(friend!.Name)),
                     new(zh ? "删除" : "DELETE", friend != null, ModernHudTheme.Danger, () => ConfirmDelete(friend!)),
                 };
@@ -168,6 +169,13 @@ namespace Client.Main.Controls.UI.Game.Friends
             }
         }
 
+        private void OpenQuickMenu(FriendEntry friend)
+            => (Scene as Scenes.GameScene)?.ShowPlayerQuickMenu(friend.Name, MousePosition);
+
+        private void WhisperFriend(FriendEntry friend)
+            => (Scene as Scenes.GameScene)?.CommandWindow?.ExecuteSocialCommand(
+                Command.CommandWindow.SocialCommand.Whisper, 0, friend.Name);
+
         private static void OpenChat(FriendEntry friend)
         {
             if (Service is { } service) _ = service.SendChatRoomCreateRequestAsync(friend.Name);
@@ -230,7 +238,10 @@ namespace Client.Main.Controls.UI.Game.Friends
                 if (_tab == Tab.Friends)
                 {
                     var friend = _friends.GetFriends()[_hoveredRow];
+                    bool alreadySelected = string.Equals(_selectedFriend, friend.Name, StringComparison.Ordinal);
                     _selectedFriend = friend.Name;
+                    if (alreadySelected)
+                        OpenQuickMenu(friend);
                 }
                 else
                 {

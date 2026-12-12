@@ -119,6 +119,8 @@ namespace Client.Main.Scenes
         private GameSceneSkillController _skillController;
         private GameSceneNotificationController _notificationController;
         private GameScenePlayerMenuController _playerMenuController;
+        internal void ShowPlayerQuickMenu(string playerName, Point screenPos, ushort playerId = 0)
+            => _playerMenuController?.ShowQuickMenuForPlayerName(playerName, screenPos, playerId);
         private GameSceneHotkeys _hotkeys;
         private GameSceneScopeImportController _scopeImportController;
         private GameSceneObjectEditorController _objectEditorController;
