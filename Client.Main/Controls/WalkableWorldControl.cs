@@ -314,6 +314,8 @@ namespace Client.Main.Controls
                 float worldY = newTile.Y * Constants.TERRAIN_SCALE;
                 float height = Terrain.RequestTerrainHeight(worldX, worldY) + ExtraHeight;
                 _cursor.Position = new Vector3(worldX, worldY, height) + new Vector3(50f, 40f, 0);
+                if (Scene is Client.Main.Scenes.GameScene gameScene)
+                    gameScene.AutoWalk?.CancelFromManualInput();
                 Walker.MoveTo(newTile);
                 _lastMoveTargetX = targetX;
                 _lastMoveTargetY = targetY;

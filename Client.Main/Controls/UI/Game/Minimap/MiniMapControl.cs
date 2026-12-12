@@ -104,6 +104,10 @@ namespace Client.Main.Controls.UI.Game
         private readonly GameScene _gameScene;
         private readonly List<MiniMapMarker> _markers = new();
         private readonly List<(Vector2 Position, string Text)> _hoverTargets = new();
+        private readonly List<(Vector2 Position, GrindingSpot Spot)> _spotClickTargets = new();
+        private static readonly Color GrindingSpotColor = new(255, 198, 64);
+        private static readonly Color GrindingSpotActiveColor = new(102, 232, 148);
+        private static readonly Color AutoWalkRouteColor = new(255, 224, 128, 175);
         private readonly BlendState _edgeMaskBlendState = new()
         {
             ColorSourceBlend = Blend.Zero,
@@ -640,7 +644,11 @@ namespace Client.Main.Controls.UI.Game
 
             if (IsMobile)
             {
-                ActiveMobileBounds = DisplayRectangle;
+                Rectangle bounds = DisplayRectangle;
+                Rectangle spotPanel = _gameScene.GrindingSpotOverlay?.ActivePanelBounds ?? Rectangle.Empty;
+                ActiveMobileBounds = !spotPanel.IsEmpty
+                    ? Rectangle.Union(bounds, spotPanel)
+                    : bounds;
             }
 
             if (MuGame.Instance.Keyboard.IsKeyDown(Keys.Escape) &&
@@ -667,6 +675,47 @@ namespace Client.Main.Controls.UI.Game
             }
 
             UpdateTooltip(mousePosition, mapRectangle);
+            HandleSpotMarkerClick(mousePosition, mapRectangle);
+        }
+
+        private void HandleSpotMarkerClick(Point mousePosition, Rectangle mapRectangle)
+        {
+            if (_spotClickTargets.Count == 0 || !mapRectangle.Contains(mousePosition))
+                return;
+
+            var mouse = MuGame.Instance.UiMouseState;
+            var prev = MuGame.Instance.PrevUiMouseState;
+            if (mouse.LeftButton != ButtonState.Pressed || prev.LeftButton != ButtonState.Released)
+                return;
+
+            if (Scene != null && Scene.IsMouseInputConsumedThisFrame)
+                return;
+
+            float hitRadius = (IsMobile ? 18f : 12f) * Scale;
+            float bestDistSq = hitRadius * hitRadius;
+            GrindingSpot? bestSpot = null;
+
+            for (int i = 0; i < _spotClickTargets.Count; i++)
+            {
+                var target = _spotClickTargets[i];
+                float distSq = Vector2.DistanceSquared(mousePosition.ToVector2(), target.Position);
+                if (distSq <= bestDistSq)
+                {
+                    bestDistSq = distSq;
+                    bestSpot = target.Spot;
+                }
+            }
+
+            if (bestSpot.HasValue && _gameScene.AutoWalk != null)
+            {
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                _gameScene.AutoWalk.StartToSpot(bestSpot.Value);
+                Scene?.SetMouseInputConsumed();
+                if (IsMobile)
+                {
+                    Hide();
+                }
+            }
         }
 
         private void UpdateTooltip(Point mousePosition, Rectangle mapRectangle)
@@ -809,6 +858,7 @@ namespace Client.Main.Controls.UI.Game
         private void RenderMapSurface(GameTime gameTime)
         {
             _hoverTargets.Clear();
+            _spotClickTargets.Clear();
             if (_terrainMapTexture == null)
             {
                 return;
@@ -853,12 +903,14 @@ namespace Client.Main.Controls.UI.Game
 
                         DrawIsometricMapLayer(spriteBatch, source, drawScale, center);
 
+                        float pulse = 0.5f + MathF.Sin((float)gameTime.TotalGameTime.TotalSeconds * 4f) * 0.5f;
+                        DrawAutoWalkRoute(spriteBatch, source, drawScale, center);
                         DrawStaticMarkers(spriteBatch, source, drawScale, center);
+                        DrawGrindingSpotMarkers(spriteBatch, source, drawScale, center, pulse);
                         DrawWorldMarkers(spriteBatch, player, source, drawScale, center);
                         TryGetLocalMapPosition(GetPlayerTilePosition(player), source, drawScale, center, out Vector2 playerMapPosition);
                         playerMapPosition.X = MathHelper.Clamp(playerMapPosition.X, 8f, MapSize - 8f);
                         playerMapPosition.Y = MathHelper.Clamp(playerMapPosition.Y, 8f, MapSize - 8f);
-                        float pulse = 0.5f + MathF.Sin((float)gameTime.TotalGameTime.TotalSeconds * 4f) * 0.5f;
                         DrawLocalPlayerMarker(spriteBatch, playerMapPosition, pulse);
                     }
                 }
@@ -973,6 +1025,84 @@ namespace Client.Main.Controls.UI.Game
                 (int)MathF.Round(centerY - height / 2f),
                 Math.Max(1, (int)MathF.Round(width)),
                 Math.Max(1, (int)MathF.Round(height)));
+        }
+
+        private void DrawAutoWalkRoute(SpriteBatch spriteBatch, Rectangle source, Vector2 drawScale, Vector2 center)
+        {
+            var autoWalk = _gameScene.AutoWalk;
+            var path = autoWalk?.CurrentPath;
+            Texture2D pixel = GraphicsManager.Instance.Pixel;
+            if (autoWalk == null || !autoWalk.IsActive || path == null || path.Count < 2 || pixel == null)
+                return;
+
+            const int step = 3;
+            bool hasPrev = false;
+            Vector2 prevPos = Vector2.Zero;
+            for (int i = 0; i < path.Count; i += step)
+            {
+                if (TryGetLocalMapPosition(path[i], source, drawScale, center, out Vector2 pt))
+                {
+                    if (hasPrev)
+                        DrawLine(spriteBatch, pixel, prevPos, pt, AutoWalkRouteColor, IsMobile ? 3.5f : 2.5f);
+                    prevPos = pt;
+                    hasPrev = true;
+                }
+                else
+                {
+                    hasPrev = false;
+                }
+            }
+
+            if (hasPrev && TryGetLocalMapPosition(path[^1], source, drawScale, center, out Vector2 lastPt))
+            {
+                DrawLine(spriteBatch, pixel, prevPos, lastPt, AutoWalkRouteColor, IsMobile ? 3.5f : 2.5f);
+            }
+        }
+
+        private void DrawGrindingSpotMarkers(SpriteBatch spriteBatch, Rectangle source, Vector2 drawScale, Vector2 center, float pulse)
+        {
+            var world = _gameScene.World;
+            Texture2D pixel = GraphicsManager.Instance.Pixel;
+            if (world == null || pixel == null)
+                return;
+
+            var spots = GrindingSpotCatalog.GetSpotsForMap(world.MapId);
+            if (spots.Count == 0)
+                return;
+
+            var activeSpot = _gameScene.AutoWalk?.IsActive == true ? _gameScene.AutoWalk.ActiveSpot : null;
+            int outerRadius = IsMobile ? 11 : 8;
+            int innerRadius = IsMobile ? 8 : 6;
+            Rectangle destination = GetMapScreenRectangle();
+
+            for (int i = 0; i < spots.Count; i++)
+            {
+                var spot = spots[i];
+                if (!TryGetLocalMapPosition(new Vector2(spot.X, spot.Y), source, drawScale, center, out Vector2 localPos))
+                    continue;
+
+                bool isActive = activeSpot.HasValue &&
+                                activeSpot.Value.X == spot.X &&
+                                activeSpot.Value.Y == spot.Y &&
+                                string.Equals(activeSpot.Value.Name, spot.Name, StringComparison.Ordinal);
+
+                if (isActive)
+                {
+                    DrawDiamond(spriteBatch, pixel, localPos, outerRadius + 5, GrindingSpotActiveColor * (0.18f + pulse * 0.24f));
+                }
+
+                DrawDiamond(spriteBatch, pixel, localPos, outerRadius, Color.Black * 0.9f);
+                DrawDiamond(spriteBatch, pixel, localPos, innerRadius, isActive ? GrindingSpotActiveColor : GrindingSpotColor);
+                DrawDiamond(spriteBatch, pixel, localPos, 3, Color.White * 0.95f);
+
+                string lvl = spot.MinLevel == spot.MaxLevel ? $"Lv.{spot.MinLevel}" : $"Lv.{spot.MinLevel}-{spot.MaxLevel}";
+                AddHoverTarget(localPos, $"挂机点：{spot.Name} ({lvl}) [{spot.X},{spot.Y}]");
+                _spotClickTargets.Add((
+                    new Vector2(
+                        destination.X + localPos.X / MapSize * destination.Width,
+                        destination.Y + localPos.Y / MapSize * destination.Height),
+                    spot));
+            }
         }
 
         private void DrawStaticMarkers(SpriteBatch spriteBatch, Rectangle source, Vector2 drawScale, Vector2 center)

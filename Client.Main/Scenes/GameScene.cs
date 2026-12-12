@@ -83,6 +83,8 @@ namespace Client.Main.Scenes
         public CharacterInfoWindowControl CharacterInfoWindow => _characterInfoWindow;
         private MiniMapControl _miniMap;
         private MiniMapToggleButtonControl _miniMapToggleButton;
+        private AutoWalkController _autoWalk;
+        private GrindingSpotOverlayControl _grindingSpotOverlay;
         private ILogger _logger = MuGame.AppLoggerFactory?.CreateLogger<GameScene>() ?? NullLogger<GameScene>.Instance;
         private LabelControl _pingLabel; // Displays current ping
         private LabelControl _fpsLabel; // Displays current FPS independently of DebugPanel
@@ -296,6 +298,8 @@ namespace Client.Main.Scenes
         internal GameSceneSkillController SkillController => _skillController;
         internal MuHelperController MuHelper => _muHelper;
         internal MuHelperWindow MuHelperWindow => _muHelperWindow;
+        internal AutoWalkController AutoWalk => _autoWalk;
+        internal GrindingSpotOverlayControl GrindingSpotOverlay => _grindingSpotOverlay;
         internal PartyWindow PartyWindow => _partyWindow;
         internal CommandWindow CommandWindow => _commandWindow;
         internal Controls.UI.Game.Skills.MasterSkillTreeControl MasteryTree => _masteryTree;
@@ -533,6 +537,9 @@ namespace Client.Main.Scenes
             Controls.Add(_miniMap);
             _miniMapToggleButton = new MiniMapToggleButtonControl(_miniMap);
             Controls.Add(_miniMapToggleButton);
+            _autoWalk = new AutoWalkController(this);
+            _grindingSpotOverlay = new GrindingSpotOverlayControl(this, _miniMap, _autoWalk);
+            Controls.Add(_grindingSpotOverlay);
             _partyPanel = new PartyPanelControl();
             Controls.Add(_partyPanel);
 
@@ -1209,6 +1216,7 @@ namespace Client.Main.Scenes
             _skillController?.Update();
             UpdatePendingBasicAttack();
             _muHelper?.Update(gameTime);
+            _autoWalk?.Update(gameTime);
             UpdatePassProfiler.AddGameSkillUpdate(skillUpdateStarted);
 
             long attackInputStarted = UpdatePassProfiler.Start();
@@ -1236,6 +1244,7 @@ namespace Client.Main.Scenes
                     MonsterObject.NoteCombatTarget(hoveredAttackMonster.NetworkId, primary: true);
                     if (Vector2.Distance(Hero.Location, hoveredAttackMonster.Location) <= Hero.GetAttackRangeTiles())
                     {
+                        _autoWalk?.CancelFromManualInput();
                         _pendingBasicAttackTargetId = 0;
                         Hero.Attack(hoveredAttackMonster);
                         SetMouseInputConsumed();
@@ -1243,6 +1252,7 @@ namespace Client.Main.Scenes
                     else if (leftJustPressed)
                     {
                         // Auto-chase into melee/bow range instead of ignoring the click
+                        _autoWalk?.CancelFromManualInput();
                         _pendingBasicAttackTargetId = hoveredAttackMonster.NetworkId;
                         Hero.MoveTo(hoveredAttackMonster.Location);
                         SetMouseInputConsumed();
@@ -2327,6 +2337,7 @@ namespace Client.Main.Scenes
         public override void Dispose()
         {
             _muHelper?.Stop();
+            _autoWalk?.Dispose();
             _pendingBasicAttackTargetId = 0;
             Core.Client.CombatImpactSync.Clear();
             _buffEffectController?.Dispose();
