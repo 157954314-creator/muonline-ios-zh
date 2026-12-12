@@ -63,16 +63,25 @@ namespace Client.Main.Controls.UI.Game
 
             winH = Math.Max(468, vh - 12);
             int visibleRows = IsMobileLargePaged ? 4 : 8;
-            const int chromeH = 228;
+            const int chromeH = 204;
             int maxCellH = Math.Max(32, (winH - chromeH) / visibleRows);
 
             int maxWinW = Math.Max(320, (vw - 20) / 2);
             int maxCellW = Math.Max(32, (maxWinW - MobileAdaptiveSidePad * 2) / Columns);
+            int maxFit = Math.Max(32, Math.Min(maxCellH, maxCellW));
 
-            int desiredCell = (int)MathF.Round(44f * userFactor);
-            int minCell = IsMobileLargePaged ? 64 : 46;
-            cellSize = Math.Clamp(desiredCell, minCell, Math.Max(minCell, Math.Min(maxCellH, maxCellW)));
-            cellSize = Math.Clamp(cellSize, 32, Math.Max(32, Math.Min(maxCellH, maxCellW)));
+            if (!IsMobileLargePaged)
+            {
+                // 120%-140% (8x8): fill 100% of available vertical height (~63px cells), zero empty stone bands.
+                cellSize = maxFit;
+            }
+            else
+            {
+                float t = Math.Clamp((userFactor - 1.50f) / 0.80f, 0f, 1f);
+                int minLarge = Math.Min(maxFit, Math.Max(68, (int)MathF.Round(maxFit * 0.78f)));
+                int desiredCell = (int)MathF.Round(MathHelper.Lerp(minLarge, maxFit, t));
+                cellSize = Math.Clamp(desiredCell, 32, maxFit);
+            }
             winW = Columns * cellSize + MobileAdaptiveSidePad * 2;
         }
 
@@ -394,24 +403,24 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (IsMobileEnlargedPaged)
                 {
-                    // Crisp 1:1 native full-height Vault matching InventoryControl edge-to-edge:
+                    // Crisp 1:1 native full-height Vault matching InventoryControl edge-to-edge (zero empty stone bands):
                     _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
                     const int sidePad = MobileAdaptiveSidePad;
-                    const int pageY = 56;
+                    const int pageY = 52;
                     int pageBtnW = Math.Clamp((WINDOW_WIDTH - sidePad * 2) / 3 - 6, 108, 152);
                     _pagePreviousRect = new Rectangle(sidePad, pageY, pageBtnW, MobilePageBarHeight);
                     _pageNextRect = new Rectangle(WINDOW_WIDTH - sidePad - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
 
-                    const int btnH = 40;
-                    int btnY = WINDOW_HEIGHT - 16 - btnH;
-                    const int feeH = 18;
-                    int feeY = btnY - 4 - feeH;
-                    const int zenH = 34;
-                    int zenY = feeY - 4 - zenH;
+                    const int btnH = 38;
+                    int btnY = WINDOW_HEIGHT - 12 - btnH;
+                    const int feeH = 16;
+                    int feeY = btnY - 3 - feeH;
+                    const int zenH = 32;
+                    int zenY = feeY - 3 - zenH;
 
                     int eGridX = (WINDOW_WIDTH - GRID_WIDTH) / 2;
-                    int wellTop = pageY + MobilePageBarHeight + 10;
-                    int wellBot = zenY - 10;
+                    int wellTop = pageY + MobilePageBarHeight + 6;
+                    int wellBot = zenY - 6;
                     int slack = Math.Max(0, (wellBot - wellTop) - GRID_HEIGHT);
                     int eGridY = wellTop + slack / 2;
                     _gridRect = new Rectangle(eGridX, eGridY, GRID_WIDTH, GRID_HEIGHT);

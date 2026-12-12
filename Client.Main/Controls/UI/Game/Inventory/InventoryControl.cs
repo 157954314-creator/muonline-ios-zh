@@ -97,8 +97,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
             winH = Math.Max(468, vh - 12);
 
             int visibleRows = IsMobileLargeGrid ? 4 : 8;
-            // Crisp 1:1 native chrome: Header(52) + Tabs(40) + top/bot gaps(22) + Zen(38) + gap(8) + Actions(46) + bottomPad(16) = 222px
-            const int chromeH = 222;
+            // Tight crisp 1:1 native chrome: Header+Tabs(88) + topGap(6) + botGap(6) + Zen(34) + gap(6) + Actions(42) + bottomPad(12) = 194px
+            const int chromeH = 194;
             int maxCellH = Math.Max(32, (winH - chromeH) / visibleRows);
 
             bool dualOpen = forceDualWidth || IsDualCompanionVisible();
@@ -106,12 +106,21 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 ? Math.Max(320, (vw - 20) / 2)
                 : Math.Max(320, vw - 24);
             int maxCellW = Math.Max(32, (maxWinW - MobileAdaptiveSidePad * 2) / Columns);
+            int maxFit = Math.Max(32, Math.Min(maxCellH, maxCellW));
 
-            int desiredCell = (int)MathF.Round(44f * userFactor);
-            int minCell = IsMobileLargeGrid ? 64 : 46;
-            cellSize = Math.Clamp(desiredCell, minCell, Math.Max(minCell, Math.Min(maxCellH, maxCellW)));
-            // Keep cell strictly inside both bounds even on very compact viewports.
-            cellSize = Math.Clamp(cellSize, 32, Math.Max(32, Math.Min(maxCellH, maxCellW)));
+            if (!IsMobileLargeGrid)
+            {
+                // 120%-140% (8x8 full bag): fill 100% of available vertical height (~64px cells on 720p), zero empty stone bands.
+                cellSize = maxFit;
+            }
+            else
+            {
+                // 150%-300% (8x4 extra-large paged bag): scale smoothly up to full vertical/horizontal fit (up to ~128px single / ~74px dual).
+                float t = Math.Clamp((userFactor - 1.50f) / 0.80f, 0f, 1f);
+                int minLarge = Math.Min(maxFit, Math.Max(68, (int)MathF.Round(maxFit * 0.78f)));
+                int desiredCell = (int)MathF.Round(MathHelper.Lerp(minLarge, maxFit, t));
+                cellSize = Math.Clamp(desiredCell, 32, maxFit);
+            }
             winW = Columns * cellSize + MobileAdaptiveSidePad * 2;
         }
 
@@ -1696,30 +1705,30 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 if (IsMobileEnlargedBagView)
                 {
-                    // Crisp 1:1 native full-height Inventory (fills vh - 12 cleanly, zero stretched chrome):
-                    // Header (0..52), Tabs (56..96), Grid centered cleanly in middle well, Zen + Actions anchored at bottom.
+                    // Crisp 1:1 native full-height Inventory (fills vh - 12 edge-to-edge with zero wasted stone bands):
+                    // Header (0..50), Tabs (52..88), Grid fills well (94..winH-100), Zen + Actions anchored cleanly at bottom.
                     _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
                     const int sidePad = MobileAdaptiveSidePad;
-                    const int eTabY = 56;
-                    const int eTabH = 40;
+                    const int eTabY = 52;
+                    const int eTabH = 36;
                     const int eTabGap = 6;
                     int eTabW = (WINDOW_WIDTH - sidePad * 2 - eTabGap) / 2;
                     _mobileTabBagRect = new Rectangle(sidePad, eTabY, eTabW, eTabH);
                     _mobileTabEquipRect = new Rectangle(sidePad + eTabW + eTabGap, eTabY, eTabW, eTabH);
 
-                    _paperdollPanelRect = new Rectangle(sidePad, 102, WINDOW_WIDTH - sidePad * 2, EQUIP_SECTION_HEIGHT);
+                    _paperdollPanelRect = new Rectangle(sidePad, 96, WINDOW_WIDTH - sidePad * 2, EQUIP_SECTION_HEIGHT);
 
-                    int actionsH = 46;
-                    int actionsY = WINDOW_HEIGHT - 16 - actionsH;
-                    int zenH = 38;
-                    int zenY = actionsY - 8 - zenH;
+                    int actionsH = 42;
+                    int actionsY = WINDOW_HEIGHT - 12 - actionsH;
+                    int zenH = 34;
+                    int zenY = actionsY - 6 - zenH;
 
                     int eGridRows = IsMobileLargeBagView ? 4 : Rows;
                     int eGridW = Columns * GridCellWidth;
                     int eGridH = eGridRows * GridCellHeight;
                     int eGridX = (WINDOW_WIDTH - eGridW) / 2;
-                    int wellTop = eTabY + eTabH + 10;
-                    int wellBot = zenY - 10;
+                    int wellTop = eTabY + eTabH + 6;
+                    int wellBot = zenY - 6;
                     int extraSlack = Math.Max(0, (wellBot - wellTop) - eGridH);
                     int eGridY = wellTop + extraSlack / 2;
 

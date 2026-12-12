@@ -16,7 +16,7 @@ namespace Client.Main.Controls.UI.Game
     {
         private const int OrnateSidePad = 18;
         private const int OrnateMinCellSize = 32;
-        private static int OrnateMaxCellSize => IsMobileLargeShop ? 120 : (IsMobileEnlargedShop ? 64 : 56);
+        private static int OrnateMaxCellSize => IsMobileLargeShop ? 124 : (IsMobileEnlargedShop ? 68 : 56);
 
         private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
@@ -89,10 +89,24 @@ namespace Client.Main.Controls.UI.Game
             int maxShopWidth = Math.Max(320, virtualW - rightPanelReserved - tooltipClearance - 16);
             int maxByWidth = (maxShopWidth - OrnateSidePad * 2) / SHOP_COLUMNS;
 
-            int desiredCell = IsMobileEnlargedShop
-                ? (int)MathF.Round(44f * MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 3.00f))
-                : OrnateMaxCellSize;
-            int capped = Math.Min(desiredCell, Math.Min(maxByHeight, maxByWidth));
+            int maxFit = Math.Max(OrnateMinCellSize, Math.Min(maxByHeight, maxByWidth));
+            int capped;
+            if (IsMobileEnlargedShop && !IsMobileLargeShop)
+            {
+                // 120%-140% (8x8): fill full vertical height cleanly matching InventoryControl (zero empty stone bands).
+                capped = maxFit;
+            }
+            else if (IsMobileLargeShop)
+            {
+                float userFactor = MathHelper.Clamp(Constants.MOBILE_PANEL_SCALE, 0.80f, 3.00f);
+                float t = Math.Clamp((userFactor - 1.50f) / 0.80f, 0f, 1f);
+                int minLarge = Math.Min(maxFit, Math.Max(68, (int)MathF.Round(maxFit * 0.78f)));
+                capped = (int)MathF.Round(MathHelper.Lerp(minLarge, maxFit, t));
+            }
+            else
+            {
+                capped = Math.Min(OrnateMaxCellSize, maxFit);
+            }
             return Math.Clamp(capped, OrnateMinCellSize, OrnateMaxCellSize);
         }
 
