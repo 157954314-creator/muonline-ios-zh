@@ -440,12 +440,12 @@ namespace Client.Main.Controls.UI.Game.Command
 
         private const int PadX = 24;
         private int ContentW => WindowWidth - PadX * 2;
-        private const int SearchY = 52;
-        private const int SearchH = 34;
-        private const int FilterY = 94;
+        private const int SearchY = 56;
+        private const int SearchH = 32;
+        private const int FilterY = 96;
         private const int FilterH = 30;
-        private const int ListStartY = 132;
-        private const int PlayerRowH = 38;
+        private const int ListStartY = 134;
+        private const int PlayerRowH = 37;
         private const int PlayerRowGap = 4;
 
         private Rectangle ClearSearchBtnRect => At(WindowWidth - PadX - 56, SearchY, 56, SearchH);
@@ -591,8 +591,9 @@ namespace Client.Main.Controls.UI.Game.Command
 
             // Search Clear button
             bool hasQuery = !string.IsNullOrWhiteSpace(_searchField.Value);
-            DrawMiniChip(sb, pixel, ClearSearchBtnRect, hasQuery ? "清空" : "搜索", selected: false,
-                hover: Clicks.IsHover(HitClearSearch), alpha);
+            S6ClassicFrame.DrawClassicButton(sb, ClearSearchBtnRect, hasQuery ? "清空" : "搜索",
+                hovered: Clicks.IsHover(HitClearSearch), pressed: Clicks.IsPressed(HitClearSearch),
+                alpha: alpha, maxFontSize: 12.5f);
 
             // Relationship filter chips
             string[] filterLabels =
@@ -731,18 +732,7 @@ namespace Client.Main.Controls.UI.Game.Command
 
         private static void DrawMiniChip(SpriteBatch sb, Texture2D? pixel, Rectangle rect, string label, bool selected, bool hover, float alpha)
         {
-            if (pixel == null)
-                return;
-
-            Color top = selected ? new Color(84, 62, 28, 238) : (hover ? new Color(46, 42, 36, 228) : new Color(22, 22, 28, 218));
-            Color bot = selected ? new Color(44, 32, 14, 244) : (hover ? new Color(26, 24, 20, 236) : new Color(12, 12, 16, 228));
-            Color rim = selected ? OrnateStyle.Gold : (hover ? OrnateStyle.GoldDim : new Color(88, 76, 56));
-            Color txt = selected ? Color.White : (hover ? OrnateStyle.Gold : OrnateStyle.TextLight);
-
-            UiDrawHelper.DrawVerticalGradient(sb, rect, top * alpha, bot * alpha, 6);
-            UiDrawHelper.DrawBorder(sb, rect, rim * (0.9f * alpha), 1);
-            float fit = OrnateDraw.FitSize(label, 12f, rect.Width - 6, 10f);
-            OrnateDraw.TextCentered(sb, label, rect, fit, txt, alpha, bold: selected);
+            S6ClassicFrame.DrawTabButton(sb, rect, label, selected, hover, alpha);
         }
     }
 }

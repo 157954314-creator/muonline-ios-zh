@@ -273,12 +273,20 @@ namespace Client.Main.Controls.UI.Ornate
 
         // --- Lists --------------------------------------------------------------------------------------
 
-        /// <summary>Classic MU Season 6 carved stone section header bar (matches CharacterInfo stat bars).</summary>
+        /// <summary>Classic MU Season 6 full-width carved stone section header strip (no empty right-hand stat box).</summary>
         public static void SectionHeader(SpriteBatch sb, Rectangle row, string label, float alpha)
         {
-            S6ClassicFrame.DrawStatHeaderBox(sb, row, alpha);
-            OrnateDraw.TextLeft(sb, label, new Rectangle(row.X + 12, row.Y, Math.Max(10, row.Width - 20), row.Height),
-                14f, new Color(235, 212, 118), alpha, bold: true);
+            if (Pixel != null)
+            {
+                var bar = new Rectangle(row.X, row.Y + 2, row.Width, Math.Max(18, row.Height - 4));
+                UiDrawHelper.DrawVerticalGradient(sb, bar, new Color(46, 46, 52) * (0.92f * alpha), new Color(24, 24, 28) * (0.94f * alpha), 8);
+                UiDrawHelper.DrawBorder(sb, bar, new Color(118, 114, 108) * (0.85f * alpha), 1);
+                sb.Draw(Pixel, new Rectangle(bar.X + 1, bar.Y + 1, Math.Max(0, bar.Width - 2), 1), new Color(186, 180, 170) * (0.35f * alpha));
+                sb.Draw(Pixel, new Rectangle(bar.X + 4, bar.Y + 4, 3, Math.Max(4, bar.Height - 8)), new Color(224, 188, 104) * alpha);
+            }
+
+            OrnateDraw.TextLeft(sb, label, new Rectangle(row.X + 14, row.Y, Math.Max(10, row.Width - 22), row.Height),
+                13.5f, new Color(242, 224, 146), alpha, bold: true);
         }
 
         /// <summary>Striped list row with a gold hover band and accent bar.</summary>
