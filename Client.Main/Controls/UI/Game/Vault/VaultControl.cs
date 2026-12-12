@@ -38,21 +38,24 @@ namespace Client.Main.Controls.UI.Game
         private static bool IsPaged => IsSeason6 || IsMobilePaged;
         private static int VisibleRows => IsSeason6 ? VaultLayout.GridRows : (IsMobileLargePaged ? 4 : (IsMobilePaged ? 8 : Rows));
         private static int Season6PageCount => (Rows + VisibleRows - 1) / VisibleRows;
-        private const int VAULT_SQUARE_WIDTH = 32;
-        private const int VAULT_SQUARE_HEIGHT = 32;
+        private const int BASE_VAULT_SQUARE_SIZE = 32;
+        private const int MobileLargeVaultCellSize = 48;
+        private static int VAULT_SQUARE_WIDTH => IsMobileLargePaged ? MobileLargeVaultCellSize : BASE_VAULT_SQUARE_SIZE;
+        private static int VAULT_SQUARE_HEIGHT => IsMobileLargePaged ? MobileLargeVaultCellSize : BASE_VAULT_SQUARE_SIZE;
 
-        private static int HEADER_HEIGHT => IsSeason6 ? VaultLayout.DragBarH : (IsMobileLargePaged ? 38 : (IsMobilePaged ? 52 : 58));
+        private static int HEADER_HEIGHT => IsSeason6 ? VaultLayout.DragBarH : (IsMobileLargePaged ? 40 : (IsMobilePaged ? 52 : 58));
         private const int SECTION_HEADER_HEIGHT = 22;
         private const int GRID_PADDING = 10;
-        private static int MobilePageBarHeight => IsMobileLargePaged ? 24 : 36;
+        private static int MobilePageBarHeight => IsMobileLargePaged ? 28 : 36;
         private const int MobilePagedWindowHeight = 468; // Matches InventoryControl.MobilePagedWindowHeight exactly
-        private const int MobileLargePagedWindowHeight = 250; // Matches InventoryControl.MobileLargePagedWindowHeight (8x4 large-cell mode)
+        private const int MobileLargePagedWindowWidth = 416;  // Matches InventoryControl.MobileLargePagedWindowWidth (8*48 + 32)
+        private const int MobileLargePagedWindowHeight = 326; // Matches InventoryControl.MobileLargePagedWindowHeight (4*48 + chrome)
         private static int MobileActivePagedWindowHeight => IsMobileLargePaged ? MobileLargePagedWindowHeight : MobilePagedWindowHeight;
         private const int FOOTER_HEIGHT = 50;
         private const int WINDOW_MARGIN = 12;
 
         // Modern: drawn at this fraction of its layout (matching InventoryControl's exact top/bottom borders).
-        // On mobile, 80%-110% keeps 8x8 (304x468), while 120%-300% switches to 8x4 paged large-cell mode (304x250).
+        // On mobile, 80%-110% keeps 8x8 (304x468), while 120%-300% switches to 8x4 paged large-cell mode (416x326, 48px cells).
         private static float ModernWindowScale
         {
             get
@@ -71,10 +74,11 @@ namespace Client.Main.Controls.UI.Game
                     return MathF.Min(desired, maxFit);
                 }
 
-                // 8x4 large-cell paged mode: Vault always opens alongside Inventory, so fit both cleanly side-by-side.
-                float largeDesired = 1.52f + ((userFactor - 1.10f) / 1.90f) * 1.33f;
+                // 8x4 large-cell paged mode: true proportional scaling (44px * userFactor), paired cleanly with Inventory.
+                float desiredCell = 44f * userFactor;
+                float largeDesired = desiredCell / MobileLargeVaultCellSize;
                 float maxFitH = MathF.Max(1.0f, (vh - 8f) / MobileLargePagedWindowHeight);
-                float maxFitW = MathF.Max(1.0f, ((vw - 24f) * 0.5f) / S6ClassicFrame.PanelWidth);
+                float maxFitW = MathF.Max(1.0f, ((vw - 16f) * 0.5f) / MobileLargePagedWindowWidth);
                 return MathF.Min(largeDesired, MathF.Min(maxFitH, maxFitW));
             }
         }
@@ -87,7 +91,7 @@ namespace Client.Main.Controls.UI.Game
                 return;
 
             bool largePaged = IsMobileLargePaged;
-            bool layoutChanged = largePaged != _appliedMobileLargePaged || ViewSize.Y != WINDOW_HEIGHT;
+            bool layoutChanged = largePaged != _appliedMobileLargePaged || ViewSize.X != WINDOW_WIDTH || ViewSize.Y != WINDOW_HEIGHT;
             if (layoutChanged)
             {
                 _appliedMobileLargePaged = largePaged;
@@ -114,13 +118,13 @@ namespace Client.Main.Controls.UI.Game
         private const int ORNATE_FEE_HEIGHT = 26;
         private const int ORNATE_BUTTON_HEIGHT = 36;
         private const int ORNATE_FOOTER_GAP = 14;
-        private const int DesktopOrnateWindowHeight = 58 + GRID_PADDING + (Rows * VAULT_SQUARE_HEIGHT) + ORNATE_FOOTER_GAP + ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT + 18;
+        private const int DesktopOrnateWindowHeight = 58 + GRID_PADDING + (Rows * BASE_VAULT_SQUARE_SIZE) + ORNATE_FOOTER_GAP + ORNATE_ZEN_HEIGHT + 6 + ORNATE_FEE_HEIGHT + 10 + ORNATE_BUTTON_HEIGHT + 18;
 
         private static int GRID_WIDTH => Columns * VAULT_SQUARE_WIDTH;
         private static int GRID_HEIGHT => VisibleRows * VAULT_SQUARE_HEIGHT;
         private static int WINDOW_WIDTH => IsSeason6
             ? VaultLayout.PanelW
-            : S6ClassicFrame.PanelWidth;
+            : (IsMobileLargePaged ? MobileLargePagedWindowWidth : S6ClassicFrame.PanelWidth);
         private static int WINDOW_HEIGHT => IsSeason6
             ? VaultLayout.PanelH
             : (IsMobilePaged ? MobileActivePagedWindowHeight : DesktopOrnateWindowHeight);
@@ -345,29 +349,29 @@ namespace Client.Main.Controls.UI.Game
             {
                 if (IsMobileLargePaged)
                 {
-                    // Compact 8x4 large-cell paged Vault (304x250) matching InventoryControl edge-to-edge:
-                    // Header (0..38), Page Bar (40..64), 8x4 Grid (69..197), Zen (200..216), Fee (217..227), Actions (228..246).
+                    // Spacious 8x4 large-cell paged Vault (416x326, 48x48 cells) matching InventoryControl edge-to-edge:
+                    // Header (0..40), Page Bar (42..70), 8x4 Grid (76..268), Zen (272..290), Fee (291..301), Actions (302..322).
                     _headerRect = new Rectangle(0, 0, WINDOW_WIDTH, HEADER_HEIGHT);
-                    const int pageY = 40;
-                    const int pageBtnW = 92;
-                    _pagePreviousRect = new Rectangle(18, pageY, pageBtnW, MobilePageBarHeight);
-                    _pageNextRect = new Rectangle(WINDOW_WIDTH - 18 - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
+                    const int pageY = 42;
+                    const int pageBtnW = 122;
+                    _pagePreviousRect = new Rectangle(16, pageY, pageBtnW, MobilePageBarHeight);
+                    _pageNextRect = new Rectangle(WINDOW_WIDTH - 16 - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
 
-                    int lGridX = (WINDOW_WIDTH - GRID_WIDTH) / 2; // 24
-                    const int lGridY = 69;                        // 69..197 (4 * 32 = 128)
+                    int lGridX = (WINDOW_WIDTH - GRID_WIDTH) / 2; // 16
+                    const int lGridY = 76;                        // 76..268 (4 * 48 = 192)
                     _gridRect = new Rectangle(lGridX, lGridY, GRID_WIDTH, GRID_HEIGHT);
                     _gridFrameRect = new Rectangle(_gridRect.X - 4, _gridRect.Y - 4, _gridRect.Width + 8, _gridRect.Height + 8);
 
-                    _zenFieldRect = new Rectangle(16, 200, WINDOW_WIDTH - 32, 16);
-                    _feeFieldRect = new Rectangle(16, 217, WINDOW_WIDTH - 32, 10);
-                    const int lBtnY = 228;
-                    const int lBtnH = 18;
-                    _depositButtonRect = new Rectangle(18, lBtnY, 44, lBtnH);
-                    _withdrawButtonRect = new Rectangle(70, lBtnY, 44, lBtnH);
-                    _lockButtonRect = new Rectangle(122, lBtnY, 44, lBtnH);
-                    _quickTransferButtonRect = new Rectangle(174, lBtnY, 60, lBtnH);
-                    _expandButtonRect = new Rectangle(242, lBtnY, 44, lBtnH);
-                    _footerRect = new Rectangle(16, 200, WINDOW_WIDTH - 32, (lBtnY + lBtnH) - 200);
+                    _zenFieldRect = new Rectangle(16, 272, WINDOW_WIDTH - 32, 18);
+                    _feeFieldRect = new Rectangle(16, 291, WINDOW_WIDTH - 32, 10);
+                    const int lBtnY = 302;
+                    const int lBtnH = 20;
+                    _depositButtonRect = new Rectangle(16, lBtnY, 68, lBtnH);
+                    _withdrawButtonRect = new Rectangle(89, lBtnY, 68, lBtnH);
+                    _lockButtonRect = new Rectangle(162, lBtnY, 68, lBtnH);
+                    _quickTransferButtonRect = new Rectangle(235, lBtnY, 92, lBtnH);
+                    _expandButtonRect = new Rectangle(332, lBtnY, 68, lBtnH);
+                    _footerRect = new Rectangle(16, 272, WINDOW_WIDTH - 32, (lBtnY + lBtnH) - 272);
                     _closeButtonRect = S6ClassicFrame.GetBuiltInCloseRect(new Rectangle(0, 0, WINDOW_WIDTH, WINDOW_HEIGHT));
                     return;
                 }

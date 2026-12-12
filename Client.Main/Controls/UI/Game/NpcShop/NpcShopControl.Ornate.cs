@@ -16,7 +16,7 @@ namespace Client.Main.Controls.UI.Game
     {
         private const int OrnateSidePad = 22;
         private const int OrnateMinCellSize = 32;
-        private static int OrnateMaxCellSize => IsMobileLargeShop ? 96 : 56;
+        private static int OrnateMaxCellSize => IsMobileLargeShop ? 108 : 56;
 
         private bool _ornateCompactVert;
         private Rectangle _ornateZenRect;
@@ -45,7 +45,7 @@ namespace Client.Main.Controls.UI.Game
             if (inv == null)
                 return 0;
 
-            inv.SyncPanelScaleIfNeeded();
+            inv.SyncPanelScaleIfNeeded(forceDualWidth: true);
             int invH = inv.ViewSize.Y > 0
                 ? (int)MathF.Round(inv.ViewSize.Y * inv.Scale)
                 : inv.DisplaySize.Y;

@@ -567,7 +567,7 @@ namespace Client.Main.Controls.UI.Game.PauseMenu.Settings
                 list.Add(new SettingSlider
                 {
                     Label = "背包与仓库大小",
-                    Description = "调节背包/仓库/商店格子大小（80%~110% 为 8×8 全显；120%~300% 自动切换 8×4 上下翻页超大格，单格最高约 91px）。",
+                    Description = "调节背包/仓库/商店格子大小（80%~110% 为 8×8 全显；120%~300% 自动切换 8×4 分页超大格，单格等比放大最高约 105px）。",
                     Min = 80f,
                     Max = 300f,
                     Step = 10f,
