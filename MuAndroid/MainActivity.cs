@@ -1118,7 +1118,7 @@ namespace MuAndroid
                         try { FinishAffinity(); } catch { }
                     }
                     try { Android.OS.Process.KillProcess(Android.OS.Process.MyPid()); } catch { }
-                    Environment.Exit(0);
+                    System.Environment.Exit(0);
                 });
             };
             Constants.SETTINGS_PATH = EnsureAndroidConfig();
