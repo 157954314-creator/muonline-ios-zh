@@ -9,6 +9,7 @@ using System.Linq;
 using System.Text;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Controllers;
 
 namespace Client.Main.Controls.UI
@@ -61,20 +62,23 @@ namespace Client.Main.Controls.UI
             public static Color Danger => ModernHudTheme.Danger;
         }
 
-        private const int BASE_BG_WIDTH = 352;
-        private const int BASE_BG_HEIGHT = 113;
-        private const int SIDE_PAD = 20;
-        private const int TOP_PAD = 25;
-        private const int BTN_GAP = 10;
+        private const int BASE_BG_WIDTH = 480;
+        private const int BASE_BG_HEIGHT = 236;
+        private const int HEADER_AREA_H = 54;
+        private const int SIDE_PAD = 32;
+        private const int TEXT_INNER_PAD = 18;
+        private const int BTN_HEIGHT = 42;
+        private const int BTN_MIN_WIDTH = 148;
+        private const int BTN_GAP = 20;
+        private const int BOTTOM_PAD = 24;
 
         private readonly LabelControl _label;
         private readonly ButtonControl _acceptButton;
         private readonly ButtonControl _rejectButton;
 
         private bool _infoOnly = false; // single OK button mode
-
-        private RenderTarget2D _staticSurface;
-        private bool _staticSurfaceDirty = true;
+        private bool _closeHovered;
+        private Rectangle _contentBoxLocal;
 
         private static readonly ILogger _logger
             = MuGame.AppLoggerFactory?.CreateLogger<RequestDialog>();
@@ -105,14 +109,14 @@ namespace Client.Main.Controls.UI
 
             _label = new LabelControl
             {
-                FontSize = 10.5f,
-                TextColor = Theme.TextWhite,
+                FontSize = 14.5f,
+                TextColor = new Color(240, 238, 232),
                 TextAlign = HorizontalAlign.Center
             };
             Controls.Add(_label);
 
             _acceptButton = MakeButton(
-                text: Localization.Loc.IsChinese ? "接受" : "Accept",
+                text: Localization.Loc.IsChinese ? "确定" : "Accept",
                 bg: Theme.BgDarkest,
                 bgH: Color.Lerp(Theme.BgLight, Theme.AccentDim, 0.35f),
                 bgP: Color.Lerp(Theme.BgDarkest, Theme.AccentDim, 0.55f),
@@ -124,7 +128,7 @@ namespace Client.Main.Controls.UI
             Controls.Add(_acceptButton);
 
             _rejectButton = MakeButton(
-                text: Localization.Loc.IsChinese ? "拒绝" : "Reject",
+                text: Localization.Loc.IsChinese ? "取消" : "Reject",
                 bg: Theme.BgDarkest,
                 bgH: Color.Lerp(Theme.BgLight, Theme.Danger, 0.25f),
                 bgP: Color.Lerp(Theme.BgDarkest, Theme.Danger, 0.45f),
@@ -134,6 +138,9 @@ namespace Client.Main.Controls.UI
                 disabledTextColor: Theme.TextDark);
             _rejectButton.Click += (s, e) => { Scene?.SetMouseInputConsumed(); Rejected?.Invoke(this, EventArgs.Empty); Close(); };
             Controls.Add(_rejectButton);
+
+            if (S6ClassicFrame.Top == null)
+                _ = S6ClassicFrame.EnsureLoadedAsync();
 
             AdjustButtonSize(_acceptButton);
             AdjustButtonSize(_rejectButton);
@@ -167,19 +174,11 @@ namespace Client.Main.Controls.UI
 
         private static void AdjustButtonSize(ButtonControl button)
         {
-            var font = GraphicsManager.Instance?.Font;
-            if (font == null)
-            {
-                return;
-            }
-
-            float scale = button.FontSize / Constants.BASE_FONT_SIZE;
-            float width = font.MeasureString(button.Text ?? string.Empty).X * scale;
-            int paddedWidth = (int)Math.Ceiling(width) + 24;
-            int height = button.ViewSize.Y;
-            int finalWidth = Math.Max(paddedWidth, button.ViewSize.X);
-            button.ViewSize = new Point(finalWidth, height);
-            button.ControlSize = new Point(finalWidth, height);
+            float width = OrnateDraw.Measure(button.Text ?? string.Empty, button.FontSize).X;
+            int paddedWidth = (int)Math.Ceiling(width) + 40;
+            int finalWidth = Math.Clamp(Math.Max(paddedWidth, BTN_MIN_WIDTH), BTN_MIN_WIDTH, 210);
+            button.ViewSize = new Point(finalWidth, BTN_HEIGHT);
+            button.ControlSize = new Point(finalWidth, BTN_HEIGHT);
         }
 
         private void SetInfoMode()
@@ -195,45 +194,63 @@ namespace Client.Main.Controls.UI
         {
             int width = BASE_BG_WIDTH;
 
-            int textHeight = _label.ControlSize.Y;
-            int buttonsBlock = _acceptButton.ViewSize.Y + 20;
-            int wantedH = TOP_PAD + textHeight + 20 + buttonsBlock;
-            int height = Math.Max(BASE_BG_HEIGHT, wantedH);
+            // Measure wrapped text height accurately with UiFont metrics
+            string[] lines = (_label.Text ?? string.Empty).Split('\n');
+            float lineH = Math.Max(22f, OrnateDraw.Measure("测试Ag", _label.FontSize).Y + 4f);
+            int measuredTextH = Math.Max((int)MathF.Ceiling(lines.Length * lineH), _label.ControlSize.Y);
+            int boxH = Math.Max(88, measuredTextH + TEXT_INNER_PAD * 2);
+
+            int btnY = HEADER_AREA_H + 8 + boxH + 16;
+            int height = Math.Max(BASE_BG_HEIGHT, btnY + BTN_HEIGHT + BOTTOM_PAD);
+
+            // Center content box cleanly when window hits minimum height
+            int availBoxH = height - BOTTOM_PAD - BTN_HEIGHT - 16 - (HEADER_AREA_H + 8);
+            boxH = Math.Max(boxH, availBoxH);
+            btnY = height - BOTTOM_PAD - BTN_HEIGHT;
 
             ControlSize = new Point(width, height);
             ViewSize = ControlSize;
 
-            _label.X = (width - _label.ControlSize.X) / 2;
-            _label.Y = TOP_PAD;
+            _contentBoxLocal = new Rectangle(SIDE_PAD - 8, HEADER_AREA_H + 8, width - (SIDE_PAD - 8) * 2, boxH);
 
-            int btnY = height - _acceptButton.ViewSize.Y - 20;
+            _label.X = (width - _label.ControlSize.X) / 2;
+            _label.Y = _contentBoxLocal.Y + Math.Max(10, (_contentBoxLocal.Height - _label.ControlSize.Y) / 2);
+
             if (_infoOnly)
             {
-                // Center single OK button
                 int startX = (width - _acceptButton.ViewSize.X) / 2;
                 _acceptButton.X = startX;
                 _acceptButton.Y = btnY;
             }
             else
             {
-                int totalBtnsWidth = _acceptButton.ViewSize.X + _rejectButton.ViewSize.X + BTN_GAP;
+                int unifiedBtnW = Math.Max(_acceptButton.ViewSize.X, _rejectButton.ViewSize.X);
+                int maxAllowedW = (width - SIDE_PAD * 2 - BTN_GAP) / 2;
+                unifiedBtnW = Math.Min(unifiedBtnW, maxAllowedW);
+                _acceptButton.ViewSize = _acceptButton.ControlSize = new Point(unifiedBtnW, BTN_HEIGHT);
+                _rejectButton.ViewSize = _rejectButton.ControlSize = new Point(unifiedBtnW, BTN_HEIGHT);
+
+                int totalBtnsWidth = unifiedBtnW * 2 + BTN_GAP;
                 int startX = (width - totalBtnsWidth) / 2;
                 _acceptButton.X = startX;
                 _acceptButton.Y = btnY;
-                _rejectButton.X = startX + _acceptButton.ViewSize.X + BTN_GAP;
+                _rejectButton.X = startX + unifiedBtnW + BTN_GAP;
                 _rejectButton.Y = btnY;
             }
-
-            InvalidateStaticSurface();
         }
+
+        private static bool IsNoLineStartPunctuation(char c)
+            => c is ')' or '）' or ']' or '】' or '」' or '』' or ',' or '，' or '.' or '。' or '!' or '！' or '?' or '？' or '、' or ':' or '：' or ';' or '；';
 
         private void UpdateWrappedText()
         {
-            var font = GraphicsManager.Instance?.Font;
-            if (font == null) { _label.Text = _rawText; return; }
+            float maxWidth = BASE_BG_WIDTH - (SIDE_PAD + TEXT_INNER_PAD) * 2;
+            if (maxWidth <= 40f)
+            {
+                _label.Text = _rawText;
+                return;
+            }
 
-            float scale = _label.FontSize / Constants.BASE_FONT_SIZE;
-            float maxWidth = BASE_BG_WIDTH - SIDE_PAD * 2;
             var sb = new StringBuilder();
             string[] paragraphs = _rawText.Replace("\r\n", "\n").Split('\n');
 
@@ -244,11 +261,20 @@ namespace Client.Main.Controls.UI
                 if (string.IsNullOrEmpty(para)) continue;
 
                 var current = new StringBuilder();
-                foreach (char ch in para)
+                for (int i = 0; i < para.Length; i++)
                 {
+                    char ch = para[i];
                     string candidate = current.ToString() + ch;
-                    if (current.Length > 0 && font.MeasureString(candidate).X * scale > maxWidth)
+                    float w = OrnateDraw.Measure(candidate, _label.FontSize).X;
+                    if (current.Length > 0 && w > maxWidth)
                     {
+                        // Avoid putting a lone closing punctuation mark like ')' or '。' at the start of the next line.
+                        if (IsNoLineStartPunctuation(ch) && w <= maxWidth + 14f)
+                        {
+                            current.Append(ch);
+                            continue;
+                        }
+
                         sb.Append(current);
                         sb.Append('\n');
                         current.Clear();
@@ -272,14 +298,14 @@ namespace Client.Main.Controls.UI
             => new ButtonControl
             {
                 Text = text,
-                FontSize = 10.5f,
-                ViewSize = new Point(70, 28),
-                ControlSize = new Point(70, 28),
-                BackgroundColor = bg,
-                HoverBackgroundColor = bgH,
-                PressedBackgroundColor = bgP,
-                BorderColor = border,
-                BorderThickness = 1,
+                FontSize = 14f,
+                ViewSize = new Point(BTN_MIN_WIDTH, BTN_HEIGHT),
+                ControlSize = new Point(BTN_MIN_WIDTH, BTN_HEIGHT),
+                BackgroundColor = Color.Transparent,
+                HoverBackgroundColor = Color.Transparent,
+                PressedBackgroundColor = Color.Transparent,
+                BorderColor = Color.Transparent,
+                BorderThickness = 0,
                 TextColor = textColor,
                 HoverTextColor = hoverTextColor,
                 DisabledTextColor = disabledTextColor
@@ -334,29 +360,101 @@ namespace Client.Main.Controls.UI
             return dlg;
         }
 
+        public override void Update(GameTime gameTime)
+        {
+            base.Update(gameTime);
+            if (!Visible || Status != GameControlStatus.Ready)
+                return;
+
+            var mouse = MuGame.Instance.UiMouseState;
+            var prev = MuGame.Instance.PrevUiMouseState;
+            Rectangle closeRect = S6ClassicFrame.GetBuiltInCloseRect(DisplayRectangle);
+            _closeHovered = closeRect.Contains(mouse.Position);
+
+            bool clicked = mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed &&
+                           prev.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released;
+            if (clicked && _closeHovered)
+            {
+                Scene?.SetMouseInputConsumed();
+                if (!_infoOnly)
+                    Rejected?.Invoke(this, EventArgs.Empty);
+                Close();
+            }
+        }
+
         public override void Draw(GameTime gameTime)
         {
             if (Status != GameControlStatus.Ready || !Visible) return;
 
-            EnsureStaticSurface();
-
             var sb = GraphicsManager.Instance.Sprite;
+            var pixel = GraphicsManager.Instance.Pixel;
             using var scope = new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend, GraphicsManager.GetQualityLinearSamplerState(), transform: UiScaler.SpriteTransform);
 
-            sb.Draw(_staticSurface, DisplayRectangle, Color.White * Alpha);
-
-            var controls = Controls.GetSnapshotArray();
-            for (int i = 0; i < controls.Length; i++)
+            // Subtle modal backdrop dim so the dialog stands out crisply over bright battle VFX
+            if (pixel != null)
             {
-                controls[i].Draw(gameTime);
+                Point vs = UiScaler.VirtualSize;
+                sb.Draw(pixel, new Rectangle(0, 0, vs.X, vs.Y), Color.Black * (0.45f * Alpha));
+            }
+
+            Rectangle rect = DisplayRectangle;
+            string title = Localization.Loc.IsChinese
+                ? (_infoOnly ? "系统提示" : "操作确认")
+                : (_infoOnly ? "Notice" : "Confirmation");
+
+            S6ClassicFrame.DrawWindowFrame(sb, rect, title, Alpha, titleFontSize: 15f);
+            S6ClassicFrame.DrawBuiltInCloseHover(sb, rect, _closeHovered, Alpha);
+
+            // Classic S6 recessed metallic text box
+            var contentBox = new Rectangle(rect.X + _contentBoxLocal.X, rect.Y + _contentBoxLocal.Y, _contentBoxLocal.Width, _contentBoxLocal.Height);
+            S6ClassicFrame.DrawTableBox(sb, contentBox, Alpha, fillDarkness: 0.66f);
+
+            // Draw centered wrapped message lines with crisp OrnateDraw typography
+            string[] lines = (_label.Text ?? string.Empty).Split('\n');
+            float lineH = Math.Max(22f, OrnateDraw.Measure("测试Ag", _label.FontSize).Y + 4f);
+            float totalH = lines.Length * lineH;
+            float startY = contentBox.Y + Math.Max(10f, (contentBox.Height - totalH) * 0.5f);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                var lineRect = new Rectangle(contentBox.X + TEXT_INNER_PAD, (int)MathF.Round(startY + i * lineH), Math.Max(20, contentBox.Width - TEXT_INNER_PAD * 2), (int)MathF.Ceiling(lineH));
+                OrnateDraw.TextCentered(sb, lines[i], lineRect, _label.FontSize, new Color(242, 240, 234), Alpha);
+            }
+
+            // Draw authentic S6 carved stone bevel buttons over the interactive button bounds
+            if (_acceptButton.Visible)
+            {
+                S6ClassicFrame.DrawClassicButton(
+                    sb,
+                    _acceptButton.DisplayRectangle,
+                    _acceptButton.Text,
+                    hovered: _acceptButton.IsMouseOver,
+                    pressed: _acceptButton.IsMouseOver && _acceptButton.IsMousePressed,
+                    selected: false,
+                    disabled: !_acceptButton.Enabled,
+                    primary: true,
+                    alpha: Alpha,
+                    maxFontSize: 14.5f);
+            }
+
+            if (_rejectButton.Visible)
+            {
+                S6ClassicFrame.DrawClassicButton(
+                    sb,
+                    _rejectButton.DisplayRectangle,
+                    _rejectButton.Text,
+                    hovered: _rejectButton.IsMouseOver,
+                    pressed: _rejectButton.IsMouseOver && _rejectButton.IsMousePressed,
+                    selected: false,
+                    disabled: !_rejectButton.Enabled,
+                    primary: false,
+                    alpha: Alpha,
+                    maxFontSize: 14.5f);
             }
         }
 
         public override void Dispose()
         {
             base.Dispose();
-            Client.Main.Graphics.UiRenderTargetPool.Return(_staticSurface);
-            _staticSurface = null;
         }
 
         // Consume clicks anywhere on the dialog (background or label), so they don't reach the world.
@@ -365,121 +463,11 @@ namespace Client.Main.Controls.UI
             return true; // don't propagate; buttons will handle their own click events
         }
 
-        private void EnsureStaticSurface()
-        {
-            if (!_staticSurfaceDirty && _staticSurface != null && !_staticSurface.IsDisposed)
-            {
-                return;
-            }
-
-            var gd = GraphicsManager.Instance?.GraphicsDevice;
-            if (gd == null || ControlSize.X <= 0 || ControlSize.Y <= 0)
-            {
-                return;
-            }
-
-            Client.Main.Graphics.UiRenderTargetPool.Return(_staticSurface);
-            _staticSurface = Client.Main.Graphics.UiRenderTargetPool.Rent(gd, ControlSize.X, ControlSize.Y);
-
-            var prevTargets = gd.GetRenderTargets();
-            gd.SetRenderTarget(_staticSurface);
-            gd.Clear(Color.Transparent);
-
-            var sb = GraphicsManager.Instance.Sprite;
-            using (new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.AlphaBlend))
-            {
-                DrawStaticElements(sb);
-            }
-
-            gd.SetRenderTargets(prevTargets);
-            _staticSurfaceDirty = false;
-        }
-
-        private void InvalidateStaticSurface() => _staticSurfaceDirty = true;
-
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
         {
             base.OnThemeChanged(e);
-            _label.TextColor = Theme.TextWhite;
-            _acceptButton.BackgroundColor = Theme.BgDarkest;
-            _acceptButton.HoverBackgroundColor = Color.Lerp(Theme.BgLight, Theme.AccentDim, 0.35f);
-            _acceptButton.PressedBackgroundColor = Color.Lerp(Theme.BgDarkest, Theme.AccentDim, 0.55f);
-            _acceptButton.BorderColor = Theme.BorderInner;
-            _acceptButton.TextColor = Theme.TextWhite;
-            _acceptButton.HoverTextColor = Theme.TextGold;
-            _acceptButton.DisabledTextColor = Theme.TextDark;
-            _rejectButton.BackgroundColor = Theme.BgDarkest;
-            _rejectButton.HoverBackgroundColor = Color.Lerp(Theme.BgLight, Theme.Danger, 0.25f);
-            _rejectButton.PressedBackgroundColor = Color.Lerp(Theme.BgDarkest, Theme.Danger, 0.45f);
-            _rejectButton.BorderColor = Theme.BorderInner;
-            _rejectButton.TextColor = Theme.TextWhite;
-            _rejectButton.HoverTextColor = Theme.TextGold;
-            _rejectButton.DisabledTextColor = Theme.TextDark;
             UpdateWrappedText();
             AdjustSizeAndLayout();
-            InvalidateStaticSurface();
-        }
-
-        private void DrawStaticElements(SpriteBatch sb)
-        {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null)
-            {
-                return;
-            }
-
-            var windowRect = new Rectangle(0, 0, ControlSize.X, ControlSize.Y);
-            DrawWindowBackground(sb, windowRect);
-
-            // Top accent lines (simple chrome, no external textures)
-            sb.Draw(pixel, new Rectangle(20, 10, ControlSize.X - 40, 2), Theme.Accent * 0.85f);
-            sb.Draw(pixel, new Rectangle(30, 12, ControlSize.X - 60, 1), Theme.Accent * 0.25f);
-
-            int footerTop = Math.Clamp(_acceptButton.Y - 12, 12, ControlSize.Y - 12);
-            var contentRect = new Rectangle(12, 16, ControlSize.X - 24, Math.Max(0, footerTop - 26));
-            var footerRect = new Rectangle(12, footerTop, ControlSize.X - 24, Math.Max(0, ControlSize.Y - footerTop - 12));
-
-            if (contentRect.Height > 0)
-            {
-                DrawPanel(sb, contentRect, Theme.BgMid);
-            }
-
-            if (footerRect.Height > 0)
-            {
-                DrawPanel(sb, footerRect, Theme.BgMid);
-            }
-
-            int sepY = footerTop - 2;
-            if (sepY > 0)
-            {
-                int half = (ControlSize.X - 40) / 2;
-                UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(20, sepY, half, 1), Color.Transparent, Theme.BorderInner);
-                UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(20 + half, sepY, half, 1), Theme.BorderInner, Color.Transparent);
-            }
-        }
-
-        private void DrawWindowBackground(SpriteBatch sb, Rectangle rect)
-        {
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null) return;
-
-            sb.Draw(pixel, rect, Theme.BorderOuter);
-
-            var inner = new Rectangle(rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4);
-            UiDrawHelper.DrawVerticalGradient(sb, inner, Theme.BgDark, Theme.BgDarkest);
-
-            sb.Draw(pixel, new Rectangle(inner.X, inner.Y, inner.Width, 1), Theme.BorderInner * 0.5f);
-            UiDrawHelper.DrawCornerAccents(sb, rect, Theme.Accent * 0.35f, size: 10);
-        }
-
-        private static void DrawPanel(SpriteBatch sb, Rectangle rect, Color bg, bool withGlow = false)
-        {
-            UiDrawHelper.DrawPanel(sb, rect, bg,
-                Theme.BorderInner,
-                Theme.BorderOuter,
-                Theme.BorderHighlight * 0.3f,
-                withGlow,
-                withGlow ? Theme.Accent * 0.15f : null);
         }
     }
 }

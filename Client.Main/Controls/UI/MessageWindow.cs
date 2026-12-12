@@ -71,28 +71,28 @@ namespace Client.Main.Controls.UI
                 return;
 
             bool modern = UiThemeManager.CurrentId == UiThemeId.Modern;
-            int minWidth = modern ? 340 : 200;
-            int minHeight = modern ? 150 : 120;
+            int minWidth = modern ? 440 : 200;
+            int minHeight = modern ? 210 : 120;
 
             int textWidth = _label.ControlSize.X;
             int textHeight = _label.ControlSize.Y;
             int buttonWidth = _okButton.ViewSize.X;
             int buttonHeight = _okButton.ViewSize.Y;
 
-            int requiredWidth = Math.Max(textWidth, buttonWidth) + 40;
+            int requiredWidth = Math.Max(textWidth, buttonWidth) + (modern ? 76 : 40);
             int finalWidth = Math.Max(minWidth, requiredWidth);
 
-            int requiredHeight = textHeight + buttonHeight + (modern ? 78 : 64);
+            int requiredHeight = textHeight + buttonHeight + (modern ? 136 : 64);
             int finalHeight = Math.Max(minHeight, requiredHeight);
 
             ControlSize = new Point(finalWidth, finalHeight);
             ViewSize = ControlSize;
 
             _label.X = (finalWidth - textWidth) / 2;
-            _label.Y = modern ? 32 : 25;
+            _label.Y = modern ? 72 : 25;
 
             _okButton.X = (finalWidth - buttonWidth) / 2;
-            _okButton.Y = finalHeight - buttonHeight - (modern ? 26 : 20);
+            _okButton.Y = finalHeight - buttonHeight - (modern ? 24 : 20);
         }
 
         protected override void OnThemeChanged(UiThemeChangedEventArgs e)
@@ -189,7 +189,7 @@ namespace Client.Main.Controls.UI
                 return;
             }
 
-            // Modern: ornate window; the OK button keeps its control for input and is drawn as an ornate plate.
+            // Modern: authentic S6 classic carved granite frame + recessed table + classic stone OK button
             using (new SpriteBatchScope(
                 GraphicsManager.Instance.Sprite,
                 SpriteSortMode.Deferred,
@@ -197,12 +197,29 @@ namespace Client.Main.Controls.UI
                 transform: UiScaler.SpriteTransform))
             {
                 var sprite = GraphicsManager.Instance.Sprite;
-                OrnateDraw.Window(sprite, DisplayRectangle, 1f);
+                var pixel = GraphicsManager.Instance.Pixel;
+                if (pixel != null)
+                {
+                    Point vs = UiScaler.VirtualSize;
+                    sprite.Draw(pixel, new Rectangle(0, 0, vs.X, vs.Y), Color.Black * 0.45f);
+                }
+
+                Rectangle rect = DisplayRectangle;
+                S6ClassicFrame.DrawWindowFrame(sprite, rect, Localization.Loc.IsChinese ? "系统提示" : "Notice", 1f, titleFontSize: 15f);
+                var box = new Rectangle(rect.X + 24, rect.Y + 60, Math.Max(40, rect.Width - 48), Math.Max(44, rect.Height - 60 - 76));
+                S6ClassicFrame.DrawTableBox(sprite, box, 1f, fillDarkness: 0.66f);
                 _label?.Draw(gameTime);
                 if (_okButton != null)
                 {
-                    var state = new WidgetState(_okButton.IsMouseOver, _okButton.IsMouseOver && _okButton.IsMousePressed);
-                    OrnateWidgets.Button(sprite, _okButton.DisplayRectangle, Localization.Loc.IsChinese ? "确定" : "OK", state, 1f);
+                    S6ClassicFrame.DrawClassicButton(
+                        sprite,
+                        _okButton.DisplayRectangle,
+                        Localization.Loc.IsChinese ? "确定" : "OK",
+                        hovered: _okButton.IsMouseOver,
+                        pressed: _okButton.IsMouseOver && _okButton.IsMousePressed,
+                        primary: true,
+                        alpha: 1f,
+                        maxFontSize: 14.5f);
                 }
             }
         }
