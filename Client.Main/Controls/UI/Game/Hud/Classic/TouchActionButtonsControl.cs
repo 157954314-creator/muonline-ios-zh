@@ -56,8 +56,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         };
 
         // Honor of Kings concentric skill angles (degrees in screen space: 180° = left, 270° = up)
-        private static readonly float[] HokFourSkillAnglesDeg = { 174f, 204f, 234f, 264f };
-        private static readonly float[] HokThreeSkillAnglesDeg = { 178f, 220f, 262f };
+        private static readonly float[] HokFourSkillAnglesDeg = { 179f, 207f, 236f, 264f };
+        private static readonly float[] HokThreeSkillAnglesDeg = { 180f, 221f, 262f };
 
         private Texture2D _texAttack;
         private Texture2D _texSkillFrame;
@@ -118,7 +118,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private static int EffectiveLayoutMode => Math.Clamp(Constants.MOBILE_SKILL_LAYOUT_MODE, 0, 2);
         private static float EffectiveScale => MathHelper.Clamp(Constants.MOBILE_SKILL_SCALE, 0.70f, 1.50f);
-        private static float EffectiveOffsetX => MathHelper.Clamp(Constants.MOBILE_SKILL_OFFSET_X, -24f, 260f);
+        private static float EffectiveOffsetX => MathHelper.Clamp(Constants.MOBILE_SKILL_OFFSET_X, -64f, 260f);
         private static float EffectiveOffsetY => MathHelper.Clamp(Constants.MOBILE_SKILL_OFFSET_Y, -80f, 240f);
         private static float EffectiveOpacity => MathHelper.Clamp(Constants.MOBILE_CONTROLS_OPACITY, 0.40f, 1.00f);
 
@@ -174,22 +174,27 @@ namespace Client.Main.Controls.UI.Game.Hud
             float offX = EffectiveOffsetX;
             float offY = EffectiveOffsetY;
 
-            // Clear the bottom HUD tray (Modern right tray ~74px, Classic bottom bar ~78px) without
-            // floating unnecessarily high into the middle of the screen.
-            int baseLift = modernOverlay ? 76 : 78;
+            // Aspect-ratio-adaptive ergonomic right-thumb anchor:
+            // clears the bottom HUD dock cleanly (+22~25px breathing room), clears the MP orb on 16:9 & 4:3,
+            // and pulls naturally inward away from curved bezels/Android back-swipe zones on 19.5:9~21:9 phones.
+            int vw = UiScaler.VirtualSize.X > 0 ? UiScaler.VirtualSize.X : Constants.BASE_UI_WIDTH;
+            int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
+            int extraW = Math.Max(0, vw - 1280);
+            int adaptiveRightPad = (modernOverlay ? 12 : 10) + Math.Clamp((int)MathF.Round(extraW * 0.13f), 0, 48);
+            int baseLift = modernOverlay ? 92 : 78;
             int safeRight = UiScaler.SafeInsetRight;
 
             float clusterSpanW = (mode == 2 ? 350f : 278f) * s;
             float clusterSpanH = (mode == 2 ? 355f : 268f) * s;
 
             float cornerX = Math.Clamp(
-                UiScaler.VirtualSize.X - safeRight - offX,
+                vw - safeRight - adaptiveRightPad - offX,
                 clusterSpanW + 8f,
-                UiScaler.VirtualSize.X - 4f);
+                vw - 4f);
             float cornerY = Math.Clamp(
-                UiScaler.VirtualSize.Y - baseLift - offY,
+                vh - baseLift - offY,
                 clusterSpanH + 16f,
-                UiScaler.VirtualSize.Y - 6f);
+                vh - 6f);
 
             int ctrlW = (int)MathF.Ceiling(clusterSpanW + 24f);
             int ctrlH = (int)MathF.Ceiling(clusterSpanH + 24f);

@@ -65,20 +65,28 @@ namespace Client.Main.Controls.UI.Game.Hud
         private void ApplyPosition()
         {
             float scale = EffectiveScale;
-            float offsetX = MathHelper.Clamp(Constants.MOBILE_JOYSTICK_OFFSET_X, -24f, 260f);
+            float offsetX = MathHelper.Clamp(Constants.MOBILE_JOYSTICK_OFFSET_X, -64f, 260f);
             float offsetY = MathHelper.Clamp(Constants.MOBILE_JOYSTICK_OFFSET_Y, -80f, 240f);
             _appliedScale = scale;
             _appliedOffsetX = offsetX;
             _appliedOffsetY = offsetY;
 
             bool modernOverlay = UiThemeManager.CurrentId == UiThemeId.Modern;
-            int marginX = (modernOverlay ? 28 : 34) + UiScaler.SafeInsetLeft + (int)MathF.Round(offsetX);
-            int marginBottom = (modernOverlay ? 116 : 40) + (int)MathF.Round(offsetY);
+            int vw = UiScaler.VirtualSize.X > 0 ? UiScaler.VirtualSize.X : Constants.BASE_UI_WIDTH;
+            int vh = UiScaler.VirtualSize.Y > 0 ? UiScaler.VirtualSize.Y : Constants.BASE_UI_HEIGHT;
+
+            // Aspect-ratio-adaptive ergonomic left-thumb inset:
+            // stays compact on 16:9 / 4:3 screens and pulls naturally inward on wide 19.5:9~21:9 phones,
+            // while sitting level with the right-hand combat cluster and cleanly above the bottom HUD dock.
+            int extraW = Math.Max(0, vw - 1280);
+            int adaptiveSideInset = Math.Clamp((int)MathF.Round(extraW * 0.16f), 0, 56);
+            int marginX = (modernOverlay ? 32 : 36) + adaptiveSideInset + UiScaler.SafeInsetLeft + (int)MathF.Round(offsetX);
+            int marginBottom = (modernOverlay ? 90 : 44) + (int)MathF.Round(offsetY);
             int size = (int)MathF.Round(BaseRadius * 2f);
             ControlSize = new Point(size, size);
             ViewSize = new Point(size, size);
-            X = Math.Clamp(marginX, 6, Math.Max(6, UiScaler.VirtualSize.X - size - 6));
-            Y = Math.Clamp(UiScaler.VirtualSize.Y - size - marginBottom, 6, Math.Max(6, UiScaler.VirtualSize.Y - size - 6));
+            X = Math.Clamp(marginX, 6, Math.Max(6, vw - size - 6));
+            Y = Math.Clamp(vh - size - marginBottom, 6, Math.Max(6, vh - size - 6));
         }
 
         internal Rectangle GetBoundsForLayoutEditor()

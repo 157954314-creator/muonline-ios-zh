@@ -249,13 +249,13 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (_draggingZone == 0)
             {
                 Vector2 delta = pos - _dragStartPos;
-                Constants.MOBILE_JOYSTICK_OFFSET_X = MathF.Round(MathHelper.Clamp(_dragStartOffsetX + delta.X, -24f, 260f));
+                Constants.MOBILE_JOYSTICK_OFFSET_X = MathF.Round(MathHelper.Clamp(_dragStartOffsetX + delta.X, -64f, 260f));
                 Constants.MOBILE_JOYSTICK_OFFSET_Y = MathF.Round(MathHelper.Clamp(_dragStartOffsetY - delta.Y, -80f, 240f));
             }
             else if (_draggingZone == 1)
             {
                 Vector2 delta = pos - _dragStartPos;
-                Constants.MOBILE_SKILL_OFFSET_X = MathF.Round(MathHelper.Clamp(_dragStartOffsetX - delta.X, -24f, 260f));
+                Constants.MOBILE_SKILL_OFFSET_X = MathF.Round(MathHelper.Clamp(_dragStartOffsetX - delta.X, -64f, 260f));
                 Constants.MOBILE_SKILL_OFFSET_Y = MathF.Round(MathHelper.Clamp(_dragStartOffsetY - delta.Y, -80f, 240f));
             }
         }
