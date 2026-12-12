@@ -203,9 +203,8 @@ namespace Client.Main.Controls.UI.Game.Map
         {
             if (IsMobile)
             {
-                // On mobile, map name and coordinates are shown inside the top-right MiniMap;
-                // keep this dock compact around the circular "传送" warp medallion only.
-                return MobileWarpMedallionSize + 12;
+                // On mobile, float the circular "传送" medallion cleanly without an enclosing box.
+                return MobileWarpMedallionSize + 4;
             }
 
             if (_font == null)
@@ -246,20 +245,23 @@ namespace Client.Main.Controls.UI.Game.Map
 
             Rectangle rect = DisplayRectangle;
 
-            // Sleek low-profile dark-obsidian translucent bar with delicate antique-gold hairlines (no protruding spikes)
-            spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width, rect.Height),
-                Color.Black * (0.34f * Alpha));
-            UiDrawHelper.DrawVerticalGradient(spriteBatch, rect,
-                new Color(16, 13, 10, 186) * Alpha,
-                new Color(7, 6, 5, 212) * Alpha, 8);
-            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 1),
-                new Color(188, 150, 84) * (0.62f * Alpha));
-            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1),
-                new Color(122, 94, 52) * (0.52f * Alpha));
-            spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
-                new Color(142, 110, 62) * (0.52f * Alpha));
-            spriteBatch.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
-                new Color(142, 110, 62) * (0.52f * Alpha));
+            if (!IsMobile)
+            {
+                // Desktop keeps the translucent dark-obsidian bar with delicate antique-gold hairlines.
+                spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width, rect.Height),
+                    Color.Black * (0.34f * Alpha));
+                UiDrawHelper.DrawVerticalGradient(spriteBatch, rect,
+                    new Color(16, 13, 10, 186) * Alpha,
+                    new Color(7, 6, 5, 212) * Alpha, 8);
+                spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 1),
+                    new Color(188, 150, 84) * (0.62f * Alpha));
+                spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1),
+                    new Color(122, 94, 52) * (0.52f * Alpha));
+                spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
+                    new Color(142, 110, 62) * (0.52f * Alpha));
+                spriteBatch.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
+                    new Color(142, 110, 62) * (0.52f * Alpha));
+            }
 
             float wScale = Math.Max(0.82f, ViewSize.X / (float)BaseWidth);
             int padX = IsMobile ? MobilePadX : ScaleValue(PadX, wScale);

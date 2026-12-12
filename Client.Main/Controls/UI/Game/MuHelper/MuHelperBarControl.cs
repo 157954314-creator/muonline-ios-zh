@@ -73,9 +73,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private const int GapFromLocation = -1; // Seamlessly connect to CurrentLocationControl right edge
         private const int MobileTrayHeight = 58;
-        private const int MobileTrayPadding = 9;
+        private const int MobileTrayPadding = 2;
         private const int MobileMedallionSize = 48;
-        private const int MobileMedallionGap = 6;
+        private const int MobileMedallionGap = 14;
+        private const int MobileGapFromLocation = 10; // 2 (loc right pad) + 10 + 2 (bar left pad) == 14px uniform gap
 
         private static readonly string[] OrnatePreload =
         {
@@ -274,14 +275,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (_isCollapsed)
             {
                 int collapsedW = pad * 2 + collapseW;
-                X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 4 : GapFromLocation);
+                X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? MobileGapFromLocation : GapFromLocation);
                 Y = mobile
                     ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16)
                     : (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16);
                 ControlSize = new Point(collapsedW, barHeight);
                 ViewSize = ControlSize;
 
-                _locationBar.ExtraRightOffset = collapsedW + (mobile ? 6 : GapFromLocation);
+                _locationBar.ExtraRightOffset = collapsedW + (mobile ? MobileGapFromLocation + 2 : GapFromLocation);
 
                 Rectangle collapsedRect = DisplayRectangle;
                 _collapseBtnRect = new Rectangle(collapsedRect.X + pad, collapsedRect.Y + btnYOffset, collapseW, btnH);
@@ -314,14 +315,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (marketW > 0) width += gap + marketW;
             if (chatW > 0) width += gap + chatW;
 
-            X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? 4 : GapFromLocation);
+            X = (loc.Width > 0 ? loc.Right : 292) + (mobile ? MobileGapFromLocation : GapFromLocation);
             Y = mobile
                 ? (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16)
                 : (loc.Y > 0 ? loc.Y - (barHeight - baseLocHeight) / 2 : 16);
             ControlSize = new Point(width, barHeight);
             ViewSize = ControlSize;
 
-            _locationBar.ExtraRightOffset = width + (mobile ? 6 : GapFromLocation);
+            _locationBar.ExtraRightOffset = width + (mobile ? MobileGapFromLocation + 2 : GapFromLocation);
 
             Rectangle rect = DisplayRectangle;
             int btnY = rect.Y + btnYOffset;
@@ -423,20 +424,24 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 Rectangle rect = DisplayRectangle;
                 bool mobile = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
 
-                // Sleek low-profile dark-obsidian translucent bar with delicate antique-gold hairlines (matches CurrentLocationControl)
-                spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width, rect.Height),
-                    Color.Black * (0.34f * Alpha));
-                UiDrawHelper.DrawVerticalGradient(spriteBatch, rect,
-                    new Color(16, 13, 10, 186) * Alpha,
-                    new Color(7, 6, 5, 212) * Alpha, 8);
-                spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 1),
-                    new Color(188, 150, 84) * (0.62f * Alpha));
-                spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1),
-                    new Color(122, 94, 52) * (0.52f * Alpha));
-                spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
-                    new Color(142, 110, 62) * (0.52f * Alpha));
-                spriteBatch.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
-                    new Color(142, 110, 62) * (0.52f * Alpha));
+                if (!mobile)
+                {
+                    // Desktop keeps the translucent dark-obsidian bar with delicate antique-gold hairlines;
+                    // Mobile floats the circular medallions directly over the world without a dark box.
+                    spriteBatch.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width, rect.Height),
+                        Color.Black * (0.34f * Alpha));
+                    UiDrawHelper.DrawVerticalGradient(spriteBatch, rect,
+                        new Color(16, 13, 10, 186) * Alpha,
+                        new Color(7, 6, 5, 212) * Alpha, 8);
+                    spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y, rect.Width, 1),
+                        new Color(188, 150, 84) * (0.62f * Alpha));
+                    spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Bottom - 1, rect.Width, 1),
+                        new Color(122, 94, 52) * (0.52f * Alpha));
+                    spriteBatch.Draw(pixel, new Rectangle(rect.X, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
+                        new Color(142, 110, 62) * (0.52f * Alpha));
+                    spriteBatch.Draw(pixel, new Rectangle(rect.Right - 1, rect.Y + 1, 1, Math.Max(1, rect.Height - 2)),
+                        new Color(142, 110, 62) * (0.52f * Alpha));
+                }
 
                 bool running = _controller.IsRunning;
 
