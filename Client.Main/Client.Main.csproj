@@ -96,6 +96,9 @@
     <EmbeddedResource Include="Assets\Interface\Ornate\Emblems\hud_*.webp">
       <LogicalName>BundledUi/Interface/Ornate/Emblems/%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Assets\Interface\Ornate\Hud\Dark\*.webp">
+      <LogicalName>BundledUi/Interface/Ornate/Hud/Dark/%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

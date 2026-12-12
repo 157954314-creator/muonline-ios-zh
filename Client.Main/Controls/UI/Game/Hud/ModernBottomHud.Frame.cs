@@ -20,19 +20,34 @@ namespace Client.Main.Controls.UI.Game.Hud
     // The orbs sit in winged rings at both ends of the slot bar; everything is centred at the bottom of the screen.
     public sealed partial class ModernBottomHud
     {
-        private const int SlotSize = 48, SlotGap = 2, PotionGroupGap = 6;
-        private const int OrbDiameter = 112;
-        private const int BarBandHeight = 82, BarEndOverlap = 68;
-        private const int ExpHeight = 15, BottomMargin = 2;
-        private const int MenuButtonSize = 54, MenuButtonGap = 3, TrayPadding = 8, TrayBandHeight = 58;
+        // Minimalist Dark-Fantasy HUD (Style A: Obsidian & Brushed Antique Gold)
+        private const int SlotSize = 46, SlotGap = 3, PotionGroupGap = 10;
+        private const int OrbDiameter = 104;
+        private const float DarkRingHoleRatio = 0.820f; // Exact measured inner/outer ratio of Hud/Dark/orb_ring.webp
+        private const int BarBandHeight = 76;
+        private const int ExpHeight = 16, BottomMargin = 3;
+        private const int MenuButtonSize = 52, MenuButtonGap = 6, TrayPadding = 10, TrayBandHeight = 68;
 
-        // Measured on Hud/bar (1024x142): rails band, plain stretch segment and the centre gem ornament.
-        private static readonly PlateLayout BarLayout = new(0.275f, 0.915f, 0.06f, 0.31f, 0.40f, 0.41f, 0.59f);
-        private const float BarChannelTop = 0.154f, BarChannelBottom = 0.835f; // of the band height
+        // Clean obsidian & brushed antique-gold palette matching Diablo IV minimalist dark-fantasy aesthetic
+        private static readonly Color ObsidianTop = new(24, 23, 28);
+        private static readonly Color ObsidianBot = new(11, 10, 14);
+        private static readonly Color ObsidianTileTop = new(28, 26, 32);
+        private static readonly Color ObsidianTileBot = new(13, 12, 16);
+        private static readonly Color GoldTrim = new(146, 120, 74);
+        private static readonly Color GoldTrimDim = new(82, 68, 44);
+        private static readonly Color GoldTrimBright = new(226, 194, 122);
+        private static readonly Color SlotWellTop = new(18, 17, 22);
+        private static readonly Color SlotWellBot = new(8, 8, 11);
 
-        // Measured on Hud/orb_ring (384x351): centre of the round opening and its diameter (fractions of the width).
-        private static readonly Vector3 OrbRingHole = new(0.621f, 0.463f, 0.625f);
-
+        private static readonly string[] MenuDarkIcons =
+        {
+            "Hud/Dark/icon_settings",
+            "Hud/Dark/icon_character",
+            "Hud/Dark/icon_inventory",
+            "Hud/Dark/icon_party",
+            "Hud/Dark/icon_guild",
+            "Hud/Dark/icon_friends"
+        };
         private static readonly string[] MenuIcons = { "settings", "character", "inventory", "party", "guild", "friends" };
         private static readonly string[] MenuHints = Localization.Loc.IsChinese
             ? new[] { "菜单 (Esc)", "角色属性 (C)", "背包 (I)", "组队 (P)", "战盟 (G)", "好友 (F)" }
@@ -48,8 +63,10 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private static readonly string[] FramePreload =
         {
-            "Hud/bar", "Hud/orb_ring", "Hud/slot", "Hud/slot_active", HudOrb.NoiseTexture,
-            "Emblems/settings", "Emblems/character", "Emblems/inventory", "Emblems/party", "Emblems/guild", "Emblems/friends",
+            "Hud/Dark/orb_ring",
+            "Hud/Dark/icon_settings", "Hud/Dark/icon_character", "Hud/Dark/icon_inventory",
+            "Hud/Dark/icon_party", "Hud/Dark/icon_guild", "Hud/Dark/icon_friends",
+            HudOrb.NoiseTexture,
         };
 
         private void RefreshLayout()
@@ -63,73 +80,98 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             int vw = virtualSize.X;
             int vh = virtualSize.Y;
-            _slotFontScale = 0.44f;
+            _slotFontScale = 0.42f;
 
-            // Slot row, centred.
-            int slotsWidth = SlotCount * SlotSize + (SlotCount - 1) * SlotGap + PotionGroupGap;
+            // Adaptive slot & button sizing so even ultra-narrow viewports stay clean with zero overlap.
+            int slotSize = SlotSize;
+            int slotGap = SlotGap;
+            int potionGap = PotionGroupGap;
+            int orbDiam = OrbDiameter;
+            int ringSize = (int)MathF.Round(orbDiam / DarkRingHoleRatio); // ~127px compact circular ring
+            int menuSize = MenuButtonSize;
+            int menuGap = MenuButtonGap;
+
+            int slotsWidth = SlotCount * slotSize + (SlotCount - 1) * slotGap + potionGap;
+            int trayInnerW = menuSize * 3 + menuGap * 2;
+            int neededTotalW = slotsWidth + ringSize * 2 + trayInnerW * 2 + 56;
+            if (neededTotalW > vw - 12 && neededTotalW > 0)
+            {
+                float shrink = (vw - 12f) / neededTotalW;
+                slotSize = Math.Max(34, (int)MathF.Floor(slotSize * shrink));
+                orbDiam = Math.Max(84, (int)MathF.Floor(orbDiam * shrink));
+                ringSize = (int)MathF.Round(orbDiam / DarkRingHoleRatio);
+                menuSize = Math.Max(40, (int)MathF.Floor(menuSize * shrink));
+                slotsWidth = SlotCount * slotSize + (SlotCount - 1) * slotGap + potionGap;
+                trayInnerW = menuSize * 3 + menuGap * 2;
+            }
+
             int slotsLeft = (vw - slotsWidth) / 2;
+            int slotsRight = slotsLeft + slotsWidth;
 
-            // Bar band around the slots; its ends disappear under the orbs.
+            // Circular HP & MP orbs sitting cleanly on either side of the center console (no bulky dragon wings).
+            int ringTop = vh - ringSize - 2;
+            int orbCenterY = ringTop + ringSize / 2;
+            int orbOffset = ringSize / 2 + 4;
+            int hpCenterX = slotsLeft - orbOffset;
+            int mpCenterX = slotsRight + orbOffset;
+
+            _hpOrbRect = new Rectangle(hpCenterX - orbDiam / 2, orbCenterY - orbDiam / 2, orbDiam, orbDiam);
+            _mpOrbRect = new Rectangle(mpCenterX - orbDiam / 2, orbCenterY - orbDiam / 2, orbDiam, orbDiam);
+            _hpRingRect = new Rectangle(hpCenterX - ringSize / 2, ringTop, ringSize, ringSize);
+            _mpRingRect = new Rectangle(mpCenterX - ringSize / 2, ringTop, ringSize, ringSize);
+            _hpBarRect = _hpOrbRect;
+            _mpBarRect = _mpOrbRect;
+
+            // Sleek horizontal obsidian console bar spanning cleanly between the two orb centers (tucked behind the rings).
             int expTop = vh - BottomMargin - ExpHeight;
             int bandTop = expTop - 2 - BarBandHeight;
-            _bandRect = new Rectangle(slotsLeft - BarEndOverlap, bandTop, slotsWidth + BarEndOverlap * 2, BarBandHeight);
+            _bandRect = new Rectangle(hpCenterX, bandTop, mpCenterX - hpCenterX, BarBandHeight);
             _panelRect = _bandRect;
 
-            int channelTop = bandTop + (int)(BarBandHeight * BarChannelTop);
-            int channelBottom = bandTop + (int)(BarBandHeight * BarChannelBottom);
-
-            // SD / AG gauges on top of the channel, slots under them.
+            // Thin SD (gold) & AG (violet) gauges along the top of the console, quick slots right below.
             const int gaugeHeight = 7;
-            int gaugeY = channelTop + 1;
+            int gaugeY = bandTop + 8;
             int half = slotsWidth / 2;
-            _sdBarRect = new Rectangle(slotsLeft + 2, gaugeY, half - 8, gaugeHeight);
-            _agBarRect = new Rectangle(slotsLeft + half + 6, gaugeY, half - 8, gaugeHeight);
+            _sdBarRect = new Rectangle(slotsLeft + 1, gaugeY, half - 7, gaugeHeight);
+            _agBarRect = new Rectangle(slotsLeft + half + 6, gaugeY, half - 7, gaugeHeight);
 
-            int slotY = Math.Max(gaugeY + gaugeHeight + 2, channelBottom - SlotSize);
+            int slotY = gaugeY + gaugeHeight + 6;
             _slotRects = new Rectangle[SlotCount];
             int sx = slotsLeft;
             for (int i = 0; i < SlotCount; i++)
             {
-                _slotRects[i] = new Rectangle(sx, slotY, SlotSize, SlotSize);
-                sx += SlotSize + SlotGap;
+                _slotRects[i] = new Rectangle(sx, slotY, slotSize, slotSize);
+                sx += slotSize + slotGap;
                 if (i == PotionSlotCount - 1)
-                    sx += PotionGroupGap;
+                    sx += potionGap;
             }
 
-            // Orbs: rings stand on the bottom edge; the opening centres the orb.
-            float ringScale = OrbDiameter / (OrbRingHole.Z * 384f);
-            int ringW = (int)MathF.Round(384f * ringScale), ringH = (int)MathF.Round(351f * ringScale);
-            int ringTop = vh - ringH + 2;
-            int orbCenterY = ringTop + (int)MathF.Round(OrbRingHole.Y * ringH);
-            int hpCenterX = _bandRect.X + 12, mpCenterX = _bandRect.Right - 12;
+            _expBarRect = new Rectangle(_hpRingRect.Right - 6, expTop, _mpRingRect.Left - _hpRingRect.Right + 12, ExpHeight);
 
-            _hpOrbRect = new Rectangle(hpCenterX - OrbDiameter / 2, orbCenterY - OrbDiameter / 2, OrbDiameter, OrbDiameter);
-            _mpOrbRect = new Rectangle(mpCenterX - OrbDiameter / 2, orbCenterY - OrbDiameter / 2, OrbDiameter, OrbDiameter);
-            _hpRingRect = new Rectangle(hpCenterX - (int)MathF.Round(OrbRingHole.X * ringW), ringTop, ringW, ringH);
-            _mpRingRect = new Rectangle(mpCenterX - (ringW - (int)MathF.Round(OrbRingHole.X * ringW)), ringTop, ringW, ringH);
-            _hpBarRect = _hpOrbRect;
-            _mpBarRect = _mpOrbRect;
-
-            _expBarRect = new Rectangle(_hpOrbRect.Center.X + 20, expTop, _mpOrbRect.Center.X - _hpOrbRect.Center.X - 40, ExpHeight);
-
-            // Menu medallions on compact trays beside the rings: Party, Guild, Friends left; Menu, Character, Inventory right.
-            // Anchor against the circular orb body (not the outer upper dragon wing tip) so large 54px icons sit unobstructed.
+            // Compact dark-obsidian side docks flowing seamlessly out from the orb rings with generous button clearance.
             _btnRects = new Rectangle[ButtonLabels.Length];
-            int trayWidth = MenuButtonSize * 3 + MenuButtonGap * 2 + TrayPadding * 2;
-            int trayTop = _bandRect.Bottom - TrayBandHeight;
-            int leftMaxRight = _hpOrbRect.X - 10;
-            int rightMinLeft = _mpOrbRect.Right + 10;
-            _leftTrayRect = new Rectangle(Math.Max(2, leftMaxRight - trayWidth), trayTop, trayWidth, TrayBandHeight);
-            _rightTrayRect = new Rectangle(Math.Min(vw - 2 - trayWidth, rightMinLeft), trayTop, trayWidth, TrayBandHeight);
-            int buttonsY = trayTop + (TrayBandHeight - MenuButtonSize) / 2;
+            int trayH = Math.Max(TrayBandHeight, menuSize + 14);
+            int trayTop = vh - BottomMargin - trayH - 6;
+            int ringTuck = 14;
+            int buttonClearance = 8;
+            int trayW = TrayPadding + trayInnerW + buttonClearance + ringTuck;
+
+            int leftDockX = Math.Max(2, _hpRingRect.X + ringTuck - trayW);
+            int rightDockX = Math.Min(vw - 2 - trayW, _mpRingRect.Right - ringTuck);
+            _leftTrayRect = new Rectangle(leftDockX, trayTop, trayW, trayH);
+            _rightTrayRect = new Rectangle(rightDockX, trayTop, trayW, trayH);
+
+            int buttonsY = trayTop + (trayH - menuSize) / 2;
+            int leftBtnsStartX = _leftTrayRect.X + TrayPadding;
+            int rightBtnsStartX = _rightTrayRect.Right - TrayPadding - trayInnerW;
             for (int i = 0; i < 3; i++)
             {
-                int offset = TrayPadding + i * (MenuButtonSize + MenuButtonGap);
-                _btnRects[3 + i] = new Rectangle(_leftTrayRect.X + offset, buttonsY, MenuButtonSize, MenuButtonSize);
-                _btnRects[i] = new Rectangle(_rightTrayRect.X + offset, buttonsY, MenuButtonSize, MenuButtonSize);
+                int offset = i * (menuSize + menuGap);
+                _btnRects[3 + i] = new Rectangle(leftBtnsStartX + offset, buttonsY, menuSize, menuSize);
+                _btnRects[i] = new Rectangle(rightBtnsStartX + offset, buttonsY, menuSize, menuSize);
             }
 
-            int top = Math.Min(_hpRingRect.Y, bandTop - 30);
+            int top = Math.Min(_hpRingRect.Y, bandTop - 16);
             X = 0;
             Y = top;
             ControlSize = new Point(vw, vh - top);
@@ -181,29 +223,27 @@ namespace Client.Main.Controls.UI.Game.Hud
         {
             float alpha = Alpha;
             float time = (float)_totalTime;
+            Texture2D pixel = GraphicsManager.Instance.Pixel;
 
             DrawShade(sb, alpha);
 
-            // Bar and its channel (slim overhang so icons stand out rather than decorative borders).
-            Texture2D? bar = OrnateAssets.Get("Hud/bar");
-            if (bar != null)
-                OrnateDraw.Plate(sb, bar, BarLayout, _bandRect, false, Color.White * alpha, overhang: 0.45f);
-            else
-                OrnateDraw.Inset(sb, _bandRect, alpha, 0.8f);
+            // 1. Sleek matte-obsidian console bar & side docks (drawn behind the circular orb bezels so they join seamlessly).
+            DrawObsidianConsoleBar(sb, pixel, alpha);
+            DrawMenuButtons(sb, pixel, alpha);
 
+            // 2. Slim SD/AG gauges, crisp dark-glass quick slots, and refined EXP bar.
             DrawGauge(sb, _sdBarRect, _displaySdPct, SdFillDark, SdFill, time, alpha);
             DrawGauge(sb, _agBarRect, _displayAgPct, AgFillDark, AgFill, time, alpha);
-            DrawQuickSlots(sb, GraphicsManager.Instance.Pixel);
+            DrawQuickSlots(sb, pixel);
             DrawExp(sb, time, alpha);
 
-            // Orbs, then their rings on top (the ring's lip hides the orb edge).
+            // 3. Orbs + compact forged dark-iron & brushed-gold circular bezels on top.
             float hpPulse = _targetHpPct < 0.25f && _state.MaximumHealth > 0 ? 0.22f * (0.5f + 0.5f * MathF.Sin(time * 6.5f)) : 0f;
             float mpPulse = _targetMpPct < 0.15f && _state.MaximumMana > 0 ? 0.15f * (0.5f + 0.5f * MathF.Sin(time * 5f)) : 0f;
             HudOrb.Draw(sb, _hpOrbRect, _displayHpPct, _trailHpPct, HudOrb.Health, hpPulse, time, alpha);
             HudOrb.Draw(sb, _mpOrbRect, _displayMpPct, _trailMpPct, HudOrb.Mana, mpPulse, time + 17f, alpha);
             DrawRing(sb, _hpRingRect, false, hpPulse, alpha);
             DrawRing(sb, _mpRingRect, true, 0f, alpha);
-            DrawMenuButtons(sb, alpha); // Drawn after rings so interactive menu emblems are never clipped by wing tips
 
             if (_state.MaximumHealth > 0)
                 DrawOrbText(sb, _hpOrbRect, _healthText, _healthMaxText, alpha);
@@ -211,6 +251,43 @@ namespace Client.Main.Controls.UI.Game.Hud
                 DrawOrbText(sb, _mpOrbRect, _manaText, _manaMaxText, alpha);
 
             DrawHoverHint(sb, alpha);
+        }
+
+        private void DrawObsidianConsoleBar(SpriteBatch sb, Texture2D pixel, float alpha)
+        {
+            Rectangle r = _bandRect;
+            // Subtle outer drop shadow for depth over dungeon terrain
+            sb.Draw(pixel, new Rectangle(r.X, r.Y - 2, r.Width, r.Height + 5), Color.Black * (0.45f * alpha));
+            // Deep matte obsidian vertical gradient fill
+            UiDrawHelper.DrawVerticalGradient(sb, r, ObsidianTop * (0.96f * alpha), ObsidianBot * (0.98f * alpha), 12);
+            // Subtle top specular sheen & hairline brushed antique-gold rails
+            sb.Draw(pixel, new Rectangle(r.X, r.Y, r.Width, 1), GoldTrim * (0.92f * alpha));
+            sb.Draw(pixel, new Rectangle(r.X, r.Y + 1, r.Width, 1), Color.Black * (0.75f * alpha));
+            sb.Draw(pixel, new Rectangle(r.X, r.Y + 2, r.Width, 1), GoldTrimDim * (0.45f * alpha));
+            sb.Draw(pixel, new Rectangle(r.X, r.Bottom - 2, r.Width, 1), Color.Black * (0.75f * alpha));
+            sb.Draw(pixel, new Rectangle(r.X, r.Bottom - 1, r.Width, 1), GoldTrim * (0.85f * alpha));
+
+            // Minimalist centered top diamond finial (matches Style A's sleek top-center notch between SD & AG)
+            int cx = r.Center.X;
+            int peakY = r.Y - 5;
+            for (int dy = 0; dy <= 5; dy++)
+            {
+                int half = dy;
+                sb.Draw(pixel, new Rectangle(cx - half, peakY + dy, half * 2 + 1, 1), ObsidianTop * alpha);
+                sb.Draw(pixel, new Rectangle(cx - half, peakY + dy, 1, 1), GoldTrimBright * (0.9f * alpha));
+                sb.Draw(pixel, new Rectangle(cx + half, peakY + dy, 1, 1), GoldTrimBright * (0.9f * alpha));
+            }
+            sb.Draw(pixel, new Rectangle(cx - 1, r.Y - 1, 3, 3), GoldTrimBright * alpha);
+
+            // Subtle vertical brushed-gold divider separating Q/W/E potions from 1-0 skills
+            if (_slotRects.Length >= PotionSlotCount + 1)
+            {
+                int divX = (_slotRects[PotionSlotCount - 1].Right + _slotRects[PotionSlotCount].X) / 2;
+                int divY = _slotRects[0].Y + 4;
+                int divH = _slotRects[0].Height - 8;
+                sb.Draw(pixel, new Rectangle(divX, divY, 1, divH), GoldTrimDim * (0.8f * alpha));
+                sb.Draw(pixel, new Rectangle(divX - 1, divY + divH / 2 - 1, 3, 3), GoldTrim * (0.9f * alpha));
+            }
         }
 
         /// <summary>
@@ -243,11 +320,11 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private static void DrawRing(SpriteBatch sb, Rectangle rect, bool mirrored, float warning, float alpha)
         {
-            Texture2D? ring = OrnateAssets.Get("Hud/orb_ring");
+            Texture2D? ring = OrnateAssets.Get("Hud/Dark/orb_ring") ?? OrnateAssets.Get("Hud/orb_ring");
             if (ring == null)
                 return;
 
-            Color tint = Color.Lerp(Color.White, new Color(255, 150, 140), Math.Min(1f, warning * 3f));
+            Color tint = Color.Lerp(Color.White, new Color(255, 145, 130), Math.Min(1f, warning * 3f));
             sb.Draw(ring, rect, null, tint * alpha, 0f, Vector2.Zero, mirrored ? SpriteEffects.FlipHorizontally : SpriteEffects.None, 0f);
         }
 
@@ -497,8 +574,6 @@ namespace Client.Main.Controls.UI.Game.Hud
         private void DrawQuickSlots(SpriteBatch sb, Texture2D pixel)
         {
             float alpha = Alpha;
-            Texture2D? frame = OrnateAssets.Get("Hud/slot");
-            Texture2D? activeFrame = OrnateAssets.Get("Hud/slot_active");
 
             for (int i = 0; i < _slotRects.Length; i++)
             {
@@ -507,9 +582,12 @@ namespace Client.Main.Controls.UI.Game.Hud
                 bool hover = i == _hoveredSlot;
                 var inner = new Rectangle(rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4);
 
-                UiDrawHelper.DrawVerticalGradient(sb, inner, new Color(30, 26, 22) * alpha, new Color(10, 9, 8) * alpha, 12);
+                // Clean recessed obsidian glass slot well (Style A)
+                UiDrawHelper.DrawVerticalGradient(sb, inner, SlotWellTop * alpha, SlotWellBot * alpha, 8);
+                sb.Draw(pixel, new Rectangle(inner.X, inner.Y, inner.Width, 1), Color.Black * (0.75f * alpha));
+
                 if (hover)
-                    sb.Draw(pixel, inner, new Color(255, 214, 128) * (0.08f * alpha));
+                    sb.Draw(pixel, inner, new Color(255, 220, 140) * (0.10f * alpha));
 
                 if (i >= PotionSlotCount && _slotSkills[i] != null)
                     DrawSkillIcon(sb, inner, _slotSkills[i]!);
@@ -525,63 +603,63 @@ namespace Client.Main.Controls.UI.Game.Hud
                     }
                 }
 
-                Texture2D? texture = active ? activeFrame ?? frame : frame;
-                if (texture != null)
-                {
-                    Color tint = active ? Color.White : hover ? new Color(255, 240, 210) : new Color(200, 190, 175);
-                    sb.Draw(texture, new Rectangle(rect.X - 1, rect.Y - 1, rect.Width + 2, rect.Height + 2), tint * alpha);
-                }
-                else
-                {
-                    UiDrawHelper.DrawBorder(sb, rect, (active ? OrnateStyle.Gold : OrnateStyle.Bronze) * alpha);
-                }
+                // Hairline brushed antique-gold frame; crisp bright-gold highlight when active or hovered
+                Color outerBorder = active
+                    ? GoldTrimBright
+                    : hover ? GoldTrim : GoldTrimDim;
+                UiDrawHelper.DrawBorder(sb, rect, outerBorder * (0.95f * alpha), 1);
 
+                // Subtle 2px gold corner ticks on active slot
                 if (active)
                 {
-                    float pulse = 0.12f + 0.08f * MathF.Sin((float)_totalTime * 3f);
-                    UiDrawHelper.DrawBorder(sb, inner, OrnateStyle.Gold * (pulse * 3f * alpha));
+                    float pulse = 0.72f + 0.28f * MathF.Sin((float)_totalTime * 3.5f);
+                    Color glow = GoldTrimBright * (pulse * alpha);
+                    UiDrawHelper.DrawBorder(sb, new Rectangle(rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2), glow, 1);
                 }
 
-                Color keyColor = active ? OrnateStyle.Gold : hover ? Color.White : new Color(200, 190, 175);
-                OrnateDraw.Text(sb, SlotKeyLabels[i], new Vector2(rect.X + 4, rect.Y + 2), 11.5f, keyColor, alpha, bold: true);
+                Color keyColor = active ? GoldTrimBright : hover ? Color.White : new Color(196, 184, 162);
+                OrnateDraw.Text(sb, SlotKeyLabels[i], new Vector2(rect.X + 4, rect.Y + 2), 11f, keyColor, alpha, bold: true);
             }
         }
 
-        private void DrawMenuButtons(SpriteBatch sb, float alpha)
+        private void DrawMenuButtons(SpriteBatch sb, Texture2D pixel, float alpha)
         {
-            Texture2D? bar = OrnateAssets.Get("Hud/bar");
+            // Sleek obsidian side docks with razor-thin antique-gold border (matches Style A)
             foreach (Rectangle tray in new[] { _leftTrayRect, _rightTrayRect })
             {
-                if (bar != null)
-                    OrnateDraw.Plate(sb, bar, BarLayout, tray, false, Color.White * alpha, overhang: 0.4f);
-                else
-                    OrnateDraw.Inset(sb, tray, alpha, 0.8f);
+                sb.Draw(pixel, new Rectangle(tray.X - 2, tray.Y - 2, tray.Width + 4, tray.Height + 4), Color.Black * (0.45f * alpha));
+                UiDrawHelper.DrawVerticalGradient(sb, tray, ObsidianTop * (0.95f * alpha), ObsidianBot * (0.98f * alpha), 10);
+                UiDrawHelper.DrawBorder(sb, tray, GoldTrim * (0.88f * alpha), 1);
+                UiDrawHelper.DrawBorder(sb, new Rectangle(tray.X + 2, tray.Y + 2, tray.Width - 4, tray.Height - 4), GoldTrimDim * (0.45f * alpha), 1);
             }
 
             for (int i = 0; i < _btnRects.Length; i++)
             {
                 Rectangle rect = _btnRects[i];
                 bool hover = i == _hoveredButton;
-                if (hover)
-                {
-                    // Warm light behind the medallion, then the medallion slightly enlarged.
-                    Rectangle glow = rect;
-                    glow.Inflate(6, 6);
-                    UiDrawHelper.DrawVerticalGradient(sb, glow, new Color(255, 190, 90) * (0.22f * alpha), new Color(255, 150, 60) * (0.05f * alpha), 8);
-                    rect.Inflate(3, 3);
-                }
 
-                // Fill the full medallion rect cleanly so the icon motif itself is large and unmistakable.
-                Rectangle iconRect = rect;
-                iconRect.Inflate(2, 2);
-                Texture2D? emblem = OrnateAssets.Emblem(MenuIcons[i]);
-                if (emblem != null)
+                // Individual beveled obsidian icon tile
+                Color tileTop = hover ? new Color(46, 40, 32) : ObsidianTileTop;
+                Color tileBot = hover ? new Color(22, 18, 14) : ObsidianTileBot;
+                UiDrawHelper.DrawVerticalGradient(sb, rect, tileTop * alpha, tileBot * alpha, 8);
+                UiDrawHelper.DrawBorder(sb, rect, (hover ? GoldTrimBright : GoldTrim) * (0.92f * alpha), 1);
+                UiDrawHelper.DrawBorder(sb, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4), Color.Black * (0.7f * alpha), 1);
+
+                // Crisp Nano Banana brushed antique-gold icon filling ~84% of the button cleanly
+                int pad = hover ? 3 : 4;
+                var iconRect = new Rectangle(rect.X + pad, rect.Y + pad, rect.Width - pad * 2, rect.Height - pad * 2);
+                Texture2D? darkIcon = OrnateAssets.Get(MenuDarkIcons[i]);
+                if (darkIcon != null)
                 {
-                    sb.Draw(emblem, iconRect, (hover ? Color.White : new Color(235, 228, 215)) * alpha);
+                    sb.Draw(darkIcon, iconRect, (hover ? Color.White : new Color(238, 230, 214)) * alpha);
                 }
                 else
                 {
-                    OrnateDraw.Icon(sb, MenuIcons[i], iconRect, alpha);
+                    Texture2D? emblem = OrnateAssets.Emblem(MenuIcons[i]);
+                    if (emblem != null)
+                        sb.Draw(emblem, iconRect, (hover ? Color.White : new Color(230, 222, 206)) * alpha);
+                    else
+                        OrnateDraw.Icon(sb, MenuIcons[i], iconRect, alpha);
                 }
             }
         }
