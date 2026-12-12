@@ -83,7 +83,7 @@ namespace Client.Main.Controls.UI.Game.Hud
         public const int ItemHotbarSlotCount = 5;
         private readonly (byte Group, int Id)?[] _potionAssignments = new (byte, int)?[ItemHotbarSlotCount];
         private readonly Dictionary<string, Texture2D> _potionTextureCache = new();
-        private const int PotionIconCacheSize = 48; // fixed size for BMD preview caching
+        private const int PotionIconCacheSize = 64; // fixed size for crisp enlarged BMD preview caching
 
         // Classic uses its own five-slot item bar and two skill sets. These fields hold
         // interaction state only; Modern still renders and handles its original 13-slot HUD.
@@ -1512,7 +1512,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (tex == null)
                 return;
 
-            int pad = 3;
+            int pad = 0;
             var iconBounds = new Rectangle(dest.X + pad, dest.Y + pad,
                 Math.Max(1, dest.Width - pad * 2), Math.Max(1, dest.Height - pad * 2));
 
@@ -1770,7 +1770,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             Texture2D? tex = ResolveItemIcon(def);
             if (tex != null)
             {
-                int pad = 3;
+                int pad = 0;
                 var iconDest = new Rectangle(inner.X + pad, inner.Y + pad,
                     Math.Max(1, inner.Width - pad * 2), Math.Max(1, inner.Height - pad * 2));
                 sb.Draw(tex, iconDest, Color.White);

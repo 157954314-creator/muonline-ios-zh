@@ -20,11 +20,11 @@ namespace Client.Main.Controls.UI.Game.Hud
     // The orbs sit in winged rings at both ends of the slot bar; everything is centred at the bottom of the screen.
     public sealed partial class ModernBottomHud
     {
-        private const int SlotSize = 44, SlotGap = 3, PotionGroupGap = 8;
+        private const int SlotSize = 48, SlotGap = 2, PotionGroupGap = 6;
         private const int OrbDiameter = 112;
-        private const int BarBandHeight = 90, BarEndOverlap = 69;
-        private const int ExpHeight = 16, BottomMargin = 2;
-        private const int MenuButtonSize = 47, MenuButtonGap = 4, TrayPadding = 12, TrayBandHeight = 66;
+        private const int BarBandHeight = 82, BarEndOverlap = 68;
+        private const int ExpHeight = 15, BottomMargin = 2;
+        private const int MenuButtonSize = 54, MenuButtonGap = 3, TrayPadding = 8, TrayBandHeight = 58;
 
         // Measured on Hud/bar (1024x142): rails band, plain stretch segment and the centre gem ornament.
         private static readonly PlateLayout BarLayout = new(0.275f, 0.915f, 0.06f, 0.31f, 0.40f, 0.41f, 0.59f);
@@ -63,7 +63,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             int vw = virtualSize.X;
             int vh = virtualSize.Y;
-            _slotFontScale = 0.41f;
+            _slotFontScale = 0.44f;
 
             // Slot row, centred.
             int slotsWidth = SlotCount * SlotSize + (SlotCount - 1) * SlotGap + PotionGroupGap;
@@ -79,13 +79,13 @@ namespace Client.Main.Controls.UI.Game.Hud
             int channelBottom = bandTop + (int)(BarBandHeight * BarChannelBottom);
 
             // SD / AG gauges on top of the channel, slots under them.
-            const int gaugeHeight = 9;
-            int gaugeY = channelTop + 2;
+            const int gaugeHeight = 7;
+            int gaugeY = channelTop + 1;
             int half = slotsWidth / 2;
             _sdBarRect = new Rectangle(slotsLeft + 2, gaugeY, half - 8, gaugeHeight);
             _agBarRect = new Rectangle(slotsLeft + half + 6, gaugeY, half - 8, gaugeHeight);
 
-            int slotY = Math.Max(gaugeY + gaugeHeight + 3, channelBottom - SlotSize - 1);
+            int slotY = Math.Max(gaugeY + gaugeHeight + 2, channelBottom - SlotSize);
             _slotRects = new Rectangle[SlotCount];
             int sx = slotsLeft;
             for (int i = 0; i < SlotCount; i++)
@@ -112,14 +112,16 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             _expBarRect = new Rectangle(_hpOrbRect.Center.X + 20, expTop, _mpOrbRect.Center.X - _hpOrbRect.Center.X - 40, ExpHeight);
 
-            // Menu medallions on short bars beside the rings: Party, Guild, Friends left; Menu, Character, Inventory right.
+            // Menu medallions on compact trays beside the rings: Party, Guild, Friends left; Menu, Character, Inventory right.
+            // Anchor against the circular orb body (not the outer upper dragon wing tip) so large 54px icons sit unobstructed.
             _btnRects = new Rectangle[ButtonLabels.Length];
             int trayWidth = MenuButtonSize * 3 + MenuButtonGap * 2 + TrayPadding * 2;
             int trayTop = _bandRect.Bottom - TrayBandHeight;
-            // On narrow screens the trays slide under the ring wings instead of leaving the screen.
-            _leftTrayRect = new Rectangle(Math.Max(4, _hpRingRect.X - 4 - trayWidth), trayTop, trayWidth, TrayBandHeight);
-            _rightTrayRect = new Rectangle(Math.Min(vw - 4 - trayWidth, _mpRingRect.Right + 4), trayTop, trayWidth, TrayBandHeight);
-            int buttonsY = trayTop + (int)(TrayBandHeight * (BarChannelTop + BarChannelBottom) / 2f) - MenuButtonSize / 2;
+            int leftMaxRight = _hpOrbRect.X - 10;
+            int rightMinLeft = _mpOrbRect.Right + 10;
+            _leftTrayRect = new Rectangle(Math.Max(2, leftMaxRight - trayWidth), trayTop, trayWidth, TrayBandHeight);
+            _rightTrayRect = new Rectangle(Math.Min(vw - 2 - trayWidth, rightMinLeft), trayTop, trayWidth, TrayBandHeight);
+            int buttonsY = trayTop + (TrayBandHeight - MenuButtonSize) / 2;
             for (int i = 0; i < 3; i++)
             {
                 int offset = TrayPadding + i * (MenuButtonSize + MenuButtonGap);
@@ -182,14 +184,13 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             DrawShade(sb, alpha);
 
-            // Bar and its channel.
+            // Bar and its channel (slim overhang so icons stand out rather than decorative borders).
             Texture2D? bar = OrnateAssets.Get("Hud/bar");
             if (bar != null)
-                OrnateDraw.Plate(sb, bar, BarLayout, _bandRect, false, Color.White * alpha, overhang: 1f);
+                OrnateDraw.Plate(sb, bar, BarLayout, _bandRect, false, Color.White * alpha, overhang: 0.45f);
             else
                 OrnateDraw.Inset(sb, _bandRect, alpha, 0.8f);
 
-            DrawMenuButtons(sb, alpha); // before the rings, which may overlap the trays on narrow screens
             DrawGauge(sb, _sdBarRect, _displaySdPct, SdFillDark, SdFill, time, alpha);
             DrawGauge(sb, _agBarRect, _displayAgPct, AgFillDark, AgFill, time, alpha);
             DrawQuickSlots(sb, GraphicsManager.Instance.Pixel);
@@ -202,6 +203,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             HudOrb.Draw(sb, _mpOrbRect, _displayMpPct, _trailMpPct, HudOrb.Mana, mpPulse, time + 17f, alpha);
             DrawRing(sb, _hpRingRect, false, hpPulse, alpha);
             DrawRing(sb, _mpRingRect, true, 0f, alpha);
+            DrawMenuButtons(sb, alpha); // Drawn after rings so interactive menu emblems are never clipped by wing tips
 
             if (_state.MaximumHealth > 0)
                 DrawOrbText(sb, _hpOrbRect, _healthText, _healthMaxText, alpha);
@@ -503,7 +505,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 Rectangle rect = _slotRects[i];
                 bool active = i == _activeSkillSlot;
                 bool hover = i == _hoveredSlot;
-                var inner = new Rectangle(rect.X + 3, rect.Y + 3, rect.Width - 6, rect.Height - 6);
+                var inner = new Rectangle(rect.X + 2, rect.Y + 2, rect.Width - 4, rect.Height - 4);
 
                 UiDrawHelper.DrawVerticalGradient(sb, inner, new Color(30, 26, 22) * alpha, new Color(10, 9, 8) * alpha, 12);
                 if (hover)
@@ -527,7 +529,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (texture != null)
                 {
                     Color tint = active ? Color.White : hover ? new Color(255, 240, 210) : new Color(200, 190, 175);
-                    sb.Draw(texture, new Rectangle(rect.X - 2, rect.Y - 2, rect.Width + 4, rect.Height + 4), tint * alpha);
+                    sb.Draw(texture, new Rectangle(rect.X - 1, rect.Y - 1, rect.Width + 2, rect.Height + 2), tint * alpha);
                 }
                 else
                 {
@@ -551,7 +553,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             foreach (Rectangle tray in new[] { _leftTrayRect, _rightTrayRect })
             {
                 if (bar != null)
-                    OrnateDraw.Plate(sb, bar, BarLayout, tray, false, Color.White * alpha, overhang: 1f);
+                    OrnateDraw.Plate(sb, bar, BarLayout, tray, false, Color.White * alpha, overhang: 0.4f);
                 else
                     OrnateDraw.Inset(sb, tray, alpha, 0.8f);
             }
@@ -569,15 +571,17 @@ namespace Client.Main.Controls.UI.Game.Hud
                     rect.Inflate(3, 3);
                 }
 
-                // The tray is the frame: draw the medallion's inside only, so the motif uses the whole button.
+                // Fill the full medallion rect cleanly so the icon motif itself is large and unmistakable.
+                Rectangle iconRect = rect;
+                iconRect.Inflate(2, 2);
                 Texture2D? emblem = OrnateAssets.Emblem(MenuIcons[i]);
                 if (emblem != null)
                 {
-                    sb.Draw(emblem, rect, (hover ? Color.White : new Color(225, 218, 205)) * alpha);
+                    sb.Draw(emblem, iconRect, (hover ? Color.White : new Color(235, 228, 215)) * alpha);
                 }
                 else
                 {
-                    OrnateDraw.Icon(sb, MenuIcons[i], rect, alpha);
+                    OrnateDraw.Icon(sb, MenuIcons[i], iconRect, alpha);
                 }
             }
         }
