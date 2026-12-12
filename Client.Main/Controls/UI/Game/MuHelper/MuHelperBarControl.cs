@@ -42,6 +42,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle _spotsBtnRect;
         private Rectangle _settingsBtnRect;
         private Rectangle _toggleBtnRect;
+        private Rectangle _toggleGearBadgeRect;
         private Rectangle _offLevelBtnRect;
         private Rectangle _xShopBtnRect;
         private Rectangle _marketBtnRect;
@@ -53,6 +54,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _hoverSpots;
         private bool _hoverSettings;
         private bool _hoverToggle;
+        private bool _hoverToggleGear;
         private bool _hoverOffLevel;
         private bool _hoverXShop;
         private bool _hoverMarket;
@@ -63,6 +65,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _pressSpots;
         private bool _pressSettings;
         private bool _pressToggle;
+        private bool _pressToggleGear;
         private bool _pressOffLevel;
         private bool _pressXShop;
         private bool _pressMarket;
@@ -70,6 +73,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _pressCommand;
         private bool _pressChat;
         private bool _pressCollapse;
+        private bool _toggleHoldActive;
+        private bool _toggleLongPressFired;
+        private double _toggleHoldSeconds;
+        private const double ToggleLongPressThresholdSeconds = 0.38;
 
         private const int GapFromLocation = -1; // Seamlessly connect to CurrentLocationControl right edge
         private const int MobileTrayHeight = 58;
@@ -82,6 +89,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         {
             "Controls/arrow_left",
             "Emblems/settings",
+            "Hud/Dark/icon_settings",
             "Emblems/friends",
             "Emblems/hud_auto",
             "Emblems/hud_stop",
@@ -136,8 +144,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             if (Status != GameControlStatus.Ready || !Visible)
             {
-                _hoverSpots = _hoverSettings = _hoverToggle = _hoverOffLevel = _hoverXShop = _hoverMarket = _hoverShowItems = _hoverCommand = _hoverChat = _hoverCollapse = false;
-                _pressSpots = _pressSettings = _pressToggle = _pressOffLevel = _pressXShop = _pressMarket = _pressShowItems = _pressCommand = _pressChat = _pressCollapse = false;
+                _hoverSpots = _hoverSettings = _hoverToggle = _hoverToggleGear = _hoverOffLevel = _hoverXShop = _hoverMarket = _hoverShowItems = _hoverCommand = _hoverChat = _hoverCollapse = false;
+                _pressSpots = _pressSettings = _pressToggle = _pressToggleGear = _pressOffLevel = _pressXShop = _pressMarket = _pressShowItems = _pressCommand = _pressChat = _pressCollapse = false;
+                _toggleHoldActive = false;
+                _toggleLongPressFired = false;
+                _toggleHoldSeconds = 0;
                 return;
             }
 
@@ -153,7 +164,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             Rectangle collapseHit = ExpandHit(_collapseBtnRect);
             Rectangle spotsHit = !_isCollapsed && _openSpots != null ? ExpandHit(_spotsBtnRect) : Rectangle.Empty;
-            Rectangle settingsHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_settingsBtnRect);
+            Rectangle settingsHit = _isCollapsed || mobile ? Rectangle.Empty : ExpandHit(_settingsBtnRect);
+            Rectangle toggleGearHit = !_isCollapsed && mobile && !_toggleGearBadgeRect.IsEmpty
+                ? new Rectangle(_toggleGearBadgeRect.X - 5, _toggleGearBadgeRect.Y - 5, _toggleGearBadgeRect.Width + 10, _toggleGearBadgeRect.Height + 10)
+                : Rectangle.Empty;
             Rectangle toggleHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_toggleBtnRect);
             Rectangle offHit = !_isCollapsed && _startOffLevel != null ? ExpandHit(_offLevelBtnRect) : Rectangle.Empty;
             Rectangle xShopHit = !_isCollapsed && _openXShop != null ? ExpandHit(_xShopBtnRect) : Rectangle.Empty;
@@ -162,11 +176,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Rectangle commandHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_commandBtnRect);
             Rectangle chatHit = !_isCollapsed ? ExpandHit(_chatBtnRect) : Rectangle.Empty;
 
-            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || collapseHit.Contains(pos) || spotsHit.Contains(pos) || settingsHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || marketHit.Contains(pos) || showItemsHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
+            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || collapseHit.Contains(pos) || spotsHit.Contains(pos) || settingsHit.Contains(pos) || toggleGearHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || marketHit.Contains(pos) || showItemsHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
             _hoverCollapse = isTopmostHover && !collapseHit.IsEmpty && collapseHit.Contains(pos);
             _hoverSpots = isTopmostHover && !spotsHit.IsEmpty && spotsHit.Contains(pos);
             _hoverSettings = isTopmostHover && !settingsHit.IsEmpty && settingsHit.Contains(pos);
-            _hoverToggle = isTopmostHover && !toggleHit.IsEmpty && toggleHit.Contains(pos);
+            _hoverToggleGear = isTopmostHover && !toggleGearHit.IsEmpty && toggleGearHit.Contains(pos);
+            _hoverToggle = isTopmostHover && !_hoverToggleGear && !toggleHit.IsEmpty && toggleHit.Contains(pos);
             _hoverOffLevel = isTopmostHover && !offHit.IsEmpty && offHit.Contains(pos);
             _hoverXShop = isTopmostHover && !xShopHit.IsEmpty && xShopHit.Contains(pos);
             _hoverMarket = isTopmostHover && !marketHit.IsEmpty && marketHit.Contains(pos);
@@ -174,9 +189,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _hoverCommand = isTopmostHover && !commandHit.IsEmpty && commandHit.Contains(pos);
             _hoverChat = isTopmostHover && !chatHit.IsEmpty && chatHit.Contains(pos);
             bool down = mouse.LeftButton == ButtonState.Pressed;
+            bool prevDown = prevMouse.LeftButton == ButtonState.Pressed;
             _pressCollapse = _hoverCollapse && down;
             _pressSpots = _hoverSpots && down;
             _pressSettings = _hoverSettings && down;
+            _pressToggleGear = _hoverToggleGear && down;
             _pressToggle = _hoverToggle && down;
             _pressOffLevel = _hoverOffLevel && down;
             _pressXShop = _hoverXShop && down;
@@ -185,9 +202,45 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _pressCommand = _hoverCommand && down;
             _pressChat = _hoverChat && down;
 
-            bool freshClick = isTopmostHover
-                && down
-                && prevMouse.LeftButton == ButtonState.Released;
+            // Mobile unified AFK button: short-tap toggles AFK, long-press (0.38s) or corner gear opens Helper Settings.
+            if (mobile && _toggleHoldActive)
+            {
+                if (down)
+                {
+                    if (!_hoverToggle && !_hoverToggleGear)
+                    {
+                        _toggleHoldActive = false;
+                        _toggleHoldSeconds = 0;
+                    }
+                    else
+                    {
+                        _toggleHoldSeconds += gameTime.ElapsedGameTime.TotalSeconds;
+                        Scene?.SetMouseInputConsumed();
+                        if (!_toggleLongPressFired && _toggleHoldSeconds >= ToggleLongPressThresholdSeconds)
+                        {
+                            _toggleLongPressFired = true;
+                            _toggleHoldActive = false;
+                            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                            _openSettings();
+                        }
+                    }
+                }
+                else
+                {
+                    bool shouldToggle = !_toggleLongPressFired && (_hoverToggle || !toggleHit.IsEmpty && toggleHit.Contains(pos));
+                    _toggleHoldActive = false;
+                    _toggleLongPressFired = false;
+                    _toggleHoldSeconds = 0;
+                    if (shouldToggle)
+                    {
+                        SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                        _controller.Toggle();
+                        Scene?.SetMouseInputConsumed();
+                    }
+                }
+            }
+
+            bool freshClick = isTopmostHover && down && !prevDown;
 
             if (freshClick)
             {
@@ -204,6 +257,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     _openSpots();
                     Scene?.SetMouseInputConsumed();
                 }
+                else if (_hoverToggleGear)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    _openSettings();
+                    Scene?.SetMouseInputConsumed();
+                }
                 else if (_hoverSettings)
                 {
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
@@ -212,9 +271,19 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 }
                 else if (_hoverToggle)
                 {
-                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                    _controller.Toggle();
-                    Scene?.SetMouseInputConsumed();
+                    if (mobile)
+                    {
+                        _toggleHoldActive = true;
+                        _toggleLongPressFired = false;
+                        _toggleHoldSeconds = 0;
+                        Scene?.SetMouseInputConsumed();
+                    }
+                    else
+                    {
+                        SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                        _controller.Toggle();
+                        Scene?.SetMouseInputConsumed();
+                    }
                 }
                 else if (_hoverOffLevel && _startOffLevel != null)
                 {
@@ -289,6 +358,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 _spotsBtnRect = Rectangle.Empty;
                 _settingsBtnRect = Rectangle.Empty;
                 _toggleBtnRect = Rectangle.Empty;
+                _toggleGearBadgeRect = Rectangle.Empty;
                 _offLevelBtnRect = Rectangle.Empty;
                 _xShopBtnRect = Rectangle.Empty;
                 _marketBtnRect = Rectangle.Empty;
@@ -299,7 +369,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
 
             int spotsW = _openSpots != null ? (mobile ? MobileMedallionSize : 42) : 0;
-            int settingsW = mobile ? MobileMedallionSize : Math.Max(34, (int)MathF.Round(btnH * (18f / 13f)));
+            // On mobile, Helper Settings is merged into the AFK button (corner gear badge + long-press) to save space.
+            int settingsW = mobile ? 0 : Math.Max(34, (int)MathF.Round(btnH * (18f / 13f)));
             int toggleW = mobile ? MobileMedallionSize : settingsW;
             int offW = _startOffLevel != null ? (mobile ? MobileMedallionSize : 42) : 0;
             int xShopW = _openXShop != null ? (mobile ? MobileMedallionSize : 42) : 0;
@@ -308,8 +379,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int commandW = mobile ? MobileMedallionSize : 42;
             int chatW = mobile ? MobileMedallionSize : 0;
 
-            int width = pad * 2 + settingsW + gap + toggleW + gap + showItemsW + gap + commandW + gap + collapseW;
+            int width = pad * 2 + toggleW + gap + showItemsW + gap + commandW + gap + collapseW;
             if (spotsW > 0) width += gap + spotsW;
+            if (settingsW > 0) width += gap + settingsW;
             if (offW > 0) width += gap + offW;
             if (xShopW > 0) width += gap + xShopW;
             if (marketW > 0) width += gap + marketW;
@@ -336,8 +408,19 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             {
                 _spotsBtnRect = Rectangle.Empty;
             }
-            _settingsBtnRect = new Rectangle(startX, btnY, settingsW, btnH);
-            _toggleBtnRect = new Rectangle(_settingsBtnRect.Right + gap, btnY, toggleW, btnH);
+            if (settingsW > 0)
+            {
+                _settingsBtnRect = new Rectangle(startX, btnY, settingsW, btnH);
+                startX = _settingsBtnRect.Right + gap;
+            }
+            else
+            {
+                _settingsBtnRect = Rectangle.Empty;
+            }
+            _toggleBtnRect = new Rectangle(startX, btnY, toggleW, btnH);
+            _toggleGearBadgeRect = mobile
+                ? new Rectangle(_toggleBtnRect.Right - 14, _toggleBtnRect.Y - 3, 20, 20)
+                : Rectangle.Empty;
             int nextX = _toggleBtnRect.Right;
             if (offW > 0)
             {
@@ -490,10 +573,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                             idleLabelColor: new Color(255, 228, 158));
                     }
 
-                    DrawMedallionButton(spriteBatch, pixel, _settingsBtnRect, "settings",
-                        Localization.Loc.IsChinese ? "设置" : "Set",
-                        _hoverSettings, _pressSettings, active: false);
-
                     DrawMedallionButton(spriteBatch, pixel, _toggleBtnRect, running ? "hud_stop" : "hud_auto",
                         running
                             ? (Localization.Loc.IsChinese ? "停止" : "Stop")
@@ -502,6 +581,13 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         activeGlowColor: new Color(255, 214, 118),
                         activeLabelColor: new Color(255, 232, 168),
                         showIndicatorDot: false);
+
+                    if (!_toggleGearBadgeRect.IsEmpty)
+                    {
+                        DrawHelperGearCornerBadge(spriteBatch, pixel, _toggleGearBadgeRect,
+                            hover: _hoverToggleGear || (_toggleHoldActive && _toggleHoldSeconds >= 0.12),
+                            pressed: _pressToggleGear);
+                    }
 
                     if (_startOffLevel != null && !_offLevelBtnRect.IsEmpty)
                     {
@@ -736,6 +822,29 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 : (idleLabelColor ?? new Color(238, 226, 198));
             OrnateDraw.TextCentered(sb, microLabel, new Rectangle(caption.X, caption.Y - 1, caption.Width, caption.Height + 1),
                 11f, labelColor, Alpha, bold: active);
+        }
+
+        private void DrawHelperGearCornerBadge(SpriteBatch sb, Texture2D pixel, Rectangle rect, bool hover, bool pressed)
+        {
+            Rectangle r = pressed ? new Rectangle(rect.X, rect.Y + 1, rect.Width, rect.Height) : rect;
+            // Compact dark-obsidian badge with antique-gold border so players immediately see the Helper Settings corner tap
+            sb.Draw(pixel, new Rectangle(r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2), Color.Black * (0.72f * Alpha));
+            UiDrawHelper.DrawVerticalGradient(sb, r,
+                (hover ? new Color(56, 46, 30, 245) : new Color(26, 23, 28, 238)) * Alpha,
+                (hover ? new Color(28, 22, 14, 248) : new Color(12, 11, 15, 245)) * Alpha, 6);
+            UiDrawHelper.DrawBorder(sb, r,
+                (hover ? new Color(242, 208, 128) : new Color(176, 144, 86)) * (0.95f * Alpha), 1);
+
+            var iconRect = new Rectangle(r.X + 2, r.Y + 2, Math.Max(1, r.Width - 4), Math.Max(1, r.Height - 4));
+            Texture2D? gear = OrnateAssets.Get("Hud/Dark/icon_settings") ?? OrnateAssets.Emblem("settings");
+            if (gear != null && !gear.IsDisposed)
+            {
+                sb.Draw(gear, iconRect, (hover ? Color.White : new Color(244, 228, 192)) * Alpha);
+            }
+            else
+            {
+                OrnateDraw.TextCentered(sb, "设", r, 10f, new Color(255, 232, 168), Alpha, bold: true);
+            }
         }
 
         private void DrawCollapseButton(

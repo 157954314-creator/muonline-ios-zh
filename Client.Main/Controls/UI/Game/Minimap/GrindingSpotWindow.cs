@@ -73,6 +73,7 @@ namespace Client.Main.Controls.UI.Game
         private bool _hoverSortLevel;
         private bool _hoverFilterZone;
         private bool _hoverFilterMonster;
+        private bool _hoverHelperSettings;
         private bool _hoverAutoToggle;
         private bool _hoverPrevPage;
         private bool _hoverNextPage;
@@ -158,6 +159,7 @@ namespace Client.Main.Controls.UI.Game
         private Rectangle SortLevelRect => new(DisplayRectangle.X + PadX + 86, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
         private Rectangle FilterZoneRect => new(DisplayRectangle.X + PadX + 180, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
         private Rectangle FilterMonsterRect => new(DisplayRectangle.X + PadX + 266, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
+        private Rectangle HelperSettingsRect => new(AutoToggleRect.X - 92 - 8, DisplayRectangle.Y + ToolbarY, 92, ToolbarH);
         private Rectangle AutoToggleRect => new(DisplayRectangle.Right - PadX - 210, DisplayRectangle.Y + ToolbarY, 210, ToolbarH);
         private Rectangle ListWellRect => new(DisplayRectangle.X + PadX, DisplayRectangle.Y + ListTopY, DisplayRectangle.Width - PadX * 2, RowsPerPage * RowHeight);
         private Rectangle FooterRect => new(DisplayRectangle.X + PadX, DisplayRectangle.Bottom - BottomPad - FooterH, DisplayRectangle.Width - PadX * 2, FooterH);
@@ -583,6 +585,7 @@ namespace Client.Main.Controls.UI.Game
             _hoverSortLevel = SortLevelRect.Contains(pos);
             _hoverFilterZone = _zoneChips.Count > 0 && FilterZoneRect.Contains(pos);
             _hoverFilterMonster = FilterMonsterRect.Contains(pos);
+            _hoverHelperSettings = HelperSettingsRect.Contains(pos);
             _hoverAutoToggle = AutoToggleRect.Contains(pos);
 
             int totalPages = Math.Max(1, (_filteredSpots.Count + RowsPerPage - 1) / RowsPerPage);
@@ -710,6 +713,14 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
+            if (_hoverHelperSettings)
+            {
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                Hide();
+                _scene.OpenMuHelperSettings();
+                return;
+            }
+
             if (_hoverAutoToggle)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
@@ -831,6 +842,7 @@ namespace Client.Main.Controls.UI.Game
                     DrawFilterPill(sb, pixel, FilterZoneRect, "按位置", selected: _filterByZone, hover: _hoverFilterZone, alpha);
                     DrawFilterPill(sb, pixel, FilterMonsterRect, "按怪物", selected: !_filterByZone, hover: _hoverFilterMonster, alpha);
                 }
+                DrawFilterPill(sb, pixel, HelperSettingsRect, "助手设置", selected: false, hover: _hoverHelperSettings, alpha);
                 DrawAutoHelperToggle(sb, pixel, AutoToggleRect, _autoWalk.AutoStartHelperOnArrival, _hoverAutoToggle, alpha);
 
                 // 3. Monster Filter Chip Bar

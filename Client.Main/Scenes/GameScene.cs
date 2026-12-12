@@ -107,6 +107,7 @@ namespace Client.Main.Scenes
         private MuHelperController _muHelper;
         private MuHelperBarControl _muHelperBar;
         private MuHelperWindow _muHelperWindow;
+        internal void OpenMuHelperSettings() => _muHelperWindow?.Show();
         private Controls.UI.Game.XShop.XShopWindow _xShopWindow;
         private Controls.UI.Game.Market.MarketWindow _marketWindow;
         private PartyWindow _partyWindow;
