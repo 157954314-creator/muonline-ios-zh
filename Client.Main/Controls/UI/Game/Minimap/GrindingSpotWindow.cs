@@ -26,7 +26,7 @@ namespace Client.Main.Controls.UI.Game
     /// </summary>
     public sealed class GrindingSpotWindow : UIControl
     {
-        private const int BaseWidth = 688;
+        private const int BaseWidth = 728;
         private const int BaseHeight = 588;
         private const int PadX = 20;
         private const int ToolbarY = 54;
@@ -46,10 +46,12 @@ namespace Client.Main.Controls.UI.Game
 
         private ushort _cachedMapId = ushort.MaxValue;
         private IReadOnlyList<GrindingSpot> _allMapSpots = Array.Empty<GrindingSpot>();
-        private readonly List<(string Monster, int Count)> _monsterChips = new();
+        private readonly List<(string Label, int Count)> _zoneChips = new();
+        private readonly List<(string Label, int Count)> _monsterChips = new();
         private readonly List<GrindingSpot> _filteredSpots = new();
 
-        private string? _selectedMonsterFilter; // null = 全部
+        private bool _filterByZone = true;
+        private string? _selectedFilter; // null = 全部 (either Zone or Monster depending on _filterByZone)
         private bool _sortByDistance = true;
         private int _pageIndex;
         private int _chipStartIndex;
@@ -57,12 +59,14 @@ namespace Client.Main.Controls.UI.Game
         private bool _hoverClose;
         private bool _hoverSortDist;
         private bool _hoverSortLevel;
+        private bool _hoverFilterZone;
+        private bool _hoverFilterMonster;
         private bool _hoverAutoToggle;
         private bool _hoverPrevPage;
         private bool _hoverNextPage;
         private bool _hoverChipPrev;
         private bool _hoverChipNext;
-        private int _hoveredChipIdx = -1; // -1 none, -2 = "全部", >=0 = _monsterChips index
+        private int _hoveredChipIdx = -1; // -1 none, -2 = "全部", >=0 = active chips index
         private int _hoveredRowVisual = -1;
         private int _hoveredActionVisual = -1;
 
@@ -138,13 +142,17 @@ namespace Client.Main.Controls.UI.Game
         }
 
         private Rectangle CloseRect => new(DisplayRectangle.Right - 42, DisplayRectangle.Y + 12, 28, 28);
-        private Rectangle SortDistRect => new(DisplayRectangle.X + PadX, DisplayRectangle.Y + ToolbarY, 96, ToolbarH);
-        private Rectangle SortLevelRect => new(DisplayRectangle.X + PadX + 104, DisplayRectangle.Y + ToolbarY, 96, ToolbarH);
-        private Rectangle AutoToggleRect => new(DisplayRectangle.Right - PadX - 216, DisplayRectangle.Y + ToolbarY, 216, ToolbarH);
+        private Rectangle SortDistRect => new(DisplayRectangle.X + PadX, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
+        private Rectangle SortLevelRect => new(DisplayRectangle.X + PadX + 86, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
+        private Rectangle FilterZoneRect => new(DisplayRectangle.X + PadX + 180, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
+        private Rectangle FilterMonsterRect => new(DisplayRectangle.X + PadX + 266, DisplayRectangle.Y + ToolbarY, 80, ToolbarH);
+        private Rectangle AutoToggleRect => new(DisplayRectangle.Right - PadX - 210, DisplayRectangle.Y + ToolbarY, 210, ToolbarH);
         private Rectangle ListWellRect => new(DisplayRectangle.X + PadX, DisplayRectangle.Y + ListTopY, DisplayRectangle.Width - PadX * 2, RowsPerPage * RowHeight);
         private Rectangle FooterRect => new(DisplayRectangle.X + PadX, DisplayRectangle.Bottom - BottomPad - FooterH, DisplayRectangle.Width - PadX * 2, FooterH);
         private Rectangle PrevPageRect => new(FooterRect.X, FooterRect.Y + 2, 118, FooterH - 4);
         private Rectangle NextPageRect => new(FooterRect.Right - 118, FooterRect.Y + 2, 118, FooterH - 4);
+
+        private List<(string Label, int Count)> ActiveChips => _filterByZone ? _zoneChips : _monsterChips;
 
         private Rectangle GetRowRect(int visualIndex)
         {
@@ -154,9 +162,9 @@ namespace Client.Main.Controls.UI.Game
 
         private Rectangle GetActionButtonRect(Rectangle rowRect)
         {
-            const int btnW = 76;
+            const int btnW = 74;
             const int btnH = 30;
-            return new Rectangle(rowRect.Right - btnW - 8, rowRect.Y + (rowRect.Height - btnH) / 2, btnW, btnH);
+            return new Rectangle(rowRect.Right - btnW - 6, rowRect.Y + (rowRect.Height - btnH) / 2, btnW, btnH);
         }
 
         private void RefreshForCurrentWorld(bool forceRebuild)
@@ -166,6 +174,7 @@ namespace Client.Main.Controls.UI.Game
             {
                 _cachedMapId = ushort.MaxValue;
                 _allMapSpots = Array.Empty<GrindingSpot>();
+                _zoneChips.Clear();
                 _monsterChips.Clear();
                 _filteredSpots.Clear();
                 return;
@@ -175,10 +184,12 @@ namespace Client.Main.Controls.UI.Game
             {
                 _cachedMapId = world.MapId;
                 _allMapSpots = GrindingSpotCatalog.GetSpotsForMap(world.MapId);
-                _selectedMonsterFilter = null;
+                _selectedFilter = null;
                 _pageIndex = 0;
                 _chipStartIndex = 0;
+                RebuildZoneChips();
                 RebuildMonsterChips();
+                _filterByZone = _zoneChips.Count >= 2;
                 RebuildFilteredSpots();
                 return;
             }
@@ -187,6 +198,49 @@ namespace Client.Main.Controls.UI.Game
             {
                 RebuildFilteredSpots();
             }
+        }
+
+        private void RebuildZoneChips()
+        {
+            _zoneChips.Clear();
+            var counts = new Dictionary<string, (int SpotCount, int MinLvl)>(StringComparer.Ordinal);
+            for (int i = 0; i < _allMapSpots.Count; i++)
+            {
+                var spot = _allMapSpots[i];
+                if (string.IsNullOrWhiteSpace(spot.Zone))
+                    continue;
+
+                if (counts.TryGetValue(spot.Zone, out var cur))
+                    counts[spot.Zone] = (cur.SpotCount + 1, Math.Min(cur.MinLvl, spot.MinLevel));
+                else
+                    counts[spot.Zone] = (1, spot.MinLevel);
+            }
+
+            foreach (var kv in counts
+                .OrderBy(k => ExtractZoneOrderKey(k.Key))
+                .ThenBy(k => k.Value.MinLvl)
+                .ThenBy(k => k.Key, StringComparer.Ordinal))
+            {
+                _zoneChips.Add((kv.Key, kv.Value.SpotCount));
+            }
+        }
+
+        private static int ExtractZoneOrderKey(string zone)
+        {
+            if (string.IsNullOrEmpty(zone))
+                return 9999;
+
+            // Numbered floors/tiers such as 失落1..失落7, 地下1..地下3, 亚特1..亚特3, 废墟1..废墟3
+            char last = zone[^1];
+            if (last is >= '0' and <= '9')
+                return last - '0';
+
+            if (zone.Contains("入口") || zone.Contains("前段") || zone.Contains("前哨")) return 100;
+            if (zone.Contains("中段") || zone.Contains("中区")) return 200;
+            if (zone.Contains("后段")) return 300;
+            if (zone.Contains("深处")) return 400;
+            if (zone.Contains("殿")) return 500;
+            return 250;
         }
 
         private void RebuildMonsterChips()
@@ -221,10 +275,18 @@ namespace Client.Main.Controls.UI.Game
             for (int i = 0; i < _allMapSpots.Count; i++)
             {
                 var spot = _allMapSpots[i];
-                if (_selectedMonsterFilter != null &&
-                    (spot.MonsterTypes == null || Array.IndexOf(spot.MonsterTypes, _selectedMonsterFilter) < 0))
+                if (_selectedFilter != null)
                 {
-                    continue;
+                    if (_filterByZone)
+                    {
+                        if (!string.Equals(spot.Zone, _selectedFilter, StringComparison.Ordinal))
+                            continue;
+                    }
+                    else
+                    {
+                        if (spot.MonsterTypes == null || Array.IndexOf(spot.MonsterTypes, _selectedFilter) < 0)
+                            continue;
+                    }
                 }
                 _filteredSpots.Add(spot);
             }
@@ -291,14 +353,15 @@ namespace Client.Main.Controls.UI.Game
                 curX += arrowW + gap;
             }
 
+            var chips = ActiveChips;
             int maxChipRight = right - arrowW - gap;
-            for (int i = _chipStartIndex; i < _monsterChips.Count; i++)
+            for (int i = _chipStartIndex; i < chips.Count; i++)
             {
-                var (mon, count) = _monsterChips[i];
-                string label = $"{mon}({count})";
+                var (chipText, count) = chips[i];
+                string label = $"{chipText}({count})";
                 int w = Math.Clamp((int)MathF.Ceiling(OrnateDraw.Measure(label, 12.5f).X) + 18, 64, 152);
 
-                bool isLast = i == _monsterChips.Count - 1;
+                bool isLast = i == chips.Count - 1;
                 int limit = isLast ? right : maxChipRight;
                 if (curX + w > limit)
                 {
@@ -348,6 +411,8 @@ namespace Client.Main.Controls.UI.Game
             _hoverClose = CloseRect.Contains(pos);
             _hoverSortDist = SortDistRect.Contains(pos);
             _hoverSortLevel = SortLevelRect.Contains(pos);
+            _hoverFilterZone = _zoneChips.Count > 0 && FilterZoneRect.Contains(pos);
+            _hoverFilterMonster = FilterMonsterRect.Contains(pos);
             _hoverAutoToggle = AutoToggleRect.Contains(pos);
 
             int totalPages = Math.Max(1, (_filteredSpots.Count + RowsPerPage - 1) / RowsPerPage);
@@ -447,6 +512,34 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
+            if (_hoverFilterZone)
+            {
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                if (!_filterByZone)
+                {
+                    _filterByZone = true;
+                    _selectedFilter = null;
+                    _chipStartIndex = 0;
+                    _pageIndex = 0;
+                    RebuildFilteredSpots();
+                }
+                return;
+            }
+
+            if (_hoverFilterMonster)
+            {
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                if (_filterByZone)
+                {
+                    _filterByZone = false;
+                    _selectedFilter = null;
+                    _chipStartIndex = 0;
+                    _pageIndex = 0;
+                    RebuildFilteredSpots();
+                }
+                return;
+            }
+
             if (_hoverAutoToggle)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
@@ -461,27 +554,28 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
+            var activeChips = ActiveChips;
             if (_hoverChipNext && _hasMoreChipsRight)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                _chipStartIndex = Math.Min(Math.Max(0, _monsterChips.Count - 1), _chipStartIndex + 3);
+                _chipStartIndex = Math.Min(Math.Max(0, activeChips.Count - 1), _chipStartIndex + 3);
                 return;
             }
 
             if (_hoveredChipIdx == -2)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                _selectedMonsterFilter = null;
+                _selectedFilter = null;
                 _pageIndex = 0;
                 RebuildFilteredSpots();
                 return;
             }
 
-            if (_hoveredChipIdx >= 0 && _hoveredChipIdx < _monsterChips.Count)
+            if (_hoveredChipIdx >= 0 && _hoveredChipIdx < activeChips.Count)
             {
                 SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
-                string mon = _monsterChips[_hoveredChipIdx].Monster;
-                _selectedMonsterFilter = string.Equals(_selectedMonsterFilter, mon, StringComparison.Ordinal) ? null : mon;
+                string picked = activeChips[_hoveredChipIdx].Label;
+                _selectedFilter = string.Equals(_selectedFilter, picked, StringComparison.Ordinal) ? null : picked;
                 _pageIndex = 0;
                 RebuildFilteredSpots();
                 return;
@@ -559,9 +653,14 @@ namespace Client.Main.Controls.UI.Game
                 // 1. Ornate MU Window Frame
                 OrnateDraw.Window(sb, frame, alpha);
 
-                // 2. Toolbar: Sort Pills + Auto-Helper Toggle
-                DrawFilterPill(sb, pixel, SortDistRect, "按距离排序", selected: _sortByDistance, hover: _hoverSortDist, alpha);
-                DrawFilterPill(sb, pixel, SortLevelRect, "按等级排序", selected: !_sortByDistance, hover: _hoverSortLevel, alpha);
+                // 2. Toolbar: Sort Pills + Filter Mode Pills + Auto-Helper Toggle
+                DrawFilterPill(sb, pixel, SortDistRect, "按距离", selected: _sortByDistance, hover: _hoverSortDist, alpha);
+                DrawFilterPill(sb, pixel, SortLevelRect, "按等级", selected: !_sortByDistance, hover: _hoverSortLevel, alpha);
+                if (_zoneChips.Count > 0)
+                {
+                    DrawFilterPill(sb, pixel, FilterZoneRect, "按位置", selected: _filterByZone, hover: _hoverFilterZone, alpha);
+                    DrawFilterPill(sb, pixel, FilterMonsterRect, "按怪物", selected: !_filterByZone, hover: _hoverFilterMonster, alpha);
+                }
                 DrawAutoHelperToggle(sb, pixel, AutoToggleRect, _autoWalk.AutoStartHelperOnArrival, _hoverAutoToggle, alpha);
 
                 // 3. Monster Filter Chip Bar
@@ -607,13 +706,14 @@ namespace Client.Main.Controls.UI.Game
 
         private void DrawMonsterChips(SpriteBatch sb, Texture2D pixel, float alpha)
         {
+            var chips = ActiveChips;
             for (int i = 0; i < _visibleChipHits.Count; i++)
             {
                 var (rect, chipIdx, label) = _visibleChipHits[i];
                 bool selected = chipIdx == -2
-                    ? _selectedMonsterFilter == null
-                    : (chipIdx >= 0 && chipIdx < _monsterChips.Count &&
-                       string.Equals(_selectedMonsterFilter, _monsterChips[chipIdx].Monster, StringComparison.Ordinal));
+                    ? _selectedFilter == null
+                    : (chipIdx >= 0 && chipIdx < chips.Count &&
+                       string.Equals(_selectedFilter, chips[chipIdx].Label, StringComparison.Ordinal));
                 bool hover = _hoveredChipIdx == chipIdx;
                 DrawFilterPill(sb, pixel, rect, label, selected, hover, alpha, fontSize: 12.5f);
             }
@@ -628,13 +728,15 @@ namespace Client.Main.Controls.UI.Game
         {
             Rectangle well = ListWellRect;
             int y = frame.Y + TableHeaderY;
-            var colMon = new Rectangle(well.X + 26, y, Math.Max(80, well.Width - 386), TableHeaderH);
-            var colQty = new Rectangle(well.Right - 354, y, 48, TableHeaderH);
-            var colLvl = new Rectangle(well.Right - 302, y, 72, TableHeaderH);
-            var colPos = new Rectangle(well.Right - 226, y, 78, TableHeaderH);
-            var colDist = new Rectangle(well.Right - 144, y, 52, TableHeaderH);
-            var colAct = new Rectangle(well.Right - 86, y, 76, TableHeaderH);
+            var colZone = new Rectangle(well.X + 24, y, 76, TableHeaderH);
+            var colMon = new Rectangle(well.X + 108, y, Math.Max(80, well.Width - 446), TableHeaderH);
+            var colQty = new Rectangle(well.Right - 332, y, 46, TableHeaderH);
+            var colLvl = new Rectangle(well.Right - 282, y, 68, TableHeaderH);
+            var colPos = new Rectangle(well.Right - 210, y, 74, TableHeaderH);
+            var colDist = new Rectangle(well.Right - 132, y, 48, TableHeaderH);
+            var colAct = new Rectangle(well.Right - 82, y, 74, TableHeaderH);
 
+            OrnateDraw.TextCentered(sb, "位置", colZone, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
             OrnateDraw.TextLeft(sb, "刷怪组合（小册子全点位）", colMon, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
             OrnateDraw.TextCentered(sb, "数量", colQty, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
             OrnateDraw.TextCentered(sb, "等级", colLvl, 12.5f, OrnateStyle.GoldDim, alpha, bold: true);
@@ -671,17 +773,22 @@ namespace Client.Main.Controls.UI.Game
 
                 // Diamond marker on left
                 Color dotColor = active ? new Color(102, 232, 148) : (spot.TotalCount >= 6 ? new Color(255, 206, 84) : OrnateStyle.GoldDim);
-                DrawDiamond(sb, pixel, new Point(row.X + 13, row.Center.Y), 4, dotColor * alpha);
+                DrawDiamond(sb, pixel, new Point(row.X + 12, row.Center.Y), 4, dotColor * alpha);
 
                 // Column rects aligned with DrawTableHeader
                 Rectangle well = ListWellRect;
-                var colMon = new Rectangle(row.X + 24, row.Y, Math.Max(80, well.Width - 384), row.Height);
-                var colQty = new Rectangle(well.Right - 354, row.Y, 48, row.Height);
-                var colLvl = new Rectangle(well.Right - 302, row.Y, 72, row.Height);
-                var colPos = new Rectangle(well.Right - 226, row.Y, 78, row.Height);
-                var colDist = new Rectangle(well.Right - 144, row.Y, 52, row.Height);
+                var colZone = new Rectangle(well.X + 24, row.Y + (row.Height - 26) / 2, 76, 26);
+                var colMon = new Rectangle(well.X + 108, row.Y, Math.Max(80, well.Width - 446), row.Height);
+                var colQty = new Rectangle(well.Right - 332, row.Y, 46, row.Height);
+                var colLvl = new Rectangle(well.Right - 282, row.Y, 68, row.Height);
+                var colPos = new Rectangle(well.Right - 210, row.Y, 74, row.Height);
+                var colDist = new Rectangle(well.Right - 132, row.Y, 48, row.Height);
 
-                float monSize = OrnateDraw.FitSize(spot.Monsters, 14.5f, colMon.Width, 11.5f);
+                // Sub-zone / floor badge (e.g. 失落1..失落7, 地下1..3, 亚特1..3, 废墟1..3)
+                string zoneText = string.IsNullOrWhiteSpace(spot.Zone) ? "主区" : spot.Zone;
+                DrawZoneBadge(sb, colZone, zoneText, active, alpha);
+
+                float monSize = OrnateDraw.FitSize(spot.Monsters, 14f, colMon.Width, 11f);
                 Color monColor = active ? new Color(160, 250, 192) : (hover ? Color.White : OrnateStyle.TextLight);
                 OrnateDraw.TextLeft(sb, spot.Monsters, colMon, monSize, monColor, alpha, bold: hover || active);
 
@@ -689,19 +796,33 @@ namespace Client.Main.Controls.UI.Game
                 OrnateDraw.TextCentered(sb, $"{spot.TotalCount}只", colQty, 13.5f, qtyColor, alpha, bold: spot.TotalCount >= 6);
 
                 string lvlStr = spot.MinLevel == spot.MaxLevel ? $"Lv.{spot.MinLevel}" : $"{spot.MinLevel}-{spot.MaxLevel}";
-                OrnateDraw.TextCentered(sb, lvlStr, colLvl, 13f, OrnateStyle.TextMuted, alpha);
+                OrnateDraw.TextCentered(sb, lvlStr, colLvl, 12.5f, OrnateStyle.TextMuted, alpha);
 
-                OrnateDraw.TextCentered(sb, $"({spot.X},{spot.Y})", colPos, 13f, new Color(224, 218, 204), alpha);
+                OrnateDraw.TextCentered(sb, $"({spot.X},{spot.Y})", colPos, 12.5f, new Color(224, 218, 204), alpha);
 
                 int dist = (int)MathF.Round(Vector2.Distance(heroTile, new Vector2(spot.X, spot.Y)));
                 Color distColor = dist <= 45 ? new Color(112, 232, 168) : (dist <= 110 ? new Color(242, 208, 128) : OrnateStyle.TextMuted);
-                OrnateDraw.TextCentered(sb, $"{dist}格", colDist, 13f, distColor, alpha);
+                OrnateDraw.TextCentered(sb, $"{dist}格", colDist, 12.5f, distColor, alpha);
 
                 // Action button
                 Rectangle btnRect = GetActionButtonRect(row);
                 bool btnHover = i == _hoveredActionVisual || hover;
                 DrawRowActionButton(sb, pixel, btnRect, active ? "取消" : "前往", isCancel: active, hover: btnHover, alpha);
             }
+        }
+
+        private static void DrawZoneBadge(SpriteBatch sb, Rectangle rect, string zone, bool active, float alpha)
+        {
+            Color bgTop = active ? new Color(34, 82, 56, 236) : new Color(30, 44, 62, 230);
+            Color bgBot = active ? new Color(18, 48, 32, 242) : new Color(18, 26, 38, 238);
+            Color border = active ? new Color(110, 232, 152) : new Color(108, 158, 206);
+            Color text = active ? new Color(180, 255, 208) : new Color(172, 222, 255);
+
+            UiDrawHelper.DrawVerticalGradient(sb, rect, bgTop * alpha, bgBot * alpha, 4);
+            UiDrawHelper.DrawBorder(sb, rect, border * (0.85f * alpha), 1);
+
+            float fit = OrnateDraw.FitSize(zone, 12.5f, rect.Width - 6, 10f);
+            OrnateDraw.TextCentered(sb, zone, rect, fit, text, alpha, bold: true);
         }
 
         private void DrawPagerFooter(SpriteBatch sb, float alpha)
@@ -713,9 +834,9 @@ namespace Client.Main.Controls.UI.Game
             OrnateWidgets.Button(sb, PrevPageRect, "< 上一页", new WidgetState(Hover: _hoverPrevPage, Disabled: !canPrev), alpha, overhang: 0.4f);
             OrnateWidgets.Button(sb, NextPageRect, "下一页 >", new WidgetState(Hover: _hoverNextPage, Disabled: !canNext), alpha, overhang: 0.4f);
 
-            string summary = _selectedMonsterFilter == null
+            string summary = _selectedFilter == null
                 ? $"第 {_pageIndex + 1} / {totalPages} 页 · 共 {_filteredSpots.Count} 个挂点"
-                : $"第 {_pageIndex + 1} / {totalPages} 页 · 「{_selectedMonsterFilter}」共 {_filteredSpots.Count} 处";
+                : $"第 {_pageIndex + 1} / {totalPages} 页 · 「{_selectedFilter}」共 {_filteredSpots.Count} 处";
             OrnateDraw.TextCentered(sb, summary, FooterRect, 13.5f, OrnateStyle.GoldDim, alpha, bold: true);
         }
 

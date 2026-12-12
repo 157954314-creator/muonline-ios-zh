@@ -1092,7 +1092,8 @@ namespace Client.Main.Controls.UI.Game
                 DrawDiamond(spriteBatch, pixel, localPos, 2, Color.White * 0.95f);
 
                 string lvl = spot.MinLevel == spot.MaxLevel ? $"Lv.{spot.MinLevel}" : $"Lv.{spot.MinLevel}-{spot.MaxLevel}";
-                AddHoverTarget(localPos, $"挂点：{spot.Monsters} ({lvl}) [{spot.X},{spot.Y}]");
+                string zonePrefix = string.IsNullOrWhiteSpace(spot.Zone) ? string.Empty : $"[{spot.Zone}] ";
+                AddHoverTarget(localPos, $"挂点：{zonePrefix}{spot.Monsters} ({lvl}) [{spot.X},{spot.Y}]");
                 _spotClickTargets.Add((
                     new Vector2(
                         destination.X + localPos.X / MapSize * destination.Width,

@@ -81,7 +81,10 @@ namespace Client.Main.Controls.UI.Game
 
         public void StartToSpot(GrindingSpot spot)
         {
-            StartToTile(spot.Name, new Vector2(spot.X, spot.Y), spot);
+            string label = string.IsNullOrWhiteSpace(spot.Zone)
+                ? spot.Name
+                : $"{spot.Zone}·{spot.Name}";
+            StartToTile(label, new Vector2(spot.X, spot.Y), spot);
         }
 
         public void StartToTile(string label, Vector2 targetTile, GrindingSpot? spot = null)
