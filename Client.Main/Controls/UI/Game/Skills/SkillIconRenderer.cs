@@ -195,19 +195,23 @@ namespace Client.Main.Controls.UI.Game.Skills
         /// miolo 20×20 da célula do atlas + clip circular). Retorna false se atlas/textura
         /// indisponíveis (caller desenha fallback).
         /// </summary>
-        public static bool DrawSkillCircle(SpriteBatch sb, ushort skillId, Rectangle destRect, Color color, float inset = 2f)
+        public static bool DrawSkillCircle(SpriteBatch sb, ushort skillId, Rectangle destRect, Color color, float inset = 2f, bool disabled = false)
         {
             var definition = Core.Utilities.SkillDatabase.GetSkillDefinition(skillId);
             if (!SkillIconAtlas.TryResolve(skillId, definition, out var frame))
                 return false;
-            var tex = Content.TextureLoader.Instance.GetTexture2D(frame.TexturePath);
+            var tex = GetIconTexture(frame.TexturePath, disabled, out Color tint);
             if (tex == null || tex.IsDisposed)
-            {
-                _ = Content.TextureLoader.Instance.Prepare(frame.TexturePath);
                 return false;
-            }
             var src = SkillIconAtlas.ScaleToTexture(SkillIconAtlas.CircleSource(frame.SourceRectangle), tex);
-            DrawCircleClipped(sb, tex, src, destRect, color, inset);
+            Color finalColor = tint == Color.White
+                ? color
+                : new Color(
+                    (byte)(color.R * tint.R / 255),
+                    (byte)(color.G * tint.G / 255),
+                    (byte)(color.B * tint.B / 255),
+                    (byte)(color.A * tint.A / 255));
+            DrawCircleClipped(sb, tex, src, destRect, finalColor, inset);
             return true;
         }
     }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Client.Data.ATT;
 using Client.Main.Content;
 using Client.Main.Controllers;
 using Client.Main.Controls.UI;
@@ -86,6 +87,9 @@ namespace Client.Main.Controls.UI.Game.Hud
         private bool _attackPressed;
         private bool _minionPressed;
         private double _lastBasicAttackSec;
+        private double _attackPressStartSec;
+        private bool _attackEngagedAction;
+        private bool _attackLongPressHandled;
         private bool _pkPressed;
         private bool _lockPressed;
         private bool _pickupPressed;
@@ -327,6 +331,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         private void ResetInputStates()
         {
             _attackPressed = false;
+            _attackEngagedAction = false;
+            _attackLongPressHandled = false;
             _minionPressed = false;
             _pkPressed = false;
             _lockPressed = false;
@@ -538,6 +544,12 @@ namespace Client.Main.Controls.UI.Game.Hud
             _prevPickupPressed = hitPickup;
             _prevRebindPressed = hitRebind;
 
+            if (!hitAttack)
+            {
+                _attackEngagedAction = false;
+                _attackLongPressHandled = false;
+            }
+
             if (rebindJustPressed)
             {
                 Scene.SetMouseInputConsumed();
@@ -582,10 +594,46 @@ namespace Client.Main.Controls.UI.Game.Hud
                 Scene.SetMouseInputConsumed();
                 _rebindMode = false;
                 _pendingManualPickupRawId = 0;
-                if (attackJustPressed || (nowSec - _lastBasicAttackSec >= 0.25))
+
+                if (attackJustPressed)
                 {
-                    _lastBasicAttackSec = nowSec;
-                    DoPrimaryAttack(gs);
+                    _attackPressStartSec = nowSec;
+                    _attackEngagedAction = false;
+                    _attackLongPressHandled = false;
+                }
+
+                if (!_attackLongPressHandled)
+                {
+                    bool inSafeZone = IsHeroInSafeZone(gs);
+                    if ((inSafeZone || !_attackEngagedAction) && (nowSec - _attackPressStartSec) >= 0.55)
+                    {
+                        _attackLongPressHandled = true;
+                        SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                        gs.ModernHud?.BeginPrimaryAttackSkillAssignment();
+                    }
+                    else if (!inSafeZone)
+                    {
+                        SkillEntryState primarySkill = gs.ModernHud?.PrimaryAttackSkill;
+                        if (primarySkill != null)
+                        {
+                            if (attackJustPressed || (nowSec - _attackPressStartSec) >= 0.12)
+                            {
+                                bool castOk = gs.SkillController?.CastSkillFromTouch(
+                                    primarySkill,
+                                    gs.JoystickWorldDirection,
+                                    attackJustPressed || !_attackEngagedAction,
+                                    null) == true;
+                                if (castOk)
+                                    _attackEngagedAction = true;
+                            }
+                        }
+                        else if (attackJustPressed || (nowSec - _lastBasicAttackSec >= 0.25))
+                        {
+                            _lastBasicAttackSec = nowSec;
+                            if (DoPrimaryAttack(gs))
+                                _attackEngagedAction = true;
+                        }
+                    }
                 }
             }
             else if (down && (hitRebind || hitPk || hitLock || hitPickup))
@@ -825,10 +873,18 @@ namespace Client.Main.Controls.UI.Game.Hud
             return nearbyDrops > 0;
         }
 
-        private static void DoPrimaryAttack(GameScene gs)
+        private static bool IsHeroInSafeZone(GameScene gs)
+        {
+            var hero = gs.Hero;
+            if (hero == null || gs.World is not WalkableWorldControl ww || ww.Terrain == null)
+                return false;
+            return ww.Terrain.RequestTerrainFlag((int)hero.Location.X, (int)hero.Location.Y).HasFlag(TWFlags.SafeZone);
+        }
+
+        private static bool DoPrimaryAttack(GameScene gs)
         {
             if (gs.Hero == null || gs.Hero.IsDead)
-                return;
+                return false;
 
             var state = MuGame.Network?.GetCharacterState();
             bool preferPlayer = gs.IsPkModeEnabled || gs.LockedPvpTargetId != 0 || state?.IsDuelActive == true;
@@ -838,13 +894,17 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (pvp != null && gs.CanAttackPlayer(pvp))
                 {
                     gs.Hero.Attack(pvp);
-                    return;
+                    return true;
                 }
             }
 
             var monster = FindNearestMonster(gs);
             if (monster != null)
+            {
                 gs.Hero.Attack(monster);
+                return true;
+            }
+            return false;
         }
 
         private static void DoMonsterOnlyAttack(GameScene gs)
@@ -928,26 +988,26 @@ namespace Client.Main.Controls.UI.Game.Hud
                 if (modernStyle && Tex(_medallionGold))
                 {
                     sb.Draw(_medallionGold, ScaledRect(rect, 1.06f), Color.White * a);
-                    bool drewIconModern = skill != null && DrawSkillIcon(sb, ScaledRect(rect, 0.78f), skill, a);
+                    bool drewIconModern = skill != null && DrawSkillIcon(sb, ScaledRect(rect, 0.76f), skill, a);
 
                     if (_rebindMode && pixel != null)
                     {
                         DrawRing(sb, pixel, Mid(rect), rect.Width * 0.5f + 2f, 2.6f, new Color(255, 220, 95) * (pulse * a));
                     }
 
-                    if (font != null)
+                    // Show pure magic icon when bound; only draw "+" for empty slots, "换/SET" in rebind mode,
+                    // or a slot number fallback while the skill atlas is still loading.
+                    if (font != null && (_rebindMode || skill == null || !drewIconModern))
                     {
                         string label = _rebindMode
                             ? (Localization.Loc.IsChinese ? "换" : "SET")
                             : (skill == null ? "+" : ((i + 1) % 10).ToString());
-                        float badgeScale = (drewIconModern && !_rebindMode) ? 0.54f : 0.78f;
+                        const float badgeScale = 0.78f;
                         var bsz = font.MeasureString(label) * badgeScale;
-                        var bpos = (drewIconModern && !_rebindMode)
-                            ? new Vector2(rect.X + (rect.Width - bsz.X) / 2f, rect.Bottom - bsz.Y - 3f)
-                            : new Vector2(rect.X + (rect.Width - bsz.X) / 2f, rect.Y + (rect.Height - bsz.Y) / 2f);
+                        var bpos = new Vector2(rect.X + (rect.Width - bsz.X) / 2f, rect.Y + (rect.Height - bsz.Y) / 2f);
                         Color numCol = _rebindMode
                             ? new Color(255, 238, 120)
-                            : (drewIconModern ? new Color(255, 228, 145) : new Color(225, 198, 132));
+                            : new Color(225, 198, 132);
                         sb.DrawString(font, label, bpos + Vector2.One, Color.Black * (0.92f * a), 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
                         sb.DrawString(font, label, bpos, numCol * a, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
                     }
@@ -1130,10 +1190,11 @@ namespace Client.Main.Controls.UI.Game.Hud
                 }
             }
 
-            // 7. Main Corner [普攻] (Basic Attack) Disc
+            // 7. Main Corner [普攻] / Custom Primary Skill Disc
             {
                 float a = (_attackPressed ? 0.74f : 1f) * baseAlpha;
                 var rect = _attackPressed ? Shrink(_attackRect, 4) : _attackRect;
+                var primarySkill = gs.ModernHud?.PrimaryAttackSkill;
                 if (modernStyle && Tex(gs.IsPkModeEnabled ? _medallionPk : _medallionGold))
                 {
                     sb.Draw(gs.IsPkModeEnabled ? _medallionPk : _medallionGold, ScaledRect(rect, 1.06f), Color.White * a);
@@ -1155,23 +1216,27 @@ namespace Client.Main.Controls.UI.Game.Hud
                     }
                 }
 
-                bool drewAttackIcon = false;
-                if (Tex(_texAttackIcon))
+                bool drewCustomPrimarySkill = primarySkill != null && DrawSkillIcon(sb, ScaledRect(rect, 0.76f), primarySkill, a);
+                bool drewAttackIcon = drewCustomPrimarySkill;
+                if (!drewCustomPrimarySkill)
                 {
-                    var mid2 = Mid(rect);
-                    const float IconScale = 0.78f;
-                    int iw = (int)MathF.Round(rect.Width * 84f / 142f * IconScale);
-                    int ih = (int)MathF.Round(rect.Height * 94f / 133f * IconScale);
-                    sb.Draw(_texAttackIcon, new Rectangle((int)(mid2.X - iw / 2f), (int)(mid2.Y - ih / 2f) - 4, iw, ih), Color.White * a);
-                    drewAttackIcon = true;
-                }
-                else if (Tex(_texAttack))
-                {
-                    sb.Draw(_texAttack, rect, Color.White * a);
-                    drewAttackIcon = true;
+                    if (Tex(_texAttackIcon))
+                    {
+                        var mid2 = Mid(rect);
+                        const float IconScale = 0.78f;
+                        int iw = (int)MathF.Round(rect.Width * 84f / 142f * IconScale);
+                        int ih = (int)MathF.Round(rect.Height * 94f / 133f * IconScale);
+                        sb.Draw(_texAttackIcon, new Rectangle((int)(mid2.X - iw / 2f), (int)(mid2.Y - ih / 2f) - 4, iw, ih), Color.White * a);
+                        drewAttackIcon = true;
+                    }
+                    else if (Tex(_texAttack))
+                    {
+                        sb.Draw(_texAttack, rect, Color.White * a);
+                        drewAttackIcon = true;
+                    }
                 }
 
-                if (font != null)
+                if (font != null && !drewCustomPrimarySkill)
                 {
                     string mainTag = Localization.Loc.IsChinese ? "普攻" : "ATK";
                     float tagScale = (drewAttackIcon ? 0.50f : 0.74f) * Math.Clamp(EffectiveScale, 0.85f, 1.25f);
@@ -1279,7 +1344,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                 sb.Draw(cut, frameRect, tint * alpha);
                 return true;
             }
-            return false;
+            return global::Client.Main.Controls.UI.Game.Skills.SkillIconRenderer.DrawSkillCircle(
+                sb, skill.SkillId, frameRect, Color.White * alpha, inset: 1f, disabled: unusable);
         }
 
         private static Vector2 Mid(Rectangle r) => new(r.X + r.Width / 2f, r.Y + r.Height / 2f);

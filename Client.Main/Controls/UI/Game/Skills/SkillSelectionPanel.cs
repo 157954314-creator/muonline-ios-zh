@@ -51,8 +51,9 @@ namespace Client.Main.Controls.UI.Game.Skills
         private int _inspected = -1;
         private bool _closeHovered;
         private bool _equipBtnHovered;
+        private bool _secondaryBtnHovered;
         private int _slotSize = MaxSlotSize;
-        private Rectangle _gridLocal, _detailLocal, _footerLocal, _equipBtnLocal;
+        private Rectangle _gridLocal, _detailLocal, _footerLocal, _equipBtnLocal, _secondaryBtnLocal;
         private bool _opening;
         private float _openElapsed;
 
@@ -61,11 +62,23 @@ namespace Client.Main.Controls.UI.Game.Skills
         /// <summary>Fired when a skill is picked.</summary>
         public event Action<SkillEntryState>? SkillSelected;
 
+        /// <summary>Fired when the user assigns the inspected skill to the mobile Primary Attack button.</summary>
+        public event Action<SkillEntryState>? PrimaryAttackSelected;
+
+        /// <summary>Fired when the user resets the mobile Primary Attack button back to Basic Attack.</summary>
+        public event Action? PrimaryAttackCleared;
+
         /// <summary>Key label of the hotbar slot a skill is on (null when it is not), shown on its slot.</summary>
         public Func<ushort, string?>? HotbarKeyOf { get; set; }
 
         /// <summary>Key label of the slot being assigned, shown in the footer.</summary>
         public string? TargetSlotLabel { get; set; }
+
+        /// <summary>Skill ID currently bound to the mobile Primary Attack button (null = Basic Attack).</summary>
+        public ushort? PrimaryAttackSkillId { get; set; }
+
+        /// <summary>True when this panel was opened specifically to customize the mobile Primary Attack button.</summary>
+        public bool IsPrimaryAttackTarget { get; set; }
 
         public SkillSelectionPanel()
         {
@@ -106,7 +119,21 @@ namespace Client.Main.Controls.UI.Game.Skills
             ControlSize = ViewSize = new Point(width, height);
             _gridLocal = new Rectangle(Padding, HeaderHeight, gridWidth, contentHeight);
             _detailLocal = new Rectangle(_gridLocal.Right + ContentGap, HeaderHeight, DetailWidth, contentHeight);
-            _equipBtnLocal = new Rectangle(_detailLocal.X + 16, _detailLocal.Bottom - 44, _detailLocal.Width - 32, 32);
+            int btnTotalW = _detailLocal.Width - 32;
+            const int btnGap = 10;
+            bool showSecondary = !IsPrimaryAttackTarget || PrimaryAttackSkillId.HasValue;
+            if (showSecondary)
+            {
+                int secondaryW = 112;
+                int primaryW = btnTotalW - secondaryW - btnGap;
+                _equipBtnLocal = new Rectangle(_detailLocal.X + 16, _detailLocal.Bottom - 44, primaryW, 32);
+                _secondaryBtnLocal = new Rectangle(_equipBtnLocal.Right + btnGap, _detailLocal.Bottom - 44, secondaryW, 32);
+            }
+            else
+            {
+                _equipBtnLocal = new Rectangle(_detailLocal.X + 16, _detailLocal.Bottom - 44, btnTotalW, 32);
+                _secondaryBtnLocal = Rectangle.Empty;
+            }
             _footerLocal = new Rectangle(Padding, HeaderHeight + contentHeight + 4, width - Padding * 2, FooterHeight - 4);
 
             _slotRects.Clear();
@@ -141,6 +168,7 @@ namespace Client.Main.Controls.UI.Game.Skills
             Offset = Point.Zero;
             Visible = false;
             TargetSlotLabel = null;
+            IsPrimaryAttackTarget = false;
         }
 
         public void HighlightSkill(ushort skillId) => _selectedSkillId = skillId;
@@ -171,6 +199,7 @@ namespace Client.Main.Controls.UI.Game.Skills
             Point hit = PointerForHitTest(mouse);
             _closeHovered = CloseRect.Contains(hit);
             _equipBtnHovered = At(_equipBtnLocal).Contains(hit);
+            _secondaryBtnHovered = _secondaryBtnLocal != Rectangle.Empty && At(_secondaryBtnLocal).Contains(hit);
             _hovered = -1;
             for (int i = 0; i < _slotRects.Count; i++)
             {
@@ -203,6 +232,19 @@ namespace Client.Main.Controls.UI.Game.Skills
             if (_equipBtnHovered && _inspected >= 0 && _inspected < _skills.Count)
             {
                 ConfirmSkillSelection(_skills[_inspected]);
+                return;
+            }
+
+            if (_secondaryBtnHovered && _inspected >= 0 && _inspected < _skills.Count)
+            {
+                var inspectedSkill = _skills[_inspected];
+                SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
+                if (IsPrimaryAttackTarget || PrimaryAttackSkillId == inspectedSkill.SkillId)
+                    PrimaryAttackCleared?.Invoke();
+                else
+                    PrimaryAttackSelected?.Invoke(inspectedSkill);
+                Close();
+                Scene?.SetMouseInputConsumed();
                 return;
             }
 
@@ -399,10 +441,12 @@ namespace Client.Main.Controls.UI.Game.Skills
                     Row(zh ? "冷却时间" : "Cooldown", (definition.Delay / 1000f).ToString("0.##", CultureInfo.InvariantCulture) + (zh ? " 秒" : " s"), OrnateStyle.TextLight);
             }
 
-            // Action button at bottom of detail panel (vital on touch screens so players can read then equip).
-            string btnLabel = string.IsNullOrEmpty(TargetSlotLabel)
-                ? (zh ? "设为当前技能" : "Use Skill")
-                : (zh ? $"装配到快捷槽 {TargetSlotLabel}" : $"Assign to Slot {TargetSlotLabel}");
+            // Action buttons at bottom of detail panel (vital on touch screens so players can read then equip).
+            string btnLabel = IsPrimaryAttackTarget
+                ? (zh ? "设为主攻技能" : "Set Main Skill")
+                : (string.IsNullOrEmpty(TargetSlotLabel)
+                    ? (zh ? "设为当前技能" : "Use Skill")
+                    : (zh ? $"装配到快捷槽 {TargetSlotLabel}" : $"Assign to Slot {TargetSlotLabel}"));
             OrnateWidgets.Button(
                 sb,
                 At(_equipBtnLocal),
@@ -410,13 +454,34 @@ namespace Client.Main.Controls.UI.Game.Skills
                 new WidgetState(_equipBtnHovered, false),
                 alpha,
                 overhang: 0.5f);
+
+            if (_secondaryBtnLocal != Rectangle.Empty)
+            {
+                bool isClearAction = IsPrimaryAttackTarget || PrimaryAttackSkillId == skill.SkillId;
+                string secLabel = isClearAction
+                    ? (zh ? "恢复普攻" : "Basic Atk")
+                    : (zh ? "设为主攻" : "Set Main");
+                OrnateWidgets.Button(
+                    sb,
+                    At(_secondaryBtnLocal),
+                    secLabel,
+                    new WidgetState(_secondaryBtnHovered, false),
+                    alpha,
+                    overhang: 0.5f);
+            }
         }
 
         private void DrawFooter(SpriteBatch sb, Rectangle area, float alpha)
         {
             bool zh = Localization.Loc.IsChinese;
             string text;
-            if (IsTouchFirstPlatform)
+            if (IsPrimaryAttackTarget)
+            {
+                text = IsTouchFirstPlatform
+                    ? (zh ? "单击查看说明   ·   再点一次设为主攻技能" : "Tap to inspect   ·   Tap again to set Main Attack")
+                    : (zh ? "悬停查看说明   ·   点击设为主攻技能" : "Hover to inspect   ·   Click to set Main Attack");
+            }
+            else if (IsTouchFirstPlatform)
             {
                 text = string.IsNullOrEmpty(TargetSlotLabel)
                     ? (zh ? "单击查看技能说明   ·   再次点击或点按钮装配" : "Tap to inspect   ·   Tap again to equip")

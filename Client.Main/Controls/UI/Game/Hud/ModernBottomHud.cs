@@ -73,7 +73,9 @@ namespace Client.Main.Controls.UI.Game.Hud
         // Skill slots: 0-2 = potion (Q/W/E), 3-12 = skills (1-0)
         private const int SlotCount = 13;
         private const int PotionSlotCount = 3;
+        private const int PrimaryAttackAssignSentinel = -2;
         private readonly SkillEntryState?[] _slotSkills = new SkillEntryState?[SlotCount];
+        private SkillEntryState? _primaryAttackSkill;
         private int _activeSkillSlot = 3;
         private int _pendingAssignSlot = -1;
         private bool _quickSlotsRestored;
@@ -143,6 +145,7 @@ namespace Client.Main.Controls.UI.Game.Hud
         private readonly record struct CompanionLifeInfo(string Name, int Current, int Maximum, Color FillColor, ItemDefinition? Definition);
 
         public SkillEntryState? SelectedSkill => _slotSkills[_activeSkillSlot];
+        public SkillEntryState? PrimaryAttackSkill => _primaryAttackSkill;
 
         public int ActiveSet => _activeSet;
         public int VisibleSkillCount => SetSlotCounts[Math.Clamp(_activeSet, 0, SetSlotCounts.Length - 1)];
@@ -161,6 +164,8 @@ namespace Client.Main.Controls.UI.Game.Hud
             BorderThickness = 0;
 
             _skillPanel.SkillSelected += OnSkillSelectedFromPanel;
+            _skillPanel.PrimaryAttackSelected += OnPrimaryAttackSkillSelected;
+            _skillPanel.PrimaryAttackCleared += OnPrimaryAttackSkillCleared;
             _skillPanel.HotbarKeyOf = HotbarKeyOf;
             _state.InventoryChanged += OnInventoryChanged;
             _state.KeyConfigurationReceived += OnServerKeyConfigurationReceived;
@@ -175,6 +180,9 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         public override void Dispose()
         {
+            _skillPanel.SkillSelected -= OnSkillSelectedFromPanel;
+            _skillPanel.PrimaryAttackSelected -= OnPrimaryAttackSkillSelected;
+            _skillPanel.PrimaryAttackCleared -= OnPrimaryAttackSkillCleared;
             _state.InventoryChanged -= OnInventoryChanged;
             _state.KeyConfigurationReceived -= OnServerKeyConfigurationReceived;
             base.Dispose();
@@ -659,6 +667,12 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private void OnSkillSelectedFromPanel(SkillEntryState skill)
         {
+            if (_pendingAssignSlot == PrimaryAttackAssignSentinel)
+            {
+                OnPrimaryAttackSkillSelected(skill);
+                return;
+            }
+
             int targetSlot = _pendingAssignSlot >= PotionSlotCount ? _pendingAssignSlot : _activeSkillSlot;
             if (targetSlot < PotionSlotCount)
                 targetSlot = 3;
@@ -670,13 +684,57 @@ namespace Client.Main.Controls.UI.Game.Hud
             PersistQuickSlots();
         }
 
+        private void OnPrimaryAttackSkillSelected(SkillEntryState skill)
+        {
+            _primaryAttackSkill = skill;
+            _pendingAssignSlot = -1;
+            PersistQuickSlots();
+
+            if (MuGame.Instance?.ActiveScene is Scenes.GameScene gs)
+            {
+                string skillName = SkillDatabase.GetSkillName(skill.SkillId);
+                string msg = Localization.Loc.IsChinese
+                    ? $"主攻按钮已定制为：{skillName}"
+                    : $"Main attack skill set to: {skillName}";
+                gs.ChatLog?.AddMessage(Localization.Loc.IsChinese ? "系统" : "System", msg, MessageType.System);
+            }
+        }
+
+        private void OnPrimaryAttackSkillCleared()
+        {
+            _primaryAttackSkill = null;
+            _pendingAssignSlot = -1;
+            PersistQuickSlots();
+
+            if (MuGame.Instance?.ActiveScene is Scenes.GameScene gs)
+            {
+                string msg = Localization.Loc.IsChinese
+                    ? "主攻按钮已恢复为普通攻击。"
+                    : "Main attack button reset to Basic Attack.";
+                gs.ChatLog?.AddMessage(Localization.Loc.IsChinese ? "系统" : "System", msg, MessageType.System);
+            }
+        }
+
         /// <summary>Key label of the skill slot holding <paramref name="skillId"/>, or null.</summary>
         private string? HotbarKeyOf(ushort skillId)
         {
+            string? hotbarKey = null;
             for (int i = PotionSlotCount; i < _slotSkills.Length; i++)
+            {
                 if (_slotSkills[i]?.SkillId == skillId)
-                    return SlotKeyLabels[i];
-            return null;
+                {
+                    hotbarKey = SlotKeyLabels[i];
+                    break;
+                }
+            }
+
+            if (_primaryAttackSkill?.SkillId == skillId)
+            {
+                string mainTag = Localization.Loc.IsChinese ? "主" : "ATK";
+                return string.IsNullOrEmpty(hotbarKey) ? mainTag : $"{hotbarKey}·{mainTag}";
+            }
+
+            return hotbarKey;
         }
 
         /// <summary>
@@ -690,7 +748,30 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             _pendingAssignSlot = PotionSlotCount + hotbarIndex;
             _skillPanel.Interactive = true;
+            _skillPanel.IsPrimaryAttackTarget = false;
+            _skillPanel.PrimaryAttackSkillId = _primaryAttackSkill?.SkillId;
             _skillPanel.TargetSlotLabel = SlotKeyLabels[_pendingAssignSlot];
+            _skillPanel.Open(_state);
+            _skillPanel.BringToFront();
+            if (Scene != null)
+                Scene.FocusControl = _skillPanel;
+        }
+
+        /// <summary>
+        /// Opens the shared skill picker to customize the mobile Primary Attack button.
+        /// </summary>
+        public void BeginPrimaryAttackSkillAssignment()
+        {
+            if (_skillPanel == null)
+                return;
+
+            _pendingAssignSlot = PrimaryAttackAssignSentinel;
+            _skillPanel.Interactive = true;
+            _skillPanel.IsPrimaryAttackTarget = true;
+            _skillPanel.PrimaryAttackSkillId = _primaryAttackSkill?.SkillId;
+            _skillPanel.TargetSlotLabel = Localization.Loc.IsChinese ? "主攻" : "ATK";
+            if (_primaryAttackSkill != null)
+                _skillPanel.HighlightSkill(_primaryAttackSkill.SkillId);
             _skillPanel.Open(_state);
             _skillPanel.BringToFront();
             if (Scene != null)
@@ -912,6 +993,12 @@ namespace Client.Main.Controls.UI.Game.Hud
             _restoredFromLocal = MuGame.TryLoadQuickSlotAssignments(characterName, out int activeSkillSlot, out ushort?[] savedSkillSlots, out (byte Group, int Id)?[] savedPotionSlots);
             if (_restoredFromLocal)
             {
+                _primaryAttackSkill = savedSkillSlots.Length > 0 &&
+                                      savedSkillSlots[0].HasValue &&
+                                      learnedSkills.TryGetValue(savedSkillSlots[0].Value, out var savedPrimary)
+                    ? savedPrimary
+                    : null;
+
                 for (int i = PotionSlotCount; i < Math.Min(SlotCount, savedSkillSlots.Length); i++)
                 {
                     ushort? skillId = savedSkillSlots[i];
@@ -1040,6 +1127,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                 return;
 
             ushort?[] skillIds = new ushort?[SlotCount];
+            skillIds[0] = _primaryAttackSkill?.SkillId;
             for (int i = PotionSlotCount; i < SlotCount; i++)
             {
                 skillIds[i] = _slotSkills[i]?.SkillId;
