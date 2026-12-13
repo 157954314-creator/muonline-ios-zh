@@ -40,6 +40,18 @@ using Client.Main.Content;
 
 namespace Client.Main.Scenes
 {
+    public enum PkMode
+    {
+        /// <summary>Safe mode: never attack other players unless dueling or holding Ctrl on PC.</summary>
+        Peace = 0,
+        /// <summary>Personal PK: can attack ALL players (including party and guild members).</summary>
+        Personal = 1,
+        /// <summary>Party PK: can attack all players outside your own party.</summary>
+        Party = 2,
+        /// <summary>Guild PK: can attack all players outside your own guild.</summary>
+        Guild = 3,
+    }
+
     public class GameScene : BaseScene
     {
         // ──────────────────────────── Fields ────────────────────────────
@@ -152,7 +164,8 @@ namespace Client.Main.Scenes
         public HeroObject Hero => _hero;
         public ChatLogWindow ChatLog => _chatLog;
         public ChatInputBoxControl ChatInput => _chatInput;
-        public bool IsPkModeEnabled { get; private set; }
+        public PkMode CurrentPkMode { get; private set; } = PkMode.Peace;
+        public bool IsPkModeEnabled => CurrentPkMode != PkMode.Peace;
         public ushort LockedPvpTargetId { get; private set; }
         public bool IsJoystickActive => _classicJoystick?.IsActive == true;
         public Vector2 JoystickWorldDirection => _classicJoystick?.CurrentWorldDirection ?? Vector2.Zero;
@@ -175,27 +188,82 @@ namespace Client.Main.Scenes
 
         public void PickupNearestItem() => _hotkeys?.TriggerPickupNearestItem();
 
+        private static bool IsSameParty(PlayerObject targetPlayer)
+        {
+            if (targetPlayer == null)
+                return false;
+            return MuGame.Network?.GetPartyManager()?.IsMember(targetPlayer.NetworkId, targetPlayer.Name) == true;
+        }
+
+        private static bool IsSameGuild(PlayerObject targetPlayer)
+        {
+            if (targetPlayer == null)
+                return false;
+            var guilds = MuGame.Network?.GetGuildManager();
+            if (guilds == null || !guilds.HasGuild)
+                return false;
+            ushort maskedId = (ushort)(targetPlayer.NetworkId & 0x7FFF);
+            return maskedId != 0 && guilds.GetPlayerGuildId(maskedId) == guilds.OwnGuildId;
+        }
+
         public bool CanAttackPlayer(PlayerObject targetPlayer)
         {
             if (targetPlayer == null || targetPlayer == _hero || targetPlayer.IsDead || targetPlayer.World != World)
                 return false;
-            if (MuGame.Network?.GetPartyManager()?.IsMember(targetPlayer.NetworkId) == true)
-                return false;
             if (_duelController?.IsDuelAttackTarget(targetPlayer) == true)
                 return true;
             var kb = MuGame.Instance.Keyboard;
-            return IsPkModeEnabled || LockedPvpTargetId == targetPlayer.NetworkId || kb.IsKeyDown(Keys.LeftControl) || kb.IsKeyDown(Keys.RightControl);
+            if (kb.IsKeyDown(Keys.LeftControl) || kb.IsKeyDown(Keys.RightControl))
+                return true;
+
+            return CurrentPkMode switch
+            {
+                PkMode.Personal => true,
+                PkMode.Party => !IsSameParty(targetPlayer),
+                PkMode.Guild => !IsSameGuild(targetPlayer),
+                _ => false
+            };
         }
 
         public void TogglePkMode()
         {
-            IsPkModeEnabled = !IsPkModeEnabled;
-            if (!IsPkModeEnabled)
-                LockedPvpTargetId = 0;
+            CurrentPkMode = CurrentPkMode switch
+            {
+                PkMode.Peace => PkMode.Personal,
+                PkMode.Personal => PkMode.Party,
+                PkMode.Party => PkMode.Guild,
+                _ => PkMode.Peace
+            };
 
-            string msg = IsPkModeEnabled
-                ? (Localization.Loc.IsChinese ? "已开启 [PK 强攻] 模式（自动补血护航已激活）" : "PK Mode ON (Auto-Potion Escort active)")
-                : (Localization.Loc.IsChinese ? "已切回 [和平] 模式" : "Peace Mode ON");
+            if (CurrentPkMode == PkMode.Peace)
+            {
+                LockedPvpTargetId = 0;
+            }
+            else if (LockedPvpTargetId != 0 && World?.Players != null)
+            {
+                bool stillAttackable = false;
+                var players = World.Players;
+                for (int i = 0; i < players.Count; i++)
+                {
+                    if (players[i] is { } p && p.NetworkId == LockedPvpTargetId && CanAttackPlayer(p))
+                    {
+                        stillAttackable = true;
+                        break;
+                    }
+                }
+                if (!stillAttackable)
+                    LockedPvpTargetId = 0;
+            }
+
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+            bool zh = Localization.Loc.IsChinese;
+            string msg = CurrentPkMode switch
+            {
+                PkMode.Personal => zh ? "已切换为 [个人 PK] 模式（可攻击所有玩家，自动补血护航已激活）" : "PK Mode: Personal (Attack ALL players)",
+                PkMode.Party => zh ? "已切换为 [组队 PK] 模式（可攻击队伍以外的玩家）" : "PK Mode: Party (Attack non-party players)",
+                PkMode.Guild => zh ? "已切换为 [战盟 PK] 模式（可攻击战盟以外的玩家）" : "PK Mode: Guild (Attack non-guild players)",
+                _ => zh ? "已切回 [和平] 模式" : "Peace Mode ON"
+            };
             _chatLog?.AddMessage("System", msg, MessageType.System);
         }
 
@@ -213,7 +281,7 @@ namespace Client.Main.Scenes
                     var p = players[i];
                     if (p != null && p != _hero && !p.IsDead && p.World == World &&
                         p.NetworkId == LockedPvpTargetId &&
-                        MuGame.Network?.GetPartyManager()?.IsMember(p.NetworkId) != true &&
+                        CanAttackPlayer(p) &&
                         Vector2.DistanceSquared(_hero.Location, p.Location) <= maxLockSq)
                     {
                         return p;
@@ -227,9 +295,7 @@ namespace Client.Main.Scenes
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];
-                if (p == null || p == _hero || p.IsDead || p.World != World)
-                    continue;
-                if (MuGame.Network?.GetPartyManager()?.IsMember(p.NetworkId) == true)
+                if (p == null || p == _hero || p.IsDead || p.World != World || !CanAttackPlayer(p))
                     continue;
                 float d = Vector2.DistanceSquared(_hero.Location, p.Location);
                 if (d < bestSq)
@@ -259,9 +325,7 @@ namespace Client.Main.Scenes
             for (int i = 0; i < players.Count; i++)
             {
                 var p = players[i];
-                if (p == null || p == _hero || p.IsDead || p.World != World)
-                    continue;
-                if (MuGame.Network?.GetPartyManager()?.IsMember(p.NetworkId) == true)
+                if (p == null || p == _hero || p.IsDead || p.World != World || !CanAttackPlayer(p))
                     continue;
                 if (Vector2.DistanceSquared(_hero.Location, p.Location) <= maxSq)
                     candidates.Add(p);
@@ -293,8 +357,6 @@ namespace Client.Main.Scenes
 
             PlayerObject chosen = candidates[nextIdx];
             LockedPvpTargetId = chosen.NetworkId;
-            if (!IsPkModeEnabled && _duelController?.IsDuelAttackTarget(chosen) != true)
-                IsPkModeEnabled = true;
 
             int distTiles = (int)MathF.Round(Vector2.Distance(_hero.Location, chosen.Location));
             _chatLog?.AddMessage("System",

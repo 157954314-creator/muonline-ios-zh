@@ -173,29 +173,17 @@ namespace Client.Main.Objects.Player
         public override string DisplayName => Name;
 
         /// <summary>
-        /// Hover name plate. Guild members get the original two-line plate (ZzzInterface.cpp RenderBoolean):
-        /// "[Guild] Role" with the guild mark above the character name, coloured like
-        /// GetGuildRelationShipBGColor/TextColor (own character, own guild, other guild).
+        /// Overhead player name &amp; guild plate. Shown on hover, or automatically for all visible players
+        /// when the top-left [显名] toggle (<see cref="OverheadNameplateRenderer.ShowPlayerOverheadNames"/>) is active.
         /// </summary>
         public override void DrawHoverName()
         {
-            var guilds = _networkManager?.GetGuildManager();
-            var charState = _networkManager?.GetCharacterState();
-            if (guilds == null || charState == null)
-            {
-                base.DrawHoverName();
+            if (!Visible || Hidden || string.IsNullOrEmpty(Name))
                 return;
-            }
 
-            ushort id = IsMainWalker ? charState.Id : NetworkId;
-            if (!guilds.TryGetPlayerGuild(id, out var guild, out var role) || guild == null)
-            {
-                base.DrawHoverName();
-                return;
-            }
-
-            var font = GraphicsManager.Instance.Font;
-            if (!Constants.SHOW_NAMES_ON_HOVER || !IsMouseHover || font == null || string.IsNullOrEmpty(Name))
+            bool autoShow = OverheadNameplateRenderer.ShowPlayerOverheadNames;
+            bool hoverShow = Constants.SHOW_NAMES_ON_HOVER && IsMouseHover;
+            if (!autoShow && !hoverShow)
                 return;
 
             Vector3 anchor = new((BoundingBoxWorld.Min.X + BoundingBoxWorld.Max.X) * 0.5f,
@@ -205,45 +193,79 @@ namespace Client.Main.Objects.Player
             if (screen.Z < 0f || screen.Z > 1f)
                 return;
 
-            string roleName = GuildManager.GetRoleName(role);
-            string guildLine = roleName.Length > 0 ? $"[{guild.Name}] {roleName}" : $"[{guild.Name}]";
+            var guilds = _networkManager?.GetGuildManager();
+            var charState = _networkManager?.GetCharacterState();
+            var party = _networkManager?.GetPartyManager();
+            ushort id = (ushort)((IsMainWalker && charState != null ? charState.Id : NetworkId) & 0x7FFF);
 
-            font = GraphicsManager.GetScreenFont(Constants.BASE_FONT_SIZE * 0.4f * Constants.RENDER_SCALE, out float scale);
-            Vector2 nameSize = font.MeasureString(Name) * scale;
-            Vector2 guildSize = font.MeasureString(guildLine) * scale;
-            int lineHeight = (int)MathF.Ceiling(MathF.Max(nameSize.Y, guildSize.Y));
-            int markSize = lineHeight - 2;
-            float guildWidth = markSize + 4 + guildSize.X;
-            int width = (int)MathF.Ceiling(MathF.Max(nameSize.X, guildWidth)) + 8;
-            var box = new Rectangle((int)(screen.X - width * 0.5f), (int)(screen.Y - lineHeight * 2 - 4), width, lineHeight * 2 + 4);
+            GuildInfo guild = null;
+            var role = MUnique.OpenMU.Network.Packets.ServerToClient.GuildMemberRole.Undefined;
+            if (guilds != null)
+            {
+                if (!guilds.TryGetPlayerGuild(id, out guild, out role) || guild == null)
+                {
+                    if (IsMainWalker && guilds.OwnGuild != null)
+                    {
+                        guild = guilds.OwnGuild;
+                        role = guilds.OwnRole;
+                    }
+                    else
+                    {
+                        uint gid = guilds.GetPlayerGuildId(id);
+                        if (gid != 0 && guilds.ShouldRequestGuild(gid))
+                            _ = _networkManager?.GetCharacterService()?.SendGuildInfoRequestAsync(gid);
+                    }
+                }
+            }
+
+            string guildLine = string.Empty;
+            if (guild != null && !string.IsNullOrWhiteSpace(guild.Name))
+            {
+                string roleName = GuildManager.GetRoleName(role);
+                guildLine = roleName.Length > 0 ? $"[{guild.Name}] {roleName}" : $"[{guild.Name}]";
+            }
 
             bool isHero = IsMainWalker;
-            bool sameGuild = guilds.HasGuild && guild.Id == guilds.OwnGuildId;
-            Color background = isHero ? new Color(60, 100, 0, 150) : sameGuild ? new Color(20, 50, 80, 150) : new Color(10, 30, 50, 150);
-            Color guildText = isHero || sameGuild ? new Color(200, 255, 0) : new Color(230, 230, 255);
-            Color nameText = isHero ? new Color(200, 255, 0) : new Color(176, 224, 230);
+            bool sameGuild = guild != null && guilds is { HasGuild: true } && guild.Id == guilds.OwnGuildId;
+            bool sameParty = !isHero && party?.IsMember(id, Name) == true;
 
-            var sb = GraphicsManager.Instance.Sprite;
-            var pixel = GraphicsManager.Instance.Pixel;
-            if (pixel == null || pixel.IsDisposed)
-                return;
+            Color background = isHero
+                ? new Color(40, 68, 12) * 0.78f
+                : sameParty
+                    ? new Color(18, 52, 92) * 0.78f
+                    : sameGuild
+                        ? new Color(16, 54, 48) * 0.78f
+                        : new Color(14, 28, 46) * 0.78f;
+            Color border = isHero
+                ? new Color(162, 212, 72) * 0.75f
+                : sameParty
+                    ? new Color(104, 188, 245) * 0.75f
+                    : sameGuild
+                        ? new Color(110, 216, 178) * 0.75f
+                        : new Color(88, 126, 162) * 0.65f;
+            Color guildText = isHero || sameGuild
+                ? new Color(210, 255, 110)
+                : sameParty
+                    ? new Color(168, 232, 255)
+                    : new Color(242, 224, 168);
+            Color nameText = isHero
+                ? new Color(235, 255, 150)
+                : sameParty
+                    ? new Color(146, 222, 255)
+                    : sameGuild
+                        ? new Color(176, 244, 216)
+                        : new Color(196, 232, 244);
 
-            var markRect = new Rectangle(box.X + 4, box.Y + 2 + (lineHeight - markSize) / 2, markSize, markSize);
-            var guildPos = new Vector2(markRect.Right + 4, box.Y + 2);
-            var namePos = new Vector2(MathF.Round(screen.X - nameSize.X * 0.5f), MathF.Round(box.Y + 2 + lineHeight));
-
-            using (new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone))
-            {
-                sb.Draw(pixel, box, background);
-                sb.DrawString(font, guildLine, guildPos, guildText, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-                sb.DrawString(font, Name, namePos, nameText, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            }
-
-            // The 8x8 mark is upscaled; point sampling keeps the pixel art crisp.
-            using (new SpriteBatchScope(sb, SpriteSortMode.Deferred, BlendState.NonPremultiplied, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone))
-            {
-                GuildMarkTextureCache.Draw(sb, GuildMarkTextureCache.Get(guild), markRect);
-            }
+            OverheadNameplateRenderer.EnqueuePlayerOverheadPlate(
+                screen,
+                Name,
+                guildLine,
+                guild,
+                background,
+                border,
+                guildText,
+                nameText,
+                isHovered: IsMouseHover);
         }
 
         internal Rectangle LastShopSignRect { get; private set; }
@@ -310,8 +332,9 @@ namespace Client.Main.Objects.Player
             Vector2 size = font.MeasureString(title) * scale;
             // Sit above the (hover) name plate so both stay readable.
             float lift = size.Y + 14f * Constants.RENDER_SCALE;
-            // The hover plate of guild members has an extra "[Guild] Role" line.
-            if (IsMouseHover && _networkManager?.GetGuildManager()?.TryGetPlayerGuild(id, out var hoverGuild, out _) == true && hoverGuild != null)
+            // The overhead plate of guild members has an extra "[Guild] Role" line.
+            if ((IsMouseHover || OverheadNameplateRenderer.ShowPlayerOverheadNames) &&
+                _networkManager?.GetGuildManager()?.TryGetPlayerGuild((ushort)(id & 0x7FFF), out var hoverGuild, out _) == true && hoverGuild != null)
                 lift += size.Y + 4f;
             var pos = new Vector2(MathF.Round(screen.X - size.X * 0.5f), MathF.Round(screen.Y - size.Y - lift));
 

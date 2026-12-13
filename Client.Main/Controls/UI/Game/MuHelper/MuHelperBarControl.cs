@@ -47,6 +47,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle _xShopBtnRect;
         private Rectangle _marketBtnRect;
         private Rectangle _showItemsBtnRect;
+        private Rectangle _showPlayerNamesBtnRect;
         private Rectangle _commandBtnRect;
         private Rectangle _chatBtnRect;
         private Rectangle _collapseBtnRect;
@@ -59,6 +60,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _hoverXShop;
         private bool _hoverMarket;
         private bool _hoverShowItems;
+        private bool _hoverShowPlayerNames;
         private bool _hoverCommand;
         private bool _hoverChat;
         private bool _hoverCollapse;
@@ -70,6 +72,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private bool _pressXShop;
         private bool _pressMarket;
         private bool _pressShowItems;
+        private bool _pressShowPlayerNames;
         private bool _pressCommand;
         private bool _pressChat;
         private bool _pressCollapse;
@@ -97,6 +100,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             "Emblems/hud_xshop",
             "Emblems/hud_market",
             "Emblems/hud_items",
+            "Emblems/character",
             "Emblems/hud_chat",
             "Emblems/hud_map"
         };
@@ -144,8 +148,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             if (Status != GameControlStatus.Ready || !Visible)
             {
-                _hoverSpots = _hoverSettings = _hoverToggle = _hoverToggleGear = _hoverOffLevel = _hoverXShop = _hoverMarket = _hoverShowItems = _hoverCommand = _hoverChat = _hoverCollapse = false;
-                _pressSpots = _pressSettings = _pressToggle = _pressToggleGear = _pressOffLevel = _pressXShop = _pressMarket = _pressShowItems = _pressCommand = _pressChat = _pressCollapse = false;
+                _hoverSpots = _hoverSettings = _hoverToggle = _hoverToggleGear = _hoverOffLevel = _hoverXShop = _hoverMarket = _hoverShowItems = _hoverShowPlayerNames = _hoverCommand = _hoverChat = _hoverCollapse = false;
+                _pressSpots = _pressSettings = _pressToggle = _pressToggleGear = _pressOffLevel = _pressXShop = _pressMarket = _pressShowItems = _pressShowPlayerNames = _pressCommand = _pressChat = _pressCollapse = false;
                 _toggleHoldActive = false;
                 _toggleLongPressFired = false;
                 _toggleHoldSeconds = 0;
@@ -173,10 +177,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             Rectangle xShopHit = !_isCollapsed && _openXShop != null ? ExpandHit(_xShopBtnRect) : Rectangle.Empty;
             Rectangle marketHit = !_isCollapsed && _openMarket != null ? ExpandHit(_marketBtnRect) : Rectangle.Empty;
             Rectangle showItemsHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_showItemsBtnRect);
+            Rectangle showPlayerNamesHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_showPlayerNamesBtnRect);
             Rectangle commandHit = _isCollapsed ? Rectangle.Empty : ExpandHit(_commandBtnRect);
             Rectangle chatHit = !_isCollapsed ? ExpandHit(_chatBtnRect) : Rectangle.Empty;
 
-            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || collapseHit.Contains(pos) || spotsHit.Contains(pos) || settingsHit.Contains(pos) || toggleGearHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || marketHit.Contains(pos) || showItemsHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
+            bool isTopmostHover = IsMouseOver && (DisplayRectangle.Contains(pos) || collapseHit.Contains(pos) || spotsHit.Contains(pos) || settingsHit.Contains(pos) || toggleGearHit.Contains(pos) || toggleHit.Contains(pos) || offHit.Contains(pos) || xShopHit.Contains(pos) || marketHit.Contains(pos) || showItemsHit.Contains(pos) || showPlayerNamesHit.Contains(pos) || commandHit.Contains(pos) || chatHit.Contains(pos));
             _hoverCollapse = isTopmostHover && !collapseHit.IsEmpty && collapseHit.Contains(pos);
             _hoverSpots = isTopmostHover && !spotsHit.IsEmpty && spotsHit.Contains(pos);
             _hoverSettings = isTopmostHover && !settingsHit.IsEmpty && settingsHit.Contains(pos);
@@ -186,6 +191,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _hoverXShop = isTopmostHover && !xShopHit.IsEmpty && xShopHit.Contains(pos);
             _hoverMarket = isTopmostHover && !marketHit.IsEmpty && marketHit.Contains(pos);
             _hoverShowItems = isTopmostHover && !showItemsHit.IsEmpty && showItemsHit.Contains(pos);
+            _hoverShowPlayerNames = isTopmostHover && !showPlayerNamesHit.IsEmpty && showPlayerNamesHit.Contains(pos);
             _hoverCommand = isTopmostHover && !commandHit.IsEmpty && commandHit.Contains(pos);
             _hoverChat = isTopmostHover && !chatHit.IsEmpty && chatHit.Contains(pos);
             bool down = mouse.LeftButton == ButtonState.Pressed;
@@ -199,6 +205,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _pressXShop = _hoverXShop && down;
             _pressMarket = _hoverMarket && down;
             _pressShowItems = _hoverShowItems && down;
+            _pressShowPlayerNames = _hoverShowPlayerNames && down;
             _pressCommand = _hoverCommand && down;
             _pressChat = _hoverChat && down;
 
@@ -309,6 +316,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     Objects.DroppedItemObject.ShowGroundItemNames = !Objects.DroppedItemObject.ShowGroundItemNames;
                     Scene?.SetMouseInputConsumed();
                 }
+                else if (_hoverShowPlayerNames)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    OverheadNameplateRenderer.ShowPlayerOverheadNames = !OverheadNameplateRenderer.ShowPlayerOverheadNames;
+                    Scene?.SetMouseInputConsumed();
+                }
                 else if (_hoverCommand)
                 {
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
@@ -363,6 +376,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 _xShopBtnRect = Rectangle.Empty;
                 _marketBtnRect = Rectangle.Empty;
                 _showItemsBtnRect = Rectangle.Empty;
+                _showPlayerNamesBtnRect = Rectangle.Empty;
                 _commandBtnRect = Rectangle.Empty;
                 _chatBtnRect = Rectangle.Empty;
                 return;
@@ -376,10 +390,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             int xShopW = _openXShop != null ? (mobile ? MobileMedallionSize : 42) : 0;
             int marketW = _openMarket != null ? (mobile ? MobileMedallionSize : 42) : 0;
             int showItemsW = mobile ? MobileMedallionSize : 42;
+            int showPlayerNamesW = mobile ? MobileMedallionSize : 42;
             int commandW = mobile ? MobileMedallionSize : 42;
             int chatW = mobile ? MobileMedallionSize : 0;
 
-            int width = pad * 2 + toggleW + gap + showItemsW + gap + commandW + gap + collapseW;
+            int width = pad * 2 + toggleW + gap + showItemsW + gap + showPlayerNamesW + gap + commandW + gap + collapseW;
             if (spotsW > 0) width += gap + spotsW;
             if (settingsW > 0) width += gap + settingsW;
             if (offW > 0) width += gap + offW;
@@ -450,7 +465,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 _marketBtnRect = Rectangle.Empty;
             }
             _showItemsBtnRect = new Rectangle(nextX + gap, btnY, showItemsW, btnH);
-            _commandBtnRect = new Rectangle(_showItemsBtnRect.Right + gap, btnY, commandW, btnH);
+            _showPlayerNamesBtnRect = new Rectangle(_showItemsBtnRect.Right + gap, btnY, showPlayerNamesW, btnH);
+            _commandBtnRect = new Rectangle(_showPlayerNamesBtnRect.Right + gap, btnY, commandW, btnH);
             nextX = _commandBtnRect.Right;
             if (chatW > 0)
             {
@@ -620,6 +636,16 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                             _hoverShowItems, _pressShowItems, active: showItems);
                     }
 
+                    if (!_showPlayerNamesBtnRect.IsEmpty)
+                    {
+                        bool showNames = OverheadNameplateRenderer.ShowPlayerOverheadNames;
+                        DrawMedallionButton(spriteBatch, pixel, _showPlayerNamesBtnRect, "character",
+                            Localization.Loc.IsChinese ? "显名" : "Name",
+                            _hoverShowPlayerNames, _pressShowPlayerNames, active: showNames,
+                            activeGlowColor: new Color(130, 224, 255),
+                            activeLabelColor: new Color(220, 248, 255));
+                    }
+
                     if (!_commandBtnRect.IsEmpty)
                     {
                         DrawMedallionButton(spriteBatch, pixel, _commandBtnRect, "friends",
@@ -723,6 +749,20 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         scaleOverride: 0.42f);
                 }
 
+                if (!_showPlayerNamesBtnRect.IsEmpty)
+                {
+                    bool showNames = OverheadNameplateRenderer.ShowPlayerOverheadNames;
+                    DrawStoneButton(
+                        spriteBatch, pixel, null, _showPlayerNamesBtnRect,
+                        Localization.Loc.IsChinese ? "显名" : "Names",
+                        _hoverShowPlayerNames, _pressShowPlayerNames,
+                        stoneTint: showNames ? activeGoldStone : neutralStone,
+                        rimColor: showNames ? activeGoldRim : neutralRim,
+                        textColor: showNames ? activeGoldText : neutralText,
+                        indicatorDot: showNames ? activeGoldDot : null,
+                        scaleOverride: 0.42f);
+                }
+
                 if (!_commandBtnRect.IsEmpty)
                 {
                     bool cmdOpen = (Scene as Scenes.GameScene)?.CommandWindow?.Visible == true;
@@ -750,7 +790,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 }
 
                 // Compact hover tooltip directly below the hovered icon (desktop)
-                if (!mobile && (_hoverSettings || _hoverToggle || _hoverOffLevel || _hoverXShop || _hoverCollapse))
+                if (!mobile && (_hoverSettings || _hoverToggle || _hoverOffLevel || _hoverXShop || _hoverShowPlayerNames || _hoverCollapse))
                 {
                     string tip = _hoverSettings
                         ? "游戏助手设置 (Z)"
@@ -760,11 +800,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                                 ? "开启服务端离线挂机（单机限3号）"
                                 : _hoverXShop
                                     ? "打开 X店 · 积分商城 (X)"
-                                    : "收起功能栏";
+                                    : _hoverShowPlayerNames
+                                        ? "自动显示玩家名字与战盟"
+                                        : "收起功能栏";
                     Rectangle anchor = _hoverSettings ? _settingsBtnRect
                         : _hoverToggle ? _toggleBtnRect
                         : _hoverOffLevel ? _offLevelBtnRect
                         : _hoverXShop ? _xShopBtnRect
+                        : _hoverShowPlayerNames ? _showPlayerNamesBtnRect
                         : _collapseBtnRect;
                     DrawTooltip(spriteBatch, pixel, tip, anchor);
                 }

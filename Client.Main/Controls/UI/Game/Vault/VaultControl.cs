@@ -2529,19 +2529,27 @@ namespace Client.Main.Controls.UI.Game
                     int startX = cx - totalW / 2;
                     var coinRect = new Rectangle(startX, cy - coinSize / 2, coinSize, coinSize);
                     OrnateItemUi.Glyph(sb, "zen", coinRect, Color.White, Alpha);
-                    // Crisp red up/down arrow badge with dark outline on right
+                    // Crisp red up/down arrow badge with drop shadow drawn underneath (symmetric 12px tall)
                     Color arrowShadow = Color.Black * (0.65f * Alpha);
                     Color arrow = new Color(246, 72, 62) * Alpha;
                     int ax = coinRect.Right + 6;
                     bool up = icon == VaultSquareIcon.Deposit;
+                    int headTop = up ? (cy - 6) : (cy + 1);
+                    int stemTop = up ? (cy - 1) : (cy - 6);
+                    // Shadow pass first so shadow never muddies the foreground red arrow
+                    sb.Draw(pixel, new Rectangle(ax, stemTop + 1, 3, 7), arrowShadow);
                     for (int row = 0; row < 5; row++)
                     {
                         int half = up ? row : (4 - row);
-                        sb.Draw(pixel, new Rectangle(ax - half + 1, cy - 5 + row + 1, half * 2 + 1, 1), arrowShadow);
-                        sb.Draw(pixel, new Rectangle(ax - half, cy - 5 + row, half * 2 + 1, 1), arrow);
+                        sb.Draw(pixel, new Rectangle(ax - half + 1, headTop + row + 1, half * 2 + 1, 1), arrowShadow);
                     }
-                    sb.Draw(pixel, new Rectangle(ax, cy + (up ? 0 : -6) + 1, 3, 7), arrowShadow);
-                    sb.Draw(pixel, new Rectangle(ax - 1, cy + (up ? 0 : -6), 3, 7), arrow);
+                    // Foreground arrow pass
+                    sb.Draw(pixel, new Rectangle(ax - 1, stemTop, 3, 7), arrow);
+                    for (int row = 0; row < 5; row++)
+                    {
+                        int half = up ? row : (4 - row);
+                        sb.Draw(pixel, new Rectangle(ax - half, headTop + row, half * 2 + 1, 1), arrow);
+                    }
                     break;
                 }
                 case VaultSquareIcon.Lock:

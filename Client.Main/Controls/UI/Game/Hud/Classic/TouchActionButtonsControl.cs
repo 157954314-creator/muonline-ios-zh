@@ -1162,30 +1162,70 @@ namespace Client.Main.Controls.UI.Game.Hud
                 }
             }
 
-            // 6. [和平 / PK] Mode Toggle Button
+            // 6. [和平 / 个人 / 组队 / 战盟] PK Mode Toggle Button
             if (_pkModeRect != Rectangle.Empty)
             {
-                bool pkOn = gs.IsPkModeEnabled;
+                PkMode pkMode = gs.CurrentPkMode;
                 float a = (_pkPressed ? 0.75f : 1f) * baseAlpha;
                 var rect = _pkPressed ? Shrink(_pkModeRect, 2) : _pkModeRect;
-                var medTex = pkOn ? _medallionPk : _medallionSafe;
-                if (Tex(medTex))
+
+                if (pkMode == PkMode.Party)
                 {
-                    sb.Draw(medTex, ScaledRect(rect, 1.08f), Color.White * a);
+                    if (pixel != null)
+                    {
+                        DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 1f, new Color(14, 38, 66) * (0.88f * a));
+                        DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, 2.5f, new Color(92, 196, 255) * (0.95f * a));
+                    }
                 }
-                else if (pixel != null)
+                else
                 {
-                    Color ringTint = pkOn ? new Color(245, 75, 75) : new Color(95, 215, 140);
-                    Color fill = pkOn ? new Color(75, 16, 18) : new Color(14, 42, 26);
-                    DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 1f, fill * (0.84f * a));
-                    DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, 2.5f, ringTint * (0.95f * a));
+                    var medTex = pkMode switch
+                    {
+                        PkMode.Personal => _medallionPk,
+                        PkMode.Guild => _medallionGold,
+                        _ => _medallionSafe
+                    };
+                    if (Tex(medTex))
+                    {
+                        sb.Draw(medTex, ScaledRect(rect, 1.08f), Color.White * a);
+                    }
+                    else if (pixel != null)
+                    {
+                        Color ringTint = pkMode switch
+                        {
+                            PkMode.Personal => new Color(245, 75, 75),
+                            PkMode.Guild => new Color(245, 192, 86),
+                            _ => new Color(95, 215, 140)
+                        };
+                        Color fill = pkMode switch
+                        {
+                            PkMode.Personal => new Color(75, 16, 18),
+                            PkMode.Guild => new Color(58, 40, 12),
+                            _ => new Color(14, 42, 26)
+                        };
+                        DrawDisc(sb, pixel, Mid(rect), rect.Width / 2f - 1f, fill * (0.86f * a));
+                        DrawRing(sb, pixel, Mid(rect), rect.Width / 2f, 2.5f, ringTint * (0.95f * a));
+                    }
                 }
 
                 if (font != null)
                 {
+                    bool zh = Localization.Loc.IsChinese;
                     float ts = Math.Clamp(0.54f * EffectiveScale, 0.44f, 0.66f);
-                    string text = pkOn ? "PK" : (Localization.Loc.IsChinese ? "和平" : "SAFE");
-                    Color textCol = pkOn ? new Color(255, 175, 160) : new Color(165, 250, 195);
+                    string text = pkMode switch
+                    {
+                        PkMode.Personal => zh ? "个人" : "ALL",
+                        PkMode.Party => zh ? "组队" : "TEAM",
+                        PkMode.Guild => zh ? "战盟" : "GULD",
+                        _ => zh ? "和平" : "SAFE"
+                    };
+                    Color textCol = pkMode switch
+                    {
+                        PkMode.Personal => new Color(255, 175, 160),
+                        PkMode.Party => new Color(166, 232, 255),
+                        PkMode.Guild => new Color(255, 228, 148),
+                        _ => new Color(165, 250, 195)
+                    };
                     DrawCenteredShadowText(sb, font, text, rect, ts, textCol * a, a);
                 }
             }

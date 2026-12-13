@@ -121,9 +121,18 @@ namespace Client.Main.Core.Client
             return _partyMembers.Count > 1;
         }
 
-        public bool IsMember(ushort id)
+        public bool IsMember(ushort id, string name = null)
         {
-            return _partyMembers.Values.Any(m => m.Id == id);
+            ushort maskedId = (ushort)(id & 0x7FFF);
+            foreach (var m in _partyMembers.Values)
+            {
+                if (maskedId != 0 && m.Id != 0 && (ushort)(m.Id & 0x7FFF) == maskedId)
+                    return true;
+                if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(m.Name) &&
+                    string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
 
         public float GetHealthPercentage(ushort id)

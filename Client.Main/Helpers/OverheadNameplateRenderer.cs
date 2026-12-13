@@ -1,5 +1,6 @@
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
+using Client.Main.Core.Client;
 using Client.Main.Graphics;
 using Client.Main.Objects;
 using Microsoft.Xna.Framework;
@@ -58,8 +59,46 @@ namespace Client.Main.Helpers
             public DroppedItemObject Owner { get; }
         }
 
+        private readonly struct PlayerPlateEntry
+        {
+            public PlayerPlateEntry(
+                Vector3 screen,
+                string playerName,
+                string guildLine,
+                GuildInfo guild,
+                Color background,
+                Color border,
+                Color guildText,
+                Color nameText,
+                bool isHovered)
+            {
+                Screen = screen;
+                PlayerName = playerName;
+                GuildLine = guildLine;
+                Guild = guild;
+                Background = background;
+                Border = border;
+                GuildText = guildText;
+                NameText = nameText;
+                IsHovered = isHovered;
+            }
+
+            public Vector3 Screen { get; }
+            public string PlayerName { get; }
+            public string GuildLine { get; }
+            public GuildInfo Guild { get; }
+            public Color Background { get; }
+            public Color Border { get; }
+            public Color GuildText { get; }
+            public Color NameText { get; }
+            public bool IsHovered { get; }
+        }
+
         /// <summary>S6-style F8 toggle: when true, even untouched full-HP monsters show compact 8-segment overhead HP bars.</summary>
         public static bool ShowMonsterOverheadBars { get; set; } = false;
+
+        /// <summary>Top-left HUD toggle: when true, automatically renders all nearby players' names and guild badges overhead.</summary>
+        public static bool ShowPlayerOverheadNames { get; set; } = false;
 
         private static (string Name, float? HealthFraction, float RenderScale, int Priority) s_topBannerEntry;
 
@@ -77,6 +116,8 @@ namespace Client.Main.Helpers
         private const int MaxRetainedQueueCapacity = 512;
         private static readonly List<QueuedNameplate> s_queue = new(256);
         private static readonly List<DroppedItemLabelEntry> s_droppedItems = new(64);
+        private static readonly List<PlayerPlateEntry> s_playerPlates = new(32);
+        private static readonly List<(GuildInfo Guild, Rectangle Rect)> s_pendingGuildMarks = new(32);
         private static readonly List<Rectangle> s_placedItemRects = new(64);
         private static List<(Rectangle Rect, DroppedItemObject Item)> s_lastFrameDroppedItemHits = new(64);
         private static List<(Rectangle Rect, DroppedItemObject Item)> s_currentFrameDroppedItemHits = new(64);
@@ -138,6 +179,8 @@ namespace Client.Main.Helpers
         {
             s_queue.Clear();
             s_droppedItems.Clear();
+            s_playerPlates.Clear();
+            s_pendingGuildMarks.Clear();
             s_placedItemRects.Clear();
             s_currentFrameDroppedItemHits.Clear();
             s_topBannerEntry = default;
@@ -195,6 +238,35 @@ namespace Client.Main.Helpers
             s_queue.Add(new QueuedNameplate(null, screen, name, null, renderScale, hoverLabel: true));
         }
 
+        /// <summary>
+        /// Queues a crisp native-resolution player overhead plate (player name + optional "[Guild] Role" & 8x8 guild mark).
+        /// </summary>
+        public static void EnqueuePlayerOverheadPlate(
+            Vector3 screen,
+            string playerName,
+            string guildLine,
+            GuildInfo guild,
+            Color background,
+            Color border,
+            Color guildText,
+            Color nameText,
+            bool isHovered)
+        {
+            if (string.IsNullOrWhiteSpace(playerName))
+                return;
+
+            s_playerPlates.Add(new PlayerPlateEntry(
+                screen,
+                playerName,
+                guildLine ?? string.Empty,
+                guild,
+                background,
+                border,
+                guildText,
+                nameText,
+                isHovered));
+        }
+
         /// <summary>S6-style compact 8-segment red HP bar drawn over a monster, with an optional S6 crimson name strip when hovered or targeted.</summary>
         public static void EnqueueMonsterOverheadBar(Vector3 screen, float healthFraction, float renderScale, string name = null, bool isHovered = false)
         {
@@ -219,7 +291,7 @@ namespace Client.Main.Helpers
         public static void FlushQueuedNameplates(SpriteBatch spriteBatch, float targetScale = 1f)
         {
             if (spriteBatch == null ||
-                (s_queue.Count == 0 && s_droppedItems.Count == 0 && string.IsNullOrEmpty(s_topBannerEntry.Name)))
+                (s_queue.Count == 0 && s_droppedItems.Count == 0 && s_playerPlates.Count == 0 && string.IsNullOrEmpty(s_topBannerEntry.Name)))
                 return;
 
             SpriteBatchScope scope = default;
@@ -317,6 +389,27 @@ namespace Client.Main.Helpers
                     }
                 }
 
+                if (s_playerPlates.Count > 0)
+                {
+                    s_pendingGuildMarks.Clear();
+                    // Draw non-hovered plates first, hovered plate on top.
+                    for (int pass = 0; pass < 2; pass++)
+                    {
+                        bool drawHovered = pass == 1;
+                        for (int i = 0; i < s_playerPlates.Count; i++)
+                        {
+                            var entry = s_playerPlates[i];
+                            if (entry.IsHovered != drawHovered)
+                                continue;
+
+                            var screen = entry.Screen;
+                            screen.X *= targetScale;
+                            screen.Y *= targetScale;
+                            DrawPlayerOverheadPlate(spriteBatch, screen, in entry, deferGuildMark: hasScope);
+                        }
+                    }
+                }
+
                 if (!string.IsNullOrEmpty(s_topBannerEntry.Name))
                 {
                     DrawS6MonsterTopBanner(
@@ -330,18 +423,109 @@ namespace Client.Main.Helpers
             {
                 if (hasScope)
                     scope.Dispose();
-                LastFrameQueuedNameplates = s_queue.Count + s_droppedItems.Count + (string.IsNullOrEmpty(s_topBannerEntry.Name) ? 0 : 1);
+
+                if (hasScope && s_pendingGuildMarks.Count > 0)
+                {
+                    using (new SpriteBatchScope(
+                        spriteBatch,
+                        SpriteSortMode.Deferred,
+                        BlendState.NonPremultiplied,
+                        SamplerState.PointClamp,
+                        DepthStencilState.None))
+                    {
+                        for (int i = 0; i < s_pendingGuildMarks.Count; i++)
+                        {
+                            var (guild, markRect) = s_pendingGuildMarks[i];
+                            GuildMarkTextureCache.Draw(spriteBatch, GuildMarkTextureCache.Get(guild), markRect);
+                        }
+                    }
+                }
+
+                LastFrameQueuedNameplates = s_queue.Count + s_droppedItems.Count + s_playerPlates.Count + (string.IsNullOrEmpty(s_topBannerEntry.Name) ? 0 : 1);
                 (s_lastFrameDroppedItemHits, s_currentFrameDroppedItemHits) = (s_currentFrameDroppedItemHits, s_lastFrameDroppedItemHits);
                 s_currentFrameDroppedItemHits.Clear();
                 s_queue.Clear();
                 s_droppedItems.Clear();
+                s_playerPlates.Clear();
+                s_pendingGuildMarks.Clear();
                 s_placedItemRects.Clear();
                 s_topBannerEntry = default;
                 if (s_queue.Capacity > MaxRetainedQueueCapacity)
                     s_queue.Capacity = MaxRetainedQueueCapacity;
                 if (s_droppedItems.Capacity > 256)
                     s_droppedItems.Capacity = 256;
+                if (s_playerPlates.Capacity > 128)
+                    s_playerPlates.Capacity = 128;
             }
+        }
+
+        private static void DrawPlayerOverheadPlate(SpriteBatch sb, Vector3 screen, in PlayerPlateEntry entry, bool deferGuildMark)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null || pixel.IsDisposed)
+                return;
+
+            var viewport = sb.GraphicsDevice.Viewport;
+            float uiScale = Math.Clamp(UiScaler.Scale, 0.85f, 3.0f);
+            float mobileBoost = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS()) ? 1.06f : 1.0f;
+            var font = GetCrispFont(12f * uiScale * mobileBoost, out float fontScale);
+            if (font == null)
+                return;
+
+            bool hasGuild = !string.IsNullOrEmpty(entry.GuildLine);
+            Vector2 nameSize = font.MeasureString(entry.PlayerName) * fontScale;
+            Vector2 guildSize = hasGuild ? font.MeasureString(entry.GuildLine) * fontScale : Vector2.Zero;
+
+            int padX = Math.Max(5, (int)MathF.Round(6f * uiScale));
+            int padY = Math.Max(2, (int)MathF.Round(2.5f * uiScale));
+            int lineGap = hasGuild ? Math.Max(1, (int)MathF.Round(1.5f * uiScale)) : 0;
+            int lineHeight = (int)MathF.Ceiling(MathF.Max(nameSize.Y, guildSize.Y));
+            int markSize = (hasGuild && entry.Guild != null) ? Math.Max(10, lineHeight - 2) : 0;
+            int markGap = markSize > 0 ? Math.Max(3, (int)MathF.Round(4f * uiScale)) : 0;
+
+            float guildRowW = hasGuild ? (markSize + markGap + guildSize.X) : 0f;
+            int contentW = (int)MathF.Ceiling(MathF.Max(nameSize.X, guildRowW));
+            int boxW = contentW + padX * 2;
+            int boxH = (hasGuild ? lineHeight * 2 + lineGap : lineHeight) + padY * 2;
+
+            int boxX = (int)MathF.Round(screen.X - boxW * 0.5f);
+            int boxY = (int)MathF.Round(screen.Y - boxH - MathF.Round(2f * uiScale));
+            var box = new Rectangle(boxX, boxY, boxW, boxH);
+
+            if (box.Right < 0 || box.Left > viewport.Width || box.Bottom < 0 || box.Top > viewport.Height)
+                return;
+
+            sb.Draw(pixel, new Rectangle(box.X + 1, box.Y + 1, box.Width, box.Height), Color.Black * 0.45f);
+            sb.Draw(pixel, box, entry.Background);
+            DrawBorder(sb, pixel, box, entry.Border, 0f);
+
+            float opticalY = Localization.Loc.IsChinese ? -lineHeight * 0.08f : 0f;
+            int nameRowY = hasGuild ? (box.Y + padY + lineHeight + lineGap) : (box.Y + padY);
+
+            if (hasGuild)
+            {
+                int guildStartX = (int)MathF.Round(box.X + (box.Width - guildRowW) * 0.5f);
+                int guildRowY = box.Y + padY;
+                if (markSize > 0 && entry.Guild != null)
+                {
+                    var markRect = new Rectangle(guildStartX, guildRowY + (lineHeight - markSize) / 2, markSize, markSize);
+                    if (deferGuildMark)
+                        s_pendingGuildMarks.Add((entry.Guild, markRect));
+                    else
+                        GuildMarkTextureCache.Draw(sb, GuildMarkTextureCache.Get(entry.Guild), markRect);
+                    guildStartX = markRect.Right + markGap;
+                }
+
+                Vector2 guildPos = new(guildStartX, MathF.Round(guildRowY + opticalY));
+                sb.DrawString(font, entry.GuildLine, guildPos + Vector2.One, Color.Black * 0.85f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, entry.GuildLine, guildPos, entry.GuildText, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            }
+
+            Vector2 namePos = new(
+                MathF.Round(box.X + (box.Width - nameSize.X) * 0.5f),
+                MathF.Round(nameRowY + opticalY));
+            sb.DrawString(font, entry.PlayerName, namePos + Vector2.One, Color.Black * 0.85f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.PlayerName, namePos, entry.NameText, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
         }
 
         private static void DrawDroppedItemLabel(SpriteBatch sb, Vector3 screen, in DroppedItemLabelEntry entry)

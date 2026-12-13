@@ -1007,8 +1007,6 @@ namespace Client.Main.Scenes
                     var p = players[i];
                     if (p == null || p == hero || p.IsDead || p.World != world || !_scene.CanAttackPlayer(p))
                         continue;
-                    if (MuGame.Network?.GetPartyManager()?.IsMember(p.NetworkId) == true)
-                        continue;
 
                     Vector2 delta = p.Location - hloc;
                     float dSq = delta.LengthSquared();
