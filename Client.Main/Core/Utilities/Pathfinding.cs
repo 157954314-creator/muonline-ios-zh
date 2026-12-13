@@ -61,6 +61,25 @@ namespace Client.Main.Core.Utilities
                 cancellationToken);
 
         /// <summary>
+        /// Long-distance auto-walk A* variant that stays clear of wall edges (avoiding S20/S6 ATT
+        /// boundary mismatches), prevents diagonal wall-corner cutting, and avoids runtime-learned
+        /// server-blocked tiles.
+        /// </summary>
+        public static Task<List<Vector2>> FindPathAsync(
+            Vector2 start,
+            Vector2 goal,
+            WorldControl world,
+            CancellationToken cancellationToken,
+            bool avoidWallHugging,
+            IReadOnlySet<int> extraBlockedTiles = null)
+            => RunBoundedAsync(
+                token => FindPath(start, goal, world, token, int.MaxValue, avoidWallHugging, extraBlockedTiles),
+                cancellationToken);
+
+        public static int PackTileKey(int x, int y) => ((y & 0xFF) << 8) | (x & 0xFF);
+        public static int PackTileKey(Vector2 tile) => PackTileKey((int)tile.X, (int)tile.Y);
+
+        /// <summary>
         /// Executes a CPU pathfinding job through the shared bounded worker gate. Compound
         /// searches (for example, finding an accessible tile around an NPC) use this method so
         /// they cannot bypass the global pathfinding concurrency limit with a raw Task.Run.
@@ -122,6 +141,38 @@ namespace Client.Main.Core.Utilities
             WorldControl world,
             CancellationToken cancellationToken,
             int maxExpandedNodes)
+            => FindPath(start, goal, world, cancellationToken, maxExpandedNodes, avoidWallHugging: false, extraBlockedTiles: null);
+
+        public static List<Vector2> FindPath(
+            Vector2 start,
+            Vector2 goal,
+            WorldControl world,
+            CancellationToken cancellationToken,
+            int maxExpandedNodes,
+            bool avoidWallHugging,
+            IReadOnlySet<int> extraBlockedTiles)
+        {
+            if (avoidWallHugging)
+            {
+                var safePath = FindPathCore(start, goal, world, cancellationToken, maxExpandedNodes, avoidWallHugging: true, forbidCornerCut: true, extraBlockedTiles);
+                if (safePath != null || cancellationToken.IsCancellationRequested)
+                    return safePath;
+                // Fallback if a narrow 1-tile diagonal passage exists
+                return FindPathCore(start, goal, world, cancellationToken, maxExpandedNodes, avoidWallHugging: true, forbidCornerCut: false, extraBlockedTiles);
+            }
+
+            return FindPathCore(start, goal, world, cancellationToken, maxExpandedNodes, avoidWallHugging: false, forbidCornerCut: false, extraBlockedTiles);
+        }
+
+        private static List<Vector2> FindPathCore(
+            Vector2 start,
+            Vector2 goal,
+            WorldControl world,
+            CancellationToken cancellationToken,
+            int maxExpandedNodes,
+            bool avoidWallHugging,
+            bool forbidCornerCut,
+            IReadOnlySet<int> extraBlockedTiles)
         {
             ArgumentNullException.ThrowIfNull(world);
             if (cancellationToken.IsCancellationRequested)
@@ -144,7 +195,7 @@ namespace Client.Main.Core.Utilities
             }
 
             var ctx = _ctx.Value;
-            ctx.Clear();
+            ctx.Clear(avoidWallHugging);
             int expandedNodes = 0;
 
             try
@@ -184,18 +235,48 @@ namespace Client.Main.Core.Utilities
                     if (!ctx.ClosedSet.Add(currentNode.Position))
                         continue;
 
+                    int curX = (int)currentNode.Position.X;
+                    int curY = (int)currentNode.Position.Y;
+
                     // Avoid the iterator allocation previously created for every expanded node.
                     for (int directionIndex = 0; directionIndex < Directions.Length; directionIndex++)
                     {
-                        Vector2 neighborPos = currentNode.Position + Directions[directionIndex];
+                        Vector2 dir = Directions[directionIndex];
+                        Vector2 neighborPos = currentNode.Position + dir;
                         if (!IsWithinMapBounds(neighborPos, world) || !world.IsWalkable(neighborPos))
                             continue;
+
+                        if (extraBlockedTiles != null &&
+                            neighborPos != goal &&
+                            extraBlockedTiles.Contains(PackTileKey(neighborPos)))
+                        {
+                            continue;
+                        }
+
+                        // Prevent diagonal corner-cutting across wall corners / doorway edges.
+                        if (forbidCornerCut && dir.X != 0 && dir.Y != 0)
+                        {
+                            var orthA = new Vector2(curX + dir.X, curY);
+                            var orthB = new Vector2(curX, curY + dir.Y);
+                            if (!world.IsWalkable(orthA) || !world.IsWalkable(orthB))
+                                continue;
+                            if (extraBlockedTiles != null &&
+                                (extraBlockedTiles.Contains(PackTileKey(orthA)) || extraBlockedTiles.Contains(PackTileKey(orthB))))
+                            {
+                                continue;
+                            }
+                        }
 
                         if (ctx.ClosedSet.Contains(neighborPos))
                             continue;
 
                         PathNode neighborNode = ctx.GetOrCreateNode(neighborPos);
-                        float tentativeGCost = currentNode.GCost + Distance(currentNode.Position, neighborPos);
+                        float stepCost = (dir.X != 0 && dir.Y != 0) ? 1.4142135f : 1.0f;
+                        if (avoidWallHugging && neighborPos != goal)
+                        {
+                            stepCost += ctx.GetWallClearancePenalty((int)neighborPos.X, (int)neighborPos.Y, world);
+                        }
+                        float tentativeGCost = currentNode.GCost + stepCost;
 
                         if (tentativeGCost < neighborNode.GCost)
                         {
@@ -346,16 +427,88 @@ namespace Client.Main.Core.Utilities
 
         private sealed class PathfindingContext
         {
+            private const float WallEdgePenalty = 1.6f;
+            private const float NearWallPenalty = 0.35f;
+
             public PriorityQueue<PathNode, float> OpenSet { get; } = new();
             public Dictionary<Vector2, PathNode> AllNodes { get; } = new();
             public HashSet<Vector2> ClosedSet { get; } = new();
             private readonly Stack<PathNode> _nodePool = new();
 
-            public void Clear()
+            private int[] _clearanceStamp;
+            private byte[] _clearanceTier; // 0 = open, 1 = within 2 tiles of wall, 2 = adjacent to wall
+            private int _clearanceGeneration;
+
+            public void Clear(bool needClearance = false)
             {
                 OpenSet.Clear();
                 ClosedSet.Clear();
+                if (needClearance)
+                {
+                    _clearanceStamp ??= new int[Constants.TERRAIN_SIZE * Constants.TERRAIN_SIZE];
+                    _clearanceTier ??= new byte[Constants.TERRAIN_SIZE * Constants.TERRAIN_SIZE];
+                    _clearanceGeneration++;
+                    if (_clearanceGeneration <= 0)
+                    {
+                        Array.Clear(_clearanceStamp);
+                        _clearanceGeneration = 1;
+                    }
+                }
                 // AllNodes cleared in ReleaseNodes
+            }
+
+            public float GetWallClearancePenalty(int x, int y, WorldControl world)
+            {
+                int idx = (y << 8) | x;
+                if (_clearanceStamp[idx] == _clearanceGeneration)
+                {
+                    byte cached = _clearanceTier[idx];
+                    return cached == 2 ? WallEdgePenalty : (cached == 1 ? NearWallPenalty : 0f);
+                }
+
+                byte tier = 0;
+                // Ring 1 (immediate 8 neighbors): majority of S20/S6 ATT boundary mismatches sit here.
+                for (int dy = -1; dy <= 1 && tier < 2; dy++)
+                {
+                    int ny = y + dy;
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        if (dx == 0 && dy == 0)
+                            continue;
+                        int nx = x + dx;
+                        if ((uint)nx >= Constants.TERRAIN_SIZE || (uint)ny >= Constants.TERRAIN_SIZE ||
+                            !world.IsWalkable(new Vector2(nx, ny)))
+                        {
+                            tier = 2;
+                            break;
+                        }
+                    }
+                }
+
+                // Ring 2 (Chebyshev distance 2): gentle preference for open road centers.
+                if (tier == 0)
+                {
+                    for (int dy = -2; dy <= 2 && tier == 0; dy++)
+                    {
+                        int ny = y + dy;
+                        for (int dx = -2; dx <= 2; dx++)
+                        {
+                            if (Math.Abs(dx) != 2 && Math.Abs(dy) != 2)
+                                continue;
+                            int nx = x + dx;
+                            if ((uint)nx >= Constants.TERRAIN_SIZE || (uint)ny >= Constants.TERRAIN_SIZE ||
+                                !world.IsWalkable(new Vector2(nx, ny)))
+                            {
+                                tier = 1;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                _clearanceStamp[idx] = _clearanceGeneration;
+                _clearanceTier[idx] = tier;
+                return tier == 2 ? WallEdgePenalty : (tier == 1 ? NearWallPenalty : 0f);
             }
 
             public PathNode GetOrCreateNode(Vector2 position)

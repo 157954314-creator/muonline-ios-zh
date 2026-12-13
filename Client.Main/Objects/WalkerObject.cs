@@ -738,6 +738,31 @@ namespace Client.Main.Objects
                 cancellation);
         }
 
+        /// <summary>
+        /// Applies an already-computed step-by-step tile path synchronously without re-running async A*,
+        /// ensuring exact adherence to long-distance chunked routes (up to MU's 15-step packet cap).
+        /// </summary>
+        public bool FollowPrecomputedPath(List<Vector2> path, Vector2 startPos, bool sendToServer = true)
+        {
+            if (World == null || path == null || path.Count == 0 || !this.IsAlive())
+                return false;
+
+            if (IsMainWalker && MuGame.Network?.GetCharacterState()?.IsTeleporting == true)
+                return false;
+
+            _movementIntent = true;
+            _serverGlideRemaining = 0f;
+            UpdateFacingFromVector(path[0] - Location);
+
+            if (this is PlayerObject player)
+                player.OnPlayerMoved();
+
+            uint requestVersion = unchecked(++_moveRequestVersion);
+            CancelPendingPathRequest();
+            ApplyPathOnMainThread(path, sendToServer, World, startPos, requestVersion);
+            return _currentPath is { Count: > 0 };
+        }
+
         // A server walk covers at most 15 steps; this budget finds any detour of that length and bounds the cost of
         // an unreachable target.
         private const int ServerWalkSearchNodes = 2048;

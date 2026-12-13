@@ -22,13 +22,13 @@ namespace Client.Main.Controls.UI.Game
     /// </summary>
     public sealed class AutoWalkController : IDisposable
     {
-        private const int ChunkSteps = 11;
+        private const int ChunkSteps = 10;
         private const float ArrivalDistanceTiles = 2.5f;
-        private const float ChunkLookaheadTiles = 2.2f;
-        private const double MinChunkDispatchIntervalSeconds = 0.35;
-        private const double StallReplanSeconds = 2.4;
-        private const float DriftReplanTiles = 8.5f;
-        private const int MaxReplanRetries = 2;
+        private const float ChunkLookaheadTiles = 2.0f;
+        private const double MinChunkDispatchIntervalSeconds = 0.30;
+        private const double StallReplanSeconds = 1.6;
+        private const float DriftReplanTiles = 6.0f;
+        private const int MaxReplanRetries = 6;
 
         private readonly GameScene _scene;
 
@@ -47,6 +47,10 @@ namespace Client.Main.Controls.UI.Game
         private Vector2 _lastProgressTile;
         private double _lastProgressTimeSeconds;
         private int _replanRetries;
+
+        // Per-map runtime memory of tiles rejected by the server (e.g. minor S20/S6 ATT boundary mismatch).
+        private readonly HashSet<int> _runtimeBlockedTiles = new();
+        private ushort _runtimeBlockedMapId = ushort.MaxValue;
 
         public bool IsActive { get; private set; }
         public bool IsComputingPath { get; private set; }
@@ -103,7 +107,13 @@ namespace Client.Main.Controls.UI.Game
                 _scene.MuHelper.Stop("开始自动寻路前往挂机点。");
             }
 
-            Vector2? walkableGoal = FindNearestWalkableTile(world, targetTile, maxRadius: 4);
+            if (_runtimeBlockedMapId != world.MapId)
+            {
+                _runtimeBlockedTiles.Clear();
+                _runtimeBlockedMapId = world.MapId;
+            }
+
+            Vector2? walkableGoal = FindNearestWalkableTile(world, targetTile, maxRadius: 5, _runtimeBlockedTiles);
             if (!walkableGoal.HasValue)
             {
                 Notify($"目标点「{label}」附近无可通行坐标。", toast: true);
@@ -229,6 +239,22 @@ namespace Client.Main.Controls.UI.Game
                 _replanRetries = 0;
             }
 
+            // Detect instant server rubberband back along the path (happens when a step hits a server-blocked tile)
+            int nearestAnyIdx = FindNearestPathIndex(hero.Location, 0, Math.Min(_fullPath.Count - 1, _pathCursor + ChunkSteps + 6));
+            bool rubberbandedBack = nearestAnyIdx >= 0 &&
+                                    nearestAnyIdx < _pathCursor - 1 &&
+                                    Vector2.Distance(hero.Location, _fullPath[nearestAnyIdx]) <= 2.25f;
+
+            if (rubberbandedBack)
+            {
+                RecordBlockedTilesAhead(nearestAnyIdx, count: 1);
+                if (TryScheduleReplan(world, hero.Location, nowSeconds))
+                    return;
+
+                Cancel("寻路受阻，已自动停止寻路。", toast: true);
+                return;
+            }
+
             // Advance cursor to the closest tile near the hero along the planned route
             AdvancePathCursor(hero.Location);
 
@@ -237,40 +263,69 @@ namespace Client.Main.Controls.UI.Game
             bool stalled = nowSeconds - _lastProgressTimeSeconds >= StallReplanSeconds;
             if (distToPath > DriftReplanTiles || stalled)
             {
-                if (_replanRetries < MaxReplanRetries)
+                if (stalled && nearestAnyIdx >= 0)
                 {
-                    _replanRetries++;
-                    _lastProgressTimeSeconds = nowSeconds;
-                    _lastProgressTile = hero.Location;
-                    RequestFullPath(world, hero.Location, _resolvedGoal, isRetry: true);
-                    return;
+                    RecordBlockedTilesAhead(nearestAnyIdx, count: _replanRetries >= 2 ? 2 : 1);
                 }
+
+                if (TryScheduleReplan(world, hero.Location, nowSeconds))
+                    return;
 
                 Cancel("寻路受阻，已自动停止寻路。", toast: true);
                 return;
             }
 
-            // Dispatch next 11-step chunk seamlessly before the previous chunk completes
+            // Dispatch next precomputed chunk seamlessly before the previous chunk completes
             bool readyForNextChunk = !_hasChunkInFlight ||
                                      !hero.IsMoving ||
                                      Vector2.Distance(hero.Location, _currentChunkEnd) <= ChunkLookaheadTiles;
 
             if (readyForNextChunk && nowSeconds - _lastDispatchTimeSeconds >= MinChunkDispatchIntervalSeconds)
             {
-                DispatchNextChunk(hero, nowSeconds);
+                DispatchNextChunk(world, hero, nowSeconds);
             }
         }
 
-        private void AdvancePathCursor(Vector2 heroLoc)
+        private bool TryScheduleReplan(WorldControl world, Vector2 heroLoc, double nowSeconds)
+        {
+            if (_replanRetries >= MaxReplanRetries)
+                return false;
+
+            _replanRetries++;
+            _lastProgressTimeSeconds = nowSeconds;
+            _lastProgressTile = heroLoc;
+            RequestFullPath(world, heroLoc, _resolvedGoal, isRetry: true);
+            return true;
+        }
+
+        private void RecordBlockedTilesAhead(int anchorIdx, int count)
         {
             if (_fullPath == null || _fullPath.Count == 0)
                 return;
 
-            int searchEnd = Math.Min(_fullPath.Count - 1, _pathCursor + ChunkSteps + 6);
-            int bestIndex = _pathCursor;
-            float bestDistSq = Vector2.DistanceSquared(heroLoc, _fullPath[_pathCursor]);
+            int goalKey = Pathfinding.PackTileKey(_resolvedGoal);
+            for (int offset = 1; offset <= count; offset++)
+            {
+                int idx = anchorIdx + offset;
+                if (idx >= _fullPath.Count)
+                    break;
+                int key = Pathfinding.PackTileKey(_fullPath[idx]);
+                if (key != goalKey)
+                    _runtimeBlockedTiles.Add(key);
+            }
+        }
 
-            for (int i = _pathCursor + 1; i <= searchEnd; i++)
+        private int FindNearestPathIndex(Vector2 heroLoc, int searchStart, int searchEnd)
+        {
+            if (_fullPath == null || _fullPath.Count == 0)
+                return -1;
+
+            searchStart = Math.Clamp(searchStart, 0, _fullPath.Count - 1);
+            searchEnd = Math.Clamp(searchEnd, searchStart, _fullPath.Count - 1);
+
+            int bestIndex = searchStart;
+            float bestDistSq = Vector2.DistanceSquared(heroLoc, _fullPath[searchStart]);
+            for (int i = searchStart + 1; i <= searchEnd; i++)
             {
                 float dSq = Vector2.DistanceSquared(heroLoc, _fullPath[i]);
                 if (dSq <= bestDistSq)
@@ -280,10 +335,28 @@ namespace Client.Main.Controls.UI.Game
                 }
             }
 
-            _pathCursor = bestIndex;
+            return bestIndex;
         }
 
-        private void DispatchNextChunk(Objects.Player.PlayerObject hero, double nowSeconds)
+        private void AdvancePathCursor(Vector2 heroLoc)
+        {
+            if (_fullPath == null || _fullPath.Count == 0)
+                return;
+
+            int searchEnd = Math.Min(_fullPath.Count - 1, _pathCursor + ChunkSteps + 6);
+            int bestIndex = FindNearestPathIndex(heroLoc, _pathCursor, searchEnd);
+            if (bestIndex >= _pathCursor)
+                _pathCursor = bestIndex;
+        }
+
+        private static bool IsEightWayAdjacent(Vector2 a, Vector2 b)
+        {
+            int dx = Math.Abs((int)(b.X - a.X));
+            int dy = Math.Abs((int)(b.Y - a.Y));
+            return (dx <= 1 && dy <= 1) && (dx != 0 || dy != 0);
+        }
+
+        private void DispatchNextChunk(WorldControl world, Objects.Player.PlayerObject hero, double nowSeconds)
         {
             if (_fullPath == null || _fullPath.Count == 0)
                 return;
@@ -295,10 +368,65 @@ namespace Client.Main.Controls.UI.Game
             if (Vector2.Distance(hero.Location, chunkTarget) < 0.75f && targetIndex == _fullPath.Count - 1)
                 return;
 
-            _currentChunkEnd = chunkTarget;
+            Vector2 startTile = new(
+                Math.Clamp((int)MathF.Round(hero.Location.X), 0, 255),
+                Math.Clamp((int)MathF.Round(hero.Location.Y), 0, 255));
+
+            var segment = new List<Vector2>(ChunkSteps + 2);
+            int nextIdx = _pathCursor;
+
+            if (startTile == _fullPath[nextIdx])
+            {
+                nextIdx++;
+            }
+            else if (IsEightWayAdjacent(startTile, _fullPath[nextIdx]))
+            {
+                // Directly adjacent to cursor tile — include cursor tile as first step.
+            }
+            else if (nextIdx + 1 < _fullPath.Count && IsEightWayAdjacent(startTile, _fullPath[nextIdx + 1]))
+            {
+                nextIdx++;
+            }
+            else if (Vector2.Distance(startTile, _fullPath[nextIdx]) <= 3.0f &&
+                     Pathfinding.IsDirectPathWalkable(startTile, _fullPath[nextIdx], world))
+            {
+                var bridge = Pathfinding.BuildDirectPath(startTile, _fullPath[nextIdx]);
+                for (int i = 0; i < bridge.Count && segment.Count < ChunkSteps; i++)
+                    segment.Add(bridge[i]);
+                nextIdx++;
+            }
+            else
+            {
+                // Hero drifted slightly off-route; fall back to MoveTo so WalkerObject bridges safely.
+                _currentChunkEnd = chunkTarget;
+                _hasChunkInFlight = true;
+                _lastDispatchTimeSeconds = nowSeconds;
+                hero.MoveTo(chunkTarget, sendToServer: true);
+                return;
+            }
+
+            Vector2 prevTile = segment.Count > 0 ? segment[^1] : startTile;
+            for (int i = nextIdx; i <= targetIndex && segment.Count < ChunkSteps; i++)
+            {
+                Vector2 step = _fullPath[i];
+                if (step == prevTile)
+                    continue;
+                if (!IsEightWayAdjacent(prevTile, step))
+                    break;
+                segment.Add(step);
+                prevTile = step;
+            }
+
+            if (segment.Count == 0)
+                return;
+
+            _currentChunkEnd = segment[^1];
             _hasChunkInFlight = true;
             _lastDispatchTimeSeconds = nowSeconds;
-            hero.MoveTo(chunkTarget, sendToServer: true);
+            if (!hero.FollowPrecomputedPath(segment, startTile, sendToServer: true))
+            {
+                hero.MoveTo(chunkTarget, sendToServer: true);
+            }
         }
 
         private void RequestFullPath(WorldControl world, Vector2 start, Vector2 goal, bool isRetry)
@@ -310,15 +438,43 @@ namespace Client.Main.Controls.UI.Game
             IsComputingPath = true;
             _hasChunkInFlight = false;
 
-            Vector2 startTile = new((int)MathF.Round(start.X), (int)MathF.Round(start.Y));
-            Vector2 goalTile = new((int)MathF.Round(goal.X), (int)MathF.Round(goal.Y));
+            Vector2 startTile = new(
+                Math.Clamp((int)MathF.Round(start.X), 0, 255),
+                Math.Clamp((int)MathF.Round(start.Y), 0, 255));
+            Vector2 goalTile = new(
+                Math.Clamp((int)MathF.Round(goal.X), 0, 255),
+                Math.Clamp((int)MathF.Round(goal.Y), 0, 255));
+
+            HashSet<int>? blockedSnapshot = _runtimeBlockedTiles.Count > 0
+                ? new HashSet<int>(_runtimeBlockedTiles)
+                : null;
 
             _ = Task.Run(async () =>
             {
                 List<Vector2>? path = null;
+                bool clearedBlockedForFallback = false;
                 try
                 {
-                    path = await Pathfinding.FindPathAsync(startTile, goalTile, world, cts.Token).ConfigureAwait(false);
+                    path = await Pathfinding.FindPathAsync(
+                        startTile,
+                        goalTile,
+                        world,
+                        cts.Token,
+                        avoidWallHugging: true,
+                        extraBlockedTiles: blockedSnapshot).ConfigureAwait(false);
+
+                    // If runtime-learned exclusions over-constrained a narrow corridor, retry cleanly without them.
+                    if ((path == null || path.Count == 0) && blockedSnapshot != null && !cts.IsCancellationRequested)
+                    {
+                        clearedBlockedForFallback = true;
+                        path = await Pathfinding.FindPathAsync(
+                            startTile,
+                            goalTile,
+                            world,
+                            cts.Token,
+                            avoidWallHugging: true,
+                            extraBlockedTiles: null).ConfigureAwait(false);
+                    }
                 }
                 catch
                 {
@@ -334,6 +490,8 @@ namespace Client.Main.Controls.UI.Game
                         return;
 
                     IsComputingPath = false;
+                    if (clearedBlockedForFallback)
+                        _runtimeBlockedTiles.Clear();
 
                     if (path == null || path.Count == 0)
                     {
@@ -390,14 +548,34 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
-        private static Vector2? FindNearestWalkableTile(WorldControl world, Vector2 desired, int maxRadius)
+        private static bool HasWallClearance(WorldControl world, int x, int y)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                int ny = y + dy;
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dy == 0)
+                        continue;
+                    int nx = x + dx;
+                    if ((uint)nx >= 256 || (uint)ny >= 256 || !world.IsWalkable(new Vector2(nx, ny)))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        private static Vector2? FindNearestWalkableTile(WorldControl world, Vector2 desired, int maxRadius, IReadOnlySet<int>? blockedTiles = null)
         {
             int cx = Math.Clamp((int)MathF.Round(desired.X), 0, 255);
             int cy = Math.Clamp((int)MathF.Round(desired.Y), 0, 255);
 
             var center = new Vector2(cx, cy);
-            if (world.IsWalkable(center))
+            bool centerValid = world.IsWalkable(center) && (blockedTiles == null || !blockedTiles.Contains(Pathfinding.PackTileKey(cx, cy)));
+            if (centerValid && HasWallClearance(world, cx, cy))
                 return center;
+
+            Vector2? fallback = centerValid ? center : null;
 
             for (int r = 1; r <= maxRadius; r++)
             {
@@ -414,13 +592,20 @@ namespace Client.Main.Controls.UI.Game
                             continue;
 
                         var candidate = new Vector2(nx, ny);
-                        if (world.IsWalkable(candidate))
+                        if (!world.IsWalkable(candidate))
+                            continue;
+                        if (blockedTiles != null && blockedTiles.Contains(Pathfinding.PackTileKey(nx, ny)))
+                            continue;
+
+                        if (HasWallClearance(world, nx, ny))
                             return candidate;
+
+                        fallback ??= candidate;
                     }
                 }
             }
 
-            return null;
+            return fallback;
         }
 
         private void CancelInternal()
