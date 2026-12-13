@@ -411,12 +411,12 @@ namespace Client.Main.Controls.UI.Game
                     _pagePreviousRect = new Rectangle(sidePad, pageY, pageBtnW, MobilePageBarHeight);
                     _pageNextRect = new Rectangle(WINDOW_WIDTH - sidePad - pageBtnW, pageY, pageBtnW, MobilePageBarHeight);
 
-                    const int btnH = 38;
-                    int btnY = WINDOW_HEIGHT - 12 - btnH;
-                    const int feeH = 16;
-                    int feeY = btnY - 3 - feeH;
+                    const int btnH = 42;
+                    int btnY = WINDOW_HEIGHT - 10 - btnH;
+                    const int feeH = 22;
+                    int feeY = btnY - 4 - feeH;
                     const int zenH = 32;
-                    int zenY = feeY - 3 - zenH;
+                    int zenY = feeY - 4 - zenH;
 
                     int eGridX = (WINDOW_WIDTH - GRID_WIDTH) / 2;
                     int wellTop = pageY + MobilePageBarHeight + 6;
@@ -1150,7 +1150,7 @@ namespace Client.Main.Controls.UI.Game
             if (IsMobilePaged)
             {
                 bool zh = Localization.Loc.IsChinese;
-                float pageBtnFont = IsMobileLargePaged ? 11f : 13f;
+                float pageBtnFont = 14.5f;
                 S6ClassicFrame.DrawThreeFramePillButton(
                     spriteBatch, prevTranslated, zh ? "< 上一页" : "< Prev",
                     hovered: _pagePreviousHovered && prevEnabled, pressed: false, selected: false,
@@ -1177,7 +1177,8 @@ namespace Client.Main.Controls.UI.Game
 
                 string pageText = $"{currentPage + 1} / {totalPages}";
                 Color pageColor = _isExpandedSection ? new Color(148, 234, 255) : new Color(252, 224, 132);
-                OrnateDraw.TextCentered(spriteBatch, pageText, badgeRect, 13.5f, pageColor, Alpha, bold: true);
+                float pageNumSize = OrnateDraw.FitSize(pageText, 16f, badgeRect.Width - 6, 13f);
+                OrnateDraw.TextCentered(spriteBatch, pageText, badgeRect, pageNumSize, pageColor, Alpha, bold: true);
                 return;
             }
 
@@ -1479,24 +1480,30 @@ namespace Client.Main.Controls.UI.Game
                     OrnateItemUi.Glyph(spriteBatch, "zen", new Rectangle(zenRect.X + 4, zenRect.Center.Y - coin / 2, coin, coin), Color.White, Alpha);
                     var area = new Rectangle(zenRect.X + coin + 10, zenRect.Y, zenRect.Width - coin - 20, zenRect.Height);
                     bool deposit = _zenMoveDirection == VaultMoveMoneyRequest.VaultMoneyMoveDirection.InventoryToVault;
-                    OrnateDraw.TextLeft(spriteBatch, deposit ? (Localization.Loc.IsChinese ? "存入" : "Deposit") : (Localization.Loc.IsChinese ? "取出" : "Withdraw"), area, 12f, OrnateStyle.TextMuted, Alpha);
+                    OrnateDraw.TextLeft(spriteBatch, deposit ? (Localization.Loc.IsChinese ? "存入" : "Deposit") : (Localization.Loc.IsChinese ? "取出" : "Withdraw"), area, 14.5f, OrnateStyle.TextMuted, Alpha, bold: true);
                     string amount = (_zenInputText.Length == 0 ? "0" : _zenInputText) + (_zenInputShowCursor ? "|" : " ");
-                    OrnateDraw.TextRight(spriteBatch, amount, area, 14f, OrnateStyle.Gold, Alpha, bold: true);
+                    OrnateDraw.TextRight(spriteBatch, amount, area, 16.5f, OrnateStyle.Gold, Alpha, bold: true);
                 }
 
                 // Usage fee row: dark metallic inset label "仓库使用费" on left + fee value on right
                 var feeRect = Translate(_feeFieldRect);
-                int labelW = 88;
+                int labelW = Math.Min(108, feeRect.Width / 2);
                 var s6Rim = new Color(128, 124, 118) * (0.85f * Alpha);
                 var feeLabelBox = new Rectangle(feeRect.X, feeRect.Y, labelW, feeRect.Height);
                 if (pixel != null) spriteBatch.Draw(pixel, feeLabelBox, new Color(12, 14, 18) * (0.88f * Alpha));
                 UiDrawHelper.DrawBorder(spriteBatch, feeLabelBox, s6Rim);
-                OrnateDraw.TextLeft(spriteBatch, Localization.Loc.IsChinese ? "仓库使用费" : "Fee", new Rectangle(feeLabelBox.X + 8, feeLabelBox.Y, feeLabelBox.Width - 16, feeLabelBox.Height), 11.5f, new Color(225, 76, 68), Alpha);
+                string feeCaption = Localization.Loc.IsChinese ? "仓库使用费" : "Fee";
+                Rectangle feeLabelTextRect = new(feeLabelBox.X + 6, feeLabelBox.Y, feeLabelBox.Width - 12, feeLabelBox.Height);
+                float feeCaptionSz = OrnateDraw.FitSize(feeCaption, 14f, feeLabelTextRect.Width, 11.5f);
+                OrnateDraw.TextLeft(spriteBatch, feeCaption, feeLabelTextRect, feeCaptionSz, new Color(238, 92, 82), Alpha, bold: true);
                 var feeBox = new Rectangle(feeRect.X + labelW + 4, feeRect.Y, feeRect.Width - labelW - 4, feeRect.Height);
                 if (pixel != null) spriteBatch.Draw(pixel, feeBox, new Color(12, 14, 18) * (0.88f * Alpha));
                 UiDrawHelper.DrawBorder(spriteBatch, feeBox, s6Rim);
                 long fee = CalculateVaultUsageFee();
-                OrnateDraw.TextRight(spriteBatch, fee.ToString("N0"), new Rectangle(feeBox.X + 6, feeBox.Y, feeBox.Width - 12, feeBox.Height), 13f, Color.White, Alpha);
+                string feeValStr = fee.ToString("N0");
+                Rectangle feeValRect = new(feeBox.X + 6, feeBox.Y, feeBox.Width - 12, feeBox.Height);
+                float feeValSz = OrnateDraw.FitSize(feeValStr, 15.5f, feeValRect.Width, 12.5f);
+                OrnateDraw.TextRight(spriteBatch, feeValStr, feeValRect, feeValSz, Color.White, Alpha, bold: true);
                 return;
             }
 
@@ -2456,16 +2463,58 @@ namespace Client.Main.Controls.UI.Game
             return level * 4L + _items.Count * 20L;
         }
 
+        private void DrawRaised3DButtonChrome(SpriteBatch sb, Rectangle rect, bool hovered, bool active)
+        {
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null) return;
+
+            // 1. Cast drop shadow below and right for strong 3D elevation off the stone footer
+            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Bottom, rect.Width - 1, 3), Color.Black * (0.62f * Alpha));
+            sb.Draw(pixel, new Rectangle(rect.Right, rect.Y + 2, 2, rect.Height - 1), Color.Black * (0.48f * Alpha));
+
+            // 2. Outer metallic casing border
+            Color outerFrame = active
+                ? new Color(168, 124, 48)
+                : hovered ? new Color(142, 146, 160) : new Color(68, 72, 82);
+            sb.Draw(pixel, rect, outerFrame * Alpha);
+
+            // 3. Raised inner face with high-contrast vertical gradient
+            Rectangle face = new(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
+            Color top = active
+                ? new Color(138, 104, 44)
+                : hovered ? new Color(92, 98, 114) : new Color(72, 76, 88);
+            Color bot = active
+                ? new Color(56, 40, 14)
+                : hovered ? new Color(42, 46, 56) : new Color(28, 30, 38);
+            UiDrawHelper.DrawVerticalGradient(sb, face, top * Alpha, bot * Alpha, 10);
+
+            // 4. Upper specular sheen strip for convex 3D cap illusion
+            int glossH = Math.Max(4, (int)(face.Height * 0.42f));
+            Rectangle glossRect = new(face.X + 2, face.Y + 2, Math.Max(1, face.Width - 4), glossH);
+            Color glossTop = (active ? new Color(255, 236, 168) : Color.White) * ((hovered ? 0.24f : 0.17f) * Alpha);
+            Color glossBot = Color.Transparent;
+            UiDrawHelper.DrawVerticalGradient(sb, glossRect, glossTop, glossBot, 6);
+
+            // 5. Crisp 2px top/left light bevel + 2px bottom/right dark bevel
+            Color hiBevel = (active ? new Color(255, 226, 134) : hovered ? new Color(216, 222, 238) : new Color(172, 178, 194)) * (0.92f * Alpha);
+            Color loBevel = (active ? new Color(28, 18, 6) : new Color(10, 12, 16)) * (0.92f * Alpha);
+            sb.Draw(pixel, new Rectangle(face.X, face.Y, face.Width, 2), hiBevel);
+            sb.Draw(pixel, new Rectangle(face.X, face.Y, 2, face.Height), hiBevel * 0.80f);
+            sb.Draw(pixel, new Rectangle(face.X, face.Bottom - 2, face.Width, 2), loBevel);
+            sb.Draw(pixel, new Rectangle(face.Right - 2, face.Y, 2, face.Height), loBevel * 0.85f);
+
+            // 6. Subtle corner highlights (rivet gleam)
+            Color gleam = (active ? new Color(255, 244, 196) : new Color(230, 236, 248)) * (0.55f * Alpha);
+            sb.Draw(pixel, new Rectangle(face.X + 2, face.Y + 2, 2, 2), gleam);
+            sb.Draw(pixel, new Rectangle(face.Right - 4, face.Y + 2, 2, 2), gleam * 0.7f);
+        }
+
         private void DrawVaultSquareButton(SpriteBatch sb, Rectangle rect, VaultSquareIcon icon, bool hovered, bool selected)
         {
             var pixel = GraphicsManager.Instance.Pixel;
             if (pixel == null) return;
 
-            Color top = selected ? new Color(66, 56, 36) : hovered ? new Color(56, 58, 66) : new Color(36, 38, 44);
-            Color bot = selected ? new Color(38, 32, 20) : hovered ? new Color(32, 34, 40) : new Color(20, 22, 26);
-            UiDrawHelper.DrawVerticalGradient(sb, rect, top * Alpha, bot * Alpha, 10);
-            Color border = selected ? OrnateStyle.Gold : hovered ? new Color(180, 174, 160) : new Color(128, 124, 118);
-            UiDrawHelper.DrawBorder(sb, rect, border * Alpha);
+            DrawRaised3DButtonChrome(sb, rect, hovered, selected);
 
             int cx = rect.Center.X;
             int cy = rect.Center.Y;
@@ -2475,31 +2524,37 @@ namespace Client.Main.Controls.UI.Game
                 case VaultSquareIcon.Deposit:
                 case VaultSquareIcon.Withdraw:
                 {
-                    var coinRect = new Rectangle(rect.X + 6, cy - 11, 22, 22);
+                    int coinSize = Math.Min(24, Math.Max(18, rect.Height - 14));
+                    int totalW = coinSize + 13;
+                    int startX = cx - totalW / 2;
+                    var coinRect = new Rectangle(startX, cy - coinSize / 2, coinSize, coinSize);
                     OrnateItemUi.Glyph(sb, "zen", coinRect, Color.White, Alpha);
-                    // Crisp red up/down arrow badge on right
-                    Color arrow = new Color(230, 56, 48) * Alpha;
-                    int ax = rect.Right - 11;
+                    // Crisp red up/down arrow badge with dark outline on right
+                    Color arrowShadow = Color.Black * (0.65f * Alpha);
+                    Color arrow = new Color(246, 72, 62) * Alpha;
+                    int ax = coinRect.Right + 6;
                     bool up = icon == VaultSquareIcon.Deposit;
                     for (int row = 0; row < 5; row++)
                     {
                         int half = up ? row : (4 - row);
+                        sb.Draw(pixel, new Rectangle(ax - half + 1, cy - 5 + row + 1, half * 2 + 1, 1), arrowShadow);
                         sb.Draw(pixel, new Rectangle(ax - half, cy - 5 + row, half * 2 + 1, 1), arrow);
                     }
+                    sb.Draw(pixel, new Rectangle(ax, cy + (up ? 0 : -6) + 1, 3, 7), arrowShadow);
                     sb.Draw(pixel, new Rectangle(ax - 1, cy + (up ? 0 : -6), 3, 7), arrow);
                     break;
                 }
                 case VaultSquareIcon.Lock:
                 {
-                    Color gold = new Color(214, 174, 88) * Alpha;
+                    Color gold = new Color(234, 192, 98) * Alpha;
                     Color dark = new Color(24, 20, 16) * Alpha;
-                    // Shackle (open slightly like unlocked icon in screenshot)
-                    UiDrawHelper.DrawBorder(sb, new Rectangle(cx - 5, cy - 10, 10, 9), gold, 2);
+                    // Shackle
+                    UiDrawHelper.DrawBorder(sb, new Rectangle(cx - 5, cy - 11, 10, 9), gold, 2);
                     // Lock body
-                    var body = new Rectangle(cx - 7, cy - 2, 14, 11);
+                    var body = new Rectangle(cx - 8, cy - 2, 16, 12);
                     sb.Draw(pixel, body, gold);
-                    UiDrawHelper.DrawBorder(sb, body, new Color(120, 90, 38) * Alpha);
-                    sb.Draw(pixel, new Rectangle(cx - 1, cy + 2, 2, 4), dark);
+                    UiDrawHelper.DrawBorder(sb, body, new Color(110, 80, 30) * Alpha);
+                    sb.Draw(pixel, new Rectangle(cx - 1, cy + 2, 2, 5), dark);
                     break;
                 }
                 case VaultSquareIcon.Expand:
@@ -2511,9 +2566,10 @@ namespace Client.Main.Controls.UI.Game
                             ? (zh ? "+扩仓" : "+Ext")
                             : (_isExpandedSection ? (zh ? "主仓" : "Main") : (zh ? "扩仓" : "Ext"));
                         Color textCol = !HasExpandedVault
-                            ? new Color(156, 158, 166)
-                            : (_isExpandedSection ? new Color(148, 234, 255) : new Color(255, 224, 134));
-                        OrnateDraw.TextCentered(sb, label, rect, 11.5f, textCol, Alpha, bold: HasExpandedVault);
+                            ? new Color(204, 208, 218)
+                            : (_isExpandedSection ? new Color(156, 238, 255) : new Color(255, 228, 138));
+                        float labelSize = OrnateDraw.FitSize(label, 15.5f, rect.Width - 6, 12f);
+                        OrnateDraw.TextCentered(sb, label, rect, labelSize, textCol, Alpha, bold: true);
                     }
                     else
                     {
@@ -2532,21 +2588,14 @@ namespace Client.Main.Controls.UI.Game
             var pixel = GraphicsManager.Instance.Pixel;
             if (pixel == null) return;
 
-            Color top = active ? new Color(66, 56, 36) : hovered ? new Color(56, 58, 66) : new Color(36, 38, 44);
-            Color bot = active ? new Color(38, 32, 20) : hovered ? new Color(32, 34, 40) : new Color(20, 22, 26);
-            UiDrawHelper.DrawVerticalGradient(sb, rect, top * Alpha, bot * Alpha, 10);
-            Color border = active ? OrnateStyle.Gold : hovered ? new Color(180, 174, 160) : new Color(128, 124, 118);
-            UiDrawHelper.DrawBorder(sb, rect, border * Alpha);
+            DrawRaised3DButtonChrome(sb, rect, hovered, active);
 
             if (_font == null) return;
             bool zh = Localization.Loc.IsChinese;
             string label = active ? (zh ? "快取:开" : "1-Tap") : (zh ? "快取:关" : "Drag");
-            float scale = 0.26f;
-            Vector2 sz = _font.MeasureString(label) * scale;
-            Vector2 pos = new(rect.X + (rect.Width - sz.X) / 2f, rect.Y + (rect.Height - sz.Y) / 2f);
-            Color textColor = active ? OrnateStyle.Gold : (hovered ? Color.White : new Color(190, 190, 195));
-            sb.DrawString(_font, label, pos + Vector2.One, Color.Black * (0.75f * Alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
-            sb.DrawString(_font, label, pos, textColor * Alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            Color textColor = active ? new Color(255, 232, 136) : (hovered ? Color.White : new Color(224, 226, 232));
+            float labelSize = OrnateDraw.FitSize(label, 15f, rect.Width - 8, 12f);
+            OrnateDraw.TextCentered(sb, label, rect, labelSize, textColor, Alpha, bold: true);
         }
 
         private bool HasHoveredActionButton()
