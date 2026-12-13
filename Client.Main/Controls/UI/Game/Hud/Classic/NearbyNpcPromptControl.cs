@@ -26,9 +26,9 @@ namespace Client.Main.Controls.UI.Game.Hud
         private const float InteractRadiusTiles = 3.5f;
         private const double ScanIntervalMs = 120.0;
         private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
-        private static int MinWidth => IsMobile ? 168 : 148;
-        private const int MaxWidth = 248;
-        private static int PromptHeight => IsMobile ? 50 : 44;
+        private static int MinWidth => IsMobile ? 196 : 168;
+        private const int MaxWidth = 276;
+        private static int PromptHeight => IsMobile ? 54 : 46;
         private const float HeadOffsetZ = 56f;
         private const float FallbackWorldHeightZ = 185f;
 
@@ -73,14 +73,13 @@ namespace Client.Main.Controls.UI.Game.Hud
 
         private void RepositionMobileRightThumbZone()
         {
-            int safeRight = UiScaler.SafeInsetRight;
             int vw = UiScaler.VirtualSize.X;
             int vh = UiScaler.VirtualSize.Y;
 
-            // Right-edge thumb zone cleanly below the top-right MiniMap button (Y=26..74)
-            // and directly above the right-side Peace/Skill cluster (~Y=365+).
-            X = Math.Max(12, vw - safeRight - ViewSize.X - 24);
-            Y = Math.Clamp((int)MathF.Round(vh * 0.32f), 110, Math.Max(110, vh - ViewSize.Y - 360));
+            // Anchor cleanly at bottom-center above the HUD bar so it NEVER overlaps
+            // the right-side PK skill fan, upper-right [和平/拾取] buttons, or left joystick.
+            X = Math.Clamp((vw - ViewSize.X) / 2, 16, Math.Max(16, vw - ViewSize.X - 16));
+            Y = Math.Clamp(vh - ViewSize.Y - 148, 120, Math.Max(120, vh - ViewSize.Y - 116));
         }
 
         private void RepositionAboveNpc()
@@ -172,11 +171,11 @@ namespace Client.Main.Controls.UI.Game.Hud
                     _promptText = npcName;
                     (_actionSubtitle, _emblemName) = ResolveActionMeta(npcName);
 
-                    float nameW = OrnateDraw.Measure(_promptText, 14f).X;
-                    float subW = OrnateDraw.Measure(_actionSubtitle, 10.5f).X;
+                    float nameW = OrnateDraw.Measure(_promptText, 15.5f).X;
+                    float subW = OrnateDraw.Measure(_actionSubtitle, 12f).X;
                     int textColW = (int)MathF.Ceiling(MathF.Max(nameW, subW));
-                    // Left circular medallion (46) + gap (10) + text column + right chevron (28)
-                    int desiredW = Math.Clamp(46 + 10 + textColW + 28, MinWidth, MaxWidth);
+                    // Left circular medallion (50) + gap (12) + text column + right chevron (32)
+                    int desiredW = Math.Clamp(50 + 12 + textColW + 32, MinWidth, MaxWidth);
                     if (ViewSize.X != desiredW || ViewSize.Y != PromptHeight)
                     {
                         ViewSize = new Point(desiredW, PromptHeight);
@@ -404,64 +403,76 @@ namespace Client.Main.Controls.UI.Game.Hud
             if (_pressed)
                 rect.Y += 1;
 
-            int medSize = Math.Min(46, rect.Height);
+            int medSize = Math.Min(50, rect.Height);
             var medRect = new Rectangle(rect.X, rect.Y + (rect.Height - medSize) / 2, medSize, medSize);
 
-            // Sleek horizontal ribbon anchored behind the left circular medallion's center
+            // Unified S6 dark-stone & antique-bronze 3D raised plaque anchored seamlessly behind the left medallion
             int ribLeft = medRect.Center.X;
             int ribTop = rect.Y + 3;
             int ribH = rect.Height - 6;
-            var ribbon = new Rectangle(ribLeft, ribTop, Math.Max(60, rect.Right - ribLeft), ribH);
+            var ribbon = new Rectangle(ribLeft, ribTop, Math.Max(80, rect.Right - ribLeft), ribH);
 
-            // Soft drop shadow
-            sb.Draw(pixel, new Rectangle(ribbon.X + 2, ribbon.Y + 3, ribbon.Width, ribbon.Height), Color.Black * (0.38f * Alpha));
+            // 1. Cast drop shadow so the dark plaque lifts cleanly off bright snow or dark dungeon tiles
+            sb.Draw(pixel, new Rectangle(ribbon.X + 2, ribbon.Bottom, ribbon.Width, 3), Color.Black * (0.62f * Alpha));
+            sb.Draw(pixel, new Rectangle(ribbon.Right, ribbon.Y + 2, 2, ribbon.Height), Color.Black * (0.48f * Alpha));
 
-            // Translucent dark-obsidian to warm-bronze ribbon body
-            Color bgTop = _pressed ? new Color(54, 40, 22, 236) : new Color(24, 19, 14, 214);
-            Color bgBot = _pressed ? new Color(28, 20, 12, 242) : new Color(10, 9, 8, 228);
-            UiDrawHelper.DrawVerticalGradient(sb, ribbon, bgTop * Alpha, bgBot * Alpha, 8);
+            // 2. Outer metallic antique-gold/bronze casing
+            float rimBright = _pressed ? 1.0f : (0.82f + 0.16f * pulse);
+            Color outerRim = (_pressed ? new Color(214, 172, 86) : new Color(156, 126, 68)) * (rimBright * Alpha);
+            sb.Draw(pixel, ribbon, outerRim);
 
-            // Subtle warm inner left-to-right sheen that breathes gently to signal interactivity
-            Color sheenLeft = new Color(255, 208, 112) * ((_pressed ? 0.22f : (0.06f + 0.07f * pulse)) * Alpha);
-            Color sheenRight = new Color(255, 208, 112, 0);
-            UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(ribbon.X + 1, ribbon.Y + 1, ribbon.Width - 2, ribbon.Height - 2), sheenLeft, sheenRight, 14);
+            // 3. Dark obsidian-slate 3D interior face (matches S6 Vault / XShop / MuHelper aesthetic)
+            Rectangle face = new(ribbon.X + 1, ribbon.Y + 1, Math.Max(1, ribbon.Width - 2), Math.Max(1, ribbon.Height - 2));
+            Color bgTop = _pressed ? new Color(56, 46, 30) : new Color(36, 38, 46);
+            Color bgBot = _pressed ? new Color(28, 22, 14) : new Color(15, 16, 22);
+            UiDrawHelper.DrawVerticalGradient(sb, face, bgTop * (0.96f * Alpha), bgBot * (0.98f * Alpha), 10);
 
-            // Delicate antique-gold border (brighter top hairline, soft breathing right edge)
-            float rimBright = _pressed ? 1.0f : (0.76f + 0.22f * pulse);
-            Color goldTop = new Color(224, 182, 102) * (rimBright * Alpha);
-            Color goldBot = new Color(152, 118, 62) * (rimBright * 0.85f * Alpha);
-            Color goldRight = new Color(196, 156, 82) * (rimBright * 0.78f * Alpha);
-            sb.Draw(pixel, new Rectangle(ribbon.X, ribbon.Y, ribbon.Width, 1), goldTop);
-            sb.Draw(pixel, new Rectangle(ribbon.X, ribbon.Bottom - 1, ribbon.Width, 1), goldBot);
-            sb.Draw(pixel, new Rectangle(ribbon.Right - 1, ribbon.Y + 1, 1, Math.Max(1, ribbon.Height - 2)), goldRight);
-            // Tiny golden corner diamond on top-right & bottom-right
-            sb.Draw(pixel, new Rectangle(ribbon.Right - 3, ribbon.Y - 1, 3, 3), new Color(255, 228, 148) * (rimBright * Alpha));
-            sb.Draw(pixel, new Rectangle(ribbon.Right - 3, ribbon.Bottom - 2, 3, 3), new Color(214, 174, 96) * (rimBright * Alpha));
+            // 4. Subtle convex top gloss (strictly premultiplied to Color.Transparent — zero additive yellow wash)
+            int glossH = Math.Max(6, (int)(face.Height * 0.42f));
+            UiDrawHelper.DrawVerticalGradient(
+                sb,
+                new Rectangle(face.X + 2, face.Y + 2, Math.Max(1, face.Width - 4), glossH),
+                (_pressed ? new Color(255, 226, 152) : new Color(220, 226, 240)) * ((_pressed ? 0.18f : (0.10f + 0.04f * pulse)) * Alpha),
+                Color.Transparent,
+                6);
+
+            // 5. Crisp 2px top light bevel + 2px bottom/right dark bevel + corner gold rivets
+            Color hiBevel = (_pressed ? new Color(255, 224, 136) : new Color(196, 168, 108)) * (0.88f * Alpha);
+            Color loBevel = new Color(8, 9, 13) * (0.92f * Alpha);
+            sb.Draw(pixel, new Rectangle(face.X, face.Y, face.Width, 2), hiBevel);
+            sb.Draw(pixel, new Rectangle(face.X, face.Bottom - 2, face.Width, 2), loBevel);
+            sb.Draw(pixel, new Rectangle(face.Right - 2, face.Y, 2, face.Height), loBevel * 0.85f);
+
+            Color rivet = new Color(246, 214, 134) * (rimBright * Alpha);
+            sb.Draw(pixel, new Rectangle(face.Right - 5, face.Y + 3, 2, 2), rivet);
+            sb.Draw(pixel, new Rectangle(face.Right - 5, face.Bottom - 5, 2, 2), rivet * 0.75f);
 
             // Left circular ornate bronze medallion
             Texture2D emblem = OrnateAssets.Emblem(_emblemName) ?? OrnateAssets.Emblem("hud_chat");
             if (emblem != null && !emblem.IsDisposed)
             {
-                Color medTint = _pressed ? new Color(220, 206, 184) : Color.White;
+                Color medTint = _pressed ? new Color(235, 220, 194) : Color.White;
                 sb.Draw(emblem, medRect, medTint * Alpha);
             }
             else
             {
-                sb.Draw(pixel, medRect, new Color(36, 28, 18, 236) * Alpha);
-                UiDrawHelper.DrawBorder(sb, medRect, goldTop, 1);
+                sb.Draw(pixel, medRect, new Color(24, 24, 30) * (0.96f * Alpha));
+                UiDrawHelper.DrawBorder(sb, medRect, outerRim, 1);
             }
 
-            // Two-line crisp text inside the ribbon (NPC Name + Action Subtitle)
-            int textX = medRect.Right + 8;
-            int chevronZone = 22;
-            int textW = Math.Max(40, ribbon.Right - textX - chevronZone);
-            var nameRect = new Rectangle(textX, ribbon.Y + 4, textW, 20);
-            var subRect = new Rectangle(textX, ribbon.Bottom - 18, textW, 15);
+            // Two-line crisp high-contrast text inside the dark plaque (NPC Name + Action Subtitle)
+            int textX = medRect.Right + 10;
+            int chevronZone = 26;
+            int textW = Math.Max(48, ribbon.Right - textX - chevronZone);
+            var nameRect = new Rectangle(textX, face.Y + 4, textW, 22);
+            var subRect = new Rectangle(textX, face.Bottom - 20, textW, 17);
 
-            Color nameCol = _pressed ? new Color(255, 218, 128) : new Color(255, 242, 198);
-            Color subCol = new Color(210, 180, 122);
-            OrnateDraw.TextLeft(sb, _promptText, nameRect, 14f, nameCol, Alpha, bold: true);
-            OrnateDraw.TextLeft(sb, _actionSubtitle, subRect, 10.5f, subCol, Alpha, bold: false);
+            Color nameCol = _pressed ? new Color(255, 224, 134) : new Color(255, 238, 184);
+            Color subCol = new Color(196, 206, 222);
+            float nameSz = OrnateDraw.FitSize(_promptText, 15.5f, textW, 12.5f);
+            float subSz = OrnateDraw.FitSize(_actionSubtitle, 12f, textW, 10f);
+            OrnateDraw.TextLeft(sb, _promptText, nameRect, nameSz, nameCol, Alpha, bold: true);
+            OrnateDraw.TextLeft(sb, _actionSubtitle, subRect, subSz, subCol, Alpha, bold: false);
 
             // Animated right chevron indicator (gently nudges right by 2px so interactivity is unmistakable)
             int nudgeX = _pressed ? 2 : (int)MathF.Round(pulse * 2.5f);
@@ -471,15 +482,15 @@ namespace Client.Main.Controls.UI.Game.Hud
                 const int aw = 10;
                 const int ah = 15;
                 var arrowRect = new Rectangle(
-                    ribbon.Right - 16 + nudgeX,
+                    ribbon.Right - 18 + nudgeX,
                     ribbon.Y + (ribbon.Height - ah) / 2,
                     aw,
                     ah);
-                sb.Draw(arrow, arrowRect, null, new Color(248, 220, 152) * (rimBright * Alpha), 0f, Vector2.Zero, SpriteEffects.FlipHorizontally, 0f);
+                sb.Draw(arrow, arrowRect, null, new Color(252, 220, 138) * (rimBright * Alpha), 0f, Vector2.Zero, SpriteEffects.FlipHorizontally, 0f);
             }
             else
             {
-                OrnateDraw.TextCentered(sb, ">", new Rectangle(ribbon.Right - 18 + nudgeX, ribbon.Y, 14, ribbon.Height), 13f, new Color(248, 220, 152), Alpha, bold: true);
+                OrnateDraw.TextCentered(sb, ">", new Rectangle(ribbon.Right - 20 + nudgeX, ribbon.Y, 16, ribbon.Height), 14f, new Color(252, 220, 138), Alpha, bold: true);
             }
 
             base.Draw(gameTime);
