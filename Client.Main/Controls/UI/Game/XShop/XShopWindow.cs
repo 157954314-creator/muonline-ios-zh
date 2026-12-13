@@ -370,6 +370,7 @@ namespace Client.Main.Controls.UI.Game.XShop
         private bool _hoverModalConfirm;
         private bool _hoverModalCancel;
         private int _hoverModalOption = -1;
+        private GameTime _currentGameTime;
 
         // Layout hit rectangles (virtual coordinates)
         private readonly Rectangle[] _leftCatRects = new Rectangle[s_categories.Length];
@@ -749,6 +750,7 @@ namespace Client.Main.Controls.UI.Game.XShop
 
         public override void Update(GameTime gameTime)
         {
+            _currentGameTime = gameTime;
             if (!Visible)
                 return;
 
@@ -1255,25 +1257,19 @@ namespace Client.Main.Controls.UI.Game.XShop
                 bool isSelected = catalogIdx == _selectedCardIndex;
                 bool isHovered = slot == _hoverCard;
 
-                if (isSelected || isHovered)
-                {
-                    Rectangle innerHi = new(cardRect.X + 2, cardRect.Y + 2, cardRect.Width - 4, cardRect.Height - 4);
-                    UiDrawHelper.DrawBorder(sb, innerHi,
-                        (isSelected ? new Color(255, 214, 110) : new Color(188, 182, 166)) * (0.82f * Alpha), isSelected ? 2 : 1);
-                }
-
                 // Title strip at top of card
                 int titleH = Math.Max(22, (int)MathF.Round(16.5f * _currentScale));
                 Rectangle titleRect = new(cardRect.X + 5, cardRect.Y + 2, cardRect.Width - 10, titleH);
                 float titleSize = OrnateDraw.FitSize(card.Title, 13.5f, titleRect.Width, 10.5f);
-                OrnateDraw.TextCentered(sb, card.Title, titleRect, titleSize, new Color(244, 242, 234), Alpha);
+                OrnateDraw.TextCentered(sb, card.Title, titleRect, titleSize,
+                    isSelected ? new Color(255, 234, 168) : new Color(244, 242, 234), Alpha, bold: isSelected);
 
-                // Center 3D BMD item preview with clean, uniform dark breathing room (matching classic S6 X-Shop)
+                // Center 3D BMD item preview with clean, uniform dark breathing room (rotates smoothly when selected/hovered)
                 int priceH = Math.Max(20, (int)MathF.Round(15.5f * _currentScale));
                 int midTop = titleRect.Bottom + 3;
                 int midH = Math.Max(24, cardRect.Bottom - priceH - 4 - midTop);
                 Rectangle previewBounds = new(cardRect.X + 10, midTop, cardRect.Width - 20, midH);
-                DrawCardItemPreview(sb, pixel, card, previewBounds);
+                DrawCardItemPreview(sb, pixel, card, previewBounds, animate: isSelected || isHovered);
 
                 // Bottom price bar inside card
                 Rectangle priceRect = new(cardRect.X + 5, cardRect.Bottom - priceH - 1, cardRect.Width - 10, priceH);
@@ -1573,7 +1569,7 @@ namespace Client.Main.Controls.UI.Game.XShop
             Rectangle iconBox = new(itemCardRect.X + 12, itemCardRect.Y + (itemCardRect.Height - boxSize) / 2, boxSize, boxSize);
             sb.Draw(pixel, iconBox, new Color(10, 11, 15) * (0.94f * Alpha));
             UiDrawHelper.DrawBorder(sb, iconBox, new Color(152, 134, 96) * (0.92f * Alpha), 1);
-            DrawCardItemPreview(sb, pixel, _modalCard, new Rectangle(iconBox.X + 4, iconBox.Y + 4, iconBox.Width - 8, iconBox.Height - 8));
+            DrawCardItemPreview(sb, pixel, _modalCard, new Rectangle(iconBox.X + 4, iconBox.Y + 4, iconBox.Width - 8, iconBox.Height - 8), animate: true);
 
             int infoX = iconBox.Right + 14;
             int infoW = itemCardRect.Right - 12 - infoX;
@@ -1745,7 +1741,7 @@ namespace Client.Main.Controls.UI.Game.XShop
             return null;
         }
 
-        private void DrawCardItemPreview(SpriteBatch sb, Texture2D pixel, ShopCardEntry card, Rectangle area)
+        private void DrawCardItemPreview(SpriteBatch sb, Texture2D pixel, ShopCardEntry card, Rectangle area, bool animate = false)
         {
             if (card.Group == 0)
             {
@@ -1814,7 +1810,19 @@ namespace Client.Main.Controls.UI.Game.XShop
             {
                 int renderH = 72;
                 int renderW = Math.Clamp((int)MathF.Round(renderH * itemAspect), 40, 96);
-                tex = BmdPreviewRenderer.GetPreview(invItem, renderW, renderH);
+                if (animate && _currentGameTime != null)
+                {
+                    try
+                    {
+                        tex = BmdPreviewRenderer.GetAnimatedPreview(invItem, renderW, renderH, _currentGameTime);
+                    }
+                    catch
+                    {
+                        tex = null;
+                    }
+                }
+
+                tex ??= BmdPreviewRenderer.GetPreview(invItem, renderW, renderH);
             }
 
             if (tex != null && !tex.IsDisposed)
