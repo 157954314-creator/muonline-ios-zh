@@ -710,33 +710,40 @@ namespace Client.Main.Controls.UI.Game.XShop
             _closeBtnRect = S(r, 486f, 391f, 38f, 30f);
             _useBtnRect = S(r, 570f, 393f, 58f, 27f);
 
-            // Package selector modal layout (generous mobile-adapted sizing)
+            // Package selector modal layout (clean unified alignment, zero overlap with texture inner art)
             if (_modalCard != null)
             {
-                int mw = IsMobile ? 396 : 348;
+                int mw = IsMobile ? 420 : 380;
                 int mh = IsMobile ? 496 : 454;
-                mw = Math.Min(mw, r.Width - 24);
-                mh = Math.Min(mh, r.Height - 16);
+                mw = Math.Min(mw, r.Width - 20);
+                mh = Math.Min(mh, r.Height - 14);
                 _modalRect = new Rectangle(
                     r.X + (r.Width - mw) / 2,
                     r.Y + (r.Height - mh) / 2,
                     mw,
                     mh);
 
+                int contentX = _modalRect.X + 24;
+                int contentW = _modalRect.Width - 48;
+                int innerTop = _modalRect.Y + (IsMobile ? 46 : 42);
+                int innerBot = _modalRect.Bottom - (IsMobile ? 18 : 16);
+                int itemCardH = IsMobile ? 104 : 92;
+                int optStartY = innerTop + 10 + itemCardH + 34;
+
                 _modalOptionRects.Clear();
-                int optStartY = _modalRect.Y + (IsMobile ? 204 : 192);
-                int optH = IsMobile ? 50 : 42;
-                int optGap = IsMobile ? 8 : 6;
+                int optH = IsMobile ? 46 : 38;
+                int optGap = IsMobile ? 7 : 6;
                 for (int i = 0; i < _modalCard.Options.Length; i++)
                 {
-                    _modalOptionRects.Add(new Rectangle(_modalRect.X + 24, optStartY + i * (optH + optGap), mw - 48, optH));
+                    _modalOptionRects.Add(new Rectangle(contentX, optStartY + i * (optH + optGap), contentW, optH));
                 }
 
-                int btnW = IsMobile ? 128 : 108;
+                int btnGap = 16;
+                int btnW = (contentW - btnGap) / 2;
                 int btnH = IsMobile ? 44 : 38;
-                int btnY = _modalRect.Bottom - btnH - 20;
-                _modalConfirmRect = new Rectangle(_modalRect.X + 42, btnY, btnW, btnH);
-                _modalCancelRect = new Rectangle(_modalRect.Right - 42 - btnW, btnY, btnW, btnH);
+                int btnY = innerBot - btnH - 8;
+                _modalConfirmRect = new Rectangle(contentX, btnY, btnW, btnH);
+                _modalCancelRect = new Rectangle(contentX + btnW + btnGap, btnY, contentW - btnW - btnGap, btnH);
             }
         }
 
@@ -1528,8 +1535,10 @@ namespace Client.Main.Controls.UI.Game.XShop
 
         private void DrawBuyModal(SpriteBatch sb, Texture2D pixel, Rectangle r)
         {
-            sb.Draw(pixel, r, Color.Black * (0.62f * Alpha));
+            sb.Draw(pixel, r, Color.Black * (0.68f * Alpha));
 
+            // Keep authentic S6 ornate silver/dark outer border & title header from s_texPackBack,
+            // then lay a clean dark-stone interior canvas over its baked-in inner slots & gold coin art.
             if (IsUsable(s_texPackBack))
             {
                 sb.Draw(s_texPackBack, _modalRect, ClampSrc(s_texPackBack, SrcPackBack), Color.White * Alpha);
@@ -1540,30 +1549,43 @@ namespace Client.Main.Controls.UI.Game.XShop
                 UiDrawHelper.DrawBorder(sb, _modalRect, new Color(188, 162, 108) * Alpha, 2);
             }
 
-            // Header title
-            Rectangle headerRect = new(_modalRect.X + 16, _modalRect.Y + 12, _modalRect.Width - 32, 32);
-            OrnateDraw.TextCentered(sb, "道具购买", headerRect, 16.5f, new Color(255, 224, 142), Alpha, bold: true);
+            int innerPadX = IsMobile ? 15 : 14;
+            int innerTop = _modalRect.Y + (IsMobile ? 46 : 42);
+            int innerBot = _modalRect.Bottom - (IsMobile ? 18 : 16);
+            Rectangle innerCanvas = new(_modalRect.X + innerPadX, innerTop, _modalRect.Width - innerPadX * 2, Math.Max(40, innerBot - innerTop));
+            UiDrawHelper.DrawVerticalGradient(sb, innerCanvas, new Color(20, 21, 26) * (0.98f * Alpha), new Color(12, 13, 17) * (0.99f * Alpha), 10);
+            UiDrawHelper.DrawBorder(sb, innerCanvas, new Color(96, 86, 66) * (0.85f * Alpha), 1);
 
-            // Item icon + name + description
-            int boxSize = IsMobile ? 84 : 76;
-            Rectangle iconBox = new(_modalRect.X + 24, _modalRect.Y + 56, boxSize, boxSize);
-            sb.Draw(pixel, iconBox, new Color(10, 10, 14) * (0.85f * Alpha));
-            UiDrawHelper.DrawBorder(sb, iconBox, new Color(138, 128, 104) * Alpha);
+            // Header title centered in the ornate top bar
+            Rectangle headerRect = new(_modalRect.X + 24, _modalRect.Y + 10, _modalRect.Width - 48, IsMobile ? 32 : 28);
+            OrnateDraw.TextCentered(sb, "道具购买", headerRect, 16.5f, new Color(255, 226, 144), Alpha, bold: true);
+
+            int contentX = _modalRect.X + 24;
+            int contentW = _modalRect.Width - 48;
+
+            // 1. Unified Item Info Card (icon + title + word-safe wrapped description)
+            int itemCardH = IsMobile ? 104 : 92;
+            Rectangle itemCardRect = new(contentX, innerTop + 10, contentW, itemCardH);
+            UiDrawHelper.DrawVerticalGradient(sb, itemCardRect, new Color(28, 29, 36) * (0.96f * Alpha), new Color(18, 19, 24) * (0.98f * Alpha), 8);
+            UiDrawHelper.DrawBorder(sb, itemCardRect, new Color(120, 106, 78) * (0.90f * Alpha), 1);
+
+            int boxSize = IsMobile ? 80 : 72;
+            Rectangle iconBox = new(itemCardRect.X + 12, itemCardRect.Y + (itemCardRect.Height - boxSize) / 2, boxSize, boxSize);
+            sb.Draw(pixel, iconBox, new Color(10, 11, 15) * (0.94f * Alpha));
+            UiDrawHelper.DrawBorder(sb, iconBox, new Color(152, 134, 96) * (0.92f * Alpha), 1);
             DrawCardItemPreview(sb, pixel, _modalCard, new Rectangle(iconBox.X + 4, iconBox.Y + 4, iconBox.Width - 8, iconBox.Height - 8));
 
             int infoX = iconBox.Right + 14;
-            int infoW = _modalRect.Right - 22 - infoX;
-            float modalTitleSz = OrnateDraw.FitSize(_modalCard.Title, 15.5f, infoW, 12f);
-            OrnateDraw.Text(sb, _modalCard.Title, new Vector2(infoX, iconBox.Y + 2), modalTitleSz, new Color(255, 238, 188), Alpha, bold: true);
-            DrawWrappedOrnate(sb, _modalCard.Description, infoX, iconBox.Y + 30, infoW, 13f, new Color(218, 222, 232), 20);
+            int infoW = itemCardRect.Right - 12 - infoX;
+            float modalTitleSz = OrnateDraw.FitSize(_modalCard.Title, 16.5f, infoW, 13f);
+            OrnateDraw.Text(sb, _modalCard.Title, new Vector2(infoX, itemCardRect.Y + 10), modalTitleSz, new Color(255, 236, 178), Alpha, bold: true);
+            DrawWrappedOrnate(sb, _modalCard.Description, infoX, itemCardRect.Y + 38, infoW, 13.5f, new Color(216, 222, 234), 20);
 
-            // Section divider + label
-            int secY = _modalRect.Y + (IsMobile ? 164 : 156);
-            sb.Draw(pixel, new Rectangle(_modalRect.X + 22, secY, _modalRect.Width - 44, 1), new Color(128, 118, 96) * (0.65f * Alpha));
+            // 2. Specification Selector Section
+            int secLabelY = itemCardRect.Bottom + 10;
             OrnateDraw.Text(sb, _modalCard.HasMultipleOptions ? "请选择购买规格：" : "商品规格：",
-                new Vector2(_modalRect.X + 24, secY + 10), 13.5f, new Color(230, 220, 192), Alpha);
+                new Vector2(contentX + 2, secLabelY), 13.5f, new Color(232, 222, 194), Alpha, bold: true);
 
-            // Option rows with S6 ingame_pack_check.OZT radio indicator
             for (int i = 0; i < _modalCard.Options.Length && i < _modalOptionRects.Count; i++)
             {
                 ShopOption opt = _modalCard.Options[i];
@@ -1571,12 +1593,15 @@ namespace Client.Main.Controls.UI.Game.XShop
                 bool selected = i == _modalOptionIndex;
                 bool hovered = i == _hoverModalOption;
 
-                Color bg = selected
-                    ? new Color(58, 48, 26)
-                    : (hovered ? new Color(42, 40, 46) : new Color(20, 20, 24));
-                sb.Draw(pixel, optRect, bg * (0.92f * Alpha));
+                Color bgTop = selected
+                    ? new Color(72, 58, 28)
+                    : (hovered ? new Color(46, 46, 54) : new Color(28, 29, 35));
+                Color bgBot = selected
+                    ? new Color(44, 34, 16)
+                    : (hovered ? new Color(30, 31, 38) : new Color(18, 19, 24));
+                UiDrawHelper.DrawVerticalGradient(sb, optRect, bgTop * (0.96f * Alpha), bgBot * (0.98f * Alpha), 6);
                 UiDrawHelper.DrawBorder(sb, optRect,
-                    (selected ? new Color(242, 202, 110) : new Color(96, 92, 86)) * Alpha, selected ? 2 : 1);
+                    (selected ? new Color(246, 206, 112) : new Color(96, 94, 88)) * Alpha, selected ? 2 : 1);
 
                 int chkSize = IsMobile ? 22 : 18;
                 Rectangle chkRect = new(optRect.X + 12, optRect.Y + (optRect.Height - chkSize) / 2, chkSize, chkSize);
@@ -1596,46 +1621,103 @@ namespace Client.Main.Controls.UI.Game.XShop
                 Rectangle textArea = new(chkRect.Right + 12, optRect.Y, optRect.Right - chkRect.Right - 24, optRect.Height);
                 float optFontSize = IsMobile ? 15f : 14f;
                 OrnateDraw.TextLeft(sb, opt.DurationLabel, textArea, optFontSize,
-                    selected ? new Color(255, 242, 196) : new Color(224, 224, 230), Alpha, bold: selected);
+                    selected ? new Color(255, 244, 202) : new Color(224, 226, 232), Alpha, bold: selected);
 
                 bool optAllowsBound = AllowsBoundPoints(opt);
                 int optSpendable = optAllowsBound ? XShopState.TotalXShopPoints : XShopState.Points;
                 bool canAffordOpt = !XShopState.HasSynced || optSpendable >= opt.Price;
                 OrnateDraw.TextRight(sb, $"{opt.Price:N0} 积分", textArea, optFontSize,
-                    canAffordOpt ? new Color(255, 220, 108) : new Color(245, 130, 118), Alpha, bold: true);
+                    canAffordOpt ? new Color(255, 222, 110) : new Color(248, 126, 116), Alpha, bold: true);
             }
 
-            // Balance & delivery info above buttons
+            // 3. Dedicated Dual-Pool Balance & Delivery Info Panel (cleanly framed above buttons)
             ShopOption activeOpt = _modalCard.Options[Math.Clamp(_modalOptionIndex, 0, _modalCard.Options.Length - 1)];
             bool activeAllowsBound = AllowsBoundPoints(activeOpt);
             int activeSpendable = activeAllowsBound ? XShopState.TotalXShopPoints : XShopState.Points;
             bool affordable = !XShopState.HasSynced || activeSpendable >= activeOpt.Price;
-            int footerY = _modalConfirmRect.Y - 52;
-            string balText = XShopState.HasSynced
-                ? (activeAllowsBound
-                    ? $"通用：{XShopState.Points:N0}  绑分：{XShopState.BoundPoints:N0}  需：{activeOpt.Price:N0}"
-                    : $"通用积分：{XShopState.Points:N0}（仅通用）  需：{activeOpt.Price:N0}")
-                : $"需消耗：{activeOpt.Price:N0} 积分";
-            OrnateDraw.TextCentered(sb, balText, new Rectangle(_modalRect.X + 16, footerY, _modalRect.Width - 32, 24), 13.5f,
-                affordable ? new Color(246, 224, 156) : new Color(255, 136, 122), Alpha, bold: true);
+
+            int summaryH = IsMobile ? 56 : 50;
+            Rectangle summaryRect = new(contentX, _modalConfirmRect.Y - summaryH - 12, contentW, summaryH);
+            sb.Draw(pixel, summaryRect, new Color(14, 15, 20) * (0.96f * Alpha));
+            UiDrawHelper.DrawBorder(sb, summaryRect, (affordable ? new Color(118, 102, 72) : new Color(182, 82, 74)) * (0.90f * Alpha), 1);
+
+            Rectangle topRow = new(summaryRect.X + 12, summaryRect.Y + 4, summaryRect.Width - 24, summaryH / 2);
+            Rectangle botRow = new(summaryRect.X + 10, summaryRect.Y + summaryH / 2 + 1, summaryRect.Width - 20, summaryH - summaryH / 2 - 4);
+
+            if (XShopState.HasSynced)
+            {
+                string leftBal = activeAllowsBound
+                    ? $"通用 {XShopState.Points:N0}   绑分 {XShopState.BoundPoints:N0}"
+                    : $"通用积分 {XShopState.Points:N0}";
+                string rightCost = $"需消耗 {activeOpt.Price:N0}";
+                float balSz = OrnateDraw.FitSize(leftBal + "   " + rightCost, 13.5f, topRow.Width, 11f);
+                OrnateDraw.TextLeft(sb, leftBal, topRow, balSz,
+                    activeAllowsBound ? new Color(166, 236, 198) : new Color(248, 222, 146), Alpha, bold: true);
+                OrnateDraw.TextRight(sb, rightCost, topRow, balSz,
+                    affordable ? new Color(255, 218, 110) : new Color(255, 120, 110), Alpha, bold: true);
+            }
+            else
+            {
+                OrnateDraw.TextCentered(sb, $"需消耗：{activeOpt.Price:N0} 积分", topRow, 13.5f, new Color(255, 222, 116), Alpha, bold: true);
+            }
 
             string deliverHint = activeOpt.IsOffLevelCard
-                ? "仅限通用积分；购买后自动生效，已开通时叠加时长"
-                : (activeAllowsBound ? "优先消耗绑定积分；购买后直接发放至角色背包" : "仅限通用积分；购买后直接发放至角色背包");
-            OrnateDraw.TextCentered(sb, deliverHint, new Rectangle(_modalRect.X + 16, footerY + 24, _modalRect.Width - 32, 20), 12f,
-                new Color(182, 186, 196), Alpha);
+                ? "仅限通用积分 · 购买后自动生效，已开通时叠加时长"
+                : (activeAllowsBound ? "优先消耗绑定积分 · 购买后直接发放至角色背包" : "仅限通用积分 · 购买后直接发放至角色背包");
+            float hintSz = OrnateDraw.FitSize(deliverHint, 12f, botRow.Width, 10f);
+            OrnateDraw.TextCentered(sb, deliverHint, botRow, hintSz, new Color(180, 186, 198), Alpha);
 
-            // Confirm & Cancel buttons
-            DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _modalConfirmRect, BuyBtnW, BuyBtnH,
-                !affordable ? 0 : (_hoverModalConfirm ? 1 : 0), new Color(56, 48, 36),
-                tint: affordable ? Color.White : new Color(145, 145, 145));
-            OrnateDraw.TextCentered(sb, "购买", _modalConfirmRect, 15.5f,
-                affordable ? (_hoverModalConfirm ? new Color(255, 242, 178) : Color.White) : new Color(175, 150, 150), Alpha, bold: true);
+            // 4. Clean 3D Raised Confirm & Cancel Buttons (no overlapping baked slots)
+            DrawModal3DButton(sb, pixel, _modalConfirmRect, "购买", primary: true, hovered: _hoverModalConfirm, enabled: affordable);
+            DrawModal3DButton(sb, pixel, _modalCancelRect, "取消", primary: false, hovered: _hoverModalCancel, enabled: true);
+        }
 
-            DrawVerticalFrameTexture(sb, pixel, s_texBuyBtn, _modalCancelRect, BuyBtnW, BuyBtnH,
-                _hoverModalCancel ? 1 : 0, new Color(46, 44, 48));
-            OrnateDraw.TextCentered(sb, "取消", _modalCancelRect, 15.5f,
-                _hoverModalCancel ? new Color(255, 238, 178) : new Color(230, 226, 218), Alpha);
+        private void DrawModal3DButton(SpriteBatch sb, Texture2D pixel, Rectangle rect, string label, bool primary, bool hovered, bool enabled)
+        {
+            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Bottom, rect.Width - 1, 3), Color.Black * (0.62f * Alpha));
+            sb.Draw(pixel, new Rectangle(rect.Right, rect.Y + 2, 2, rect.Height - 1), Color.Black * (0.48f * Alpha));
+
+            Color frame = !enabled
+                ? new Color(68, 68, 74)
+                : primary
+                    ? (hovered ? new Color(224, 180, 88) : new Color(176, 136, 58))
+                    : (hovered ? new Color(152, 158, 172) : new Color(96, 100, 112));
+            sb.Draw(pixel, rect, frame * Alpha);
+
+            Rectangle face = new(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 2));
+            Color top = !enabled
+                ? new Color(56, 56, 62)
+                : primary
+                    ? (hovered ? new Color(154, 116, 48) : new Color(124, 92, 38))
+                    : (hovered ? new Color(84, 90, 104) : new Color(62, 66, 78));
+            Color bot = !enabled
+                ? new Color(32, 32, 36)
+                : primary
+                    ? (hovered ? new Color(74, 52, 18) : new Color(54, 38, 14))
+                    : (hovered ? new Color(38, 42, 50) : new Color(28, 30, 38));
+            UiDrawHelper.DrawVerticalGradient(sb, face, top * Alpha, bot * Alpha, 10);
+
+            int glossH = Math.Max(4, (int)(face.Height * 0.42f));
+            UiDrawHelper.DrawVerticalGradient(
+                sb,
+                new Rectangle(face.X + 2, face.Y + 2, Math.Max(1, face.Width - 4), glossH),
+                (primary ? new Color(255, 238, 176) : Color.White) * ((enabled ? (hovered ? 0.24f : 0.16f) : 0.08f) * Alpha),
+                Color.Transparent,
+                6);
+
+            Color hi = (!enabled ? new Color(110, 112, 120) : primary ? new Color(255, 224, 134) : new Color(188, 194, 210)) * (0.88f * Alpha);
+            Color lo = new Color(12, 12, 16) * (0.90f * Alpha);
+            sb.Draw(pixel, new Rectangle(face.X, face.Y, face.Width, 2), hi);
+            sb.Draw(pixel, new Rectangle(face.X, face.Y, 2, face.Height), hi * 0.78f);
+            sb.Draw(pixel, new Rectangle(face.X, face.Bottom - 2, face.Width, 2), lo);
+            sb.Draw(pixel, new Rectangle(face.Right - 2, face.Y, 2, face.Height), lo * 0.85f);
+
+            Color textCol = !enabled
+                ? new Color(156, 152, 152)
+                : primary
+                    ? (hovered ? new Color(255, 248, 206) : new Color(255, 238, 186))
+                    : (hovered ? Color.White : new Color(232, 232, 238));
+            OrnateDraw.TextCentered(sb, label, rect, 16f, textCol, Alpha, bold: true);
         }
 
         private static bool AllowsBoundPoints(ShopOption opt)
@@ -1793,7 +1875,8 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             int curY = y;
             string line = string.Empty;
-            for (int i = 0; i < text.Length; i++)
+            int i = 0;
+            while (i < text.Length)
             {
                 char ch = text[i];
                 if (ch == '\n')
@@ -1801,15 +1884,30 @@ namespace Client.Main.Controls.UI.Game.XShop
                     OrnateDraw.Text(sb, line, new Vector2(x, curY), fontSize, color, Alpha);
                     curY += lineHeight;
                     line = string.Empty;
+                    i++;
                     continue;
                 }
 
-                string next = line + ch;
+                // Keep contiguous ASCII numeric/sign/percent/word tokens together (e.g. "+30", "+15%")
+                // so "+30" never splits awkwardly across two lines as "+3" / "0".
+                int start = i;
+                if (IsAtomicWrapChar(ch))
+                {
+                    while (i < text.Length && IsAtomicWrapChar(text[i]))
+                        i++;
+                }
+                else
+                {
+                    i++;
+                }
+
+                string token = text[start..i];
+                string next = line + token;
                 if (line.Length > 0 && OrnateDraw.Measure(next, fontSize).X > maxWidth)
                 {
-                    OrnateDraw.Text(sb, line, new Vector2(x, curY), fontSize, color, Alpha);
+                    OrnateDraw.Text(sb, line.TrimEnd(), new Vector2(x, curY), fontSize, color, Alpha);
                     curY += lineHeight;
-                    line = ch.ToString();
+                    line = token.TrimStart();
                 }
                 else
                 {
@@ -1824,5 +1922,11 @@ namespace Client.Main.Controls.UI.Game.XShop
             }
             return curY;
         }
+
+        private static bool IsAtomicWrapChar(char c)
+            => (c >= '0' && c <= '9')
+               || (c >= 'A' && c <= 'Z')
+               || (c >= 'a' && c <= 'z')
+               || c is '+' or '-' or '%' or '.' or '/' or '~';
     }
 }
