@@ -1559,6 +1559,9 @@ namespace Client.Main.Controls.UI.Game.Character
             public readonly int PassiveCharmSpeed;
             public readonly int PassiveCharmMaxSd;
             public readonly int PassiveCharmMaxAg;
+            public readonly int SpecialEquipDefense;
+            public readonly int SpecialEquipPhysicalDamage;
+            public readonly int SpecialEquipMagicalDamage;
             public readonly int SpecialEquipSpeed;
             public readonly string PassiveCharmSummaryText;
 
@@ -1583,6 +1586,9 @@ namespace Client.Main.Controls.UI.Game.Character
                 int passiveCharmSpeed = 0,
                 int passiveCharmMaxSd = 0,
                 int passiveCharmMaxAg = 0,
+                int specialEquipDefense = 0,
+                int specialEquipPhysicalDamage = 0,
+                int specialEquipMagicalDamage = 0,
                 int specialEquipSpeed = 0,
                 string passiveCharmSummaryText = "")
             {
@@ -1606,6 +1612,9 @@ namespace Client.Main.Controls.UI.Game.Character
                 PassiveCharmSpeed = passiveCharmSpeed;
                 PassiveCharmMaxSd = passiveCharmMaxSd;
                 PassiveCharmMaxAg = passiveCharmMaxAg;
+                SpecialEquipDefense = specialEquipDefense;
+                SpecialEquipPhysicalDamage = specialEquipPhysicalDamage;
+                SpecialEquipMagicalDamage = specialEquipMagicalDamage;
                 SpecialEquipSpeed = specialEquipSpeed;
                 PassiveCharmSummaryText = passiveCharmSummaryText ?? string.Empty;
             }
@@ -1642,6 +1651,9 @@ namespace Client.Main.Controls.UI.Game.Character
             int staffMagicPowerPercent = 0;
             int additionalMagicalDamage = 0;
             int magicalDamagePercent = 0;
+            int specialEquipDefense = 0;
+            int specialEquipPhysicalDamage = 0;
+            int specialEquipMagicalDamage = 0;
             int specialEquipSpeed = 0;
 
             int physWeaponCount = 0;
@@ -1712,10 +1724,65 @@ namespace Client.Main.Controls.UI.Game.Character
                     }
                 }
 
-                // Special equipped speed rings/pets (e.g., Wizard's Ring / Battle Flag Ring 13:20 grants +10 Attack & Magic Speed)
-                if (durability > 0 && def.Group == 13 && def.Id == 20 && (ip.Level == 0 || ip.Level == 3))
+                // Special equipped pets, transformation rings, War Banner Ring, and X-Shop jewelry
+                // matching live OpenMU ItemBasePowerUpDefinition stats so the C-panel reflects them immediately.
+                if (durability > 0 && def.Group == 13)
                 {
-                    specialEquipSpeed += 10;
+                    switch (def.Id)
+                    {
+                        case 20 when ip.Level == 0 || ip.Level == 3: // Wizard's Ring / War Banner Ring
+                            physicalDamagePercent += 10;
+                            magicalDamagePercent += 10;
+                            specialEquipSpeed += 10;
+                            break;
+                        case 64 when slot == 8: // Demon (+40% phys/wiz dmg, +10 speed)
+                            physicalDamagePercent += 40;
+                            magicalDamagePercent += 40;
+                            specialEquipSpeed += 10;
+                            break;
+                        case 76 when slot is 10 or 11: // Panda Transformation Ring (+30 base dmg)
+                            additionalPhysicalDamage += 30;
+                            additionalMagicalDamage += 30;
+                            specialEquipPhysicalDamage += 30;
+                            specialEquipMagicalDamage += 30;
+                            break;
+                        case 80 when slot == 8: // Pet Panda (+50 Final Defense)
+                        case 106 when slot == 8: // Pet Unicorn (+50 Final Defense)
+                            specialEquipDefense += 50;
+                            break;
+                        case 109 when slot is 10 or 11: // Sapphire Ring (+5% wiz dmg)
+                            magicalDamagePercent += 5;
+                            break;
+                        case 110 when slot is 10 or 11: // Ruby Ring (+5 speed)
+                        case 113 when slot == 9: // Ruby Necklace (+5 speed)
+                            specialEquipSpeed += 5;
+                            break;
+                        case 111 when slot is 10 or 11: // Topaz Ring (+20 phys/wiz dmg)
+                            additionalPhysicalDamage += 20;
+                            additionalMagicalDamage += 20;
+                            specialEquipPhysicalDamage += 20;
+                            specialEquipMagicalDamage += 20;
+                            break;
+                        case 112 when slot is 10 or 11: // Amethyst Ring (+20 wiz dmg)
+                            additionalMagicalDamage += 20;
+                            specialEquipMagicalDamage += 20;
+                            break;
+                        case 114 when slot == 9: // Emerald Necklace (+25 Final Defense, +10% PvM Defense Rate)
+                            specialEquipDefense += 25;
+                            defenseRatePercent += 10;
+                            break;
+                        case 122 when slot is 10 or 11: // Skeleton Transformation Ring (+40 base dmg)
+                            additionalPhysicalDamage += 40;
+                            additionalMagicalDamage += 40;
+                            specialEquipPhysicalDamage += 40;
+                            specialEquipMagicalDamage += 40;
+                            break;
+                        case 123 when slot == 8: // Pet Skeleton (+20% phys/wiz dmg, +10 speed)
+                            physicalDamagePercent += 20;
+                            magicalDamagePercent += 20;
+                            specialEquipSpeed += 10;
+                            break;
+                    }
                 }
 
                 // Aggregate Jewel of Life / Excellent / Wing special options computed by SourceItemAttributes.
@@ -1832,6 +1899,9 @@ namespace Client.Main.Controls.UI.Game.Character
                 charmSummary.SpeedBonus,
                 charmSummary.MaxSdBonus,
                 charmSummary.MaxAgBonus,
+                specialEquipDefense,
+                specialEquipPhysicalDamage,
+                specialEquipMagicalDamage,
                 specialEquipSpeed,
                 charmSummary.CompactSummaryText);
         }
@@ -1872,9 +1942,9 @@ namespace Client.Main.Controls.UI.Game.Character
                 MaxNegativeFruitPoints = state.MaxNegativeFruitPoints;
 
                 var (buffDmg, buffDef, buffMagic, buffSpeed, buffMaxHp, buffMaxMp) = GetActiveBuffBonuses(state);
-                BuffDamageBonus = buffDmg + equip.PassiveCharmPhysicalDamage;
-                BuffDefenseBonus = buffDef + equip.PassiveCharmDefense;
-                BuffMagicBonus = buffMagic + equip.PassiveCharmMagicalDamage;
+                BuffDamageBonus = buffDmg + equip.PassiveCharmPhysicalDamage + equip.SpecialEquipPhysicalDamage;
+                BuffDefenseBonus = buffDef + equip.PassiveCharmDefense + equip.SpecialEquipDefense;
+                BuffMagicBonus = buffMagic + equip.PassiveCharmMagicalDamage + equip.SpecialEquipMagicalDamage;
                 BuffSpeedBonus = buffSpeed + equip.PassiveCharmSpeed + equip.SpecialEquipSpeed;
                 BuffMaxHpBonus = buffMaxHp;
                 BuffMaxMpBonus = buffMaxMp;
@@ -2207,7 +2277,7 @@ namespace Client.Main.Controls.UI.Game.Character
                 total += total * equip.FullSetDefenseBonusPercent / 100;
             }
 
-            return total + equip.PassiveCharmDefense;
+            return total + equip.PassiveCharmDefense + equip.SpecialEquipDefense;
         }
 
         private static int GetPvPAttackRate(CharacterState state)
@@ -2305,7 +2375,7 @@ namespace Client.Main.Controls.UI.Game.Character
             {
                 total += total * bonusPct / 100;
             }
-            return total + equip.PassiveCharmDefense;
+            return total + equip.PassiveCharmDefense + equip.SpecialEquipDefense;
         }
     }
 }
