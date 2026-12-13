@@ -489,9 +489,12 @@ namespace Client.Main.Controls.UI.Game.Guild
 
         private void DrawUnionTab(SpriteBatch sb, Rectangle body, GuildInfo? guild)
         {
-            string alliance = string.IsNullOrEmpty(guild?.AllianceName) ? "Your guild is not part of an alliance." : $"Alliance: {guild!.AllianceName}";
+            bool zh = Localization.Loc.IsChinese;
+            string alliance = string.IsNullOrEmpty(guild?.AllianceName)
+                ? (zh ? "当前战盟尚未加入同盟。" : "Your guild is not part of an alliance.")
+                : (zh ? $"同盟：{guild!.AllianceName}" : $"Alliance: {guild!.AllianceName}");
             PlayerShopUi.DrawTextCentered(sb, alliance, new Rectangle(body.X, body.Y + body.Height / 2 - 20, body.Width, 18), ModernHudTheme.TextWhite, 12f, Alpha);
-            PlayerShopUi.DrawTextCentered(sb, "Alliances are not supported by this server yet.", new Rectangle(body.X, body.Y + body.Height / 2 + 4, body.Width, 16),
+            PlayerShopUi.DrawTextCentered(sb, zh ? "攻城战同盟功能由盟主在城战期间管理。" : "Alliances are managed by guild masters.", new Rectangle(body.X, body.Y + body.Height / 2 + 4, body.Width, 16),
                 ModernHudTheme.TextGray, 11f, Alpha);
         }
     }

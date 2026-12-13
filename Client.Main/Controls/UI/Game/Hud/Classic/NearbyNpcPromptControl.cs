@@ -328,6 +328,7 @@ namespace Client.Main.Controls.UI.Game.Hud
                     if (name.Contains("Shop", StringComparison.OrdinalIgnoreCase) ||
                         name.Contains("Vault", StringComparison.OrdinalIgnoreCase) ||
                         name.Contains("Chaos", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("Guild", StringComparison.OrdinalIgnoreCase) ||
                         name.Contains("ChatInput", StringComparison.OrdinalIgnoreCase) ||
                         name.Contains("Settings", StringComparison.OrdinalIgnoreCase))
                         return true;
@@ -379,6 +380,8 @@ namespace Client.Main.Controls.UI.Game.Hud
                 npcName.Contains("武器", StringComparison.OrdinalIgnoreCase) ||
                 npcName.Contains("防具", StringComparison.OrdinalIgnoreCase))
                 return (zh ? "点击打开商店" : "Open Shop", "hud_market");
+            if (npcName.Contains("战盟使者", StringComparison.OrdinalIgnoreCase) || npcName.Contains("Guild Master", StringComparison.OrdinalIgnoreCase))
+                return (zh ? "点击创建战盟" : "Create Guild", "hud_chat");
             if (npcName.Contains("幻影导师", StringComparison.OrdinalIgnoreCase))
                 return (zh ? "点击领取祝福" : "Receive Buff", "hud_chat");
             if (npcName.Contains("哥布林", StringComparison.OrdinalIgnoreCase) || npcName.Contains("玛雅", StringComparison.OrdinalIgnoreCase))

@@ -1990,19 +1990,16 @@ namespace Client.Main.Scenes
             var service = MuGame.Network?.GetCharacterService();
             if (service == null) return;
             RequestDialog.Show(
-                "Do you want to create a guild?",
+                Localization.Loc.IsChinese ? "是否要创建战盟？" : "Do you want to create a guild?",
                 onAccept: () => _ = AcceptGuildMasterDialogAsync(service),
                 onReject: () => _ = service.SendGuildMasterAnswerAsync(false));
         }
 
         /// <summary>
-        /// OpenMU only shows the creation dialog when the player is back in the EnteredWorld state
-        /// (GuildMasterAnswerAction), while talking to the NPC leaves it in NpcDialogOpened. Closing the
-        /// NPC dialog first (0x31) makes the "create" answer work; the original server accepted it directly.
+        /// Answers the Guild Master NPC dialog directly; server handles state transition atomically.
         /// </summary>
         private static async System.Threading.Tasks.Task AcceptGuildMasterDialogAsync(Client.Main.Networking.Services.CharacterService service)
         {
-            await service.SendCloseNpcRequestAsync();
             await service.SendGuildMasterAnswerAsync(true);
         }
 
@@ -2014,7 +2011,7 @@ namespace Client.Main.Scenes
             var service = MuGame.Network?.GetCharacterService();
             if (service == null) return;
             RequestDialog.Show(
-                $"{requesterName} wants to join your guild.",
+                Localization.Loc.IsChinese ? $"{requesterName} 申请加入你的战盟，是否同意？" : $"{requesterName} wants to join your guild.",
                 onAccept: () => _ = service.SendGuildJoinResponseAsync(true, requesterId),
                 onReject: () => _ = service.SendGuildJoinResponseAsync(false, requesterId));
         }

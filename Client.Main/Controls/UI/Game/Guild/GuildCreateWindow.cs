@@ -72,8 +72,8 @@ namespace Client.Main.Controls.UI.Game.Guild
             _name.BackgroundColor = ModernHudTheme.SlotBg;
             _name.BorderColor = ModernHudTheme.BorderInner;
             _name.BorderThickness = 1;
-            _name.Label = "战盟名称 (2-8位字母或数字)";
-            _name.Placeholder = "点击输入战盟名称";
+            _name.Label = Localization.Loc.IsChinese ? "战盟名称（最多4个中文+2个符号）" : "Guild Name (max 4 CJK + 2 symbols)";
+            _name.Placeholder = Localization.Loc.IsChinese ? "点击输入战盟名称" : "Tap to enter guild name";
             _name.ValueChanged += (_, _) => SanitizeName();
             _name.EnterKeyPressed += (_, _) => MuGame.ScheduleOnMainThread(Create);
             Controls.Add(_name);
@@ -133,11 +133,7 @@ namespace Client.Main.Controls.UI.Game.Guild
 
         private void SanitizeName()
         {
-            var filtered = new StringBuilder();
-            foreach (char c in _name.Value)
-                if (char.IsLetterOrDigit(c) && c < 128) filtered.Append(c);
-            string value = filtered.ToString();
-            if (value.Length > GuildManager.MaxGuildNameLength) value = value[..GuildManager.MaxGuildNameLength];
+            string value = GuildManager.SanitizeGuildName(_name.Value);
             if (value != _name.Value) _name.Value = value;
             _error = null;
         }
@@ -158,9 +154,10 @@ namespace Client.Main.Controls.UI.Game.Guild
 
         private string? GetBlocker()
         {
-            string name = _name.Value.Trim();
-            if (name.Length < 2) return "The guild name must have 2 to 8 characters.";
-            if (Array.TrueForAll(_mark, p => p == 0)) return "Paint your guild mark first.";
+            string? nameError = GuildManager.ValidateGuildName(_name.Value, out _, out _);
+            if (nameError != null) return nameError;
+            if (Array.TrueForAll(_mark, p => p == 0))
+                return Localization.Loc.IsChinese ? "请先绘制战盟徽标。" : "Paint your guild mark first.";
             return null;
         }
 
@@ -292,15 +289,19 @@ namespace Client.Main.Controls.UI.Game.Guild
             var scope = PlayerShopUi.BeginUiBatch();
             try
             {
+                bool zh = Localization.Loc.IsChinese;
                 PlayerShopUi.DrawWindow(sb, DisplayRectangle, Alpha);
-                PlayerShopUi.DrawHeader(sb, Translate(new Rectangle(0, 0, WindowWidth, HeaderHeight)), Localization.Loc.IsChinese ? "创建战盟" : "CREATE GUILD", null, Alpha);
+                PlayerShopUi.DrawHeader(sb, Translate(new Rectangle(0, 0, WindowWidth, HeaderHeight)), zh ? "创建战盟" : "CREATE GUILD", null, Alpha);
                 PlayerShopUi.DrawCloseButton(sb, Translate(CloseLocal), _closeHovered, Alpha);
 
-                PlayerShopUi.DrawText(sb, "Guild name", Translate(new Rectangle(Pad, NameLabelY, 0, 0)).Location.ToVector2(), ModernHudTheme.TextGray, 11f, Alpha);
-                string counter = $"{_name.Value.Length}/{GuildManager.MaxGuildNameLength}";
+                PlayerShopUi.DrawText(sb, zh ? "战盟名称（最多4中文+2符号）" : "Guild name (4 CJK + 2 sym)", Translate(new Rectangle(Pad, NameLabelY, 0, 0)).Location.ToVector2(), ModernHudTheme.TextGray, 11f, Alpha);
+                GuildManager.ValidateGuildName(_name.Value, out int coreUnits, out int symCount);
+                string counter = zh
+                    ? $"字{(coreUnits + 1) / 2}/4 · 符{symCount}/{GuildManager.MaxGuildNameSymbols}"
+                    : $"{coreUnits}/{GuildManager.MaxGuildNameCoreUnits} · S{symCount}/{GuildManager.MaxGuildNameSymbols}";
                 var counterSize = PlayerShopUi.Measure(counter, 10f);
                 PlayerShopUi.DrawText(sb, counter, new Vector2(DisplayRectangle.Right - Pad - counterSize.X, DisplayRectangle.Y + NameLabelY + 1),
-                    ModernHudTheme.TextGray * 0.8f, 10f, Alpha);
+                    ModernHudTheme.TextGray * 0.85f, 10f, Alpha);
 
                 // Mark editor grid.
                 var editor = Translate(EditorLocal);
@@ -321,7 +322,7 @@ namespace Client.Main.Controls.UI.Game.Guild
 
                 // Preview.
                 var preview = Translate(PreviewLocal);
-                PlayerShopUi.DrawText(sb, "Preview", new Vector2(preview.X, preview.Y - 20), ModernHudTheme.TextGray, 11f, Alpha);
+                PlayerShopUi.DrawText(sb, zh ? "徽标预览" : "Preview", new Vector2(preview.X, preview.Y - 20), ModernHudTheme.TextGray, 11f, Alpha);
                 PlayerShopUi.DrawPanel(sb, new Rectangle(preview.X - 3, preview.Y - 3, preview.Width + 6, preview.Height + 6), ModernHudTheme.BgDarkest, Alpha);
                 var small = new Rectangle(preview.X + 20, preview.Bottom + 14, 24, 24);
                 PlayerShopUi.DrawPanel(sb, new Rectangle(small.X - 3, small.Y - 3, small.Width + 6, small.Height + 6), ModernHudTheme.BgDarkest, Alpha);
@@ -333,7 +334,7 @@ namespace Client.Main.Controls.UI.Game.Guild
                     if (i == 0)
                     {
                         sb.Draw(pixel, swatch, new Color(40, 40, 46) * Alpha);
-                        PlayerShopUi.DrawTextCentered(sb, "X", swatch, ModernHudTheme.TextGray, 11f, Alpha);
+                        PlayerShopUi.DrawTextCentered(sb, zh ? "擦" : "X", swatch, ModernHudTheme.TextGray, 12f, Alpha);
                     }
                     else
                     {
@@ -342,13 +343,16 @@ namespace Client.Main.Controls.UI.Game.Guild
                     UiDrawHelper.DrawBorder(sb, swatch, (i == _color ? ModernHudTheme.AccentBright : ModernHudTheme.BorderOuter) * Alpha, i == _color ? 2 : 1);
                 }
 
-                string hint = _error ?? (_waiting ? "Waiting for server..." : "Left click: paint   Right click: erase");
+                string defaultHint = zh
+                    ? "点击画布填色，选左上角「擦」可擦除像素"
+                    : "Tap cells to paint · Select X to erase";
+                string hint = _error ?? (_waiting ? (zh ? "正在提交创建请求..." : "Waiting for server...") : defaultHint);
                 Color hintColor = _error != null ? ModernHudTheme.Danger : _waiting ? ModernHudTheme.TextGold : ModernHudTheme.TextGray;
                 PlayerShopUi.DrawTextCentered(sb, hint, Translate(new Rectangle(Pad, HintY, WindowWidth - Pad * 2, 16)), hintColor, 11f, Alpha);
 
                 bool canCreate = !_waiting && GetBlocker() == null;
-                PlayerShopUi.DrawButton(sb, Translate(CreateLocal), "CREATE", _createHovered, canCreate, ModernHudTheme.Success, Alpha, 14f);
-                PlayerShopUi.DrawButton(sb, Translate(CancelLocal), "CANCEL", _cancelHovered, true, ModernHudTheme.Danger, Alpha, 14f);
+                PlayerShopUi.DrawButton(sb, Translate(CreateLocal), zh ? "创建战盟" : "CREATE", _createHovered, canCreate, ModernHudTheme.Success, Alpha, 14f);
+                PlayerShopUi.DrawButton(sb, Translate(CancelLocal), zh ? "取消" : "CANCEL", _cancelHovered, true, ModernHudTheme.Danger, Alpha, 14f);
             }
             finally
             {
@@ -371,7 +375,7 @@ namespace Client.Main.Controls.UI.Game.Guild
                 var placeholder = PlayerShopUi.BeginUiBatch();
                 try
                 {
-                    PlayerShopUi.DrawText(sb, "2-8 letters or digits", new Vector2(_name.DisplayRectangle.X + 6, _name.DisplayRectangle.Y + 5),
+                    PlayerShopUi.DrawText(sb, Localization.Loc.IsChinese ? "最多4个中文 + 2个符号" : "Max 4 CJK + 2 symbols", new Vector2(_name.DisplayRectangle.X + 6, _name.DisplayRectangle.Y + 5),
                         ModernHudTheme.TextGray * 0.7f, 11f, Alpha, shadow: false);
                 }
                 finally

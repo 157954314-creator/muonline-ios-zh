@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading.Tasks;
 using Client.Main.Controls.UI;
 using Client.Main.Core.Client;
@@ -89,9 +90,10 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                 if (isSelf)
                 {
+                    bool zh = Localization.Loc.IsChinese;
                     ShowSystemMessage(string.IsNullOrEmpty(guildName)
-                        ? "You are no longer a guild member."
-                        : $"You are no longer a member of the guild {guildName}.");
+                        ? (zh ? "你已不再属于任何战盟。" : "You are no longer a guild member.")
+                        : (zh ? $"你已不再是战盟「{guildName}」的成员。" : $"You are no longer a member of the guild {guildName}."));
                 }
             }
             catch (Exception ex)
@@ -114,12 +116,39 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     return Task.CompletedTask;
                 }
 
-                var info = new GuildInformation(packet);
+                var info = new GuildInformation(packet.Slice(0, GuildInformation.Length));
+                string guildName = info.GuildName;
+                string allianceName = info.AllianceGuildName;
+
+                // Decode extended UTF-8 trailer appended by mobile server for CJK + symbol guild names (>8 UTF-8 bytes).
+                if (packet.Length >= GuildInformation.Length + 4)
+                {
+                    var span = packet.Span;
+                    if (span[GuildInformation.Length] == 0xFE && span[GuildInformation.Length + 1] == 0x55)
+                    {
+                        int offset = GuildInformation.Length + 2;
+                        int nameLen = span[offset++];
+                        if (offset + nameLen < span.Length)
+                        {
+                            if (nameLen > 0)
+                                guildName = Encoding.UTF8.GetString(span.Slice(offset, nameLen));
+                            offset += nameLen;
+                            int allianceLen = span[offset++];
+                            if (offset + allianceLen <= span.Length)
+                            {
+                                allianceName = allianceLen > 0
+                                    ? Encoding.UTF8.GetString(span.Slice(offset, allianceLen))
+                                    : string.Empty;
+                            }
+                        }
+                    }
+                }
+
                 Guilds.StoreGuild(new GuildInfo
                 {
                     Id = info.GuildId,
-                    Name = info.GuildName,
-                    AllianceName = info.AllianceGuildName,
+                    Name = guildName,
+                    AllianceName = allianceName,
                     Type = info.GuildType,
                     Mark = GuildInfo.UnpackMark(info.Logo),
                 });
@@ -174,17 +203,18 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 return Task.CompletedTask;
 
             var result = new GuildJoinResponse(packet).Result;
+            bool zh = Localization.Loc.IsChinese;
             string text = result switch
             {
-                GuildJoinResponse.GuildJoinRequestResult.Accepted => "You have joined the guild.",
-                GuildJoinResponse.GuildJoinRequestResult.Refused => "The guild master refused your request.",
-                GuildJoinResponse.GuildJoinRequestResult.GuildFull => "The guild is full.",
-                GuildJoinResponse.GuildJoinRequestResult.Disconnected => "The guild master is not connected.",
-                GuildJoinResponse.GuildJoinRequestResult.NotTheGuildMaster => "That player is not a guild master.",
-                GuildJoinResponse.GuildJoinRequestResult.AlreadyHaveGuild => "You are already in a guild.",
-                GuildJoinResponse.GuildJoinRequestResult.GuildMasterOrRequesterIsBusy => "The guild master is busy. Try again later.",
-                GuildJoinResponse.GuildJoinRequestResult.MinimumLevel6 => "You need to be at least level 6 to join a guild.",
-                _ => $"Guild join failed ({result}).",
+                GuildJoinResponse.GuildJoinRequestResult.Accepted => zh ? "你已成功加入战盟。" : "You have joined the guild.",
+                GuildJoinResponse.GuildJoinRequestResult.Refused => zh ? "对方盟主拒绝了你的加入申请。" : "The guild master refused your request.",
+                GuildJoinResponse.GuildJoinRequestResult.GuildFull => zh ? "该战盟人数已满。" : "The guild is full.",
+                GuildJoinResponse.GuildJoinRequestResult.Disconnected => zh ? "对方盟主当前不在线。" : "The guild master is not connected.",
+                GuildJoinResponse.GuildJoinRequestResult.NotTheGuildMaster => zh ? "目标玩家不是战盟盟主。" : "That player is not a guild master.",
+                GuildJoinResponse.GuildJoinRequestResult.AlreadyHaveGuild => zh ? "你已经加入了一个战盟。" : "You are already in a guild.",
+                GuildJoinResponse.GuildJoinRequestResult.GuildMasterOrRequesterIsBusy => zh ? "对方或你当前正忙，请稍后再试。" : "The guild master is busy. Try again later.",
+                GuildJoinResponse.GuildJoinRequestResult.MinimumLevel6 => zh ? "需要达到 6 级才能加入战盟。" : "You need to be at least level 6 to join a guild.",
+                _ => zh ? $"加入战盟失败（{result}）。" : $"Guild join failed ({result}).",
             };
             MuGame.ScheduleOnMainThread(() =>
             {
@@ -202,17 +232,18 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 return Task.CompletedTask;
 
             var result = new GuildKickResponse(packet).Result;
+            bool zh = Localization.Loc.IsChinese;
             string text = result switch
             {
                 // OpenMU sends KickSucceeded to the kicked player (after 0x5D), not to the guild master.
                 GuildKickResponse.GuildKickSuccess.KickSucceeded => Guilds.HasGuild
-                    ? "The member has been removed from the guild."
-                    : "You have been removed from the guild.",
-                GuildKickResponse.GuildKickSuccess.GuildMemberWithdrawn => "You have left the guild.",
-                GuildKickResponse.GuildKickSuccess.GuildDisband => "The guild has been disbanded.",
-                GuildKickResponse.GuildKickSuccess.FailedPasswordIncorrect => "Incorrect security code.",
-                GuildKickResponse.GuildKickSuccess.KickFailedBecausePlayerIsNotGuildMaster => "Only the guild master can do that.",
-                _ => "The request failed.",
+                    ? (zh ? "已将该成员移出战盟。" : "The member has been removed from the guild.")
+                    : (zh ? "你已被移出战盟。" : "You have been removed from the guild."),
+                GuildKickResponse.GuildKickSuccess.GuildMemberWithdrawn => zh ? "你已退出战盟。" : "You have left the guild.",
+                GuildKickResponse.GuildKickSuccess.GuildDisband => zh ? "战盟已解散。" : "The guild has been disbanded.",
+                GuildKickResponse.GuildKickSuccess.FailedPasswordIncorrect => zh ? "安全码错误，操作失败。" : "Incorrect security code.",
+                GuildKickResponse.GuildKickSuccess.KickFailedBecausePlayerIsNotGuildMaster => zh ? "只有战盟盟主才能执行此操作。" : "Only the guild master can do that.",
+                _ => zh ? "战盟操作失败。" : "The request failed.",
             };
 
             if (result == GuildKickResponse.GuildKickSuccess.KickSucceeded && Guilds.HasGuild)
@@ -260,13 +291,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             var error = result.Error;
             MuGame.ScheduleOnMainThread(() =>
             {
+                bool zh = Localization.Loc.IsChinese;
                 Guilds.RaiseGuildCreationResult(success, (byte)error);
                 (MuGame.Instance?.ActiveScene as GameScene)?.GuildCreate?.OnCreationResult(success);
                 RequestDialog.ShowInfo(success
-                    ? "Your guild has been created."
+                    ? (zh ? "战盟创建成功！" : "Your guild has been created.")
                     : error == GuildCreationResult.GuildCreationErrorType.GuildNameAlreadyTaken
-                        ? "This guild name is already taken."
-                        : "The guild could not be created.");
+                        ? (zh ? "该战盟名称已被占用，请换一个名称。" : "This guild name is already taken.")
+                        : (zh ? "创建战盟失败，请检查战盟名称规则或等级条件。" : "The guild could not be created."));
             });
             return Task.CompletedTask;
         }

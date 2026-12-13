@@ -3,6 +3,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using MUnique.OpenMU.Network.Packets.ServerToClient;
 
@@ -63,6 +64,101 @@ namespace Client.Main.Core.Client
     public sealed class GuildManager
     {
         public const int MaxGuildNameLength = 8;
+        public const int MaxGuildNameCoreUnits = 8;   // 4 Chinese chars (2 units each) or 8 ASCII letters/digits
+        public const int MaxGuildNameSymbols = 2;     // Up to 2 decorative symbols, not counting toward the 4-Chinese limit
+        public const int MaxGuildNameUtf8Bytes = 24;
+
+        public static bool IsCjkChar(char c)
+            => (c >= '\u4E00' && c <= '\u9FFF')
+            || (c >= '\u3400' && c <= '\u4DBF')
+            || (c >= '\uF900' && c <= '\uFAFF');
+
+        public static bool IsAllowedGuildSymbol(char c)
+        {
+            if (c is '@' or '/' or '\\' or '\'' or '"' or '`' or ';' or '%')
+                return false;
+            return char.IsPunctuation(c) || char.IsSymbol(c);
+        }
+
+        public static string SanitizeGuildName(string? raw)
+        {
+            if (string.IsNullOrEmpty(raw))
+                return string.Empty;
+
+            var sb = new StringBuilder(raw.Length);
+            int coreUnits = 0;
+            int symbolCount = 0;
+            int utf8Bytes = 0;
+
+            foreach (char c in raw)
+            {
+                if (char.IsWhiteSpace(c) || char.IsControl(c) || char.IsSurrogate(c))
+                    continue;
+
+                int addCore = 0;
+                int addSym = 0;
+                if (IsCjkChar(c))
+                    addCore = 2;
+                else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+                    addCore = 1;
+                else if (IsAllowedGuildSymbol(c))
+                    addSym = 1;
+                else
+                    continue;
+
+                int charBytes = Encoding.UTF8.GetByteCount(stackalloc char[] { c });
+                if (coreUnits + addCore > MaxGuildNameCoreUnits ||
+                    symbolCount + addSym > MaxGuildNameSymbols ||
+                    utf8Bytes + charBytes > MaxGuildNameUtf8Bytes)
+                {
+                    continue;
+                }
+
+                sb.Append(c);
+                coreUnits += addCore;
+                symbolCount += addSym;
+                utf8Bytes += charBytes;
+            }
+
+            return sb.ToString();
+        }
+
+        public static string? ValidateGuildName(string? raw, out int coreUnits, out int symbolCount)
+        {
+            bool zh = Localization.Loc.IsChinese;
+            coreUnits = 0;
+            symbolCount = 0;
+            string name = (raw ?? string.Empty).Trim();
+
+            if (name.Length == 0)
+                return zh ? "请输入战盟名称。" : "Please enter a guild name.";
+
+            foreach (char c in name)
+            {
+                if (char.IsWhiteSpace(c) || char.IsControl(c) || char.IsSurrogate(c))
+                    return zh ? "战盟名称不能包含空格或非法字符。" : "Guild name contains invalid characters.";
+
+                if (IsCjkChar(c))
+                    coreUnits += 2;
+                else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+                    coreUnits += 1;
+                else if (IsAllowedGuildSymbol(c))
+                    symbolCount++;
+                else
+                    return zh ? "战盟名称包含不支持的字符。" : "Guild name contains unsupported characters.";
+            }
+
+            if (coreUnits < 2)
+                return zh ? "至少需要 1 个中文或 2 位英文/数字。" : "At least 1 Chinese or 2 letters/digits required.";
+            if (coreUnits > MaxGuildNameCoreUnits)
+                return zh ? "主体最多支持 4 个中文（或 8 位英文/数字）。" : "Max 4 Chinese chars (or 8 ASCII chars).";
+            if (symbolCount > MaxGuildNameSymbols)
+                return zh ? "最多只能包含 2 个符号。" : "At most 2 symbols allowed.";
+            if (Encoding.UTF8.GetByteCount(name) > MaxGuildNameUtf8Bytes)
+                return zh ? "战盟名称字节长度超出限制。" : "Guild name exceeds maximum length.";
+
+            return null;
+        }
 
         private readonly ILogger<GuildManager> _logger;
         private readonly ConcurrentDictionary<uint, GuildInfo> _guilds = new();
@@ -242,13 +338,17 @@ namespace Client.Main.Core.Client
         };
 
         /// <summary>Role caption as in the original client (GlobalText 1300-1302, 1330).</summary>
-        public static string GetRoleName(GuildMemberRole role) => role switch
+        public static string GetRoleName(GuildMemberRole role)
         {
-            GuildMemberRole.GuildMaster => "Guild Master",
-            (GuildMemberRole)64 => "Assistant G.M.",
-            GuildMemberRole.BattleMaster => "Battle Master",
-            GuildMemberRole.NormalMember => "Guild Member",
-            _ => string.Empty,
-        };
+            bool zh = Localization.Loc.IsChinese;
+            return role switch
+            {
+                GuildMemberRole.GuildMaster => zh ? "盟主" : "Guild Master",
+                (GuildMemberRole)64 => zh ? "副盟主" : "Assistant G.M.",
+                GuildMemberRole.BattleMaster => zh ? "战斗队长" : "Battle Master",
+                GuildMemberRole.NormalMember => zh ? "战盟成员" : "Guild Member",
+                _ => string.Empty,
+            };
+        }
     }
 }

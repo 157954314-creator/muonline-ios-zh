@@ -630,10 +630,23 @@ namespace Client.Main.Networking.Services
         public Task<bool> SendGuildCreateAsync(string guildName, byte[] packedMark)
             => SendSimplePacketAsync("guild create request", () =>
             {
-                var packet = new GuildCreateRequest(GetClearedPacketMemory(GuildCreateRequest.Length));
+                byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(guildName ?? string.Empty);
+                bool needsExt = utf8.Length > 8 && utf8.Length <= GuildManager.MaxGuildNameUtf8Bytes;
+                int totalLength = needsExt ? GuildCreateRequest.Length + 1 + utf8.Length : GuildCreateRequest.Length;
+                var mem = GetClearedPacketMemory(totalLength);
+                var packet = new GuildCreateRequest(mem.Slice(0, GuildCreateRequest.Length));
                 packet.GuildName = FitField(guildName, 8);
                 packedMark.AsSpan(0, Math.Min(packedMark.Length, packet.GuildEmblem.Length)).CopyTo(packet.GuildEmblem);
-                return GuildCreateRequest.Length;
+
+                if (needsExt)
+                {
+                    var span = mem.Span;
+                    span[1] = (byte)totalLength;
+                    span[GuildCreateRequest.Length] = (byte)utf8.Length;
+                    utf8.AsSpan().CopyTo(span.Slice(GuildCreateRequest.Length + 1, utf8.Length));
+                }
+
+                return totalLength;
             });
 
         /// <summary>Cancels the guild creation window (0x57).</summary>
