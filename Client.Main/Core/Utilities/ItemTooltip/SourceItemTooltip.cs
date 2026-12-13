@@ -3655,7 +3655,7 @@ public sealed partial class SourceItemTooltip
     else if (ip.Type == ITEM_SKELETON_TRANSFORMATION_RING)
     {
         bool zh = Localization.Loc.IsChinese;
-        swprintf(TextNum, zh ? "穿戴触发暗紫幽蓝魂火光环（保留原装备外观）" : "Grants Soul-Flame Aura (keeps equipped armor appearance)");
+        swprintf(TextNum, zh ? "穿戴变身幽灵骷髅战士并附带幽蓝魂火光环" : "Transforms into Spectral Skeleton Warrior with Soul-Flame Aura");
         TextListColor[TextNum] = TEXT_COLOR_YELLOW;
         TextBold[TextNum] = false;
         TextNum++;

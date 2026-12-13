@@ -249,10 +249,15 @@ namespace Client.Main.Core.Utilities.ItemTooltip
             SourceBmd.BuxConvert(data, 0, ENTRY_SIZE * nEntries);
             for (int i = 0; i < nEntries; i++)
             {
-                var entry = m_OptionData[i / MAXHARMONYJEWELOPTIONINDEX, i % MAXHARMONYJEWELOPTIONINDEX];
+                int typeIdx = i / MAXHARMONYJEWELOPTIONINDEX;
+                int optIdx = i % MAXHARMONYJEWELOPTIONINDEX;
+                var entry = m_OptionData[typeIdx, optIdx];
                 int b = i * ENTRY_SIZE;
                 entry.OptionType = BitConverter.ToInt32(data, b);
-                entry.Name = SourceBmd.Utf8Z(data, b + 4, NAME_SIZE);
+                string rawName = SourceBmd.Utf8Z(data, b + 4, NAME_SIZE);
+                entry.Name = Localization.Loc.IsChinese
+                    ? LocalizeHarmonyOptionName(typeIdx, optIdx, rawName)
+                    : rawName;
                 entry.Minlevel = BitConverter.ToInt32(data, b + 4 + NAME_SIZE);
                 for (int l = 0; l < LEVEL_COUNT; l++)
                 {
@@ -261,6 +266,40 @@ namespace Client.Main.Core.Utilities.ItemTooltip
                 }
             }
         }
+
+        private static string LocalizeHarmonyOptionName(int typeIdx, int optIdx, string fallback) => (typeIdx, optIdx) switch
+        {
+            // SI_Weapon (0)
+            (0, 0) => "最小攻击力增加",
+            (0, 1) => "最大攻击力增加",
+            (0, 2) => "需要力量减少",
+            (0, 3) => "需要敏捷减少",
+            (0, 4) => "攻击力增加(最小/最大)",
+            (0, 5) => "幸运一击伤害增加",
+            (0, 6) => "技能攻击力增加",
+            (0, 7) => "攻击成功率增加(PVP)",
+            (0, 8) => "SD减少率增加",
+            (0, 9) => "无视SD几率增加",
+            // SI_Staff (1)
+            (1, 0) => "魔法攻击力增加",
+            (1, 1) => "需要力量减少",
+            (1, 2) => "需要敏捷减少",
+            (1, 3) => "技能攻击力增加",
+            (1, 4) => "幸运一击伤害增加",
+            (1, 5) => "SD减少率增加",
+            (1, 6) => "攻击成功率增加(PVP)",
+            (1, 7) => "无视SD几率增加",
+            // SI_Defense (2)
+            (2, 0) => "防御力增加",
+            (2, 1) => "最大AG增加",
+            (2, 2) => "最大生命值增加",
+            (2, 3) => "生命自动恢复增加",
+            (2, 4) => "魔法自动恢复增加",
+            (2, 5) => "防御成功率增加(PVP)",
+            (2, 6) => "伤害减少率增加",
+            (2, 7) => "SD比率增加",
+            _ => fallback,
+        };
 
         public StrengthenItem GetItemType(int type)
         {

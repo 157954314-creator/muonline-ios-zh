@@ -171,7 +171,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                     new ShopOption(136, "1天", 8),
                     new ShopOption(137, "7天", 40),
                 }),
-            new(ShopCategory.Utility, "骷髅变身戒", "魂火光环，攻/魔/诅咒 +40（配幼龙骨架经验 +30%）", 13, 122, 0,
+            new(ShopCategory.Utility, "骷髅变身戒", "幽灵骷髅变身+魂火光环，攻/魔/诅咒 +40（配幼龙骨架经验 +30%）", 13, 122, 0,
                 new[]
                 {
                     new ShopOption(175, "1天", 10),

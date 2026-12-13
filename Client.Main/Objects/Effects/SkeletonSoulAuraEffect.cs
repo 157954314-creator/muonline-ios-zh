@@ -11,16 +11,18 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Client.Main.Objects.Effects
 {
     /// <summary>
-    /// Mobile Plan A visual for the Skeleton Transformation Ring (13:122):
-    /// preserves the player's equipped armor and wings while surrounding them with a
-    /// dark-violet and ghostly cyan soul-flame ground ring and rising spiral wisps.
+    /// Mobile Plan B visual for the Skeleton Transformation Ring (13:122):
+    /// surrounds the transformed spectral Skeleton Warrior (both local PlayerObject and remote
+    /// SkeletonTransformation) with a vivid ghostly-cyan and dark-violet soul-flame ring,
+    /// rising spiral wisps, and upper-torso spectral embers.
     /// </summary>
     public sealed class SkeletonSoulAuraEffect : ItemEffect
     {
         private const string GlowTexturePath = "Effect/flare01.jpg";
-        private const int RingEmberCount = 12;
-        private const int WispCount = 16;
-        private const int TotalQuads = RingEmberCount + WispCount;
+        private const int RingEmberCount = 14;
+        private const int WispCount = 18;
+        private const int CrestEmberCount = 4;
+        private const int TotalQuads = RingEmberCount + WispCount + CrestEmberCount;
 
         private static readonly short[] QuadIndices = QuadIndexCache.Get(TotalQuads);
         private static BasicEffect s_effect;
@@ -29,6 +31,7 @@ namespace Client.Main.Objects.Effects
         private VertexPositionColorTexture[] _vertices;
         private Texture2D _glowTexture;
         private Task _texturePrepTask;
+        private volatile bool _texturePrepared;
         private bool _active;
         private float _time;
 
@@ -53,10 +56,7 @@ namespace Client.Main.Objects.Effects
             try
             {
                 await TextureLoader.Instance.Prepare(GlowTexturePath).ConfigureAwait(false);
-                if (!IsDisposed)
-                {
-                    _glowTexture = TextureLoader.Instance.GetTexture2D(GlowTexturePath);
-                }
+                _texturePrepared = true;
             }
             catch
             {
@@ -78,10 +78,10 @@ namespace Client.Main.Objects.Effects
             if (IsDisposed || !_active || _vertices == null)
                 return;
 
-            if (Owner is not PlayerObject player || player.Hidden || player.Status != GameControlStatus.Ready)
+            if (Owner is not WalkerObject walker || walker.Hidden || walker.Status != GameControlStatus.Ready)
                 return;
 
-            if (player.IsCloaked)
+            if (walker is PlayerObject player && player.IsCloaked)
                 return;
 
             var gd = GraphicsDevice;
@@ -89,9 +89,15 @@ namespace Client.Main.Objects.Effects
             if (gd == null || cam == null)
                 return;
 
-            float parentAlpha = MathHelper.Clamp(player.TotalAlpha, 0f, 1f);
+            float parentAlpha = MathHelper.Clamp(walker.TotalAlpha, 0f, 1f);
             if (parentAlpha <= 0.05f)
                 return;
+
+            // Resolve GPU Texture2D on the graphics/render thread (Android GL requires main thread).
+            if (_texturePrepared && (_glowTexture == null || _glowTexture.IsDisposed))
+            {
+                _glowTexture = TextureLoader.Instance.GetTexture2D(GlowTexturePath);
+            }
 
             Texture2D tex = (_glowTexture != null && !_glowTexture.IsDisposed)
                 ? _glowTexture
@@ -99,23 +105,23 @@ namespace Client.Main.Objects.Effects
             if (tex == null || tex.IsDisposed)
                 return;
 
-            Vector3 origin = player.WorldPosition.Translation;
-            float scale = MathHelper.Clamp(player.TotalScale, 0.7f, 1.35f);
+            Vector3 origin = walker.WorldPosition.Translation;
+            float scale = MathHelper.Clamp(walker.TotalScale, 0.7f, 1.35f);
             Vector3 right = cam.Right;
             Vector3 up = cam.Up;
 
             int quad = 0;
 
-            // 1. Orbiting arcane soul-flame ground ring around feet
-            float ringBaseRadius = 46f * scale;
-            float ringAngleBase = _time * 1.35f;
+            // 1. Orbiting ghostly soul-flame ground rune ring around feet
+            float ringBaseRadius = 48f * scale;
+            float ringAngleBase = _time * 1.45f;
             for (int i = 0; i < RingEmberCount; i++)
             {
                 float frac = (float)i / RingEmberCount;
                 float angle = ringAngleBase + frac * MathHelper.TwoPi;
-                float pulse = 0.78f + 0.22f * MathF.Sin(_time * 4.2f + i * 1.1f);
-                float radius = ringBaseRadius + MathF.Sin(_time * 2.5f + i * 0.9f) * 3.5f * scale;
-                float height = (10f + 4.5f * MathF.Sin(_time * 3.4f + i * 1.7f)) * scale;
+                float pulse = 0.80f + 0.20f * MathF.Sin(_time * 4.4f + i * 1.1f);
+                float radius = ringBaseRadius + MathF.Sin(_time * 2.6f + i * 0.9f) * 4f * scale;
+                float height = (12f + 5f * MathF.Sin(_time * 3.5f + i * 1.7f)) * scale;
 
                 Vector3 pos = origin + new Vector3(
                     MathF.Cos(angle) * radius,
@@ -124,20 +130,20 @@ namespace Client.Main.Objects.Effects
 
                 bool cyanTone = (i & 1) == 0;
                 Vector3 rgb = cyanTone
-                    ? new Vector3(0.26f, 0.84f, 1.00f)
-                    : new Vector3(0.66f, 0.26f, 1.00f);
+                    ? new Vector3(0.28f, 0.90f, 1.00f)
+                    : new Vector3(0.72f, 0.30f, 1.00f);
 
-                float halfSize = (18f + 4f * pulse) * scale;
-                WriteQuad(quad++, pos, right * halfSize, up * halfSize, ToColor(rgb * (0.72f * pulse * parentAlpha)));
+                float halfSize = (22f + 5f * pulse) * scale;
+                WriteQuad(quad++, pos, right * halfSize, up * halfSize, ToColor(rgb * (0.92f * pulse * parentAlpha)));
             }
 
-            // 2. Spiraling rising ghostly soul-flame wisps (feet -> shoulders)
+            // 2. Spiraling rising ghostly soul-flame wisps (feet -> shoulders/head)
             for (int i = 0; i < WispCount; i++)
             {
                 float phaseOffset = (float)i / WispCount;
-                float life = (_time * 0.42f + phaseOffset) % 1f;
-                float fadeIn = MathHelper.Clamp(life / 0.18f, 0f, 1f);
-                float fadeOut = MathHelper.Clamp((1f - life) / 0.30f, 0f, 1f);
+                float life = (_time * 0.45f + phaseOffset) % 1f;
+                float fadeIn = MathHelper.Clamp(life / 0.16f, 0f, 1f);
+                float fadeOut = MathHelper.Clamp((1f - life) / 0.28f, 0f, 1f);
                 float alphaEnv = fadeIn * fadeOut;
                 if (alphaEnv <= 0.01f)
                 {
@@ -146,22 +152,39 @@ namespace Client.Main.Objects.Effects
                 }
 
                 float spiralDir = (i & 1) == 0 ? 1f : -1f;
-                float angle = phaseOffset * MathHelper.TwoPi + spiralDir * (life * MathHelper.TwoPi * 0.85f + _time * 0.65f);
-                float radius = MathHelper.Lerp(44f, 30f, life) * scale + MathF.Sin(life * 9f + i) * 4f * scale;
-                float height = MathHelper.Lerp(14f, 146f, life) * scale;
+                float angle = phaseOffset * MathHelper.TwoPi + spiralDir * (life * MathHelper.TwoPi * 0.90f + _time * 0.72f);
+                float radius = MathHelper.Lerp(46f, 28f, life) * scale + MathF.Sin(life * 9f + i) * 4.5f * scale;
+                float height = MathHelper.Lerp(14f, 154f, life) * scale;
 
                 Vector3 pos = origin + new Vector3(
                     MathF.Cos(angle) * radius,
                     MathF.Sin(angle) * radius,
                     height);
 
-                // Shift from arcane violet near feet toward spectral blue-cyan near shoulders
-                Vector3 violet = new(0.62f, 0.22f, 1.00f);
-                Vector3 cyan = new(0.24f, 0.88f, 1.00f);
+                Vector3 violet = new(0.68f, 0.26f, 1.00f);
+                Vector3 cyan = new(0.26f, 0.94f, 1.00f);
                 Vector3 rgb = Vector3.Lerp(violet, cyan, MathHelper.Clamp(life * 1.15f, 0f, 1f));
 
-                float halfSize = MathHelper.Lerp(17f, 11f, life) * scale;
-                WriteQuad(quad++, pos, right * halfSize, up * halfSize, ToColor(rgb * (0.78f * alphaEnv * parentAlpha)));
+                float halfSize = MathHelper.Lerp(21f, 13f, life) * scale;
+                WriteQuad(quad++, pos, right * halfSize, up * halfSize, ToColor(rgb * (0.95f * alphaEnv * parentAlpha)));
+            }
+
+            // 3. Orbiting upper-torso/shoulder spectral soul embers to frame the skeleton silhouette
+            for (int i = 0; i < CrestEmberCount; i++)
+            {
+                float angle = -_time * 1.85f + i * (MathHelper.TwoPi / CrestEmberCount);
+                float pulse = 0.76f + 0.24f * MathF.Sin(_time * 5.0f + i * 1.6f);
+                float radius = 26f * scale;
+                float height = (118f + 16f * MathF.Sin(_time * 2.8f + i * 1.9f)) * scale;
+
+                Vector3 pos = origin + new Vector3(
+                    MathF.Cos(angle) * radius,
+                    MathF.Sin(angle) * radius,
+                    height);
+
+                Vector3 rgb = new(0.32f, 0.95f, 1.00f);
+                float halfSize = (18f + 4f * pulse) * scale;
+                WriteQuad(quad++, pos, right * halfSize, up * halfSize, ToColor(rgb * (0.85f * pulse * parentAlpha)));
             }
 
             BlendState prevBlend = gd.BlendState;
@@ -181,7 +204,7 @@ namespace Client.Main.Objects.Effects
                 s_effect.Projection = cam.Projection;
                 s_effect.Texture = tex;
 
-                gd.BlendState = BlendState.Additive;
+                gd.BlendState = Blendings.OneOneAdditive;
                 gd.DepthStencilState = DepthStencilState.DepthRead;
                 gd.RasterizerState = RasterizerState.CullNone;
                 gd.SamplerStates[0] = SamplerState.LinearClamp;

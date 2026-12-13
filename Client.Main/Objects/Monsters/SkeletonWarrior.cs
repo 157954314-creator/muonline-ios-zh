@@ -122,12 +122,15 @@ namespace Client.Main.Objects.Monsters
     public sealed class SkeletonTransformation : SkeletonWarrior
     {
         private readonly SkeletonSkinObject _skinBody;
+        private readonly Client.Main.Objects.Effects.SkeletonSoulAuraEffect _soulAura;
 
         public SkeletonTransformation()
         {
             Scale = 0.85f;
             _skinBody = new SkeletonSkinObject();
             Children.Add(_skinBody);
+            _soulAura = new Client.Main.Objects.Effects.SkeletonSoulAuraEffect { IsActive = true };
+            AddItemEffect(_soulAura);
         }
 
         public override async Task Load()
@@ -168,6 +171,8 @@ namespace Client.Main.Objects.Monsters
                 LinkParentAnimation = true;
                 RenderShadow = true;
                 Hidden = true;
+                ItemLevel = 13;
+                Color = new Microsoft.Xna.Framework.Color(210, 240, 255);
             }
 
             public void ApplyModel(Client.Data.BMD.BMD model)

@@ -5301,20 +5301,44 @@ namespace Client.Main.Objects.Player
             bool hasSkeletonRing = IsSkeletonTransformationRing(inventory, InventoryConstants.RingLeftSlot) ||
                                    IsSkeletonTransformationRing(inventory, InventoryConstants.RingRightSlot);
 
-            // Mobile Plan A: keep equipped armor & wings visible and display the dark-violet/cyan
-            // soul-flame aura instead of replacing the character body with trans_skeleton.bmd.
-            bool wasTransformed = _isSkeletonTransformed;
-            _isSkeletonTransformed = false;
-            _transformationBody.Hidden = true;
-            SetBodyPartsHiddenForTransformation(false);
-            if (SkeletonSoulAura != null)
+            // Mobile Plan B: transform into an upgraded spectral Skeleton Warrior (brightened
+            // +13 sheen bone body + ghostly cyan/violet soul-flame aura), while keeping weapons & wings.
+            if (hasSkeletonRing)
             {
-                SkeletonSoulAura.IsActive = hasSkeletonRing;
-            }
+                if (_transformationBody.Model == null)
+                {
+                    var transModel = await BMDLoader.Instance.Prepare("Item/trans_skeleton.bmd");
+                    transModel ??= await BMDLoader.Instance.Prepare("Skill/Skeleton01.bmd");
+                    if (transModel != null)
+                    {
+                        _transformationBody.ApplyModel(transModel);
+                    }
+                }
 
-            if (wasTransformed)
+                bool active = _transformationBody.Model != null;
+                _isSkeletonTransformed = active;
+                _transformationBody.Hidden = !active;
+                SetBodyPartsHiddenForTransformation(active);
+                if (SkeletonSoulAura != null)
+                {
+                    SkeletonSoulAura.IsActive = active;
+                }
+            }
+            else
             {
-                await EnsureHelmHeadVisibleAsync();
+                bool wasTransformed = _isSkeletonTransformed;
+                _isSkeletonTransformed = false;
+                _transformationBody.Hidden = true;
+                SetBodyPartsHiddenForTransformation(false);
+                if (SkeletonSoulAura != null)
+                {
+                    SkeletonSoulAura.IsActive = false;
+                }
+
+                if (wasTransformed)
+                {
+                    await EnsureHelmHeadVisibleAsync();
+                }
             }
         }
 
@@ -5338,6 +5362,10 @@ namespace Client.Main.Objects.Player
                 LinkParentAnimation = true;
                 RenderShadow = true;
                 Hidden = true;
+                // Spectral Skeleton Warrior styling: crisp +13 highlight + cool icy-white bone tint
+                // so the skeleton stands out brightly instead of looking dull grey.
+                ItemLevel = 13;
+                Color = new Color(210, 240, 255);
             }
 
             public void ApplyModel(Client.Data.BMD.BMD model)

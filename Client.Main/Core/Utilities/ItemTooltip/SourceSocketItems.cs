@@ -49,7 +49,10 @@ namespace Client.Main.Core.Utilities.ItemTooltip
                     var t = info[j, i];
                     t.m_iOptionID = BitConverter.ToInt32(data, o);
                     t.m_iOptionCategory = BitConverter.ToInt32(data, o + 4);
-                    t.m_szOptionName = SourceBmd.Utf8Z(data, o + 8, 64);
+                    string rawName = SourceBmd.Utf8Z(data, o + 8, 64);
+                    t.m_szOptionName = Localization.Loc.IsChinese
+                        ? LocalizeSocketOptionName(j, i, rawName)
+                        : rawName;
                     t.m_bOptionType = (sbyte)data[o + 72];
                     for (int v = 0; v < 5; v++) t.m_iOptionValue[v] = BitConverter.ToInt32(data, o + 76 + v * 4);
                     for (int v = 0; v < 6; v++) t.m_bySocketCheckInfo[v] = data[o + 96 + v];
@@ -57,6 +60,49 @@ namespace Client.Main.Core.Utilities.ItemTooltip
             }
             return info;
         }
+
+        private static string LocalizeSocketOptionName(int type, int index, string fallback) => (type, index) switch
+        {
+            // SOT_SOCKET_ITEM_OPTIONS (0)
+            (0, 0) => "(等级型)攻击/魔法攻击力增加",
+            (0, 1) => "攻击速度增加",
+            (0, 2) => "最大攻击/魔法攻击力增加",
+            (0, 3) => "最小攻击/魔法攻击力增加",
+            (0, 4) => "攻击/魔法攻击力增加",
+            (0, 5) => "AG消耗减少",
+            (0, 10) => "防御成功率增加",
+            (0, 11) => "防御力增加",
+            (0, 12) => "盾牌防御力增加",
+            (0, 13) => "伤害减少",
+            (0, 14) => "伤害反射",
+            (0, 16) => "击杀怪物恢复生命",
+            (0, 17) => "击杀怪物恢复魔法",
+            (0, 18) => "技能攻击力增加",
+            (0, 19) => "攻击成功率增加",
+            (0, 20) => "物品耐久度增加",
+            (0, 21) => "生命自动恢复增加",
+            (0, 22) => "最大生命值增加",
+            (0, 23) => "最大魔法值增加",
+            (0, 24) => "魔法自动恢复增加",
+            (0, 25) => "最大AG增加",
+            (0, 26) => "AG恢复值增加",
+            (0, 29) => "卓越一击伤害增加",
+            (0, 30) => "卓越一击几率增加",
+            (0, 31) => "幸运一击伤害增加",
+            (0, 32) => "幸运一击几率增加",
+            (0, 36) => "体力增加",
+            // SOT_MIX_SET_BONUS_OPTIONS (1)
+            (1, 0) => "攻击力增加",
+            (1, 1) => "技能攻击力增加",
+            (1, 2) => "攻击/魔法攻击力增加",
+            (1, 3) => "技能攻击力增加",
+            (1, 4) => "防御力增加",
+            (1, 5) => "最大生命值增加",
+            // SOT_EQUIP_SET_BONUS_OPTIONS (2)
+            (2, 0) => "双倍伤害几率增加",
+            (2, 1) => "无视敌人防御几率增加",
+            _ => fallback,
+        };
 
         // CSocketItemMgr::IsSocketItem (SocketSystem.cpp:44)
         public static bool IsSocketItem(int type)
