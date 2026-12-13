@@ -246,7 +246,7 @@ namespace Client.Main.Worlds
                     var head = new Vector3(
                         player.WorldPosition.Translation.X,
                         player.WorldPosition.Translation.Y,
-                        player.BoundingBoxWorld.Min.Z - 20);
+                        player.BoundingBoxWorld.Max.Z + 20f);
 
                     var sp = GraphicsDevice.Viewport.Project(
                                  head,
