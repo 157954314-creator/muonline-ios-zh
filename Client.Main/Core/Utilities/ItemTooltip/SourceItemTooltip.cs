@@ -1023,7 +1023,19 @@ public sealed partial class SourceItemTooltip
         TextBold[TextNum] = false;
         TextNum++;
     }
-    else if (ip.Type >= ITEM_POTION + 58 && ip.Type <= ITEM_POTION + 62)
+    else if (ip.Type == ITEM_POTION + 58)
+    {
+        bool zh = Localization.Loc.IsChinese;
+        swprintf(TextNum, zh ? "使用后角色直接提升 10 级（最高至 400 级）" : "Grants +10 character levels immediately (up to Lv.400)");
+        TextListColor[TextNum] = TEXT_COLOR_YELLOW;
+        TextBold[TextNum] = false;
+        TextNum++;
+        swprintf(TextNum, zh ? "在背包中点击「使用」即可生效" : "Tap Use / right-click in inventory to consume");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
+        TextBold[TextNum] = false;
+        TextNum++;
+    }
+    else if (ip.Type >= ITEM_POTION + 59 && ip.Type <= ITEM_POTION + 62)
     {
         swprintf(TextNum, GlobalText[2269]);
         TextListColor[TextNum] = TEXT_COLOR_BLUE;

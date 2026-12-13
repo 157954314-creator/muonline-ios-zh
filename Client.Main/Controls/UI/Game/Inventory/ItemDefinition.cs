@@ -6,11 +6,11 @@ namespace Client.Main.Controls.UI.Game.Inventory
     {
         // Group 14 upgrade jewels: Bless (13), Soul (14), Life (16), Harmony (42), Lower/Higher Refining Stone (43, 44), Jewel of Luck (53).
         private static readonly HashSet<int> s_upgradeJewelIds = new() { 13, 14, 16, 42, 43, 44, 53 };
-        // Group 14 direct-use X-Shop consumables (right-click / tap Use in inventory, not Q/W/E quick slots):
-        // Buff scrolls (72..77, 97, 98), Scroll of Oblivion (140), Magic Backpack (162), Vault Expansion (163), Offline Hang Scroll (210).
+        // Group 14 direct-use X-Shop / Beta consumables (right-click / tap Use in inventory, not Q/W/E quick slots):
+        // Level-Up Card +10 (58), Buff scrolls (72..77, 97, 98), Scroll of Oblivion (140), Magic Backpack (162), Vault Expansion (163), Offline Hang Scroll (210).
         private static readonly HashSet<int> s_directUseConsumablePotionIds = new()
         {
-            72, 73, 74, 75, 76, 77, 97, 98, 140, 162, 163, 210
+            58, 72, 73, 74, 75, 76, 77, 97, 98, 140, 162, 163, 210
         };
         private static readonly HashSet<int> s_quickSlotConsumablePotionIds = new()
         {
