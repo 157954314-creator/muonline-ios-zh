@@ -1420,29 +1420,42 @@ namespace Client.Main.Controls.UI.Game.XShop
 
         private void DrawStorageListContent(SpriteBatch sb, Rectangle body)
         {
+            var pixel = GraphicsManager.Instance?.Pixel;
             var (noticeText, noticeOk, recentNotice) = XShopState.GetRecentNotice();
             int y = body.Y + 6;
+            // S6 background texture draws a vertical column divider at native x=588 (~71.4% of listBody 488..628).
+            int dividerX = body.X + (int)MathF.Round(body.Width * 0.705f);
+            int leftW = Math.Max(64, dividerX - (body.X + 6) - 6);
+            int rightX = dividerX + 3;
+            int rightW = Math.Max(36, body.Right - rightX - 4);
 
             ShopCardEntry previewCard = GetFocusedCard();
             if (previewCard != null)
             {
-                float tSz = OrnateDraw.FitSize(previewCard.Title, 13f, body.Width - 12, 10.5f);
+                float tSz = OrnateDraw.FitSize(previewCard.Title, 13f, leftW, 10f);
                 OrnateDraw.Text(sb, previewCard.Title, new Vector2(body.X + 6, y), tSz, new Color(255, 226, 134), Alpha, bold: true);
-                y += 24;
-                y = DrawWrappedOrnate(sb, previewCard.Description, body.X + 6, y, body.Width - 12, 11.5f, new Color(220, 224, 232), 18);
+                y += 22;
+                y = DrawWrappedOrnate(sb, previewCard.Description, body.X + 6, y, leftW, 11.5f, new Color(220, 224, 232), 17);
                 y += 8;
                 for (int i = 0; i < previewCard.Options.Length; i++)
                 {
                     var o = previewCard.Options[i];
-                    Rectangle optRow = new(body.X + 6, y, body.Width - 12, 20);
-                    OrnateDraw.TextLeft(sb, $"· {o.DurationLabel}", optRow, 11.5f, new Color(194, 218, 236), Alpha);
-                    OrnateDraw.TextRight(sb, $"{o.Price:N0} 积分", optRow, 11.5f, new Color(252, 218, 114), Alpha, bold: true);
+                    Rectangle leftCell = new(body.X + 6, y, leftW, 20);
+                    Rectangle rightCell = new(rightX, y, rightW, 20);
+                    string durText = $"· {o.DurationLabel}";
+                    float durSz = OrnateDraw.FitSize(durText, 11.5f, leftCell.Width, 9.5f);
+                    OrnateDraw.TextLeft(sb, durText, leftCell, durSz, new Color(194, 218, 236), Alpha);
+
+                    string priceText = $"{o.Price:N0} 积分";
+                    float pSz = OrnateDraw.FitSize(priceText, 11.5f, rightCell.Width, 9f);
+                    OrnateDraw.TextRight(sb, priceText, rightCell, pSz, new Color(252, 218, 114), Alpha, bold: true);
                     y += 22;
                 }
                 if (_recentPurchases.Count > 0 && !recentNotice && y + 20 <= body.Bottom)
                 {
-                    Rectangle hintRect = new(body.X + 4, body.Bottom - 20, body.Width - 8, 18);
-                    OrnateDraw.TextCentered(sb, "点「仓库」查看已购记录", hintRect, 10.5f, new Color(152, 158, 170), Alpha);
+                    Rectangle hintRect = new(body.X + 6, body.Bottom - 20, leftW, 18);
+                    float hSz = OrnateDraw.FitSize("点「仓库」看已购", 10.5f, hintRect.Width, 9f);
+                    OrnateDraw.TextLeft(sb, "点「仓库」看已购", hintRect, hSz, new Color(152, 158, 170), Alpha);
                 }
             }
             else if (_recentPurchases.Count > 0)
@@ -1453,15 +1466,23 @@ namespace Client.Main.Controls.UI.Game.XShop
                 for (int i = 0; i < count; i++)
                 {
                     var rec = _recentPurchases[start + i];
-                    Rectangle rowRect = new(body.X + 4, y, body.Width - 8, rowH);
-                    string clipped = ClipToWidth(rec.ItemName, 11.5f, body.Width - 54);
-                    OrnateDraw.TextLeft(sb, clipped, rowRect, 11.5f, new Color(238, 234, 222), Alpha);
-                    OrnateDraw.TextRight(sb, rec.TimeText, rowRect, 11f, new Color(176, 200, 220), Alpha);
+                    Rectangle leftCell = new(body.X + 6, y, leftW, rowH);
+                    Rectangle rightCell = new(rightX, y, rightW, rowH);
+                    string clipped = ClipToWidth(rec.ItemName, 11.5f, leftCell.Width);
+                    OrnateDraw.TextLeft(sb, clipped, leftCell, 11.5f, new Color(238, 234, 222), Alpha);
+                    float timeSz = OrnateDraw.FitSize(rec.TimeText, 11f, rightCell.Width, 9f);
+                    OrnateDraw.TextRight(sb, rec.TimeText, rightCell, timeSz, new Color(176, 200, 220), Alpha);
                     y += rowH;
                 }
             }
             else
             {
+                // Full-width helper hint: cover the empty column divider cleanly so prose reads smoothly.
+                if (pixel != null)
+                {
+                    sb.Draw(pixel, new Rectangle(body.X + 1, body.Y + 1, body.Width - 2, body.Height - 2), new Color(8, 9, 12) * (0.94f * Alpha));
+                }
+
                 y = DrawWrappedOrnate(sb, "购买道具后将直接发放至角色背包，无需手动提取。", body.X + 6, y + 6, body.Width - 12, 12f, new Color(188, 192, 200), 20);
                 y += 10;
                 DrawWrappedOrnate(sb, "轻点商品查看说明，双击或点「购买」即可选购时长。", body.X + 6, y, body.Width - 12, 11.5f, new Color(156, 160, 170), 19);
@@ -1469,7 +1490,6 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             if (recentNotice)
             {
-                var pixel = GraphicsManager.Instance?.Pixel;
                 Rectangle toastRect = new(body.X + 2, body.Bottom - 54, body.Width - 4, 52);
                 if (pixel != null)
                 {
@@ -1484,6 +1504,12 @@ namespace Client.Main.Controls.UI.Game.XShop
 
         private void DrawGiftAndOffLevelInfo(SpriteBatch sb, Rectangle body)
         {
+            var pixel = GraphicsManager.Instance?.Pixel;
+            if (pixel != null)
+            {
+                sb.Draw(pixel, new Rectangle(body.X + 1, body.Y + 1, body.Width - 2, body.Height - 2), new Color(8, 9, 12) * (0.95f * Alpha));
+            }
+
             int y = body.Y + 8;
             OrnateDraw.Text(sb, "离线挂机状态", new Vector2(body.X + 6, y), 13f, new Color(255, 224, 136), Alpha, bold: true);
             y += 26;
