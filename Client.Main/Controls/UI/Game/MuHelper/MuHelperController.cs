@@ -35,7 +35,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         public MuHelperConfig Config { get; private set; }
         public MuHelperClassFamily ClassFamily => MuHelperConfig.GetClassFamily(_state.Class);
         public bool IsRunning { get; private set; }
+        public bool IsStartPending => _startPending;
+        public uint LastChargedZen { get; private set; }
         private bool _serverHelperActive;
+        private bool _startPending;
+        private DateTime _startRequestedAtUtc;
         public Vector2 OriginTile { get; private set; }
         public ushort OriginMapId { get; private set; }
         public string StatusSummary { get; private set; } = "未开启";
@@ -118,7 +122,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         public void Toggle()
         {
-            if (IsRunning) Stop("已手动停止游戏助手。");
+            if (IsRunning || _startPending) Stop("已手动停止游戏助手。");
             else Start();
         }
 
@@ -128,7 +132,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (!Client.Main.Diagnostics.StressHarness.Enabled &&
                 (net == null || !net.IsConnected || net.CurrentState != Core.Client.ClientConnectionState.InGame))
             {
-                if (IsRunning) Stop("已与服务器断开连接，游戏助手自动停止。");
+                if (IsRunning || _startPending) Stop("已与服务器断开连接，游戏助手自动停止。");
                 return;
             }
 
@@ -139,6 +143,29 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return;
             }
 
+            if (IsRunning || _startPending)
+            {
+                return;
+            }
+
+            if (Client.Main.Diagnostics.StressHarness.Enabled)
+            {
+                ActivateHelperRuntime(hero);
+                Notify($"游戏助手已开启（{MuHelperConfig.GetClassFamilyDisplayName(ClassFamily)} | 原点：{(int)OriginTile.X}, {(int)OriginTile.Y}，范围：{Config.HuntingRange} 格）。");
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            // Server-authoritative start: wait for 0xBF/0x51 approval after server Zen deduction.
+            _startPending = true;
+            _startRequestedAtUtc = DateTime.UtcNow;
+            StatusSummary = "校验扣费中...";
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            SyncServerHelperStartFireAndForget();
+        }
+
+        private void ActivateHelperRuntime(WalkerObject hero)
+        {
             OriginTile = hero.Location;
             OriginMapId = _state.MapId;
             _pickupAttempts.Clear();
@@ -155,17 +182,17 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _comboStep = 0;
             _comboLastStepTime = 0;
             _appliedDarkRavenMode = -1;
+            LastChargedZen = 0;
+            _startPending = false;
             IsRunning = true;
             StatusSummary = "挂机中";
             ApplyDarkRavenModeIfNeeded();
-            SyncServerHelperStartFireAndForget();
-            Notify($"游戏助手已开启（{MuHelperConfig.GetClassFamilyDisplayName(ClassFamily)} | 原点：{(int)OriginTile.X}, {(int)OriginTile.Y}，范围：{Config.HuntingRange} 格）。");
-            StateChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public void Stop(string? reason = null)
         {
-            if (!IsRunning) return;
+            if (!IsRunning && !_startPending) return;
+            _startPending = false;
             IsRunning = false;
             StatusSummary = "未开启";
             SyncServerHelperStopFireAndForget();
@@ -205,13 +232,70 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         internal void OnServerStatusUpdate(bool running)
         {
             _serverHelperActive = running;
+            if (running)
+            {
+                if (_startPending || !IsRunning)
+                {
+                    var hero = _scene.Hero;
+                    if (hero != null && !hero.IsDead)
+                    {
+                        ActivateHelperRuntime(hero);
+                        Notify($"游戏助手已开启（{MuHelperConfig.GetClassFamilyDisplayName(ClassFamily)} | 原点：{(int)OriginTile.X}, {(int)OriginTile.Y}，范围：{Config.HuntingRange} 格）。");
+                        StateChanged?.Invoke(this, EventArgs.Empty);
+                    }
+                    else
+                    {
+                        _startPending = false;
+                        SyncServerHelperStopFireAndForget();
+                    }
+                }
+            }
+            else
+            {
+                bool wasPending = _startPending;
+                bool wasRunning = IsRunning;
+                _startPending = false;
+                IsRunning = false;
+                StatusSummary = "未开启";
+                if (wasPending)
+                {
+                    Notify("游戏助手启动失败（请检查金币余额或角色等级）。");
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                }
+                else if (wasRunning)
+                {
+                    Notify("游戏助手已停止（服务端终止或金币不足）。");
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+
+        internal void OnServerMoneyConsumed(uint money)
+        {
+            if (money == 0)
+            {
+                return;
+            }
+
+            LastChargedZen = money;
+            if (IsRunning)
+            {
+                StatusSummary = $"挂机中（{money:N0}金币/5分）";
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         private void SyncServerHelperStartFireAndForget()
         {
             var svc = MuGame.Network?.GetCharacterService();
             if (svc == null)
+            {
+                _startPending = false;
+                StatusSummary = "未开启";
+                Notify("网络未就绪，无法启动游戏助手。");
+                StateChanged?.Invoke(this, EventArgs.Empty);
                 return;
+            }
 
             byte[] payload = Config.ToWireBytes();
             _ = Task.Run(async () =>
@@ -219,14 +303,31 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 try
                 {
                     await svc.SendMuHelperSaveDataRequestAsync(payload);
-                    if (await svc.SendMuHelperStatusChangeRequestAsync(pause: false))
+                    if (!await svc.SendMuHelperStatusChangeRequestAsync(pause: false))
                     {
-                        _serverHelperActive = true;
+                        MuGame.ScheduleOnMainThread(() =>
+                        {
+                            if (_startPending)
+                            {
+                                _startPending = false;
+                                StatusSummary = "未开启";
+                                Notify("发送游戏助手开启请求失败，请重试。");
+                                StateChanged?.Invoke(this, EventArgs.Empty);
+                            }
+                        });
                     }
                 }
                 catch
                 {
-                    // Ignore transient send errors.
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        if (_startPending)
+                        {
+                            _startPending = false;
+                            StatusSummary = "未开启";
+                            StateChanged?.Invoke(this, EventArgs.Empty);
+                        }
+                    });
                 }
             });
         }
@@ -257,6 +358,14 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         public void Update(GameTime gameTime)
         {
+            if (_startPending && (DateTime.UtcNow - _startRequestedAtUtc).TotalSeconds > 5.0)
+            {
+                _startPending = false;
+                StatusSummary = "未开启";
+                Notify("游戏助手启动超时，请稍后重试。");
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            }
+
             bool pkEscortOnly = !IsRunning && _scene.IsPkModeEnabled;
             if (!IsRunning && !pkEscortOnly) return;
 

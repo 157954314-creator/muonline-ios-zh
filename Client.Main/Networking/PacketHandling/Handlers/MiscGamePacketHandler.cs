@@ -118,7 +118,18 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             try
             {
                 var update = new MUnique.OpenMU.Network.Packets.ServerToClient.MuHelperStatusUpdate(packet);
-                if (!update.ConsumeMoney)
+                if (update.ConsumeMoney)
+                {
+                    uint consumedMoney = update.Money;
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        if (MuGame.Instance?.ActiveScene is GameScene gs && gs.MuHelper != null)
+                        {
+                            gs.MuHelper.OnServerMoneyConsumed(consumedMoney);
+                        }
+                    });
+                }
+                else
                 {
                     bool running = !update.PauseStatus;
                     MuGame.ScheduleOnMainThread(() =>
