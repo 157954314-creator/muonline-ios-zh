@@ -14,7 +14,7 @@
   <application
       android:hardwareAccelerated="true"
       android:largeHeap="true"
-      android:label="MuMono"
+      android:label="木木之家"
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher"
       android:usesCleartextTraffic="true"

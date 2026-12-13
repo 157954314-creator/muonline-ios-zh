@@ -1852,6 +1852,11 @@ public sealed partial class SourceItemTooltip
             SkipNum++;
 
             bool zh = Localization.Loc.IsChinese;
+            swprintf(TextNum, zh ? "经验获取 +15%" : "Experience +15%");
+            TextListColor[TextNum] = TEXT_COLOR_BLUE;
+            TextBold[TextNum] = false;
+            TextNum++;
+
             swprintf(TextNum, zh ? "穿戴后背后插战旗" : "Displays War Banner on back when equipped");
             TextListColor[TextNum] = TEXT_COLOR_YELLOW;
             TextBold[TextNum] = false;
@@ -2017,78 +2022,85 @@ public sealed partial class SourceItemTooltip
     }
     else if (ITEM_HELPER + 109 == ip.Type)
     {
-        swprintf(TextNum, GlobalText[92], 3);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        bool zh = Localization.Loc.IsChinese;
+        swprintf(TextNum, zh ? "最大魔法 +50" : "Max Mana +50");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
-        swprintf(TextNum, GlobalText[3058], 4);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        swprintf(TextNum, zh ? "魔法攻击力 +5%" : "Wizardry Damage +5%");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
     }
     else if (ITEM_HELPER + 110 == ip.Type)
     {
-        swprintf(TextNum, GlobalText[92], 3);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        bool zh = Localization.Loc.IsChinese;
+        swprintf(TextNum, zh ? "最大生命 +50" : "Max Health +50");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
-        swprintf(TextNum, GlobalText[622], 4);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        swprintf(TextNum, zh ? "攻击速度 +5" : "Attack Speed +5");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
     }
     else if (ITEM_HELPER + 111 == ip.Type)
     {
-        swprintf(TextNum, GlobalText[92], 3);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        bool zh = Localization.Loc.IsChinese;
+        swprintf(TextNum, zh ? "物理/魔法攻击力 +20" : "Physical/Wizardry Damage +20");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
-        swprintf(TextNum, GlobalText[627], 50);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        swprintf(TextNum, zh ? "最大生命 +50" : "Max Health +50");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
     }
     else if (ITEM_HELPER + 112 == ip.Type)
     {
-        swprintf(TextNum, GlobalText[92], 3);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        bool zh = Localization.Loc.IsChinese;
+        swprintf(TextNum, zh ? "魔法攻击力 +20" : "Wizardry Damage +20");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
-        swprintf(TextNum, GlobalText[624], 4);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        swprintf(TextNum, zh ? "最大魔法 +50" : "Max Mana +50");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
     }
     else if (ITEM_HELPER + 113 == ip.Type)
     {
-        swprintf(TextNum, GlobalText[92], 3);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        bool zh = Localization.Loc.IsChinese;
+        swprintf(TextNum, zh ? "卓越一击几率 +10%" : "Excellent Damage Rate +10%");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
-        swprintf(TextNum, GlobalText[628], 10);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        swprintf(TextNum, zh ? "攻击速度 +5" : "Attack Speed +5");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
     }
     else if (ITEM_HELPER + 114 == ip.Type)
     {
-        swprintf(TextNum, GlobalText[92], 3);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        bool zh = Localization.Loc.IsChinese;
+        swprintf(TextNum, zh ? "防御成功率 +10%" : "Defense Success Rate +10%");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
-        swprintf(TextNum, GlobalText[2229], 7);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        swprintf(TextNum, zh ? "防御力 +25" : "Defense +25");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
     }
     else if (ITEM_HELPER + 115 == ip.Type)
     {
-        swprintf(TextNum, GlobalText[92], 3);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        bool zh = Localization.Loc.IsChinese;
+        swprintf(TextNum, zh ? "最大魔法 +100" : "Max Mana +100");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
-        swprintf(TextNum, GlobalText[635]);
-        TextListColor[TextNum] = TEXT_COLOR_WHITE;
+        swprintf(TextNum, zh ? "魔力自动回复 +5%" : "Mana Recovery +5%");
+        TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
     }
@@ -3642,20 +3654,16 @@ public sealed partial class SourceItemTooltip
     }
     else if (ip.Type == ITEM_SKELETON_TRANSFORMATION_RING)
     {
-        swprintf(TextNum, GlobalText[3065]);
+        bool zh = Localization.Loc.IsChinese;
+        swprintf(TextNum, zh ? "穿戴触发暗紫幽蓝魂火光环（保留原装备外观）" : "Grants Soul-Flame Aura (keeps equipped armor appearance)");
+        TextListColor[TextNum] = TEXT_COLOR_YELLOW;
+        TextBold[TextNum] = false;
+        TextNum++;
+        swprintf(TextNum, zh ? "物理/魔法/诅咒攻击力 +40" : "Physical/Wizardry/Curse Damage +40");
         TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;
-        swprintf(TextNum, GlobalText[3066]);
-        TextListColor[TextNum] = TEXT_COLOR_BLUE;
-        TextBold[TextNum] = false;
-        TextNum++;
-        swprintf(TextNum, "\n"); TextNum++; SkipNum++;
-        swprintf(TextNum, GlobalText[3067]);
-        TextListColor[TextNum] = TEXT_COLOR_BLUE;
-        TextBold[TextNum] = false;
-        TextNum++;
-        swprintf(TextNum, GlobalText[3072]);
+        swprintf(TextNum, zh ? "与幼龙骨架同时穿戴：经验获取额外 +30%" : "With Pet Skeleton equipped: Bonus Experience +30%");
         TextListColor[TextNum] = TEXT_COLOR_BLUE;
         TextBold[TextNum] = false;
         TextNum++;

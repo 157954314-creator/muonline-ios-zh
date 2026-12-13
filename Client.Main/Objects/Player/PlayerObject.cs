@@ -65,6 +65,7 @@ namespace Client.Main.Objects.Player
 
         public VehicleObject Vehicle { get; private set; }
         public FullSetAuraEffect FullSetAura { get; private set; }
+        public SkeletonSoulAuraEffect SkeletonSoulAura { get; private set; }
 
         internal const int LeftHandBoneIndex = 33;
         internal const int RightHandBoneIndex = 42;
@@ -431,6 +432,7 @@ namespace Client.Main.Objects.Player
             Vehicle = new VehicleObject { Hidden = true };
 
             FullSetAura = new FullSetAuraEffect();
+            SkeletonSoulAura = new SkeletonSoulAuraEffect();
             // SourceMain5.2 NextGradeObjectRender: glow of +15 weapons and armor ornaments.
             var nextGradeEffect = new ItemLinkEffect();
             nextGradeEffect.CustomEmitter = effect =>
@@ -440,6 +442,7 @@ namespace Client.Main.Objects.Player
             };
             AddItemEffect(nextGradeEffect);
             AddItemEffect(FullSetAura);
+            AddItemEffect(SkeletonSoulAura);
             // The +15 armor ornaments are meshes of the decorated parts (UpdateNextGradeOrnaments).
 
             Children.Add(HelmMask);
@@ -5295,36 +5298,23 @@ namespace Client.Main.Objects.Player
 
         private async Task UpdateTransformationFromInventoryAsync(IReadOnlyDictionary<byte, byte[]> inventory)
         {
-            bool shouldTransform = IsSkeletonTransformationRing(inventory, InventoryConstants.RingLeftSlot) ||
+            bool hasSkeletonRing = IsSkeletonTransformationRing(inventory, InventoryConstants.RingLeftSlot) ||
                                    IsSkeletonTransformationRing(inventory, InventoryConstants.RingRightSlot);
 
-            if (shouldTransform)
+            // Mobile Plan A: keep equipped armor & wings visible and display the dark-violet/cyan
+            // soul-flame aura instead of replacing the character body with trans_skeleton.bmd.
+            bool wasTransformed = _isSkeletonTransformed;
+            _isSkeletonTransformed = false;
+            _transformationBody.Hidden = true;
+            SetBodyPartsHiddenForTransformation(false);
+            if (SkeletonSoulAura != null)
             {
-                if (_transformationBody.Model == null)
-                {
-                    var transModel = await BMDLoader.Instance.Prepare("Item/trans_skeleton.bmd");
-                    transModel ??= await BMDLoader.Instance.Prepare("Skill/Skeleton01.bmd");
-                    if (transModel != null)
-                    {
-                        _transformationBody.ApplyModel(transModel);
-                    }
-                }
-
-                bool active = _transformationBody.Model != null;
-                _isSkeletonTransformed = active;
-                _transformationBody.Hidden = !active;
-                SetBodyPartsHiddenForTransformation(active);
+                SkeletonSoulAura.IsActive = hasSkeletonRing;
             }
-            else
+
+            if (wasTransformed)
             {
-                bool wasTransformed = _isSkeletonTransformed;
-                _isSkeletonTransformed = false;
-                _transformationBody.Hidden = true;
-                SetBodyPartsHiddenForTransformation(false);
-                if (wasTransformed)
-                {
-                    await EnsureHelmHeadVisibleAsync();
-                }
+                await EnsureHelmHeadVisibleAsync();
             }
         }
 

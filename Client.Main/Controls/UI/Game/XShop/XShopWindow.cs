@@ -117,7 +117,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 }),
 
             // === 功能道具 Page 1 (9 cards) ===
-            new(ShopCategory.Utility, "战旗指环 (永久)", "永久穿戴，攻击/魔法 +10%、攻速 +10，背后插战旗", 13, 20, 3,
+            new(ShopCategory.Utility, "战旗指环 (永久)", "永久穿戴，经验 +15%、攻/魔 +10%、攻速 +10，背后插战旗", 13, 20, 3,
                 new[] { new ShopOption(174, "永久", 1200) }),
             new(ShopCategory.Utility, "无限箭筒", "弓箭手无限箭矢（+9箭矢外观）", 4, 15, 9,
                 new[]
@@ -147,7 +147,7 @@ namespace Client.Main.Controls.UI.Game.XShop
                 new[] { new ShopOption(117, "1小时", 1) }),
 
             // === 功能道具 Page 2 (9 cards) ===
-            new(ShopCategory.Utility, "蓝宝石戒指", "最大魔法 +50，魔法攻击提升", 13, 109, 0,
+            new(ShopCategory.Utility, "蓝宝石戒指", "最大魔法 +50，魔法攻击力 +5%", 13, 109, 0,
                 new[]
                 {
                     new ShopOption(132, "1天", 8),
@@ -159,37 +159,37 @@ namespace Client.Main.Controls.UI.Game.XShop
                     new ShopOption(130, "1天", 8),
                     new ShopOption(131, "7天", 40),
                 }),
-            new(ShopCategory.Utility, "黄玉戒指", "物理攻击力与体力提升", 13, 111, 0,
+            new(ShopCategory.Utility, "黄玉戒指", "物理/魔法攻击力 +20，最大生命 +50", 13, 111, 0,
                 new[]
                 {
                     new ShopOption(134, "1天", 8),
                     new ShopOption(135, "7天", 40),
                 }),
-            new(ShopCategory.Utility, "紫水晶戒指", "魔法攻击与智力提升", 13, 112, 0,
+            new(ShopCategory.Utility, "紫水晶戒指", "魔法攻击力 +20，最大魔法 +50", 13, 112, 0,
                 new[]
                 {
                     new ShopOption(136, "1天", 8),
                     new ShopOption(137, "7天", 40),
                 }),
-            new(ShopCategory.Utility, "骷髅变身戒", "变身骷髅战士，攻击/诅咒 +40（配幼龙骨架经验+30%）", 13, 122, 0,
+            new(ShopCategory.Utility, "骷髅变身戒", "魂火光环，攻/魔/诅咒 +40（配幼龙骨架经验 +30%）", 13, 122, 0,
                 new[]
                 {
                     new ShopOption(175, "1天", 10),
                     new ShopOption(176, "7天", 50),
                 }),
-            new(ShopCategory.Utility, "红宝石项链", "卓越一击与攻速加成", 13, 113, 0,
+            new(ShopCategory.Utility, "红宝石项链", "卓越一击几率 +10%，攻击速度 +5", 13, 113, 0,
                 new[]
                 {
                     new ShopOption(138, "1天", 15),
                     new ShopOption(139, "7天", 70),
                 }),
-            new(ShopCategory.Utility, "绿宝石项链", "防御成功率与敏捷提升", 13, 114, 0,
+            new(ShopCategory.Utility, "绿宝石项链", "防御成功率 +10%，防御力 +25", 13, 114, 0,
                 new[]
                 {
                     new ShopOption(140, "1天", 9),
                     new ShopOption(141, "7天", 45),
                 }),
-            new(ShopCategory.Utility, "蓝宝石项链", "魔力回复与最大魔法提升", 13, 115, 0,
+            new(ShopCategory.Utility, "蓝宝石项链", "最大魔法 +100，魔力自动回复 +5%", 13, 115, 0,
                 new[]
                 {
                     new ShopOption(142, "1天", 9),
@@ -1302,6 +1302,12 @@ namespace Client.Main.Controls.UI.Game.XShop
 
             Rectangle pageTextRect = new(_prevPageRect.Right, _prevPageRect.Y, _nextPageRect.X - _prevPageRect.Right, _prevPageRect.Height);
             OrnateDraw.TextCentered(sb, $"{_pageIndex + 1} / {totalPages}", pageTextRect, 14.5f, new Color(244, 240, 228), Alpha, bold: true);
+
+            // Subtle bottom-left server upkeep note (fits cleanly to the left of pagination arrows)
+            const string sponsorNote = "服务器长期维护不易，自愿赞助请私聊群主";
+            Rectangle sponsorRect = S(r, 14f, 401f, 212f, 18f);
+            float sponsorSize = OrnateDraw.FitSize(sponsorNote, 11f, sponsorRect.Width, 8.5f);
+            OrnateDraw.TextLeft(sb, sponsorNote, sponsorRect, sponsorSize, new Color(196, 186, 162), Alpha * 0.92f);
 
             // 6. Right Panel
             DrawRightPanel(sb, pixel, r);

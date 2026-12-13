@@ -112,6 +112,16 @@ namespace Client.Main.Core.Utilities
 
                     var itemName = Localization.Loc.ItemName((byte)item.ItemSubGroup, (short)item.ItemSubIndex, rawItemName);
 
+                    // Season 6 X-Shop timed rings/necklaces (13:109..115) have Durability=0 in item.bmd
+                    // while the server spawns them with Durability=255. Giving them BaseDurability=255
+                    // prevents InventoryControl from mistaking them for 255-stackable potions.
+                    int baseDurability = item.Durability;
+                    if (item.ItemSubGroup == 13 && item.ItemSubIndex >= 109 && item.ItemSubIndex <= 115
+                        && baseDurability == 0 && item.MagicDur == 0)
+                    {
+                        baseDurability = 255;
+                    }
+
                     var definition = new ItemDefinition(
                         id: item.ItemSubIndex,
                         name: itemName,
@@ -125,7 +135,7 @@ namespace Client.Main.Core.Utilities
                         AttackSpeed = item.AttackSpeed,
                         Defense = item.Defense,
                         DefenseRate = item.DefenseRate,
-                        BaseDurability = item.Durability,
+                        BaseDurability = baseDurability,
                         MagicDurability = item.MagicDur,
                         WalkSpeed = item.WalkSpeed,
                         DropLevel = item.DropLevel,

@@ -1983,6 +1983,16 @@ namespace Client.Main.Controls.UI.Game.Inventory
                        Matrix.CreateRotationZ(MathHelper.Pi);
             }
 
+            if (definition != null && definition.Group == 13 && definition.Id == 123)
+            {
+                // Pet Skeleton (Item/skeletonpet.bmd) is long along MU Y (217) and very narrow along MU X (65.5).
+                // Standing it upright (muX=270°) and yawing -64° displays a clean 3/4 side profile of the skeleton dragon
+                // instead of looking straight down its nose like a thin dot.
+                return Matrix.CreateRotationX(MathHelper.ToRadians(270f)) *
+                       Matrix.CreateRotationY(MathHelper.ToRadians(-64f)) *
+                       Matrix.CreateRotationX(MathHelper.ToRadians(8f));
+            }
+
             if (definition != null && definition.Group == 14 && bounds.HasValue)
             {
                 Vector3 size = bounds.Value.Max - bounds.Value.Min;
