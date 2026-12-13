@@ -274,7 +274,10 @@ namespace Client.Main.Controls
                         float attackRange = player.GetAttackRangeTiles();
                         if (Vector2.Distance(player.Location, monster.Location) <= attackRange)
                         {
-                            player.Attack(monster);
+                            if (Scene is Client.Main.Scenes.GameScene gs)
+                                gs.StartOrExecuteBasicAttack(monster);
+                            else
+                                player.Attack(monster);
                             if (Scene is Client.Main.Scenes.BaseScene bs)
                                 bs.SetMouseInputConsumed();
                             _cursorNextMoveTime = 250f;

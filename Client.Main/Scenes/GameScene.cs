@@ -1322,8 +1322,10 @@ namespace Client.Main.Scenes
                     if (Vector2.Distance(Hero.Location, hoveredAttackMonster.Location) <= Hero.GetAttackRangeTiles())
                     {
                         _autoWalk?.CancelFromManualInput();
-                        _pendingBasicAttackTargetId = 0;
-                        Hero.Attack(hoveredAttackMonster);
+                        if (Hero.Attack(hoveredAttackMonster))
+                            _pendingBasicAttackTargetId = 0;
+                        else
+                            _pendingBasicAttackTargetId = hoveredAttackMonster.NetworkId;
                         SetMouseInputConsumed();
                     }
                     else if (leftJustPressed)
@@ -1390,6 +1392,19 @@ namespace Client.Main.Scenes
             UpdatePassProfiler.AddGameHousekeeping(housekeepingStarted);
         }
 
+        internal void StartOrExecuteBasicAttack(MonsterObject target)
+        {
+            if (Hero == null || Hero.IsDead || target == null || target.IsDead || target.IsSummoned)
+                return;
+
+            MonsterObject.NoteCombatTarget(target.NetworkId, primary: true);
+            _autoWalk?.CancelFromManualInput();
+            if (Hero.Attack(target))
+                _pendingBasicAttackTargetId = 0;
+            else
+                _pendingBasicAttackTargetId = target.NetworkId;
+        }
+
         private void UpdatePendingBasicAttack()
         {
             if (_pendingBasicAttackTargetId == 0)
@@ -1414,8 +1429,8 @@ namespace Client.Main.Scenes
             float dist = Vector2.Distance(Hero.Location, target.Location);
             if (dist <= Hero.GetAttackRangeTiles())
             {
-                Hero.Attack(target);
-                _pendingBasicAttackTargetId = 0;
+                if (Hero.Attack(target))
+                    _pendingBasicAttackTargetId = 0;
             }
             else if (!Hero.IsMoving)
             {

@@ -389,6 +389,48 @@ namespace Client.Main.Objects
         }
 
         /// <summary>
+        /// Clears any queued tiles beyond the current step so the walker finishes stepping onto
+        /// <see cref="Location"/> and comes to a natural stop right in front of a melee target.
+        /// </summary>
+        protected void ClearQueuedPathTail()
+        {
+            CancelPendingPathRequest();
+            _currentPath?.Clear();
+            _currentPath = null;
+        }
+
+        /// <summary>
+        /// Horizontal world-unit distance remaining for the walker's visual position to finish
+        /// arriving at the center of its current logical tile (<see cref="TargetPosition"/>).
+        /// </summary>
+        protected float RemainingStepDistanceToCurrentTile()
+        {
+            Vector3 target = TargetPosition;
+            float dx = target.X - MoveTargetPosition.X;
+            float dy = target.Y - MoveTargetPosition.Y;
+            return MathF.Sqrt(dx * dx + dy * dy);
+        }
+
+        /// <summary>
+        /// Halts pathing and plants the walker firmly at <see cref="TargetPosition"/> (once already
+        /// within arrival tolerance) so melee swings never slide across the floor.
+        /// </summary>
+        protected void PlantFeetAtCurrentTileForAttack()
+        {
+            CancelPendingPathRequest();
+            _currentPath?.Clear();
+            _currentPath = null;
+            _movementIntent = false;
+            _hasActiveServerWalk = false;
+            _walkDirection = Vector2.Zero;
+            _serverGlideRemaining = 0f;
+            MoveTargetPosition = TargetPosition;
+            if (IsMainWalker)
+                _mainPlayerCameraController.Apply(MoveTargetPosition);
+            SyncInterruptedServerWalkToServer(Location);
+        }
+
+        /// <summary>
         /// Clears any remaining queued path tiles while allowing the walker to smoothly
         /// finish stepping onto the current tile (keeps client &amp; OpenMU server tiles aligned).
         /// </summary>

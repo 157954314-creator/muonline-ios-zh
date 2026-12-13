@@ -3639,31 +3639,83 @@ namespace Client.Main.Objects.Player
             return action;
         }
 
-        public void Attack(MonsterObject target)
+        private const float MeleePlantToleranceWorldUnits = 14f; // ~0.14 tiles
+
+        private static Vector2 GetWalkerVisualTile(WalkerObject walker) =>
+            new((walker.Position.X / Constants.TERRAIN_SCALE) - 0.5f,
+                (walker.Position.Y / Constants.TERRAIN_SCALE) - 0.5f);
+
+        private bool PrepareApproachForBasicAttack(WalkerObject target, float rangeTiles, bool isMelee)
         {
-            if (target == null || World == null) return;
+            float logicalDist = Vector2.Distance(Location, target.Location);
+            if (logicalDist > rangeTiles)
+            {
+                // Avoid re-running A* every frame while already walking toward the target.
+                bool needsMove = !IsMoving || _currentPath == null || _currentPath.Count == 0;
+                if (!needsMove && _currentPath.Count > 0)
+                {
+                    Vector2 pathEnd = default;
+                    foreach (var stepTile in _currentPath)
+                        pathEnd = stepTile;
+                    if (Vector2.Distance(pathEnd, target.Location) > 1.5f)
+                        needsMove = true;
+                }
+
+                if (needsMove)
+                    MoveTo(target.Location);
+                return false;
+            }
+
+            if (isMelee)
+            {
+                // Wait until the hero's visual feet finish stepping onto the tile in front of the
+                // target instead of lifting the weapon and skating across the floor mid-walk.
+                if (RemainingStepDistanceToCurrentTile() > MeleePlantToleranceWorldUnits)
+                {
+                    ClearQueuedPathTail();
+                    return false;
+                }
+
+                // If the target itself is still sliding toward us from outside melee reach, wait
+                // briefly so the character does not swing at thin air before the target arrives.
+                float visualDist = Vector2.Distance(GetVisualTilePosition(), GetWalkerVisualTile(target));
+                if (target.IsMoving && visualDist > rangeTiles + 0.25f)
+                {
+                    ClearQueuedPathTail();
+                    FaceTowardsObject(target, immediate: false);
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public bool Attack(MonsterObject target)
+        {
+            if (target == null || World == null) return false;
 
             // Don't attack if player is dead
-            if (IsDead) return;
+            if (IsDead) return false;
 
             // Don't attack dead monsters
-            if (target.IsDead || target.IsSummoned) return;
+            if (target.IsDead || target.IsSummoned) return false;
 
-            float rangeTiles = GetAttackRangeTiles();
-            if (Vector2.Distance(Location, target.Location) > rangeTiles)
-            {
-                MoveTo(target.Location);
-                return;
-            }
+            var previewAction = GetAttackAnimation(false);
+            bool isArrowAttack = IsBowOrCrossbowAttackAction(previewAction);
+            float rangeTiles = GetAttackRangeForAction(previewAction);
+            bool isMelee = !isArrowAttack && rangeTiles <= 2.6f;
+
+            if (!PrepareApproachForBasicAttack(target, rangeTiles, isMelee))
+                return false;
 
             ushort effectiveAttackSpeed = _networkManager?.GetCharacterState()?.AttackSpeed ?? 0;
             if (IsAttackOrSkillBlockingNextAction(effectiveAttackSpeed))
-                return;
+                return false;
 
-            _currentPath?.Clear();
-            _currentPath = null;
-            _movementIntent = false;
-            SyncInterruptedServerWalkToServer(Location);
+            if (isMelee)
+                PlantFeetAtCurrentTileForAttack();
+            else
+                StopMovement();
 
             // Rotate to face the target
             int dx = (int)(target.Location.X - Location.X);
@@ -3684,14 +3736,14 @@ namespace Client.Main.Objects.Player
             PlayWeaponSwingSound();
 
             double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
-            bool isArrowAttack = IsBowOrCrossbowAttackAction(attackAction);
+            isArrowAttack = IsBowOrCrossbowAttackAction(attackAction);
             Core.Client.CombatImpactSync.RecordLocalBasicAttack(
                 Location,
                 target.NetworkId,
                 target.Location,
                 isArrowAttack,
                 nowMs,
-                GetActionImpactDelayMs((int)attackAction, isArrowAttack ? 0.30f : 0.42f));
+                GetActionImpactDelayMs((int)attackAction, isArrowAttack ? 0.30f : 0.60f));
 
             // Map client dir → server dir
             byte clientDir = (byte)Direction;
@@ -3701,30 +3753,32 @@ namespace Client.Main.Objects.Player
                 target.NetworkId,
                 (byte)attackAction,
                 serverDir);
+            return true;
         }
 
-        public void Attack(PlayerObject target)
+        public bool Attack(PlayerObject target)
         {
-            if (target == null || World == null) return;
+            if (target == null || World == null) return false;
 
-            if (IsDead) return;
-            if (target.IsDead) return;
+            if (IsDead) return false;
+            if (target.IsDead) return false;
 
-            float rangeTiles = GetAttackRangeTiles();
-            if (Vector2.Distance(Location, target.Location) > rangeTiles)
-            {
-                MoveTo(target.Location);
-                return;
-            }
+            var previewAction = GetAttackAnimation(false);
+            bool isArrowAttack = IsBowOrCrossbowAttackAction(previewAction);
+            float rangeTiles = GetAttackRangeForAction(previewAction);
+            bool isMelee = !isArrowAttack && rangeTiles <= 2.6f;
+
+            if (!PrepareApproachForBasicAttack(target, rangeTiles, isMelee))
+                return false;
 
             ushort effectiveAttackSpeed = _networkManager?.GetCharacterState()?.AttackSpeed ?? 0;
             if (IsAttackOrSkillBlockingNextAction(effectiveAttackSpeed))
-                return;
+                return false;
 
-            _currentPath?.Clear();
-            _currentPath = null;
-            _movementIntent = false;
-            SyncInterruptedServerWalkToServer(Location);
+            if (isMelee)
+                PlantFeetAtCurrentTileForAttack();
+            else
+                StopMovement();
 
             int dx = (int)(target.Location.X - Location.X);
             int dy = (int)(target.Location.Y - Location.Y);
@@ -3749,6 +3803,7 @@ namespace Client.Main.Objects.Player
                 target.NetworkId,
                 (byte)attackAction,
                 serverDir);
+            return true;
         }
 
         public PlayerAction GetArrowSkillAnimation(ushort skillId)

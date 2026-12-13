@@ -1187,9 +1187,11 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return;
             }
 
-            _lastAttackTime = now;
-            _chaseProgressTime = now;
-            hero.Attack(target);
+            if (hero.Attack(target))
+            {
+                _lastAttackTime = now;
+                _chaseProgressTime = now;
+            }
         }
 
         private bool IsSkillConditionMet(Objects.Player.PlayerObject hero, int preCon, int subCon)

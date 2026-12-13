@@ -901,7 +901,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             var monster = FindNearestMonster(gs);
             if (monster != null)
             {
-                gs.Hero.Attack(monster);
+                gs.StartOrExecuteBasicAttack(monster);
                 return true;
             }
             return false;
@@ -914,7 +914,7 @@ namespace Client.Main.Controls.UI.Game.Hud
 
             var monster = FindNearestMonster(gs);
             if (monster != null)
-                gs.Hero.Attack(monster);
+                gs.StartOrExecuteBasicAttack(monster);
         }
 
         private static MonsterObject FindNearestMonster(GameScene gs)
