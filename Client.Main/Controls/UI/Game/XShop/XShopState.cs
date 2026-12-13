@@ -11,6 +11,7 @@ namespace Client.Main.Controls.UI.Game.XShop
     {
         private static readonly object s_lock = new();
         private static int s_points;
+        private static int s_boundPoints;
         private static long s_offLevelBaseSeconds;
         private static DateTime s_offLevelSyncedUtc = DateTime.MinValue;
         private static int s_deviceUsed;
@@ -41,6 +42,16 @@ namespace Client.Main.Controls.UI.Game.XShop
         public static int Points
         {
             get { lock (s_lock) return s_points; }
+        }
+
+        public static int BoundPoints
+        {
+            get { lock (s_lock) return s_boundPoints; }
+        }
+
+        public static int TotalXShopPoints
+        {
+            get { lock (s_lock) return s_points + s_boundPoints; }
         }
 
         public static int DeviceUsed
@@ -83,6 +94,7 @@ namespace Client.Main.Controls.UI.Game.XShop
             lock (s_lock)
             {
                 s_points = 0;
+                s_boundPoints = 0;
                 s_offLevelBaseSeconds = 0;
                 s_offLevelSyncedUtc = DateTime.MinValue;
                 s_deviceUsed = 0;
@@ -130,6 +142,10 @@ namespace Client.Main.Controls.UI.Game.XShop
                         case "points":
                             if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int pts))
                                 s_points = pts;
+                            break;
+                        case "bound_points":
+                            if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int bpts))
+                                s_boundPoints = Math.Max(0, bpts);
                             break;
                         case "offlevel_sec":
                             if (long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out long sec))

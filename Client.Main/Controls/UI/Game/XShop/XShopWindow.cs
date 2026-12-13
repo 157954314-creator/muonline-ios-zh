@@ -272,6 +272,8 @@ namespace Client.Main.Controls.UI.Game.XShop
                 }),
             new(ShopCategory.Utility, "幸运宝石", "拖到装备上使用：为装备追加幸运属性（+4% 致命一击）", 14, 53, 0,
                 new[] { new ShopOption(186, "1颗", 50) }),
+            new(ShopCategory.Utility, "合成保护符咒", "放入哥布林强化槽：+10~+15 强化失败免碎装并归 +0（保留全部属性）", 14, 96, 0,
+                new[] { new ShopOption(187, "1张", 30) }),
 
             // === 离线挂机 (mobile timed cards + ticket) ===
             new(ShopCategory.OffLevel, "离线挂机卡", "服务端离线内挂打怪拾取，可叠加续费", 0, 0, 0,
@@ -1085,10 +1087,15 @@ namespace Client.Main.Controls.UI.Game.XShop
                     }
 
                     ShopOption opt = _modalCard.Options[Math.Clamp(_modalOptionIndex, 0, _modalCard.Options.Length - 1)];
-                    if (XShopState.HasSynced && XShopState.Points < opt.Price)
+                    bool allowBound = AllowsBoundPoints(opt);
+                    int spendable = allowBound ? XShopState.TotalXShopPoints : XShopState.Points;
+                    if (XShopState.HasSynced && spendable < opt.Price)
                     {
                         SoundController.Instance.PlayBuffer("Sound/iButtonClick.wav");
-                        RequestDialog.ShowInfo($"积分不足：购买「{_modalCard.Title}（{opt.DurationLabel}）」需要 {opt.Price:N0} 积分，当前积分 {XShopState.Points:N0}。");
+                        string errMsg = allowBound
+                            ? $"积分不足：购买「{_modalCard.Title}（{opt.DurationLabel}）」需要 {opt.Price:N0} 积分，当前通用 {XShopState.Points:N0} + 绑分 {XShopState.BoundPoints:N0}。"
+                            : $"通用积分不足：购买「{_modalCard.Title}（{opt.DurationLabel}）」需 {opt.Price:N0} 通用积分（不可用绑定积分），当前通用 {XShopState.Points:N0}。";
+                        RequestDialog.ShowInfo(errMsg);
                         return;
                     }
 
@@ -1266,7 +1273,9 @@ namespace Client.Main.Controls.UI.Game.XShop
                 string priceText = card.HasMultipleOptions
                     ? $"{card.MinPrice:N0} 积分起"
                     : $"{card.MinPrice:N0} 积分";
-                bool canAffordMin = !XShopState.HasSynced || XShopState.Points >= card.MinPrice;
+                bool cardAllowsBound = card.Options.Length > 0 && AllowsBoundPoints(card.Options[0]);
+                int cardSpendable = cardAllowsBound ? XShopState.TotalXShopPoints : XShopState.Points;
+                bool canAffordMin = !XShopState.HasSynced || cardSpendable >= card.MinPrice;
                 float priceSize = OrnateDraw.FitSize(priceText, 13f, priceRect.Width, 10.5f);
                 OrnateDraw.TextCentered(sb, priceText, priceRect, priceSize,
                     canAffordMin ? new Color(252, 218, 118) : new Color(238, 132, 120), Alpha, bold: true);
@@ -1322,20 +1331,19 @@ namespace Client.Main.Controls.UI.Game.XShop
             Rectangle row2 = S(r, 497f, 51.5f, 130f, 14f);
             Rectangle row3 = S(r, 497f, 66.5f, 130f, 14f);
 
-            OrnateDraw.TextLeft(sb, "积分:", row1, 12f, new Color(228, 214, 174), Alpha);
+            OrnateDraw.TextLeft(sb, "通用:", row1, 12f, new Color(228, 214, 174), Alpha);
             string ptsStr = XShopState.HasSynced ? XShopState.Points.ToString("N0", CultureInfo.InvariantCulture) : "同步中...";
             OrnateDraw.TextRight(sb, ptsStr, row1, 12.5f, new Color(255, 224, 118), Alpha, bold: true);
 
-            OrnateDraw.TextLeft(sb, "离线卡:", row2, 12f, new Color(228, 214, 174), Alpha);
-            string cardStr = XShopState.FormatRemainingDuration();
-            float cardSz = OrnateDraw.FitSize(cardStr, 12f, row2.Width - 62, 10f);
-            OrnateDraw.TextRight(sb, cardStr, row2, cardSz,
-                XShopState.IsOffLevelActive ? new Color(118, 245, 158) : new Color(202, 206, 214), Alpha);
+            OrnateDraw.TextLeft(sb, "绑分:", row2, 12f, new Color(228, 214, 174), Alpha);
+            string bptsStr = XShopState.HasSynced ? XShopState.BoundPoints.ToString("N0", CultureInfo.InvariantCulture) : "-";
+            OrnateDraw.TextRight(sb, bptsStr, row2, 12.5f, new Color(132, 238, 186), Alpha, bold: true);
 
-            OrnateDraw.TextLeft(sb, "挂机:", row3, 12f, new Color(228, 214, 174), Alpha);
-            string devStr = $"{XShopState.DeviceUsed} / {XShopState.DeviceLimit}";
-            OrnateDraw.TextRight(sb, devStr, row3, 12f,
-                XShopState.DeviceUsed >= XShopState.DeviceLimit ? new Color(255, 132, 118) : new Color(156, 220, 255), Alpha);
+            OrnateDraw.TextLeft(sb, "离线:", row3, 12f, new Color(228, 214, 174), Alpha);
+            string offStr = $"{XShopState.FormatRemainingDuration()} ({XShopState.DeviceUsed}/{XShopState.DeviceLimit})";
+            float offSz = OrnateDraw.FitSize(offStr, 11.5f, row3.Width - 42, 9.5f);
+            OrnateDraw.TextRight(sb, offStr, row3, offSz,
+                XShopState.IsOffLevelActive ? new Color(118, 245, 158) : new Color(188, 206, 228), Alpha);
 
             // 3 Square Icon Buttons (Gift = 离线挂机卡, Cash = 开启离线挂机, Reset = 刷新)
             DrawVerticalFrameTexture(sb, pixel, s_texIconGift, _iconGiftRect, IconBtnSize, IconBtnSize, _hoverIconGift ? 1 : 0, new Color(56, 48, 36));
@@ -1482,8 +1490,11 @@ namespace Client.Main.Controls.UI.Game.XShop
             OrnateDraw.Text(sb, $"本机挂机：{XShopState.DeviceUsed} / {XShopState.DeviceLimit} 账号", new Vector2(body.X + 6, y), 12f,
                 new Color(158, 220, 255), Alpha);
             y += 28;
-            y = DrawWrappedOrnate(sb, "开启游戏内挂后，点右下角「挂机」或上方钱币图标即可启动服务端离线挂机。",
-                body.X + 6, y, body.Width - 12, 11.5f, new Color(196, 200, 210), 19);
+            y = DrawWrappedOrnate(sb, "挂机：开启内挂后点右下「挂机」或钱币图标启动离线。",
+                body.X + 6, y, body.Width - 12, 11f, new Color(196, 200, 210), 17);
+            y += 6;
+            y = DrawWrappedOrnate(sb, "回收绑分：聊发 /回收(预览) /回收 确认(卓越) /回收 套装 /换积分 祝福 1",
+                body.X + 6, y, body.Width - 12, 11f, new Color(142, 232, 186), 17);
 
             var (noticeText, noticeOk, recentNotice) = XShopState.GetRecentNotice();
             if (recentNotice)
@@ -1587,22 +1598,30 @@ namespace Client.Main.Controls.UI.Game.XShop
                 OrnateDraw.TextLeft(sb, opt.DurationLabel, textArea, optFontSize,
                     selected ? new Color(255, 242, 196) : new Color(224, 224, 230), Alpha, bold: selected);
 
-                bool canAffordOpt = !XShopState.HasSynced || XShopState.Points >= opt.Price;
+                bool optAllowsBound = AllowsBoundPoints(opt);
+                int optSpendable = optAllowsBound ? XShopState.TotalXShopPoints : XShopState.Points;
+                bool canAffordOpt = !XShopState.HasSynced || optSpendable >= opt.Price;
                 OrnateDraw.TextRight(sb, $"{opt.Price:N0} 积分", textArea, optFontSize,
                     canAffordOpt ? new Color(255, 220, 108) : new Color(245, 130, 118), Alpha, bold: true);
             }
 
             // Balance & delivery info above buttons
             ShopOption activeOpt = _modalCard.Options[Math.Clamp(_modalOptionIndex, 0, _modalCard.Options.Length - 1)];
-            bool affordable = !XShopState.HasSynced || XShopState.Points >= activeOpt.Price;
+            bool activeAllowsBound = AllowsBoundPoints(activeOpt);
+            int activeSpendable = activeAllowsBound ? XShopState.TotalXShopPoints : XShopState.Points;
+            bool affordable = !XShopState.HasSynced || activeSpendable >= activeOpt.Price;
             int footerY = _modalConfirmRect.Y - 52;
             string balText = XShopState.HasSynced
-                ? $"当前积分：{XShopState.Points:N0}   需消耗：{activeOpt.Price:N0}"
+                ? (activeAllowsBound
+                    ? $"通用：{XShopState.Points:N0}  绑分：{XShopState.BoundPoints:N0}  需：{activeOpt.Price:N0}"
+                    : $"通用积分：{XShopState.Points:N0}（仅通用）  需：{activeOpt.Price:N0}")
                 : $"需消耗：{activeOpt.Price:N0} 积分";
             OrnateDraw.TextCentered(sb, balText, new Rectangle(_modalRect.X + 16, footerY, _modalRect.Width - 32, 24), 13.5f,
                 affordable ? new Color(246, 224, 156) : new Color(255, 136, 122), Alpha, bold: true);
 
-            string deliverHint = activeOpt.IsOffLevelCard ? "购买后自动生效，已开通时叠加时长" : "购买后将直接发放至角色背包";
+            string deliverHint = activeOpt.IsOffLevelCard
+                ? "仅限通用积分；购买后自动生效，已开通时叠加时长"
+                : (activeAllowsBound ? "优先消耗绑定积分；购买后直接发放至角色背包" : "仅限通用积分；购买后直接发放至角色背包");
             OrnateDraw.TextCentered(sb, deliverHint, new Rectangle(_modalRect.X + 16, footerY + 24, _modalRect.Width - 32, 20), 12f,
                 new Color(182, 186, 196), Alpha);
 
@@ -1618,6 +1637,9 @@ namespace Client.Main.Controls.UI.Game.XShop
             OrnateDraw.TextCentered(sb, "取消", _modalCancelRect, 15.5f,
                 _hoverModalCancel ? new Color(255, 238, 178) : new Color(230, 226, 218), Alpha);
         }
+
+        private static bool AllowsBoundPoints(ShopOption opt)
+            => !opt.IsOffLevelCard && opt.PackageId != 117;
 
         private ShopCardEntry GetFocusedCard()
         {
