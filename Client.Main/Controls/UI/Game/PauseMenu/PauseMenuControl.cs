@@ -200,18 +200,22 @@ namespace Client.Main.Controls.UI.Game.PauseMenu
             _menu.Opacity = _settings.Opacity = Opacity;
             _menu.Busy = IsBusy;
 
-            // Tap dimmed backdrop outside the menu card to dismiss cleanly (avoid instant dismiss on opening frame).
-            if (Visible && _openSeconds > 0.22f && _menu.Visible && !_settings.Visible && !IsBusy)
+            // Tap dimmed backdrop outside the menu/settings card to dismiss cleanly (avoid instant dismiss on opening frame).
+            if (Visible && _openSeconds > 0.22f && !IsBusy)
             {
                 var mouse = MuGame.Instance.UiMouseState;
                 var prev = MuGame.Instance.PrevUiMouseState;
                 if (mouse.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Pressed &&
-                    prev.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released &&
-                    !_menu.ContainsPoint(mouse.Position))
+                    prev.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released)
                 {
-                    ResumeGame();
-                    Scene?.SetMouseInputConsumed();
-                    return;
+                    bool outsideMenu = _menu.Visible && !_menu.ContainsPoint(mouse.Position);
+                    bool outsideSettings = _settings.Visible && !_settings.DisplayRectangle.Contains(mouse.Position);
+                    if (outsideMenu || outsideSettings)
+                    {
+                        ResumeGame();
+                        Scene?.SetMouseInputConsumed();
+                        return;
+                    }
                 }
             }
 

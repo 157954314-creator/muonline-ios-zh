@@ -295,6 +295,12 @@ namespace Client.Main.Scenes
             if (rightJustReleased)
                 _rightMouseCapturedByUi = false;
 
+            if (leftJustPressed && !isPointerOverUi && World != null && OnGroundLeftPress(uiMousePosition))
+            {
+                _leftMouseCapturedByUi = true;
+                IsMouseInputConsumedThisFrame = true;
+            }
+
             // Consume scroll for UI before the world processes input
             int preScrollChange = MuGame.Instance.UiMouseState.ScrollWheelValue - MuGame.Instance.PrevUiMouseState.ScrollWheelValue;
             if (preScrollChange != 0 && MouseControl != null && MouseControl.Interactive && MouseControl != World)
@@ -436,6 +442,12 @@ namespace Client.Main.Scenes
         {
             IsKeyboardEscapeConsumedThisFrame = true;
         }
+
+        /// <summary>
+        /// Invoked on a fresh primary press over the 3D world (outside any UI control) before the control tree
+        /// and world process input. Return true to consume the press (e.g. when dismissing open dialogs/windows).
+        /// </summary>
+        protected virtual bool OnGroundLeftPress(Point uiMousePosition) => false;
 
         private void FindTopmostUiControlsAtPoint(
             Point mousePosition,

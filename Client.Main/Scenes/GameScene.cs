@@ -2244,6 +2244,285 @@ namespace Client.Main.Scenes
             }
         }
 
+        protected override bool OnGroundLeftPress(Point uiMousePosition)
+        {
+            if (_isDisconnectedFromServer || _initialWorldLoadInProgress)
+                return false;
+
+            if (_mobileHudLayoutEditor?.Visible == true)
+                return false;
+
+            // Preserve item-drop-to-ground gesture whenever the player is dragging an item.
+            if (InventoryControl.Instance?.GetDraggedItem() != null ||
+                VaultControl.Instance?.GetDraggedItem() != null ||
+                ChaosMixControl.Instance?.GetDraggedItem() != null)
+                return false;
+
+            return CloseOpenDialogsOnGroundTap();
+        }
+
+        private bool CloseOpenDialogsOnGroundTap()
+        {
+            bool closedAny = false;
+            bool needCloseNpcOnServer = false;
+
+            // 1. Dynamic DialogControl overlays (MessageWindow, RequestDialog, etc.) except active disconnect modal
+            var snapshot = Controls.GetSnapshot();
+            for (int i = snapshot.Count - 1; i >= 0; i--)
+            {
+                var ctrl = snapshot[i];
+                if (ctrl == null || !ctrl.Visible || ReferenceEquals(ctrl, _disconnectDialog))
+                    continue;
+
+                if (ctrl is DialogControl dialog)
+                {
+                    dialog.Close();
+                    closedAny = true;
+                }
+                else if (ctrl is ObjectSelectionDialog objDialog)
+                {
+                    objDialog.Hide();
+                    closedAny = true;
+                }
+                else if (ctrl is BlendingEditorControl blendEditor)
+                {
+                    blendEditor.Hide();
+                    closedAny = true;
+                }
+                else if (ctrl is PlayerContextMenu contextMenu)
+                {
+                    contextMenu.Visible = false;
+                    closedAny = true;
+                }
+            }
+
+            // 2. NPC / Economy / Trade windows (properly notify server so dialog lock never sticks)
+            if (NpcShopControl.Instance?.Visible == true)
+            {
+                NpcShopControl.Instance.Visible = false;
+                needCloseNpcOnServer = true;
+                closedAny = true;
+            }
+
+            if (VaultControl.Instance?.Visible == true)
+            {
+                VaultControl.Instance.CloseWindow();
+                needCloseNpcOnServer = true;
+                closedAny = true;
+            }
+
+            if (ChaosMixControl.Instance?.Visible == true)
+            {
+                // CloseWindow returns false (with a warning) if items remain inside the Chaos Box;
+                // still consume the ground tap so the player doesn't walk away unintentionally.
+                ChaosMixControl.Instance.CloseWindow();
+                closedAny = true;
+            }
+
+            if (TradeControl.Instance?.Visible == true)
+            {
+                TradeControl.Instance.Hide();
+                var svc = MuGame.Network?.GetCharacterService();
+                if (svc != null)
+                    _ = svc.SendTradeCancelAsync();
+                closedAny = true;
+            }
+
+            if (QuestDialogControl.Instance?.Visible == true)
+            {
+                QuestDialogControl.Instance.Close();
+                needCloseNpcOnServer = true;
+                closedAny = true;
+            }
+
+            if (DevilSquareEnterControl.Instance?.Visible == true)
+            {
+                DevilSquareEnterControl.Instance.CloseWindow();
+                needCloseNpcOnServer = true;
+                closedAny = true;
+            }
+
+            if (BloodCastleEnterControl.Instance?.Visible == true)
+            {
+                BloodCastleEnterControl.Instance.CloseWindow();
+                needCloseNpcOnServer = true;
+                closedAny = true;
+            }
+
+            if (BloodCastleResultControl.Instance?.Visible == true)
+            {
+                BloodCastleResultControl.Instance.CloseWindow();
+                closedAny = true;
+            }
+
+            if (PlayerShop?.Visible == true)
+            {
+                PlayerShop.CloseShop();
+                closedAny = true;
+            }
+
+            if (OwnPlayerShop?.Visible == true)
+            {
+                OwnPlayerShop.Hide();
+                closedAny = true;
+            }
+
+            // 3. Character, Bag, Helper, Shop, Market, Warp, Social & Skill panels
+            if (_inventoryControl?.Visible == true)
+            {
+                _inventoryControl.Hide();
+                closedAny = true;
+            }
+
+            if (_characterInfoWindow?.Visible == true)
+            {
+                _characterInfoWindow.HideWindow();
+                closedAny = true;
+            }
+
+            if (_muHelperWindow?.Visible == true)
+            {
+                _muHelperWindow.Hide();
+                closedAny = true;
+            }
+
+            if (_xShopWindow?.Visible == true)
+            {
+                _xShopWindow.Hide();
+                closedAny = true;
+            }
+
+            if (_marketWindow?.Visible == true)
+            {
+                _marketWindow.Hide();
+                closedAny = true;
+            }
+
+            if (_moveCommandWindow?.Visible == true)
+            {
+                _moveCommandWindow.Visible = false;
+                closedAny = true;
+            }
+
+            if (_grindingSpotWindow?.Visible == true)
+            {
+                _grindingSpotWindow.Hide();
+                closedAny = true;
+            }
+
+            if (_commandWindow?.Visible == true)
+            {
+                _commandWindow.Hide();
+                closedAny = true;
+            }
+
+            if (_partyWindow?.Visible == true)
+            {
+                _partyWindow.Hide();
+                closedAny = true;
+            }
+
+            if (_mapListControl?.Visible == true)
+            {
+                _mapListControl.Visible = false;
+                closedAny = true;
+            }
+
+            if (GuildInfo?.Visible == true)
+            {
+                GuildInfo.Hide();
+                closedAny = true;
+            }
+
+            if (GuildCreate?.Visible == true)
+            {
+                GuildCreate.Hide();
+                closedAny = true;
+            }
+
+            if (FriendList?.Visible == true)
+            {
+                FriendList.Visible = false;
+                closedAny = true;
+            }
+
+            if (LetterRead?.Visible == true)
+            {
+                LetterRead.Visible = false;
+                closedAny = true;
+            }
+
+            if (LetterCompose?.Visible == true)
+            {
+                LetterCompose.Visible = false;
+                closedAny = true;
+            }
+
+            if (MiniGameScore?.Visible == true)
+            {
+                MiniGameScore.Visible = false;
+                closedAny = true;
+            }
+
+            if (_masteryTree?.Visible == true)
+            {
+                _masteryTree.Visible = false;
+                _masteryTree.Interactive = false;
+                closedAny = true;
+            }
+
+            if (_classicMasteryTree?.Visible == true)
+            {
+                _classicMasteryTree.Visible = false;
+                closedAny = true;
+            }
+
+            if (_skillSelectionPanel?.Visible == true)
+            {
+                _skillSelectionPanel.Close();
+                closedAny = true;
+            }
+
+            if (_classicSkillImprint?.Visible == true)
+            {
+                _classicSkillImprint.Visible = false;
+                closedAny = true;
+            }
+
+            if (_classicPotionImprint?.Visible == true)
+            {
+                _classicPotionImprint.Visible = false;
+                closedAny = true;
+            }
+
+            if (_chatInput?.Visible == true)
+            {
+                _chatInput.Hide();
+                closedAny = true;
+            }
+
+            if (needCloseNpcOnServer)
+            {
+                var charSvc = MuGame.Network?.GetCharacterService();
+                if (charSvc != null && !charSvc.IsElfBuffSequenceInProgress)
+                {
+                    _ = charSvc.SendCloseNpcRequestAsync();
+                }
+            }
+
+            if (closedAny)
+            {
+                if (FocusControl != null)
+                {
+                    FocusControl.OnBlur();
+                    FocusControl = null;
+                }
+                SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+            }
+
+            return closedAny;
+        }
+
         private void CloseSessionBoundWindowsOnDisconnect()
         {
             try

@@ -248,7 +248,12 @@ namespace Client.Main.Controls.UI.Game.Hud
             }
 
             var panelRect = R(0, 0, MasteryLayout.ArtW, MasteryLayout.ArtH);
-            if (!panelRect.Contains(p)) return;   // Click outside: let the world receive it.
+            if (!panelRect.Contains(p))
+            {
+                Visible = false;
+                Scene?.SetMouseInputConsumed();
+                return;
+            }
 
             Scene?.SetMouseInputConsumed();
 
