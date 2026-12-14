@@ -173,7 +173,19 @@ namespace Client.Main.Controls.UI.Game.Party
                 _partyManager.PartyUpdated += OnPartyUpdated;
             }
             await base.Load();
+
+            // Hydrate immediately in case the server's PartyAutoRejoin 0x42 packet arrived
+            // before GameScene finished constructing and loading PartyPanelControl.
+            OnPartyUpdated();
             ApplyThemeLayout();
+
+            // Proactively sync once with the server upon entering the world so reconnected
+            // party state is never missed even if 0x42 raced with scene transition.
+            var characterService = MuGame.Network?.GetCharacterService();
+            if (characterService != null)
+            {
+                _ = characterService.RequestPartyListAsync();
+            }
         }
 
         private void OnPartyUpdated()
@@ -201,6 +213,17 @@ namespace Client.Main.Controls.UI.Game.Party
                     _selfPartyIndex = member.Index;
                     break;
                 }
+            }
+
+            if (!_selfPartyIndex.HasValue && !string.IsNullOrEmpty(_characterState?.Name))
+            {
+                // Ignore stale party list belonging to a previously logged-in character.
+                ClearMemberControls();
+                _memberCount = 0;
+                _contentHeight = 0;
+                _contentWidth = 0;
+                Visible = false;
+                return;
             }
 
             bool localIsLeader = _selfPartyIndex.HasValue && _selfPartyIndex.Value == 0;

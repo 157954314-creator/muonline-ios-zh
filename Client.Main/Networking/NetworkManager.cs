@@ -545,6 +545,7 @@ namespace Client.Main.Networking
                         _autoReconnectLoginRetryCount = 0;
                         _characterState.ResetAfterDisconnect();
                         _scopeManager.ClearScope(clearSelf: true, recycleRemovedObjects: false);
+                        _partyManager.ClearParty();
                         _currentState = ClientConnectionState.Disconnected;
 
                         var attemptTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -795,6 +796,7 @@ namespace Client.Main.Networking
             if (_currentState == ClientConnectionState.InGame)
             {
                 _logger.LogInformation("ProcessCharacterList: Current state is InGame; switching to ConnectedToGameServer for character selection.");
+                _partyManager.ClearParty();
                 UpdateState(ClientConnectionState.ConnectedToGameServer);
             }
             // Cache the last received list for potential fallback usage
