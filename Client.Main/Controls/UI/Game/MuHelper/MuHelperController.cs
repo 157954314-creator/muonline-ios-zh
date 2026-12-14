@@ -80,6 +80,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private static readonly int[] MpPotionPriority = { 6, 5, 4 };    // 大蓝 > 中蓝 > 小蓝
 
         private string _loadedCharacterName = string.Empty;
+        private string _autoResumeAttemptedForCharacter = string.Empty;
+        private double _autoResumeReadyElapsed;
 
         public event EventHandler? StateChanged;
 
@@ -95,6 +97,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         {
             string currentName = _state.Name ?? string.Empty;
             _loadedCharacterName = currentName;
+            _autoResumeAttemptedForCharacter = string.Empty;
+            _autoResumeReadyElapsed = 0;
             _partyBuffLastCast.Clear();
             Config = MuHelperConfig.Load(currentName);
 
@@ -165,7 +169,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         public void Toggle()
         {
-            if (IsRunning || _startPending) Stop("已手动停止游戏助手。");
+            if (IsRunning || _startPending) Stop("已手动停止游戏助手。", clearAutoResume: true);
             else Start();
         }
 
@@ -230,11 +234,63 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             _startPending = false;
             IsRunning = true;
             StatusSummary = "挂机中";
+            SetAutoResumeFlag(true);
             ApplyDarkRavenModeIfNeeded();
         }
 
-        public void Stop(string? reason = null)
+        public void ClearAutoResumeOnDeath()
         {
+            SetAutoResumeFlag(false);
+        }
+
+        private void TryAutoResumeOnLogin(GameTime gameTime)
+        {
+            string currentName = _state.Name ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(currentName) ||
+                string.Equals(_autoResumeAttemptedForCharacter, currentName, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var net = MuGame.Network;
+            if (!Client.Main.Diagnostics.StressHarness.Enabled &&
+                (net == null || !net.IsConnected || net.CurrentState != Core.Client.ClientConnectionState.InGame))
+            {
+                _autoResumeReadyElapsed = 0;
+                return;
+            }
+
+            var hero = _scene.Hero;
+            var world = _scene.World;
+            if (hero == null || hero.IsDead || world == null || world.Status != Models.GameControlStatus.Ready)
+            {
+                _autoResumeReadyElapsed = 0;
+                return;
+            }
+
+            _autoResumeReadyElapsed += gameTime.ElapsedGameTime.TotalSeconds;
+            if (_autoResumeReadyElapsed < 1.0)
+                return;
+
+            _autoResumeAttemptedForCharacter = currentName;
+            Start();
+        }
+
+        private void SetAutoResumeFlag(bool enabled)
+        {
+            if (Config.AutoResumeOnLogin == enabled)
+                return;
+
+            Config.AutoResumeOnLogin = enabled;
+            if (!string.IsNullOrWhiteSpace(_state.Name))
+                Config.Save(_state.Name);
+        }
+
+        public void Stop(string? reason = null, bool clearAutoResume = false)
+        {
+            if (clearAutoResume)
+                SetAutoResumeFlag(false);
+
             if (!IsRunning && !_startPending) return;
             _startPending = false;
             IsRunning = false;
@@ -252,6 +308,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         /// </summary>
         public async Task SyncForOfflineStartAsync()
         {
+            SetAutoResumeFlag(true);
             var svc = MuGame.Network?.GetCharacterService();
             if (svc == null)
                 return;
@@ -411,6 +468,16 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
 
+            var currentHero = _scene.Hero;
+            if (currentHero != null && currentHero.IsDead)
+            {
+                SetAutoResumeFlag(false);
+            }
+            else if (!IsRunning && !_startPending && Config.AutoResumeOnLogin)
+            {
+                TryAutoResumeOnLogin(gameTime);
+            }
+
             bool pkEscortOnly = !IsRunning && _scene.IsPkModeEnabled;
             if (!IsRunning && !pkEscortOnly) return;
 
@@ -431,7 +498,8 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
             if (hero.IsDead)
             {
-                if (IsRunning) Stop("角色已阵亡，游戏助手自动停止。");
+                if (IsRunning) Stop("角色已阵亡，游戏助手自动停止。", clearAutoResume: true);
+                else SetAutoResumeFlag(false);
                 return;
             }
 

@@ -1262,6 +1262,10 @@ namespace Client.Main.Scenes
                 && World?.Status == GameControlStatus.Ready
                 && ChatMessageHandler.TryTakePendingOfflineReport(out string pendingOfflineReport))
             {
+                if (pendingOfflineReport.Contains("阵亡", StringComparison.Ordinal))
+                {
+                    _muHelper?.ClearAutoResumeOnDeath();
+                }
                 MessageWindow.Show(pendingOfflineReport);
             }
             UpdatePassProfiler.AddGameNotifications(notificationsStarted);

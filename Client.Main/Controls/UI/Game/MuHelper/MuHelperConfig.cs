@@ -118,6 +118,10 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         public bool PickupExtraEnabled { get; set; } = true;
         public List<string> ExtraPickupKeywords { get; set; } = new();
 
+        // --- Session Persistence ---
+        // Remember whether the player left MU Helper running so re-login auto-resumes unless the character died.
+        public bool AutoResumeOnLogin { get; set; } = false;
+
         // --- Social / Misc ---
         public bool AutoAcceptFriend { get; set; } = false;
         public bool AutoAcceptGuild { get; set; } = false;
