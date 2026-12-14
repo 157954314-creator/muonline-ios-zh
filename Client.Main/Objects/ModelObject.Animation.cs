@@ -230,11 +230,12 @@ namespace Client.Main.Objects
             }
             else if (this is WalkerObject walker && walker.IsOneShotPlaying)
             {
-                int endIdx = Math.Max(0, totalFrames - 1);
-                if (_animTime >= endIdx)
+                // Match SourceMain5.2 BMD::PlayAnimation: advance through the full [0, totalFrames) cycle
+                // (including the final keyframe-to-frame-0 follow-through) before completing one-shot actions.
+                if (_animTime >= totalFrames)
                 {
-                    _animTime = endIdx;
-                    framePos = _animTime;
+                    framePos = Math.Max(0.0, totalFrames - 0.0001);
+                    _animTime = framePos;
                     walker.NotifyOneShotAnimationCompleted();
                 }
                 else

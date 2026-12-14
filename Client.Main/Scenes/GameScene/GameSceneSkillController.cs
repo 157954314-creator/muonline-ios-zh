@@ -1364,9 +1364,7 @@ namespace Client.Main.Scenes
             animationId = hero.ApplySlashSwordCount(skillId, animationId);
             if (animationId <= 0)
             {
-                animationId = (int)hero.CurrentAction;
-                if (animationId <= 0)
-                    animationId = (int)hero.GetSkillAction(skillId, isInSafeZone: false);
+                animationId = (int)hero.GetSkillAction(skillId, isInSafeZone: false);
             }
 
             if (animationId > 0)

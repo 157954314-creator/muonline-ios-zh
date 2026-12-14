@@ -231,13 +231,13 @@ namespace Client.Main.Objects
             if (!IsAttackOrSkillAnimationPlaying())
                 return false;
 
-            // Allow seamless chaining only at the very end of the animation (>= 97% of keys)
-            // so the full cast follow-through plays naturally without premature speed-chopping.
+            // Allow seamless chaining only at the very end of the full keyframe cycle (>= 99% of totalFrames),
+            // matching SourceMain5.2 SkillExecution.cpp cadence across all 7 classes without chopping the last frame.
             var actions = Model?.Actions;
             if (actions != null && CurrentAction >= 0 && CurrentAction < actions.Length && actions[CurrentAction] is { } act)
             {
                 int totalFrames = Math.Max(act.LockPositions ? act.NumAnimationKeys - 1 : act.NumAnimationKeys, 1);
-                if (totalFrames > 2 && AnimationFramePosition >= (totalFrames - 1) * 0.97d)
+                if (totalFrames > 2 && AnimationFramePosition >= totalFrames * 0.99d)
                     return false;
             }
 

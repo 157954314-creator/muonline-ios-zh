@@ -64,11 +64,11 @@ namespace Client.Main.Core.Client
 
         /// <summary>
         /// Server-safe minimum interval between consecutive local attacks/skills.
-        /// Mirrors OpenMU SpeedHackDetectConfiguration (450 - speed * 1.2, floor 60ms) with safety margin.
+        /// Mirrors OpenMU SpeedHackDetectConfiguration (floor 60ms) without artificially capping high-agility animation cadence.
         /// </summary>
         public static double GetSafeMinAttackIntervalMs(ushort effectiveSpeed)
         {
-            return Math.Max(140d, 470d - effectiveSpeed * 1.12d);
+            return Math.Max(70d, 380d - effectiveSpeed * 1.15d);
         }
 
         public static bool CanDispatchLocalAttack(double nowMs, ushort effectiveSpeed)
