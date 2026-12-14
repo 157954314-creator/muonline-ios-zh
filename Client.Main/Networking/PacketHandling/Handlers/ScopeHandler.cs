@@ -777,13 +777,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 return false;
             }
 
-            byte flags = appearanceAndEffects[1];
-            // Bit 0x40 is used for WarBannerRing back flag; only bit 0x80 is reserved/invalid.
-            if ((flags & 0x80) != 0)
-            {
-                return false;
-            }
-
+            // Extended flags byte (appearanceAndEffects[1]):
+            //   bits 0..5: standard pose/appearance flags
+            //   bit  0x40: WarBannerRing back banner flag
+            //   bit  0x80: human OfflinePlayer leveling badge flag
+            // All 8 bits are now valid; disambiguation relies on exact packet length + known server class value.
             serverClassValue = appearanceAndEffects[0];
             if (!IsKnownServerClassValue(serverClassValue))
             {
