@@ -191,6 +191,13 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return;
             }
 
+            if (IsHeroInSafeZone(hero))
+            {
+                SetAutoResumeFlag(false);
+                Notify("安全区内无法开启游戏助手，请走出安全区后再开启。");
+                return;
+            }
+
             if (IsRunning || _startPending)
             {
                 return;
@@ -268,12 +275,29 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return;
             }
 
+            if (IsHeroInSafeZone(hero))
+            {
+                SetAutoResumeFlag(false);
+                _autoResumeAttemptedForCharacter = currentName;
+                return;
+            }
+
             _autoResumeReadyElapsed += gameTime.ElapsedGameTime.TotalSeconds;
             if (_autoResumeReadyElapsed < 1.0)
                 return;
 
             _autoResumeAttemptedForCharacter = currentName;
             Start();
+        }
+
+        private bool IsHeroInSafeZone(WalkerObject? hero)
+        {
+            if (hero == null || _scene.World is not WalkableWorldControl world || world.Terrain == null)
+                return false;
+
+            return world.Terrain
+                .RequestTerrainFlag((int)hero.Location.X, (int)hero.Location.Y)
+                .HasFlag(Client.Data.ATT.TWFlags.SafeZone);
         }
 
         private void SetAutoResumeFlag(bool enabled)
@@ -339,7 +363,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 if (_startPending || !IsRunning)
                 {
                     var hero = _scene.Hero;
-                    if (hero != null && !hero.IsDead)
+                    if (hero != null && !hero.IsDead && !IsHeroInSafeZone(hero))
                     {
                         ActivateHelperRuntime(hero);
                         Notify($"游戏助手已开启（{MuHelperConfig.GetClassFamilyDisplayName(ClassFamily)} | 原点：{(int)OriginTile.X}, {(int)OriginTile.Y}，范围：{Config.HuntingRange} 格）。");
@@ -348,7 +372,13 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     else
                     {
                         _startPending = false;
+                        if (hero != null && IsHeroInSafeZone(hero))
+                        {
+                            SetAutoResumeFlag(false);
+                            Notify("安全区内无法开启游戏助手，请走出安全区后再开启。");
+                        }
                         SyncServerHelperStopFireAndForget();
+                        StateChanged?.Invoke(this, EventArgs.Empty);
                     }
                 }
             }
@@ -500,6 +530,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             {
                 if (IsRunning) Stop("角色已阵亡，游戏助手自动停止。", clearAutoResume: true);
                 else SetAutoResumeFlag(false);
+                return;
+            }
+
+            if (IsRunning && IsHeroInSafeZone(hero))
+            {
+                Stop("已进入安全区，游戏助手自动停止。", clearAutoResume: true);
                 return;
             }
 

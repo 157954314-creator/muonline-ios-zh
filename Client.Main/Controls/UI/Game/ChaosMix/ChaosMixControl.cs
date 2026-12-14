@@ -157,6 +157,8 @@ namespace Client.Main.Controls.UI.Game
 
         private InventoryItem _draggedItem;
         private Point _draggedOriginalSlot = new(-1, -1);
+        private Point _dragStartScreenPos;
+        private bool _dragMoved;
 
         private ChaosMixEvaluation _evaluation;
         private readonly List<string> _infoLines = new();
@@ -297,17 +299,29 @@ namespace Client.Main.Controls.UI.Game
             }
 
             Point screenMousePos = MuGame.Instance.UiMouseState.Position;
-            if (InventoryControl.Instance?.IsPointOverMobileTooltipCard(screenMousePos) == true)
+            if (_draggedItem == null && InventoryControl.Instance?.IsPointOverMobileTooltipCard(screenMousePos) == true)
             {
                 return;
             }
             Point mousePos = ToLayout(screenMousePos);
             UpdateHoverStates(mousePos);
 
-            bool leftJustPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed &&
+            bool leftPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed;
+            bool leftJustPressed = leftPressed &&
                                    MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Released;
+            bool leftJustReleased = !leftPressed &&
+                                    MuGame.Instance.PrevUiMouseState.LeftButton == ButtonState.Pressed;
             bool rightJustPressed = MuGame.Instance.UiMouseState.RightButton == ButtonState.Pressed &&
                                     MuGame.Instance.PrevUiMouseState.RightButton == ButtonState.Released;
+
+            if (_draggedItem != null && leftPressed && !_dragMoved)
+            {
+                if (Math.Abs(screenMousePos.X - _dragStartScreenPos.X) >= 10 ||
+                    Math.Abs(screenMousePos.Y - _dragStartScreenPos.Y) >= 10)
+                {
+                    _dragMoved = true;
+                }
+            }
 
             if (_showModeSelectOverlay)
             {
@@ -335,7 +349,7 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            HandleMouseInput(mousePos, leftJustPressed, rightJustPressed);
+            HandleMouseInput(mousePos, leftJustPressed, leftJustReleased, rightJustPressed);
         }
 
         public override void Draw(GameTime gameTime)
@@ -1141,7 +1155,7 @@ namespace Client.Main.Controls.UI.Game
             return header.Contains(ToLayout(mousePos));
         }
 
-        private void HandleMouseInput(Point mousePos, bool leftJustPressed, bool rightJustPressed)
+        private void HandleMouseInput(Point mousePos, bool leftJustPressed, bool leftJustReleased, bool rightJustPressed)
         {
             if (rightJustPressed && _draggedItem == null && _hoveredItem != null)
             {
@@ -1150,6 +1164,13 @@ namespace Client.Main.Controls.UI.Game
                     Scene?.SetMouseInputConsumed();
                     return;
                 }
+            }
+
+            if (leftJustReleased && _draggedItem != null && _dragMoved)
+            {
+                AttemptDrop(mousePos, fromRelease: true);
+                Scene?.SetMouseInputConsumed();
+                return;
             }
 
             if (!leftJustPressed)
@@ -1172,7 +1193,7 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            AttemptDrop(mousePos);
+            AttemptDrop(mousePos, fromRelease: false);
             Scene?.SetMouseInputConsumed();
         }
 
@@ -1755,6 +1776,8 @@ namespace Client.Main.Controls.UI.Game
         {
             _draggedItem = item;
             _draggedOriginalSlot = item.GridPosition;
+            _dragStartScreenPos = MuGame.Instance.UiMouseState.Position;
+            _dragMoved = false;
             _lastChaosItemClickTime = DateTime.Now;
             _lastChaosItemClickSlot = item.GridPosition;
             RemoveItemFromGrid(item);
@@ -1766,7 +1789,7 @@ namespace Client.Main.Controls.UI.Game
             _ = ResolveItemTexture(item, w, h, animated: false, allowGenerate: false);
         }
 
-        private void AttemptDrop(Point mousePos)
+        private void AttemptDrop(Point mousePos, bool fromRelease = false)
         {
             if (_draggedItem == null) return;
 
@@ -1789,7 +1812,8 @@ namespace Client.Main.Controls.UI.Game
                                        dropSlot.Y >= _draggedOriginalSlot.Y &&
                                        dropSlot.Y < _draggedOriginalSlot.Y + _draggedItem.Definition.Height;
 
-            if (inOriginalFootprint &&
+            if (!fromRelease &&
+                inOriginalFootprint &&
                 _draggedOriginalSlot == _lastChaosItemClickSlot &&
                 (DateTime.Now - _lastChaosItemClickTime).TotalMilliseconds <= 600)
             {
@@ -1798,6 +1822,7 @@ namespace Client.Main.Controls.UI.Game
                 PlaceItemOnGrid(itemToWithdraw, _draggedOriginalSlot);
                 _draggedItem = null;
                 _draggedOriginalSlot = new Point(-1, -1);
+                _dragMoved = false;
                 _pendingDropSlot = new Point(-1, -1);
                 TryQuickWithdrawToInventory(itemToWithdraw);
                 return;
@@ -1814,10 +1839,10 @@ namespace Client.Main.Controls.UI.Game
             }
             else if (inventory != null && inventory.Visible && inventory.DisplayRectangle.Contains(screenMousePos))
             {
-                Point invSlot = inventory.GetSlotAtScreenPositionPublic(screenMousePos);
-                if (invSlot.X >= 0 && inventory.CanPlaceAt(invSlot, _draggedItem))
+                if (inventory.TryResolveDropSlotAtScreenPosition(screenMousePos, _draggedItem, out Point invSlot))
                 {
                     MoveItemToInventory(invSlot, inventory);
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
                     dropped = true;
                 }
             }
@@ -1829,6 +1854,7 @@ namespace Client.Main.Controls.UI.Game
 
             _draggedItem = null;
             _draggedOriginalSlot = new Point(-1, -1);
+            _dragMoved = false;
             _pendingDropSlot = new Point(-1, -1);
         }
 

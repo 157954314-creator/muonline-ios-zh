@@ -921,6 +921,50 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
         public Point GetSlotAtScreenPositionPublic(Point screenPos) => GetSlotAtScreenPosition(ToLayout(screenPos));
 
+        /// <summary>
+        /// Resolves a valid drop slot in the currently visible bag grid for an item dragged from
+        /// Chaos Machine / Vault / Trade. Accounts for touch drag previews centered under the finger.
+        /// </summary>
+        public bool TryResolveDropSlotAtScreenPosition(Point screenPos, InventoryItem item, out Point resolvedSlot)
+        {
+            resolvedSlot = new Point(-1, -1);
+            if (item?.Definition == null)
+                return false;
+
+            Point raw = GetSlotAtScreenPositionPublic(screenPos);
+            if (raw.X < 0)
+                return false;
+
+            if (CanPlaceAt(raw, item))
+            {
+                resolvedSlot = raw;
+                return true;
+            }
+
+            int w = Math.Max(1, item.Definition.Width);
+            int h = Math.Max(1, item.Definition.Height);
+            int maxX = Math.Max(0, Columns - w);
+            int maxY = Math.Max(0, Rows - h);
+
+            Point centered = new(
+                Math.Clamp(raw.X - (w - 1) / 2, 0, maxX),
+                Math.Clamp(raw.Y - (h - 1) / 2, 0, maxY));
+            if (centered != raw && CanPlaceAt(centered, item))
+            {
+                resolvedSlot = centered;
+                return true;
+            }
+
+            Point clamped = new(Math.Clamp(raw.X, 0, maxX), Math.Clamp(raw.Y, 0, maxY));
+            if (clamped != raw && clamped != centered && CanPlaceAt(clamped, item))
+            {
+                resolvedSlot = clamped;
+                return true;
+            }
+
+            return false;
+        }
+
         /// <summary>The window in layout units (the drawn window is <see cref="WindowScale"/> of it).</summary>
         private Rectangle LayoutRectangle => new(DisplayRectangle.Location, ViewSize);
 

@@ -144,6 +144,8 @@ namespace Client.Main.Controls.UI.Game.Trade
 
         private InventoryItem _draggedItem;
         private Point _draggedOriginalSlot = new(-1, -1);
+        private Point _dragStartScreenPos;
+        private bool _dragMoved;
         private Point _pendingDropSlot = new(-1, -1);
 
         private GameTime _currentGameTime;
@@ -1234,9 +1236,25 @@ namespace Client.Main.Controls.UI.Game.Trade
                 }
             }
 
-            if (!leftJustPressed) return;
-
             var mousePos = MuGame.Instance.UiMouseState.Position;
+            bool leftPressed = MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed;
+            if (_draggedItem != null && leftPressed && !_dragMoved)
+            {
+                if (Math.Abs(mousePos.X - _dragStartScreenPos.X) >= 10 ||
+                    Math.Abs(mousePos.Y - _dragStartScreenPos.Y) >= 10)
+                {
+                    _dragMoved = true;
+                }
+            }
+
+            if (leftJustReleased && _draggedItem != null && _dragMoved)
+            {
+                AttemptDrop(mousePos);
+                Scene?.SetMouseInputConsumed();
+                return;
+            }
+
+            if (!leftJustPressed) return;
 
             // Money input focus
             if (_moneyInputHovered && _draggedItem == null)
@@ -1275,6 +1293,8 @@ namespace Client.Main.Controls.UI.Game.Trade
             UnacceptTradeIfNeeded();
             _draggedItem = item;
             _draggedOriginalSlot = item.GridPosition;
+            _dragStartScreenPos = MuGame.Instance.UiMouseState.Position;
+            _dragMoved = false;
             RemoveItemFromGrid(_myGrid, item);
             _hoveredItem = null;
             _pendingDropSlot = new Point(-1, -1);
@@ -1307,8 +1327,7 @@ namespace Client.Main.Controls.UI.Game.Trade
             var inventory = InventoryControl.Instance;
             if (!dropped && inventory != null && inventory.Visible && inventory.DisplayRectangle.Contains(mousePos))
             {
-                Point invSlot = inventory.GetSlotAtScreenPositionPublic(mousePos);
-                if (invSlot.X >= 0 && inventory.CanPlaceAt(invSlot, _draggedItem))
+                if (inventory.TryResolveDropSlotAtScreenPosition(mousePos, _draggedItem, out Point invSlot))
                 {
                     MoveMyTradeItemToInventory(_draggedItem, _draggedOriginalSlot, invSlot, inventory);
                     dropped = true;
@@ -1323,6 +1342,7 @@ namespace Client.Main.Controls.UI.Game.Trade
 
             _draggedItem = null;
             _draggedOriginalSlot = new Point(-1, -1);
+            _dragMoved = false;
             _pendingDropSlot = new Point(-1, -1);
         }
 

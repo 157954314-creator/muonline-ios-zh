@@ -284,6 +284,8 @@ namespace Client.Main.Controls.UI.Game
 
         private InventoryItem _draggedItem;
         private Point _draggedOriginalSlot = new(-1, -1);
+        private Point _dragStartScreenPos;
+        private bool _dragMoved;
         private DateTime _lastVaultItemClickTime = DateTime.MinValue;
         private Point _lastVaultItemClickSlot = new(-1, -1);
 
@@ -586,7 +588,7 @@ namespace Client.Main.Controls.UI.Game
                 }
 
                 Point mousePos = MuGame.Instance.UiMouseState.Position;
-                if (InventoryControl.Instance?.IsPointOverMobileTooltipCard(mousePos) == true)
+                if (_draggedItem == null && InventoryControl.Instance?.IsPointOverMobileTooltipCard(mousePos) == true)
                 {
                     _wasVisible = Visible;
                     return;
@@ -1855,12 +1857,24 @@ namespace Client.Main.Controls.UI.Game
             var mouse = MuGame.Instance.UiMouseState;
             var prev = MuGame.Instance.PrevUiMouseState;
 
-            bool leftJustPressed = mouse.LeftButton == ButtonState.Pressed &&
+            bool leftPressed = mouse.LeftButton == ButtonState.Pressed;
+            bool leftJustPressed = leftPressed &&
                                    prev.LeftButton == ButtonState.Released;
+            bool leftJustReleased = !leftPressed &&
+                                    prev.LeftButton == ButtonState.Pressed;
             bool rightJustPressed = mouse.RightButton == ButtonState.Pressed &&
                                     prev.RightButton == ButtonState.Released;
 
             Point mousePos = mouse.Position;
+
+            if (_draggedItem != null && leftPressed && !_dragMoved)
+            {
+                if (Math.Abs(mousePos.X - _dragStartScreenPos.X) >= 10 ||
+                    Math.Abs(mousePos.Y - _dragStartScreenPos.Y) >= 10)
+                {
+                    _dragMoved = true;
+                }
+            }
 
             if (rightJustPressed && _draggedItem == null && _hoveredItem != null)
             {
@@ -1869,6 +1883,13 @@ namespace Client.Main.Controls.UI.Game
                     Scene?.SetMouseInputConsumed();
                     return;
                 }
+            }
+
+            if (leftJustReleased && _draggedItem != null && _dragMoved)
+            {
+                AttemptDrop(mousePos, fromRelease: true);
+                Scene?.SetMouseInputConsumed();
+                return;
             }
 
             if (!leftJustPressed) return;
@@ -1905,7 +1926,7 @@ namespace Client.Main.Controls.UI.Game
                 return;
             }
 
-            AttemptDrop(mousePos);
+            AttemptDrop(mousePos, fromRelease: false);
             Scene?.SetMouseInputConsumed();
         }
 
@@ -1981,6 +2002,8 @@ namespace Client.Main.Controls.UI.Game
         {
             _draggedItem = item;
             _draggedOriginalSlot = item.GridPosition;
+            _dragStartScreenPos = MuGame.Instance.UiMouseState.Position;
+            _dragMoved = false;
             _lastVaultItemClickTime = DateTime.Now;
             _lastVaultItemClickSlot = item.GridPosition;
             RemoveItemFromGrid(item);
@@ -1993,7 +2016,7 @@ namespace Client.Main.Controls.UI.Game
             _ = ResolveItemTexture(item, w, h, animated: false);
         }
 
-        private void AttemptDrop(Point mousePos)
+        private void AttemptDrop(Point mousePos, bool fromRelease = false)
         {
             if (_draggedItem == null) return;
 
@@ -2007,7 +2030,8 @@ namespace Client.Main.Controls.UI.Game
                                        dropSlot.Y >= _draggedOriginalSlot.Y &&
                                        dropSlot.Y < _draggedOriginalSlot.Y + _draggedItem.Definition.Height;
 
-            if (inOriginalFootprint &&
+            if (!fromRelease &&
+                inOriginalFootprint &&
                 _draggedOriginalSlot == _lastVaultItemClickSlot &&
                 (DateTime.Now - _lastVaultItemClickTime).TotalMilliseconds <= 600)
             {
@@ -2015,6 +2039,7 @@ namespace Client.Main.Controls.UI.Game
                 ReturnDraggedItem();
                 _draggedItem = null;
                 _draggedOriginalSlot = new Point(-1, -1);
+                _dragMoved = false;
                 _pendingDropSlot = new Point(-1, -1);
                 _lastVaultItemClickTime = DateTime.MinValue;
                 TryQuickWithdrawToInventory(clickedItem);
@@ -2035,10 +2060,10 @@ namespace Client.Main.Controls.UI.Game
             }
             else if (inventory != null && inventory.Visible && inventory.DisplayRectangle.Contains(mousePos))
             {
-                Point invSlot = inventory.GetSlotAtScreenPositionPublic(mousePos);
-                if (invSlot.X >= 0 && inventory.CanPlaceAt(invSlot, _draggedItem))
+                if (inventory.TryResolveDropSlotAtScreenPosition(mousePos, _draggedItem, out Point invSlot))
                 {
                     MoveItemToInventory(invSlot, inventory);
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
                     dropped = true;
                 }
             }
@@ -2050,6 +2075,7 @@ namespace Client.Main.Controls.UI.Game
 
             _draggedItem = null;
             _draggedOriginalSlot = new Point(-1, -1);
+            _dragMoved = false;
             _pendingDropSlot = new Point(-1, -1);
         }
 
