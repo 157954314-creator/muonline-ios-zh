@@ -92,6 +92,8 @@ namespace Client.Main.Scenes
                     Location = new Vector2(scopeObject.PositionX, scopeObject.PositionY),
                     World = world,
                     TransformationSkin = scopeObject.TransformationSkin,
+                    HasWarBanner = scopeObject.HasWarBanner,
+                    IsOfflineLeveling = scopeObject.IsOfflineLeveling,
                     Hidden = true
                 };
 
@@ -131,6 +133,13 @@ namespace Client.Main.Scenes
                                 remote.SnapToTerrainHeight(updateCamera: false);
                                 remote.PrepareRenderResourcesForFirstFrame();
                                 world.Objects.Add(remote);
+                                MuGame.Network?.GetScopeManager()?.AddOrUpdatePlayerInScope(
+                                    scopeObject.Id,
+                                    scopeObject.RawId,
+                                    scopeObject.PositionX,
+                                    scopeObject.PositionY,
+                                    scopeObject.Name,
+                                    scopeObject.IsOfflineLeveling);
                                 publishCompletion.TrySetResult(true);
                             }
                             catch (Exception ex)

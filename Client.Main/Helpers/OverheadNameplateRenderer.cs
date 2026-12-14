@@ -70,7 +70,8 @@ namespace Client.Main.Helpers
                 Color border,
                 Color guildText,
                 Color nameText,
-                bool isHovered)
+                bool isHovered,
+                bool isOfflineLeveling = false)
             {
                 Screen = screen;
                 PlayerName = playerName;
@@ -81,6 +82,7 @@ namespace Client.Main.Helpers
                 GuildText = guildText;
                 NameText = nameText;
                 IsHovered = isHovered;
+                IsOfflineLeveling = isOfflineLeveling;
             }
 
             public Vector3 Screen { get; }
@@ -92,6 +94,7 @@ namespace Client.Main.Helpers
             public Color GuildText { get; }
             public Color NameText { get; }
             public bool IsHovered { get; }
+            public bool IsOfflineLeveling { get; }
         }
 
         /// <summary>S6-style F8 toggle: when true, even untouched full-HP monsters show compact 8-segment overhead HP bars.</summary>
@@ -250,7 +253,8 @@ namespace Client.Main.Helpers
             Color border,
             Color guildText,
             Color nameText,
-            bool isHovered)
+            bool isHovered,
+            bool isOfflineLeveling = false)
         {
             if (string.IsNullOrWhiteSpace(playerName))
                 return;
@@ -264,7 +268,8 @@ namespace Client.Main.Helpers
                 border,
                 guildText,
                 nameText,
-                isHovered));
+                isHovered,
+                isOfflineLeveling));
         }
 
         /// <summary>S6-style compact 8-segment red HP bar drawn over a monster, with an optional S6 crimson name strip when hovered or targeted.</summary>
@@ -561,6 +566,77 @@ namespace Client.Main.Helpers
             sb.DrawString(font, entry.PlayerName, namePos + new Vector2(0f, -1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
             sb.DrawString(font, entry.PlayerName, namePos + new Vector2(0f, 1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
             sb.DrawString(font, entry.PlayerName, namePos, entry.NameText, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+
+            if (entry.IsOfflineLeveling)
+            {
+                DrawOfflineLevelingBadge(sb, pixel, box, uiScale);
+            }
+        }
+
+        private static void DrawOfflineLevelingBadge(SpriteBatch sb, Texture2D pixel, Rectangle nameBox, float uiScale)
+        {
+            var badgeFont = GetCrispFont(10.5f * uiScale, out float badgeScale);
+            if (badgeFont == null)
+                return;
+
+            string label = Localization.Loc.IsChinese ? "离线挂机" : "OFFLINE";
+            Vector2 textSize = badgeFont.MeasureString(label) * badgeScale;
+            int iconSize = Math.Max(9, (int)MathF.Round(10f * uiScale));
+            int iconGap = Math.Max(3, (int)MathF.Round(4f * uiScale));
+            int padX = Math.Max(6, (int)MathF.Round(7f * uiScale));
+            int padY = Math.Max(2, (int)MathF.Round(2f * uiScale));
+
+            int badgeW = padX * 2 + iconSize + iconGap + (int)MathF.Ceiling(textSize.X);
+            int badgeH = Math.Max(iconSize, (int)MathF.Ceiling(textSize.Y)) + padY * 2;
+            int badgeX = nameBox.X + (nameBox.Width - badgeW) / 2;
+            int badgeY = nameBox.Y - badgeH - Math.Max(3, (int)MathF.Round(4f * uiScale));
+            var badge = new Rectangle(badgeX, badgeY, badgeW, badgeH);
+
+            double t = MuGame.Instance?.GameTime?.TotalGameTime.TotalSeconds ?? 0.0;
+            float pulse = 0.84f + 0.16f * MathF.Sin((float)(t * 2.6));
+
+            // Deep midnight-indigo capsule + crisp icy-cyan border + subtle top sheen
+            sb.Draw(pixel, new Rectangle(badge.X + 1, badge.Y + 1, badge.Width, badge.Height), Color.Black * 0.45f);
+            sb.Draw(pixel, badge, new Color(10, 22, 36, 214));
+            Color rim = new Color(96, 224, 248) * (0.78f * pulse);
+            DrawBorder(sb, pixel, badge, rim, 0f);
+            sb.Draw(pixel, new Rectangle(badge.X + 2, badge.Y + 1, Math.Max(1, badge.Width - 4), 1), new Color(180, 246, 255) * (0.35f * pulse));
+
+            // Stylized glowing crescent moon emblem (pixel-crisp at any DPI)
+            int cx = badge.X + padX + iconSize / 2;
+            int cy = badge.Y + badge.Height / 2;
+            float r = iconSize * 0.44f;
+            float cutDx = r * 0.48f;
+            float cutDy = -r * 0.18f;
+            float cutR = r * 0.84f;
+            Color moonCol = new Color(128, 242, 255) * pulse;
+            int minDx = (int)MathF.Floor(-r);
+            int maxDx = (int)MathF.Ceiling(r);
+            for (int dy = minDx; dy <= maxDx; dy++)
+            {
+                for (int dx = minDx; dx <= maxDx; dx++)
+                {
+                    float d2 = dx * dx + dy * dy;
+                    if (d2 > r * r)
+                        continue;
+                    float cdx = dx - cutDx;
+                    float cdy = dy - cutDy;
+                    if (cdx * cdx + cdy * cdy < cutR * cutR)
+                        continue;
+                    sb.Draw(pixel, new Rectangle(cx + dx, cy + dy, 1, 1), moonCol);
+                }
+            }
+
+            // Tiny twinkling star dot beside the crescent
+            int starSize = Math.Max(1, (int)MathF.Round(uiScale));
+            sb.Draw(pixel, new Rectangle(cx + (int)MathF.Round(r * 0.45f), cy - (int)MathF.Round(r * 0.55f), starSize, starSize), new Color(255, 240, 175) * pulse);
+
+            float opticalY = Localization.Loc.IsChinese ? -textSize.Y * 0.08f : 0f;
+            Vector2 textPos = new(
+                MathF.Round(badge.X + padX + iconSize + iconGap),
+                MathF.Round(badge.Y + (badge.Height - textSize.Y) * 0.5f + opticalY));
+            sb.DrawString(badgeFont, label, textPos + new Vector2(1f, 1f), Color.Black * 0.85f, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
+            sb.DrawString(badgeFont, label, textPos, new Color(214, 248, 255) * pulse, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
         }
 
         private static void DrawDroppedItemLabel(SpriteBatch sb, Vector3 screen, in DroppedItemLabelEntry entry)

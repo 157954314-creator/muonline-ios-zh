@@ -105,6 +105,8 @@ namespace Client.Main.Core.Models
         public CharacterClassNumber Class { get; set; } // Player's character class.
         public ReadOnlyMemory<byte> AppearanceData { get; set; }
         public ushort TransformationSkin { get; set; }
+        public bool HasWarBanner { get; set; }
+        public bool IsOfflineLeveling { get; set; }
 
         public override ScopeObjectType ObjectType => ScopeObjectType.Player;
 
@@ -113,18 +115,24 @@ namespace Client.Main.Core.Models
                                  byte x, byte y, string name,
                                  CharacterClassNumber cls = CharacterClassNumber.DarkWizard,
                                  ReadOnlyMemory<byte> appearanceData = default,
-                                 ushort transformationSkin = 0)
+                                 ushort transformationSkin = 0,
+                                 bool hasWarBanner = false,
+                                 bool isOfflineLeveling = false)
             : base(maskedId, rawId, x, y)
         {
             Name = name;
             Class = cls;
             AppearanceData = appearanceData;
             TransformationSkin = transformationSkin;
+            HasWarBanner = hasWarBanner;
+            IsOfflineLeveling = isOfflineLeveling;
         }
 
         public void Reset(ushort maskedId, ushort rawId, byte x, byte y, string name,
                           CharacterClassNumber cls, ReadOnlyMemory<byte> appearanceData,
-                          ushort transformationSkin = 0)
+                          ushort transformationSkin = 0,
+                          bool hasWarBanner = false,
+                          bool isOfflineLeveling = false)
         {
             Id = maskedId;
             RawId = rawId;
@@ -134,6 +142,8 @@ namespace Client.Main.Core.Models
             Class = cls;
             AppearanceData = appearanceData;
             TransformationSkin = transformationSkin;
+            HasWarBanner = hasWarBanner;
+            IsOfflineLeveling = isOfflineLeveling;
             LastUpdate = DateTime.UtcNow;
         }
 

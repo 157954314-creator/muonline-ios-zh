@@ -107,6 +107,12 @@ namespace Client.Main.Objects.Player
         /// <summary>Monster skin number when spawned via AddTransformedCharactersToScope (e.g. 548 = Skeleton Ring).</summary>
         public ushort TransformationSkin { get; set; }
 
+        /// <summary>True when remote scope flags indicate this player wears the War Banner Ring (13:20 +3).</summary>
+        public bool HasWarBanner { get; set; }
+
+        /// <summary>True when server scope flags mark this remote player as actively running /offlevel.</summary>
+        public bool IsOfflineLeveling { get; set; }
+
         /// <summary>Complete ancient set flag received with the last equipment change.</summary>
         public bool AncientSetCompleteFromEquipment { get; private set; }
 
@@ -192,7 +198,7 @@ namespace Client.Main.Objects.Player
 
             bool autoShow = OverheadNameplateRenderer.ShowPlayerOverheadNames;
             bool hoverShow = Constants.SHOW_NAMES_ON_HOVER && IsMouseHover;
-            if (!autoShow && !hoverShow)
+            if (!autoShow && !hoverShow && !IsOfflineLeveling)
                 return;
 
             Vector3 anchor = new((BoundingBoxWorld.Min.X + BoundingBoxWorld.Max.X) * 0.5f,
@@ -280,7 +286,8 @@ namespace Client.Main.Objects.Player
                 border,
                 guildText,
                 nameText,
-                isHovered: IsMouseHover);
+                isHovered: IsMouseHover,
+                isOfflineLeveling: IsOfflineLeveling);
         }
 
         internal Rectangle LastShopSignRect { get; private set; }
@@ -1201,7 +1208,7 @@ namespace Client.Main.Objects.Player
             {
                 await UpdateTransformationSkinAsync(TransformationSkin);
             }
-            await UpdateWarBannerAsync(Appearance.HasWarBanner);
+            await UpdateWarBannerAsync(HasWarBanner || Appearance.HasWarBanner);
         }
 
         /// <summary>

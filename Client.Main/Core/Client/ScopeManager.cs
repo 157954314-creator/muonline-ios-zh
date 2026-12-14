@@ -220,7 +220,7 @@ namespace Client.Main.Core.Client
         /// <param name="x">The X-coordinate of the player's position.</param>
         /// <param name="y">The Y-coordinate of the player's position.</param>
         /// <param name="name">The name of the player.</param>
-        public void AddOrUpdatePlayerInScope(ushort maskedId, ushort rawId, byte x, byte y, string name)
+        public void AddOrUpdatePlayerInScope(ushort maskedId, ushort rawId, byte x, byte y, string name, bool isOfflineLeveling = false)
         {
             bool isSelf = maskedId == _characterState.Id;
             if (!isSelf && ShouldIgnoreRemoteUpdateDuringTransition())
@@ -232,6 +232,7 @@ namespace Client.Main.Core.Client
                 existingPlayer.PositionX = x;
                 existingPlayer.PositionY = y;
                 existingPlayer.Name = name;
+                existingPlayer.IsOfflineLeveling = isOfflineLeveling;
                 StampCurrentWorld(existingPlayer);
             }
             else
@@ -242,6 +243,7 @@ namespace Client.Main.Core.Client
                     ReturnScopeObject(existing);
                 }
                 var player = RentPlayer(maskedId, rawId, x, y, name);
+                player.IsOfflineLeveling = isOfflineLeveling;
                 StampCurrentWorld(player);
                 _objectsInScope[maskedId] = player;
             }

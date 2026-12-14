@@ -326,12 +326,65 @@ namespace Client.Main.Controls.UI.Game.Command
             _countAll = _countFriends = _countGuild = _countShop = 0;
             string query = (_searchField.Value ?? string.Empty).Trim();
 
-            if (scope != null && state != null)
+            if (state != null)
             {
-                foreach (var obj in scope.GetScopeItems(ScopeObjectType.Player))
+                var seenIds = new HashSet<ushort>();
+                if (scope != null)
                 {
-                    if (obj is PlayerScopeObject p && p.Id != state.Id && !string.IsNullOrWhiteSpace(p.Name))
-                        _allNearbyPlayers.Add(p);
+                    foreach (var obj in scope.GetScopeItems(ScopeObjectType.Player))
+                    {
+                        if (obj is PlayerScopeObject p && p.Id != state.Id && !string.IsNullOrWhiteSpace(p.Name) && seenIds.Add(p.Id))
+                            _allNearbyPlayers.Add(p);
+                    }
+                }
+
+                // Also merge any live remote PlayerObject visible in the 3D world so players spawned
+                // during map transitions (including offline-leveling and transformed characters) can
+                // never be missing from "附近玩家 · 交互", and keep their coordinates/offline state live.
+                if (_scene.World != null)
+                {
+                    var objs = _scene.World.Objects;
+                    for (int i = 0; i < objs.Count; i++)
+                    {
+                        if (objs[i] is not PlayerObject po || po.IsMainWalker || po.Hidden)
+                            continue;
+
+                        ushort pid = (ushort)(po.NetworkId & 0x7FFF);
+                        if (pid == 0 || pid == state.Id || string.IsNullOrWhiteSpace(po.Name))
+                            continue;
+
+                        byte px = (byte)Math.Clamp((int)MathF.Round(po.Location.X), 0, 255);
+                        byte py = (byte)Math.Clamp((int)MathF.Round(po.Location.Y), 0, 255);
+
+                        if (seenIds.Add(pid))
+                        {
+                            _allNearbyPlayers.Add(new PlayerScopeObject(
+                                pid,
+                                po.NetworkId,
+                                px,
+                                py,
+                                po.Name,
+                                po.CharacterClass,
+                                default,
+                                po.TransformationSkin,
+                                po.HasWarBanner,
+                                po.IsOfflineLeveling));
+                        }
+                        else
+                        {
+                            for (int j = 0; j < _allNearbyPlayers.Count; j++)
+                            {
+                                if (_allNearbyPlayers[j].Id == pid)
+                                {
+                                    _allNearbyPlayers[j].PositionX = px;
+                                    _allNearbyPlayers[j].PositionY = py;
+                                    if (po.IsOfflineLeveling)
+                                        _allNearbyPlayers[j].IsOfflineLeveling = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // Always sort nearest first so face-to-face trade/party targets stay right at the top
@@ -649,13 +702,19 @@ namespace Client.Main.Controls.UI.Game.Command
                         UiDrawHelper.DrawBorder(sb, rowRect, rim * alpha, selected ? 2 : 1);
                     }
 
-                    string tag = hasShop ? "[摆摊] " : (isFriend ? "[好友] " : (isGuild ? "[同盟] " : string.Empty));
+                    string tag = hasShop
+                        ? "[摆摊] "
+                        : (p.IsOfflineLeveling
+                            ? "[离线] "
+                            : (isFriend ? "[好友] " : (isGuild ? "[同盟] " : string.Empty)));
                     string rightTag = $"{tag}{dist}格";
                     Color rightColor = hasShop
                         ? new Color(255, 216, 108)
-                        : (isFriend ? new Color(122, 232, 164) : (isGuild ? new Color(138, 210, 255) : OrnateStyle.TextMuted));
+                        : (p.IsOfflineLeveling
+                            ? new Color(118, 232, 255)
+                            : (isFriend ? new Color(122, 232, 164) : (isGuild ? new Color(138, 210, 255) : OrnateStyle.TextMuted)));
                     var rightRect = new Rectangle(rowRect.Right - 118, rowRect.Y, 110, rowRect.Height);
-                    OrnateDraw.TextRight(sb, rightTag, rightRect, 12f, rightColor, alpha, bold: hasShop || isFriend || isGuild);
+                    OrnateDraw.TextRight(sb, rightTag, rightRect, 12f, rightColor, alpha, bold: hasShop || p.IsOfflineLeveling || isFriend || isGuild);
 
                     var nameRect = new Rectangle(rowRect.X + 10, rowRect.Y, Math.Max(60, rowRect.Width - 130), rowRect.Height);
                     OrnateDraw.TextLeft(sb, p.Name, nameRect, 13f, selected ? OrnateStyle.Gold : OrnateStyle.TextLight, alpha, bold: selected);

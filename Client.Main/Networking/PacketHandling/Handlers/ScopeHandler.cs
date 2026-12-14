@@ -582,13 +582,17 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                         }
                     }
 
+                    bool hasWarBanner = c.Appearance.Length >= 18 && (c.Appearance[17] & 0x08) != 0;
+                    bool isOfflineLeveling = c.Appearance.Length >= 18 && (c.Appearance[17] & 0x10) != 0;
                     UpsertAndSpawnRemotePlayer(
                         raw,
                         c.CurrentPositionX,
                         c.CurrentPositionY,
                         c.Name,
                         ClassFromStandardAppearance(c.Appearance),
-                        c.Appearance);
+                        c.Appearance,
+                        hasWarBanner: hasWarBanner,
+                        isOfflineLeveling: isOfflineLeveling);
                 }
 
                 return true;
@@ -612,6 +616,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 var character = new AddCharacterToScopeExtended(packet);
                 ushort raw = character.Id;
                 var appearanceAndEffects = character.AppearanceAndEffects;
+                byte extendedFlags = appearanceAndEffects.Length >= 2 ? appearanceAndEffects[1] : (byte)0;
+                bool hasWarBanner = (extendedFlags & 0x40) != 0;
+                bool isOfflineLeveling = (extendedFlags & 0x80) != 0;
                 var appearance = appearanceAndEffects.Slice(2, 25);
 
                 for (int i = 0; i < effectCount; i++)
@@ -627,7 +634,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     character.CurrentPositionY,
                     character.Name,
                     MapClassValueToEnum(serverClassValue),
-                    appearance);
+                    appearance,
+                    hasWarBanner: hasWarBanner,
+                    isOfflineLeveling: isOfflineLeveling);
 
                 return true;
             }
@@ -645,12 +654,14 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             string name,
             CharacterClassNumber cls,
             ReadOnlySpan<byte> appearance,
-            ushort transformationSkin = 0)
+            ushort transformationSkin = 0,
+            bool hasWarBanner = false,
+            bool isOfflineLeveling = false)
         {
             ushort maskedId = (ushort)(rawId & 0x7FFF);
 
             // Always update the manager, even for the local player.
-            _scopeManager.AddOrUpdatePlayerInScope(maskedId, rawId, x, y, name);
+            _scopeManager.AddOrUpdatePlayerInScope(maskedId, rawId, x, y, name, isOfflineLeveling);
 
             if (maskedId == _characterState.Id)
             {
@@ -664,7 +675,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 && w.Status == GameControlStatus.Ready
                 && w.MapId == _characterState.MapId)
             {
-                SpawnRemotePlayerIntoWorld(w, maskedId, rawId, x, y, name, cls, appearanceBytes, transformationSkin);
+                SpawnRemotePlayerIntoWorld(w, maskedId, rawId, x, y, name, cls, appearanceBytes, transformationSkin, hasWarBanner, isOfflineLeveling);
                 return;
             }
 
@@ -672,7 +683,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             {
                 if (_pendingPlayerIds.Add(maskedId))
                 {
-                    _pendingPlayers.Add(new PlayerScopeObject(maskedId, rawId, x, y, name, cls, appearanceBytes, transformationSkin));
+                    _pendingPlayers.Add(new PlayerScopeObject(maskedId, rawId, x, y, name, cls, appearanceBytes, transformationSkin, hasWarBanner, isOfflineLeveling));
                 }
             }
         }
@@ -805,10 +816,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 string name,
                 CharacterClassNumber cls,
                 ReadOnlyMemory<byte> appearanceData,
-                ushort transformationSkin = 0)
+                ushort transformationSkin = 0,
+                bool hasWarBanner = false,
+                bool isOfflineLeveling = false)
         {
             _logger.LogDebug("[Spawn] Received request for {Name} ({MaskedId:X4}).", name, maskedId);
-            _playerSpawnQueue.Enqueue(new PlayerSpawnRequest(world, maskedId, rawId, x, y, name, cls, appearanceData, transformationSkin));
+            _playerSpawnQueue.Enqueue(new PlayerSpawnRequest(world, maskedId, rawId, x, y, name, cls, appearanceData, transformationSkin, hasWarBanner, isOfflineLeveling));
             TryStartPlayerSpawnWorker();
         }
 
@@ -837,7 +850,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             request.Name,
                             request.Class,
                             request.AppearanceData,
-                            request.TransformationSkin);
+                            request.TransformationSkin,
+                            request.HasWarBanner,
+                            request.IsOfflineLeveling);
                     }
                     catch (Exception ex)
                     {
@@ -862,7 +877,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 string name,
                 CharacterClassNumber cls,
                 ReadOnlyMemory<byte> appearanceData,
-                ushort transformationSkin = 0)
+                ushort transformationSkin = 0,
+                bool hasWarBanner = false,
+                bool isOfflineLeveling = false)
         {
             _logger.LogDebug("[Spawn] Starting creation for {Name} ({MaskedId:X4}).", name, maskedId);
 
@@ -879,7 +896,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 Name = name,
                 Location = new Vector2(x, y),
                 World = world,
-                TransformationSkin = transformationSkin
+                TransformationSkin = transformationSkin,
+                HasWarBanner = hasWarBanner,
+                IsOfflineLeveling = isOfflineLeveling
             };
             _logger.LogDebug("[Spawn] PlayerObject created for {Name}.", name);
 
@@ -1032,13 +1051,15 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
                 ReadOnlySpan<byte> appearance = entry.Slice(19, 18);
                 CharacterClassNumber cls = ClassFromStandardAppearance(appearance);
+                bool hasWarBanner = appearance.Length >= 18 && (appearance[17] & 0x08) != 0;
+                bool isOfflineLeveling = appearance.Length >= 18 && (appearance[17] & 0x10) != 0;
 
                 // Skeleton Transformation Ring (548): spawn as a full PlayerObject with the spectral
                 // skeleton body so pets, war banner, weapons, wings, nameplates, social interaction ("交互"),
                 // and player PvP/safezone rules all work identically to untransformed players.
                 if (skin == 548)
                 {
-                    UpsertAndSpawnRemotePlayer(rawId, x, y, name, cls, appearance, transformationSkin: skin);
+                    UpsertAndSpawnRemotePlayer(rawId, x, y, name, cls, appearance, transformationSkin: skin, hasWarBanner: hasWarBanner, isOfflineLeveling: isOfflineLeveling);
                     _logger.LogDebug("Transformed Skeleton player {Name} ({Id:X4}) spawned as PlayerObject.", name, maskedId);
                     continue;
                 }
@@ -1046,7 +1067,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 // Other transformation rings: still register in scope as a Player so "交互" / Party find them,
                 // while rendering the monster skin with IsTransformedPlayer=true (excluded from monster attacks).
                 _monsterNameOverrides[maskedId] = (name, true);
-                _scopeManager.AddOrUpdatePlayerInScope(maskedId, rawId, x, y, name);
+                _scopeManager.AddOrUpdatePlayerInScope(maskedId, rawId, x, y, name, isOfflineLeveling);
                 QueueNpcSpawn(maskedId, rawId, x, y, direction, skin, name, mapId);
                 _logger.LogDebug("Transformed player {Name} ({Id:X4}) shown as monster {Skin}.", name, maskedId, skin);
             }
@@ -1621,7 +1642,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 string name,
                 CharacterClassNumber @class,
                 ReadOnlyMemory<byte> appearanceData,
-                ushort transformationSkin = 0)
+                ushort transformationSkin = 0,
+                bool hasWarBanner = false,
+                bool isOfflineLeveling = false)
             {
                 World = world;
                 MaskedId = maskedId;
@@ -1632,6 +1655,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 Class = @class;
                 AppearanceData = appearanceData;
                 TransformationSkin = transformationSkin;
+                HasWarBanner = hasWarBanner;
+                IsOfflineLeveling = isOfflineLeveling;
             }
 
             public WalkableWorldControl World { get; }
@@ -1643,6 +1668,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             public CharacterClassNumber Class { get; }
             public ReadOnlyMemory<byte> AppearanceData { get; }
             public ushort TransformationSkin { get; }
+            public bool HasWarBanner { get; }
+            public bool IsOfflineLeveling { get; }
         }
 
         [PacketHandler(0x25, PacketRouter.NoSubCode)]
@@ -3131,7 +3158,10 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     return;
                 }
 
-                var clientActionToPlay = PlayerActionMapper.GetClientAction(serverActionId, playerToAnimate.CharacterClass);
+                PlayerAction clientActionToPlay =
+                    serverActionId is (byte)ServerPlayerActionType.Attack1 or (byte)ServerPlayerActionType.Attack2
+                        ? playerToAnimate.GetAttackAnimation()
+                        : PlayerActionMapper.GetClientAction(serverActionId, playerToAnimate.CharacterClass);
                 string actionNameForLog = clientActionToPlay.ToString();
                 if (serverActionId is >= 161 and <= 163)
                 {

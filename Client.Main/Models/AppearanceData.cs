@@ -118,12 +118,17 @@ namespace Client.Main.Models
         public bool IsExtendedFormat => Format == AppearanceFormat.Extended25Byte || Format == AppearanceFormat.Extended27Byte;
 
         /// <summary>
-        /// Gets a value indicating whether the appearance flags include the War Banner Ring back flag bit
-        /// (0x40 in Extended byte 1, or 0x08 in Standard 18-byte byte 17 used by AddTransformedCharactersToScope).
+        /// Gets a value indicating whether the 18-byte appearance flags include the War Banner Ring back flag bit (0x08 in byte 17).
+        /// For Extended scope packets (27-byte header+items), the caller reads bit 0x40 from header byte 1 before slicing the 25-byte equipment block.
         /// </summary>
         public bool HasWarBanner =>
-            (IsExtendedFormat && _rawData.Length >= 2 && (_rawData.Span[1] & 0x40) != 0)
-            || (Format == AppearanceFormat.Standard18Byte && _rawData.Length >= 18 && (_rawData.Span[17] & 0x08) != 0);
+            Format == AppearanceFormat.Standard18Byte && _rawData.Length >= 18 && (_rawData.Span[17] & 0x08) != 0;
+
+        /// <summary>
+        /// Gets a value indicating whether the 18-byte appearance flags include the offline-leveling marker bit (0x10 in byte 17).
+        /// </summary>
+        public bool IsOfflineLeveling =>
+            Format == AppearanceFormat.Standard18Byte && _rawData.Length >= 18 && (_rawData.Span[17] & 0x10) != 0;
 
         // ------------------------------------------------------------------
         // Extended format parsing helpers (25/27-byte SourceMain5.2 format)
