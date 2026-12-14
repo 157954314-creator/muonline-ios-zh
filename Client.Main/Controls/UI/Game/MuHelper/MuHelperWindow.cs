@@ -110,7 +110,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private const int HitFooterExit = FirstHitId + 89;
         private const int HitReset = FirstHitId + 90;
         private const int HitSave = FirstHitId + 91;
-        private const int HitStartStop = FirstHitId + 92;
 
         // Sub-panel hits
         private const int HitSubClose = FirstHitId + 100;
@@ -397,11 +396,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private Rectangle PvpCounterCheckRect => At(RightColX + 16, BodyY + 52, 290, 34);
         private Rectangle DeathScreenshotCheckRect => At(RightColX + 16, BodyY + 126, 290, 34);
 
-        // Footer (Y = 588..632, comfortable 44px touch targets)
-        private Rectangle FooterExitButtonRect => At(PadX, WindowHeight - 60, 52, 44);
-        private Rectangle ResetButtonRect => At(PadX + 64, WindowHeight - 60, 114, 44);
-        private Rectangle SaveButtonRect => At(PadX + 190, WindowHeight - 60, 126, 44);
-        private Rectangle StartStopButtonRect => At(WindowWidth - PadX - 156, WindowHeight - 60, 156, 44);
+        // Footer bar (Y = 638..688, cleanly clear of the bottom scroll frame with balanced left/center/right layout)
+        private Rectangle FooterBarRect => At(PadX, WindowHeight - 66, ContentW, 50);
+        private Rectangle ResetButtonRect => At(PadX + 10, WindowHeight - 60, 126, 38);
+        private Rectangle FooterInfoRect => At(PadX + 144, WindowHeight - 60, ContentW - 422, 38);
+        private Rectangle FooterExitButtonRect => At(WindowWidth - PadX - 270, WindowHeight - 60, 106, 38);
+        private Rectangle SaveButtonRect => At(WindowWidth - PadX - 154, WindowHeight - 60, 144, 38);
 
         // Sub-panel overlay bounds (roomier & touch-friendly, centered within 704x648)
         private Rectangle SubBoxRect => _subPanel switch
@@ -531,7 +531,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (FooterExitButtonRect.Contains(p)) return HitFooterExit;
             if (ResetButtonRect.Contains(p)) return HitReset;
             if (SaveButtonRect.Contains(p)) return HitSave;
-            if (StartStopButtonRect.Contains(p)) return HitStartStop;
 
             if (_activeTab == 0) return HitTestHuntTab(p);
             if (_activeTab == 1) return HitTestPickupTab(p);
@@ -952,12 +951,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                     _controller.SaveConfig(syncToServer: true);
                     Hide();
                     return;
-
-                case HitStartStop:
-                    _controller.SaveConfig(syncToServer: true);
-                    _controller.Toggle();
-                    if (_controller.IsRunning) Hide();
-                    return;
             }
 
             _controller.SaveConfig(syncToServer: false);
@@ -1319,20 +1312,31 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         private void DrawFooter(SpriteBatch sb, float alpha)
         {
-            S6ClassicFrame.DrawSquareActionButton(sb, S6ClassicFrame.BtnExit, FooterExitButtonRect,
-                Clicks.IsHover(HitFooterExit), Clicks.IsPressed(HitFooterExit), alpha: alpha);
+            var pixel = GraphicsManager.Instance.Pixel;
+            Rectangle bar = FooterBarRect;
+            if (pixel != null)
+            {
+                // Sleek recessed dark-obsidian footer bar with subtle gold hairline accent
+                UiDrawHelper.DrawVerticalGradient(sb, bar, new Color(18, 17, 22, 232) * alpha, new Color(10, 11, 16, 242) * alpha, 6);
+                UiDrawHelper.DrawBorder(sb, bar, CardBorder * (0.65f * alpha));
+                sb.Draw(pixel, new Rectangle(bar.X + 1, bar.Y + 1, Math.Max(0, bar.Width - 2), 1), OrnateStyle.GoldDim * (0.35f * alpha));
+            }
 
-            S6ClassicFrame.DrawThreeFramePillButton(sb, ResetButtonRect, "初始化",
-                hovered: Clicks.IsHover(HitReset), pressed: Clicks.IsPressed(HitReset),
-                selected: false, disabled: false, fontSize: 12.5f, alpha: alpha, useSmall: true);
+            DrawActionBtn(sb, ResetButtonRect, "恢复默认", ButtonKind.Subtle,
+                new WidgetState(Clicks.IsHover(HitReset), Clicks.IsPressed(HitReset)), alpha);
 
-            S6ClassicFrame.DrawThreeFramePillButton(sb, SaveButtonRect, "设置储存",
-                hovered: Clicks.IsHover(HitSave), pressed: Clicks.IsPressed(HitSave),
-                selected: false, disabled: false, fontSize: 12.5f, alpha: alpha, useSmall: true);
+            string charName = MuGame.Network?.GetCharacterState()?.Name ?? string.Empty;
+            string classLabel = MuHelperConfig.GetClassFamilyDisplayName(_controller.ClassFamily);
+            string ownerText = string.IsNullOrWhiteSpace(charName)
+                ? $"当前方案 · {classLabel}"
+                : $"{charName} · {classLabel}";
+            OrnateDraw.TextCentered(sb, ownerText, FooterInfoRect, 12f, OrnateStyle.GoldDim, alpha);
 
-            DrawActionBtn(sb, StartStopButtonRect, _controller.IsRunning ? "停止挂机" : "开始挂机",
-                _controller.IsRunning ? ButtonKind.Crimson : ButtonKind.Emerald,
-                new WidgetState(Clicks.IsHover(HitStartStop), Clicks.IsPressed(HitStartStop)), alpha);
+            DrawActionBtn(sb, FooterExitButtonRect, "关闭", ButtonKind.Subtle,
+                new WidgetState(Clicks.IsHover(HitFooterExit), Clicks.IsPressed(HitFooterExit)), alpha);
+
+            DrawActionBtn(sb, SaveButtonRect, "保存设置", ButtonKind.Gold,
+                new WidgetState(Clicks.IsHover(HitSave), Clicks.IsPressed(HitSave)), alpha);
         }
 
         // --- Sub-Panel Overlays (Skill Picker, Potion Settings, Party Settings) ---------------------
@@ -1657,9 +1661,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                         border = state.Hover ? OrnateStyle.Gold : new Color(196, 98, 72);
                         break;
                     case ButtonKind.Gold:
-                        top = state.Hover ? new Color(112, 80, 34) : new Color(78, 56, 26);
-                        bot = state.Hover ? new Color(62, 42, 18) : new Color(42, 30, 14);
-                        border = state.Hover ? OrnateStyle.Gold : OrnateStyle.GoldDim;
+                        top = state.Hover ? new Color(172, 124, 46) : new Color(134, 94, 34);
+                        bot = state.Hover ? new Color(102, 68, 22) : new Color(76, 50, 18);
+                        border = state.Hover ? new Color(255, 224, 142) : OrnateStyle.Gold;
                         break;
                     default:
                         top = state.Hover ? new Color(56, 48, 38) : new Color(36, 32, 28);
