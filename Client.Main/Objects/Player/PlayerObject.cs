@@ -2464,8 +2464,9 @@ namespace Client.Main.Objects.Player
             bool useGlovesForRun = IsUnderwaterRunMap(world.WorldIndex);
             bool hasRunItem = useGlovesForRun ? glovesLevel >= 5 : bootsLevel >= 5;
 
+            // Only the 3 special classes (MG, DL, RF) natively run without +5 boots (or +5 gloves underwater);
+            // standard classes (DW, DK, Elf, Summoner) require +5 boots/gloves, wings, or a mount.
             bool canRun =
-                IsDarkKnightClass(CharacterClass) ||
                 IsMagicGladiatorClass(CharacterClass) ||
                 IsDarkLordClass(CharacterClass) ||
                 IsRageFighterClass(CharacterClass) ||
