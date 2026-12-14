@@ -435,7 +435,9 @@ namespace Client.Main.Scenes
             if (matchedIndex < 0)
             {
                 _logger.LogError("Character '{CharacterName}' selected, but not found in the character list.", characterName);
-                MessageWindow.Show($"Error selecting character '{characterName}'.");
+                MessageWindow.Show(Localization.Loc.IsChinese
+                    ? $"选择角色「{characterName}」失败，未在列表中找到该角色。"
+                    : $"Error selecting character '{characterName}'.");
                 return;
             }
 
@@ -450,7 +452,9 @@ namespace Client.Main.Scenes
             if (!canSelect)
             {
                 _logger.LogWarning("Character selection attempted but NetworkManager state is not ConnectedToGameServer or SelectingCharacter. State: {State}", currentState);
-                MessageWindow.Show($"Cannot select character. Invalid network state: {currentState}");
+                MessageWindow.Show(Localization.Loc.IsChinese
+                    ? "当前网络状态异常，暂时无法进入游戏，请稍后重试。"
+                    : $"Cannot select character. Invalid network state: {currentState}");
                 _selectedCharacterInfo = null;
                 return;
             }
@@ -680,7 +684,9 @@ namespace Client.Main.Scenes
             MuGame.ScheduleOnMainThread(() =>
             {
                 _logger.LogError("SelectCharacterScene received NetworkError: {Error}", errorMessage);
-                MessageWindow.Show($"Network Error: {errorMessage}");
+                MessageWindow.Show(Localization.Loc.IsChinese
+                    ? $"网络异常：{errorMessage}"
+                    : $"Network Error: {errorMessage}");
                 EnableInteractionAfterSelection();
                 RequestReturnToLogin();
             });
@@ -700,7 +706,7 @@ namespace Client.Main.Scenes
                     else
                     {
                         _logger.LogWarning("Disconnected while in character selection. Returning to LoginScene.");
-                        MessageWindow.Show("Connection lost.");
+                        MessageWindow.Show(Localization.Loc.IsChinese ? "与服务器断开连接。" : "Connection lost.");
                     }
 
                     RequestReturnToLogin();
@@ -901,7 +907,6 @@ namespace Client.Main.Scenes
             if (characterService != null)
             {
                 _ = characterService.SendCreateCharacterRequestAsync(data.Name, data.Class);
-                MessageWindow.Show($"Creating character '{data.Name}'...\nPlease wait for server response.");
 
                 // Request updated character list after a short delay
                 _ = RefreshCharacterListAfterDelay();
@@ -909,7 +914,9 @@ namespace Client.Main.Scenes
             else
             {
                 _logger.LogError("CharacterService not available - cannot create character.");
-                MessageWindow.Show("Error: Cannot create character at this time.");
+                MessageWindow.Show(Localization.Loc.IsChinese
+                    ? "当前无法创建角色，请检查网络连接后重试。"
+                    : "Error: Cannot create character at this time.");
             }
         }
 
@@ -1004,13 +1011,14 @@ namespace Client.Main.Scenes
             if (characterService != null)
             {
                 _ = characterService.SendDeleteCharacterRequestAsync(characterName, securityCode);
-                MessageWindow.Show($"Deleting character '{characterName}'...\nPlease wait for server response.");
                 _currentlySelectedCharacterName = null;
             }
             else
             {
                 _logger.LogError("CharacterService not available - cannot delete character.");
-                MessageWindow.Show("Error: Cannot delete character at this time.");
+                MessageWindow.Show(Localization.Loc.IsChinese
+                    ? "当前无法删除角色，请检查网络连接后重试。"
+                    : "Error: Cannot delete character at this time.");
             }
 
             CloseDeletionDialog();
@@ -1173,7 +1181,7 @@ namespace Client.Main.Scenes
         {
             if (string.IsNullOrEmpty(_currentlySelectedCharacterName))
             {
-                MessageWindow.Show("Please select a character first.");
+                MessageWindow.Show(Localization.Loc.IsChinese ? "请先选择一个角色。" : "Please select a character first.");
                 return;
             }
 
@@ -1182,7 +1190,9 @@ namespace Client.Main.Scenes
             if (matchedIndex < 0)
             {
                 _logger.LogWarning("Character '{Name}' not found in character list.", _currentlySelectedCharacterName);
-                MessageWindow.Show($"Error: Character '{_currentlySelectedCharacterName}' not found.");
+                MessageWindow.Show(Localization.Loc.IsChinese
+                    ? $"未找到角色「{_currentlySelectedCharacterName}」。"
+                    : $"Error: Character '{_currentlySelectedCharacterName}' not found.");
                 return;
             }
 
@@ -1197,7 +1207,9 @@ namespace Client.Main.Scenes
             if (!canSelect)
             {
                 _logger.LogWarning("Character selection attempted but NetworkManager state is not ConnectedToGameServer or SelectingCharacter. State: {State}", currentState);
-                MessageWindow.Show($"Cannot select character. Invalid network state: {currentState}");
+                MessageWindow.Show(Localization.Loc.IsChinese
+                    ? "当前网络状态异常，暂时无法进入游戏，请稍后重试。"
+                    : $"Cannot select character. Invalid network state: {currentState}");
                 _selectedCharacterInfo = null;
                 return;
             }

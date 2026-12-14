@@ -1239,9 +1239,12 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 }
                 else
                 {
-                    MessageWindow.Show(Localization.Loc.IsChinese
-                        ? "创建角色失败，请检查角色名是否已被占用或超出长度限制。"
-                        : "Character creation failed.\nPlease check character name and try again.");
+                    MuGame.ScheduleOnMainThread(() =>
+                    {
+                        MessageWindow.Show(Localization.Loc.IsChinese
+                            ? "创建角色失败，请检查角色名是否已被占用或超出长度限制。"
+                            : "Character creation failed.\nPlease check character name and try again.");
+                    });
                 }
             }
             catch (Exception ex)
@@ -1273,7 +1276,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     
                     MuGame.ScheduleOnMainThread(() =>
                     {
-                        MessageWindow.Show($"Character '{deletedCharName}' deleted successfully!");
+                        MessageWindow.Show(Localization.Loc.IsChinese
+                            ? $"角色「{deletedCharName}」已删除！"
+                            : $"Character '{deletedCharName}' deleted successfully!");
                         
                         // Get current cached list and remove the deleted character
                         var currentList = _networkManager.GetCachedCharacterList()?.ToList() 
@@ -1292,18 +1297,29 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 {
                     _logger.LogWarning("❌ Character deletion failed with code: {Code}", result);
                     
-                    string errorMessage = result switch
-                    {
-                        0x00 => "Character deletion failed",
-                        0x02 => "Invalid security code",
-                        0x03 => "Character is in guild (leave guild first)",
-                        0x04 => "Character not found",
-                        _ => $"Unknown error (code: {result})"
-                    };
+                    string errorMessage = Localization.Loc.IsChinese
+                        ? result switch
+                        {
+                            0x00 => "删除角色失败。",
+                            0x02 => "安全码错误。",
+                            0x03 => "该角色仍在战盟中，请先退出战盟。",
+                            0x04 => "未找到该角色。",
+                            _ => $"未知错误（代码：{result}）"
+                        }
+                        : result switch
+                        {
+                            0x00 => "Character deletion failed",
+                            0x02 => "Invalid security code",
+                            0x03 => "Character is in guild (leave guild first)",
+                            0x04 => "Character not found",
+                            _ => $"Unknown error (code: {result})"
+                        };
                     
                     MuGame.ScheduleOnMainThread(() =>
                     {
-                        MessageWindow.Show($"Character deletion failed:\n{errorMessage}");
+                        MessageWindow.Show(Localization.Loc.IsChinese
+                            ? $"删除角色失败：\n{errorMessage}"
+                            : $"Character deletion failed:\n{errorMessage}");
                     });
                 }
             }
