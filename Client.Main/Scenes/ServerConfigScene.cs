@@ -155,13 +155,28 @@ namespace Client.Main.Scenes
                 {
                     int vw = UiScaler.VirtualSize.X;
                     int vh = UiScaler.VirtualSize.Y;
-                    float scale = MathF.Max((float)vw / _backgroundTexture.Width, (float)vh / _backgroundTexture.Height);
-                    int drawW = (int)MathF.Ceiling(_backgroundTexture.Width * scale);
-                    int drawH = (int)MathF.Ceiling(_backgroundTexture.Height * scale);
+                    float scaleX = (float)vw / _backgroundTexture.Width;
+                    float scaleY = (float)vh / _backgroundTexture.Height;
+                    float containScale = MathF.Min(scaleX, scaleY);
+                    float coverScale = MathF.Max(scaleX, scaleY);
+                    var sb = GraphicsManager.Instance.Sprite;
+                    var px = GraphicsManager.Instance.Pixel;
+
+                    if (coverScale > containScale * 1.005f)
+                    {
+                        sb.Draw(px, new Rectangle(0, 0, vw, vh), new Color(8, 8, 12));
+                        float ambientScale = coverScale * 1.04f;
+                        int ambW = (int)MathF.Ceiling(_backgroundTexture.Width * ambientScale);
+                        int ambH = (int)MathF.Ceiling(_backgroundTexture.Height * ambientScale);
+                        sb.Draw(_backgroundTexture, new Rectangle((vw - ambW) / 2, (vh - ambH) / 2, ambW, ambH), new Color(76, 76, 86) * 0.48f);
+                        sb.Draw(px, new Rectangle(0, 0, vw, vh), Color.Black * 0.36f);
+                    }
+
+                    int drawW = (int)MathF.Round(_backgroundTexture.Width * containScale);
+                    int drawH = (int)MathF.Round(_backgroundTexture.Height * containScale);
                     int drawX = (vw - drawW) / 2;
                     int drawY = (vh - drawH) / 2;
-                    GraphicsManager.Instance.Sprite.Draw(_backgroundTexture,
-                        new Rectangle(drawX, drawY, drawW, drawH), Color.White);
+                    sb.Draw(_backgroundTexture, new Rectangle(drawX, drawY, drawW, drawH), Color.White);
                 }
                 else
                 {

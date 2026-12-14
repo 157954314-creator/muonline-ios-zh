@@ -121,10 +121,12 @@ namespace Client.Main.Controls.UI.Loading
 
             float ui = intro;
             int barY = screen.Y - 88;
-            DrawTitle(sb, barY, ui);
-            DrawSigil(sb, screen, barY, ui);
-            DrawBar(sb, screen, barY, ui);
-            DrawFooter(sb, screen, barY, ui);
+            int leftMargin = 64 + UiScaler.SafeInsetLeft;
+            int rightMargin = 64 + UiScaler.SafeInsetRight;
+            DrawTitle(sb, leftMargin, barY, ui);
+            DrawSigil(sb, screen, rightMargin, barY, ui);
+            DrawBar(sb, screen, leftMargin, rightMargin, barY, ui);
+            DrawFooter(sb, screen, leftMargin, rightMargin, barY, ui);
 
             if (intro < 1f)
                 sb.Draw(GraphicsManager.Instance.Pixel, new Rectangle(0, 0, screen.X, screen.Y), Color.Black * (1f - intro));
@@ -143,9 +145,10 @@ namespace Client.Main.Controls.UI.Loading
         {
             Texture2D art = string.IsNullOrEmpty(_art) ? null : OrnateAssets.Get("Loading/" + _art);
             Texture2D texture = art ?? (FallbackTexture is { IsDisposed: false } fallback ? fallback : null);
+            Texture2D pixel = GraphicsManager.Instance.Pixel;
             if (texture == null)
             {
-                sb.Draw(GraphicsManager.Instance.Pixel, new Rectangle(0, 0, screen.X, screen.Y), new Color(10, 10, 16));
+                sb.Draw(pixel, new Rectangle(0, 0, screen.X, screen.Y), new Color(10, 10, 16));
                 return;
             }
 
@@ -156,17 +159,70 @@ namespace Client.Main.Controls.UI.Loading
             }
             else if (s_zoomFrame != MuGame.FrameIndex)
             {
-                s_zoomTime += Math.Min(dt, 0.1f);   // a long loading hitch must not jump the zoom either
+                s_zoomTime += Math.Min(dt, 0.1f);
             }
             s_zoomFrame = MuGame.FrameIndex;
 
-            // Cover the screen keeping the aspect, with a slow push-in on illustrations; position and size stay
-            // fractional so the picture glides instead of stepping a pixel at a time.
-            float zoom = art != null ? 1f + 0.06f * MathHelper.SmoothStep(0f, 1f, Math.Min(s_zoomTime / 40f, 1f)) : 1f;
-            float scale = Math.Max(screen.X / (float)texture.Width, screen.Y / (float)texture.Height) * zoom;
-            var size = new Vector2(texture.Width, texture.Height) * scale;
-            var position = (new Vector2(screen.X, screen.Y) - size) * 0.5f;
-            sb.Draw(texture, position, null, Color.White, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            float scaleX = screen.X / (float)texture.Width;
+            float scaleY = screen.Y / (float)texture.Height;
+            float containScale = Math.Min(scaleX, scaleY);
+            float coverScale = Math.Max(scaleX, scaleY);
+            bool hasAspectGap = coverScale > containScale * 1.005f;
+
+            // Plan A: When the screen aspect ratio differs from the 16:9 illustration (e.g. 20:9/21:9 phones
+            // or 4:3 tablets/foldables), paint a darkened ambient cover backdrop behind the 100% uncropped
+            // contain-fitted illustration and softly feather the seams so nothing is ever cut off and there
+            // are no harsh dead-black pillarboxes/letterboxes.
+            if (hasAspectGap)
+            {
+                sb.Draw(pixel, new Rectangle(0, 0, screen.X, screen.Y), new Color(8, 8, 12));
+
+                float ambientScale = coverScale * 1.04f;
+                var ambientSize = new Vector2(texture.Width, texture.Height) * ambientScale;
+                var ambientPos = (new Vector2(screen.X, screen.Y) - ambientSize) * 0.5f;
+                sb.Draw(texture, ambientPos, null, new Color(76, 76, 86) * 0.48f, 0f, Vector2.Zero, ambientScale, SpriteEffects.None, 0f);
+                sb.Draw(pixel, new Rectangle(0, 0, screen.X, screen.Y), Color.Black * 0.36f);
+            }
+
+            var mainSize = new Vector2(texture.Width, texture.Height) * containScale;
+            var mainPos = (new Vector2(screen.X, screen.Y) - mainSize) * 0.5f;
+            sb.Draw(texture, mainPos, null, Color.White, 0f, Vector2.Zero, containScale, SpriteEffects.None, 0f);
+
+            if (hasAspectGap)
+            {
+                int mainX = (int)MathF.Round(mainPos.X);
+                int mainY = (int)MathF.Round(mainPos.Y);
+                int mainW = (int)MathF.Round(mainSize.X);
+                int mainH = (int)MathF.Round(mainSize.Y);
+
+                if (mainX > 1)
+                {
+                    int feather = Math.Min(56, Math.Max(18, mainW / 16));
+                    int outer = Math.Min(36, mainX);
+                    UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(mainX - outer, 0, outer, screen.Y), Color.Transparent, Color.Black * 0.45f, 12);
+                    UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(mainX, 0, feather, screen.Y), Color.Black * 0.65f, Color.Transparent, 14);
+
+                    int rightEdge = mainX + mainW;
+                    int rightOuter = Math.Min(36, Math.Max(0, screen.X - rightEdge));
+                    UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(rightEdge - feather, 0, feather, screen.Y), Color.Transparent, Color.Black * 0.65f, 14);
+                    if (rightOuter > 0)
+                        UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(rightEdge, 0, rightOuter, screen.Y), Color.Black * 0.45f, Color.Transparent, 12);
+                }
+
+                if (mainY > 1)
+                {
+                    int feather = Math.Min(48, Math.Max(16, mainH / 14));
+                    int outer = Math.Min(32, mainY);
+                    UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(0, mainY - outer, screen.X, outer), Color.Transparent, Color.Black * 0.45f, 12);
+                    UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(0, mainY, screen.X, feather), Color.Black * 0.62f, Color.Transparent, 14);
+
+                    int bottomEdge = mainY + mainH;
+                    int bottomOuter = Math.Min(32, Math.Max(0, screen.Y - bottomEdge));
+                    UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(0, bottomEdge - feather, screen.X, feather), Color.Transparent, Color.Black * 0.62f, 14);
+                    if (bottomOuter > 0)
+                        UiDrawHelper.DrawVerticalGradient(sb, new Rectangle(0, bottomEdge, screen.X, bottomOuter), Color.Black * 0.45f, Color.Transparent, 12);
+                }
+            }
         }
 
         private static void DrawVignette(SpriteBatch sb, Point screen)
@@ -177,14 +233,14 @@ namespace Client.Main.Controls.UI.Loading
             UiDrawHelper.DrawHorizontalGradient(sb, new Rectangle(screen.X - 140, 0, 140, screen.Y), Color.Transparent, Color.Black * 0.35f, 16);
         }
 
-        private void DrawTitle(SpriteBatch sb, int barY, float a)
+        private void DrawTitle(SpriteBatch sb, int leftMargin, int barY, float a)
         {
             if (string.IsNullOrEmpty(Title))
                 return;
 
             // Slides up slightly while fading in.
             float rise = (1f - a) * 12f;
-            int x = 64;
+            int x = leftMargin;
             int y = barY - 116 + (int)rise;
             OrnateDraw.Text(sb, Subtitle?.ToUpperInvariant(), new Vector2(x + 2, y), 12.5f, OrnateStyle.GoldDim, a);
             OrnateDraw.Text(sb, Title, new Vector2(x, y + 16), 32f, OrnateStyle.Gold, a, bold: true);
@@ -196,10 +252,10 @@ namespace Client.Main.Controls.UI.Loading
         private const float SigilHole = 0.41f;
         private const int ProgressDots = 40;
 
-        private void DrawSigil(SpriteBatch sb, Point screen, int barY, float a)
+        private void DrawSigil(SpriteBatch sb, Point screen, int rightMargin, int barY, float a)
         {
             const int size = 112;
-            var center = new Vector2(screen.X - 64 - size / 2f, barY - 66);
+            var center = new Vector2(screen.X - rightMargin - size / 2f, barY - 66);
             float hole = size * SigilHole * 0.5f;   // radius of the opening
             Texture2D sigil = OrnateAssets.LoadingSigil;
             if (sigil != null)
@@ -240,9 +296,9 @@ namespace Client.Main.Controls.UI.Loading
             OrnateDraw.Text(sb, "%", new Vector2(numberAt.X + numberMeasure.X + 1f, numberAt.Y + numberMeasure.Y * 0.12f), signSize, OrnateStyle.Gold, a);
         }
 
-        private void DrawBar(SpriteBatch sb, Point screen, int barY, float a)
+        private void DrawBar(SpriteBatch sb, Point screen, int leftMargin, int rightMargin, int barY, float a)
         {
-            var plate = new Rectangle(64, barY, screen.X - 128, 16);
+            var plate = new Rectangle(leftMargin, barY, Math.Max(120, screen.X - leftMargin - rightMargin), 16);
             Texture2D frame = OrnateAssets.ProgressFrame;
 
             OrnateDraw.Text(sb, StatusText, new Vector2(plate.X + 6, plate.Y - 30), 13.5f, OrnateStyle.TextLight, a);
@@ -288,10 +344,10 @@ namespace Client.Main.Controls.UI.Loading
             sb.Draw(pixel, new Rectangle(filled.Right - 2, filled.Y, 2, filled.Height), new Color(255, 245, 210) * a);
         }
 
-        private void DrawFooter(SpriteBatch sb, Point screen, int barY, float a)
+        private void DrawFooter(SpriteBatch sb, Point screen, int leftMargin, int rightMargin, int barY, float a)
         {
             int y = barY + 30;
-            var row = new Rectangle(64, y, screen.X - 128, 20);
+            var row = new Rectangle(leftMargin, y, Math.Max(120, screen.X - leftMargin - rightMargin), 20);
 
             if (ShowStats && !string.IsNullOrEmpty(SizeText))
             {
