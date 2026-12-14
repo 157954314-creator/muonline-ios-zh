@@ -18,16 +18,17 @@ using Microsoft.Xna.Framework.Input;
 namespace Client.Main.Controls.UI.Game.Party
 {
     /// <summary>
-    /// Plan P1 top-left collapsible dark-obsidian & brushed-gold Party HUD panel.
-    /// Unified with the S6 dark-gold Server Select & MU Helper visual style.
+    /// Compact top-left collapsible dark-obsidian & brushed-gold Party HUD panel.
+    /// Collapse toggle sits on the far left beside the party count; "退队" sits on the far right
+    /// with generous separation to prevent accidental clicks on mobile.
     /// </summary>
     public class PartyPanelControl : UIControl
     {
-        private const int HeaderHeight = 28;
-        private const int BodyPadX = 6;
-        private const int BodyPadTop = 5;
-        private const int BodyPadBottom = 6;
-        private const int RowGap = 4;
+        private const int HeaderHeight = 25;
+        private const int BodyPadX = 5;
+        private const int BodyPadTop = 4;
+        private const int BodyPadBottom = 5;
+        private const int RowGap = 3;
         private const int DefaultTopMargin = 78;
         private const int ChatLogClearance = 12;
         private const double ServerRefreshIntervalSeconds = 5.0;
@@ -53,8 +54,8 @@ namespace Client.Main.Controls.UI.Game.Party
         private byte? _selfPartyIndex;
         private bool _collapsed;
 
-        private Rectangle _leavePillRect;
         private Rectangle _togglePillRect;
+        private Rectangle _leavePillRect;
         private bool _hoverLeave;
         private bool _hoverToggle;
         private bool _pressedLeave;
@@ -64,7 +65,7 @@ namespace Client.Main.Controls.UI.Game.Party
 
         private bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
         private static bool IsMobile => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
-        private int TargetPanelWidth => IsMobile ? 242 : 226;
+        private int TargetPanelWidth => IsMobile ? 196 : 186;
 
         public PartyPanelControl()
         {
@@ -100,7 +101,6 @@ namespace Client.Main.Controls.UI.Game.Party
 
             if (IsMobile)
             {
-                // On mobile, strictly stack Top-Left below the top medallion bar -> Pet bar -> Party panel -> Chat/System log.
                 int topBarBottom = Math.Max(74, Client.Main.Controls.UI.Game.Map.CurrentLocationControl.MobileTopBarBottomY);
                 int baseTop = topBarBottom + 8;
                 int petBottom = Client.Main.Controls.UI.Game.Hud.ModernBottomHud.MobileCompanionBottomY;
@@ -108,15 +108,12 @@ namespace Client.Main.Controls.UI.Game.Party
             }
             else
             {
-                // Desktop: place the party list cleanly below the top-left system/chat log whenever the log is docked top-left.
                 var chatLog = (Scene as GameScene)?.ChatLog;
                 if (chatLog != null && chatLog.Visible && chatLog.Y < 220)
                 {
                     int chatHeight = Math.Max(chatLog.ViewSize.Y, chatLog.ControlSize.Y);
                     if (chatHeight <= 0)
-                    {
                         chatHeight = 96;
-                    }
 
                     top = Math.Max(DefaultTopMargin, chatLog.Y + chatHeight + ChatLogClearance);
                 }
@@ -209,7 +206,6 @@ namespace Client.Main.Controls.UI.Game.Party
             bool localIsLeader = _selfPartyIndex.HasValue && _selfPartyIndex.Value == 0;
             int rowW = TargetPanelWidth - BodyPadX * 2;
 
-            // Reuse existing controls to prevent flicker on 5s party refreshes
             while (_memberControls.Count > members.Count)
             {
                 int last = _memberControls.Count - 1;
@@ -329,17 +325,19 @@ namespace Client.Main.Controls.UI.Game.Party
         private void UpdateHeaderButtons()
         {
             Rectangle rect = DisplayRectangle;
-            int padRight = 5;
-            int toggleW = 22;
-            int toggleH = 20;
-            int leaveW = 40;
-            int leaveH = 20;
-            int btnY = rect.Y + (HeaderHeight - toggleH) / 2;
+            const int btnH = 17;
+            int btnY = rect.Y + (HeaderHeight - btnH) / 2;
 
-            _togglePillRect = new Rectangle(rect.Right - padRight - toggleW, btnY, toggleW, toggleH);
+            // Left: collapse toggle pill; Right: "退队" pill — cleanly separated across the full header width
+            _togglePillRect = new Rectangle(rect.X + 5, btnY, 19, btnH);
+            const int leaveW = 34;
             _leavePillRect = _selfPartyIndex.HasValue
-                ? new Rectangle(_togglePillRect.X - 4 - leaveW, btnY, leaveW, leaveH)
+                ? new Rectangle(rect.Right - 5 - leaveW, btnY, leaveW, btnH)
                 : Rectangle.Empty;
+
+            // Generous safe zone before "退队" so tapping the middle/left header collapses without risking leaving
+            int safeToggleRight = _leavePillRect.IsEmpty ? rect.Right : (_leavePillRect.X - 10);
+            Rectangle toggleZone = new(rect.X, rect.Y, Math.Max(24, safeToggleRight - rect.X), HeaderHeight);
 
             var mouse = MuGame.Instance.UiMouseState;
             var prev = MuGame.Instance.PrevUiMouseState;
@@ -348,16 +346,15 @@ namespace Client.Main.Controls.UI.Game.Party
             bool prevDown = prev.LeftButton == ButtonState.Pressed;
 
             bool inLeave = !_leavePillRect.IsEmpty && _leavePillRect.Contains(pos);
-            bool inToggle = _togglePillRect.Contains(pos);
-            bool inHeader = new Rectangle(rect.X, rect.Y, rect.Width, HeaderHeight).Contains(pos);
+            bool inToggle = !inLeave && toggleZone.Contains(pos);
 
             _hoverLeave = inLeave;
-            _hoverToggle = inToggle || (inHeader && !inLeave);
+            _hoverToggle = inToggle;
 
             if (down && !prevDown)
             {
                 _pressedLeave = inLeave;
-                _pressedToggle = inToggle || (inHeader && !inLeave);
+                _pressedToggle = inToggle;
             }
             else if (!down && prevDown)
             {
@@ -367,7 +364,7 @@ namespace Client.Main.Controls.UI.Game.Party
                     var cs = MuGame.Network?.GetCharacterService();
                     _ = cs?.SendPartyKickRequestAsync(_selfPartyIndex.Value);
                 }
-                else if (_pressedToggle && (inToggle || (inHeader && !inLeave)))
+                else if (_pressedToggle && inToggle)
                 {
                     SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
                     _collapsed = !_collapsed;
@@ -440,49 +437,24 @@ namespace Client.Main.Controls.UI.Game.Party
 
             Rectangle rect = DisplayRectangle;
 
-            // 1. Soft dark obsidian backdrop + outer black & brushed-gold rim + corner flourishes
-            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 3, rect.Width, rect.Height), Color.Black * (0.48f * Alpha));
+            // 1. Sleek dark obsidian backdrop + brushed-gold rim + fine corner accents
+            sb.Draw(pixel, new Rectangle(rect.X + 2, rect.Y + 2, rect.Width, rect.Height), Color.Black * (0.45f * Alpha));
             sb.Draw(pixel, rect, PanelBg * (0.90f * Alpha));
 
-            // 2. Header bar gradient
+            // 2. Compact header bar gradient
             Rectangle headerRect = new(rect.X + 1, rect.Y + 1, Math.Max(1, rect.Width - 2), HeaderHeight - 1);
-            UiDrawHelper.DrawVerticalGradient(sb, headerRect, HeaderTop * (0.96f * Alpha), HeaderBottom * (0.96f * Alpha), maxSteps: 10);
-            sb.Draw(pixel, new Rectangle(headerRect.X + 2, headerRect.Y, Math.Max(1, headerRect.Width - 4), 1), new Color(255, 224, 148) * (0.28f * Alpha));
+            UiDrawHelper.DrawVerticalGradient(sb, headerRect, HeaderTop * (0.96f * Alpha), HeaderBottom * (0.96f * Alpha), maxSteps: 8);
+            sb.Draw(pixel, new Rectangle(headerRect.X + 2, headerRect.Y, Math.Max(1, headerRect.Width - 4), 1), new Color(255, 224, 148) * (0.25f * Alpha));
 
             if (!_collapsed)
             {
-                sb.Draw(pixel, new Rectangle(rect.X + 4, rect.Y + HeaderHeight, Math.Max(1, rect.Width - 8), 1), GoldBorder * (0.52f * Alpha));
+                sb.Draw(pixel, new Rectangle(rect.X + 4, rect.Y + HeaderHeight, Math.Max(1, rect.Width - 8), 1), GoldBorder * (0.48f * Alpha));
             }
 
-            // Outer gold frame + 1px dark inner halo + gold corner accents
-            UiDrawHelper.DrawBorder(sb, rect, GoldBorder * (0.86f * Alpha), 1);
-            UiDrawHelper.DrawCornerAccents(sb, rect, GoldAccent * (0.95f * Alpha), size: 7, thickness: 1);
+            UiDrawHelper.DrawBorder(sb, rect, GoldBorder * (0.85f * Alpha), 1);
+            UiDrawHelper.DrawCornerAccents(sb, rect, GoldAccent * (0.92f * Alpha), size: 5, thickness: 1);
 
-            // 3. Header diamond glyph + "队伍 X/5" title
-            int diamondCx = rect.X + 11;
-            int diamondCy = rect.Y + HeaderHeight / 2;
-            sb.Draw(pixel, new Vector2(diamondCx, diamondCy), null, GoldAccent * Alpha, MathF.PI * 0.25f, new Vector2(0.5f, 0.5f), new Vector2(5.5f, 5.5f), SpriteEffects.None, 0f);
-
-            string title = Localization.Loc.IsChinese
-                ? $"队伍 {_memberCount}/5"
-                : $"Party {_memberCount}/5";
-            Rectangle titleArea = new(rect.X + 20, rect.Y + 1, Math.Max(60, rect.Width - 96), HeaderHeight - 2);
-            OrnateDraw.TextLeft(sb, title, titleArea, 12.2f, GoldTitle, Alpha, bold: true);
-
-            // 4. Crimson-rimmed "退队" pill
-            if (!_leavePillRect.IsEmpty)
-            {
-                Color leaveBg = _pressedLeave
-                    ? new Color(118, 28, 34)
-                    : (_hoverLeave ? new Color(92, 26, 32) : new Color(56, 20, 26));
-                Color leaveBorder = _hoverLeave ? new Color(224, 96, 96) : new Color(168, 72, 76);
-                sb.Draw(pixel, _leavePillRect, leaveBg * (0.94f * Alpha));
-                UiDrawHelper.DrawBorder(sb, _leavePillRect, leaveBorder * (0.88f * Alpha), 1);
-                string leaveText = Localization.Loc.IsChinese ? "退队" : "Leave";
-                OrnateDraw.TextCentered(sb, leaveText, _leavePillRect, 10.5f, new Color(252, 224, 224), Alpha, bold: true);
-            }
-
-            // 5. Gold-rimmed collapse/expand toggle pill with crisp vector triangle
+            // 3. Far-left gold-rimmed collapse/expand toggle pill
             if (!_togglePillRect.IsEmpty)
             {
                 Color toggleBg = _pressedToggle
@@ -490,11 +462,32 @@ namespace Client.Main.Controls.UI.Game.Party
                     : (_hoverToggle ? new Color(36, 44, 62) : new Color(22, 28, 42));
                 Color toggleBorder = _hoverToggle ? GoldAccent : new Color(142, 114, 62);
                 sb.Draw(pixel, _togglePillRect, toggleBg * (0.94f * Alpha));
-                UiDrawHelper.DrawBorder(sb, _togglePillRect, toggleBorder * (0.88f * Alpha), 1);
+                UiDrawHelper.DrawBorder(sb, _togglePillRect, toggleBorder * (0.86f * Alpha), 1);
                 DrawToggleChevron(sb, pixel, _togglePillRect, collapsed: _collapsed, GoldTitle * Alpha);
             }
 
-            // 6. Draw visible member rows
+            // 4. Title next to collapse button ("队伍 X/5")
+            string title = Localization.Loc.IsChinese
+                ? $"队伍 {_memberCount}/5"
+                : $"Party {_memberCount}/5";
+            int titleLeft = _togglePillRect.Right + 6;
+            int titleW = Math.Max(40, (_leavePillRect.IsEmpty ? rect.Right - 6 : _leavePillRect.X - 8) - titleLeft);
+            Rectangle titleArea = new(titleLeft, rect.Y + 1, titleW, HeaderHeight - 2);
+            OrnateDraw.TextLeft(sb, title, titleArea, 11.0f, GoldTitle, Alpha, bold: true);
+
+            // 5. Far-right crimson-rimmed "退队" pill (generously separated from collapse toggle)
+            if (!_leavePillRect.IsEmpty)
+            {
+                Color leaveBg = _pressedLeave
+                    ? new Color(118, 28, 34)
+                    : (_hoverLeave ? new Color(92, 26, 32) : new Color(56, 20, 26));
+                Color leaveBorder = _hoverLeave ? new Color(224, 96, 96) : new Color(168, 72, 76);
+                sb.Draw(pixel, _leavePillRect, leaveBg * (0.94f * Alpha));
+                UiDrawHelper.DrawBorder(sb, _leavePillRect, leaveBorder * (0.86f * Alpha), 1);
+                string leaveText = Localization.Loc.IsChinese ? "退队" : "Leave";
+                OrnateDraw.TextCentered(sb, leaveText, _leavePillRect, 9.8f, new Color(252, 224, 224), Alpha, bold: true);
+            }
+
             base.Draw(gameTime);
         }
 
@@ -505,7 +498,6 @@ namespace Client.Main.Controls.UI.Game.Party
 
             if (collapsed)
             {
-                // Rightward triangle ▸
                 for (int dx = -2; dx <= 2; dx++)
                 {
                     int halfH = 2 - dx;
@@ -514,7 +506,6 @@ namespace Client.Main.Controls.UI.Game.Party
             }
             else
             {
-                // Downward triangle ▾
                 for (int dy = -2; dy <= 2; dy++)
                 {
                     int halfW = 2 - dy;
