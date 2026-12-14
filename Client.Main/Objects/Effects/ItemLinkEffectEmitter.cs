@@ -912,13 +912,16 @@ namespace Client.Main.Objects.Effects
             bool rightIsBow = player.Weapon2?.MaterialItemGroup == Bow;
             EmitNextGradeWeapon(e, player.Weapon2, rightIsBow ? 27 : 36, rightIsBow ? 28 : 37, t);
 
-            float l = AbsSin(t * 0.01);
-            EmitNextGradeArmor(e, player.Helm, HelmOrnaments, l);
-            EmitNextGradeArmor(e, player.Armor, ArmorOrnaments, l);
-            EmitNextGradeArmor(e, player.Pants, PantsOrnaments, l);
-            EmitNextGradeArmor(e, player.Gloves, GlovesOrnaments, l);
-            EmitNextGradeArmor(e, player.Boots, BootsOrnaments, l);
+            // Smooth flowing-water breathing (~4.5s period) cascading softly from helm down to boots.
+            EmitNextGradeArmor(e, player.Helm, HelmOrnaments, FlowingBreath(t, 0.0));
+            EmitNextGradeArmor(e, player.Armor, ArmorOrnaments, FlowingBreath(t, 0.55));
+            EmitNextGradeArmor(e, player.Pants, PantsOrnaments, FlowingBreath(t, 1.10));
+            EmitNextGradeArmor(e, player.Gloves, GlovesOrnaments, FlowingBreath(t, 1.65));
+            EmitNextGradeArmor(e, player.Boots, BootsOrnaments, FlowingBreath(t, 2.20));
         }
+
+        private static float FlowingBreath(double worldTimeMs, double phaseOffset)
+            => 0.42f + 0.58f * (0.5f + 0.5f * Sin(worldTimeMs * 0.0014 - phaseOffset));
 
         private static void EmitNextGradeWeapon(ItemLinkEffect e, ModelObject weapon, int bone, int bone2, double t)
         {
@@ -931,17 +934,23 @@ namespace Client.Main.Objects.Effects
                 bone2 = 28;
             }
 
-            var orange = V(1f, 0.6f, 0f);
-            e.Sprite(Fx.Light, e.Bone(bone), 0.6f, orange);
-            e.Sprite(Fx.Light, e.Bone(bone, 10f), 0.6f, orange);
-            e.Sprite(Fx.Light, e.Bone(bone, 20f), 0.6f, orange);
+            // Cascading warm golden flow along the +15 weapon instead of 60Hz random strobing.
+            float flow0 = 0.80f + 0.20f * Sin(t * 0.0014);
+            float flow1 = 0.80f + 0.20f * Sin(t * 0.0014 - 0.55);
+            float flow2 = 0.80f + 0.20f * Sin(t * 0.0014 - 1.10);
+            e.Sprite(Fx.Light, e.Bone(bone), 0.58f, V(flow0, 0.6f * flow0, 0f));
+            e.Sprite(Fx.Light, e.Bone(bone, 10f), 0.58f, V(flow1, 0.6f * flow1, 0f));
+            e.Sprite(Fx.Light, e.Bone(bone, 20f), 0.58f, V(flow2, 0.6f * flow2, 0f));
 
             var position = e.Bone(bone2, 10f);
-            float l = AbsSin(t * 0.002);
-            e.Sprite(Fx.Magic, position, 0.35f, V(0.7f * l + 0.3f, 0.1f * l + 0.1f, 0f));
-            e.Sprite(Fx.FlareRed, position, 0.6f * (e.Rand(60) * 0.01f) + 0.4f, Vector3.One);
-            // CreateParticle(BITMAP_LIGHTNING_MEGA1 + rand() % 3, ...) as a one-frame spark.
-            e.Sprite(Fx.Mega1 + e.Rand(3), position, (e.Rand(80) + 10) * 0.01f, V(1f, 0.2f, 0f), e.Rand(360));
+            float l = 0.5f + 0.5f * Sin(t * 0.0014);
+            float l2 = 0.5f + 0.5f * Sin(t * 0.0011 + 1.2);
+            e.Sprite(Fx.Magic, position, 0.34f, V(0.55f * l + 0.35f, 0.14f * l + 0.12f, 0f));
+            e.Sprite(Fx.FlareRed, position, 0.52f + 0.28f * l, Vector3.One * (0.75f + 0.25f * l));
+            int megaFrame = (int)((long)(t / 450.0) % 3);
+            float megaRot = (float)((t * 0.035) % 360.0);
+            float megaGlow = 0.65f + 0.35f * l2;
+            e.Sprite(Fx.Mega1 + megaFrame, position, 0.40f + 0.26f * l2, V(megaGlow, 0.22f * megaGlow, 0f), megaRot);
         }
 
         private static void EmitNextGradeArmor(ItemLinkEffect e, ModelObject part,
@@ -950,12 +959,13 @@ namespace Client.Main.Objects.Effects
             if (part == null || part.Hidden || part.Model == null || part.ItemLevel < 15)
                 return;
 
+            float soft = 0.72f + 0.28f * l;
             foreach (var (bone, offset) in ornaments)
             {
                 var position = e.Bone(bone, offset.X, offset.Y, offset.Z);
                 e.Sprite(Fx.Magic, position, 0.12f, V(0.2f * l, 0.4f * l, 1f * l));
-                e.Sprite(Fx.Shiny6, position, 0.4f, V(0.4f, 0.7f, 1f));
-                e.Sprite(Fx.PinLight, position, 0.6f, V(0.1f, 0.3f, 1f), 90f);
+                e.Sprite(Fx.Shiny6, position, 0.38f, V(0.4f * soft, 0.7f * soft, 1f * soft));
+                e.Sprite(Fx.PinLight, position, 0.58f, V(0.1f * soft, 0.3f * soft, 1f * soft), 90f);
             }
         }
 

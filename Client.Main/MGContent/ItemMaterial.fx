@@ -495,8 +495,10 @@ float4 ShadeItemCore(float4 diffuse, float3 worldPos, float3 normal, float itemO
     float level = itemOptions - floor(itemOptions * (1.0 / 16.0)) * 16.0;
 
     float3 light = ComputeItemLight(worldPos, normal);
-    float wave = frac(Time * 0.1);          // (WorldTime % 10000) * 0.0001
-    float wave2 = frac(Time * 0.2) * 1.2 - 0.4; // (WorldTime % 5000) * 0.00024 - 0.4
+    float wave = frac(Time * 0.055);
+    float metalFlow = frac(Time * 0.035);
+    float flow2 = frac(Time * 0.065);
+    float flow4 = frac(Time * 0.075);
 
     float lowChromeMode = floor(itemOptions * (1.0 / 32.0)) - floor(itemOptions * (1.0 / 128.0)) * 4.0;
 
@@ -506,13 +508,13 @@ float4 ShadeItemCore(float4 diffuse, float3 worldPos, float3 normal, float itemO
         rgb = diffuse.rgb * light;
         if (lowChromeMode > 0.5)
         {
-            float3 l4 = float3(cos(Time), sin(Time * 2.0), 1.0);
-            float d4 = dot(normal, l4);
-            float2 uv4 = float2(d4 + normal.y * 0.5 + l4.y * 3.0, 1.0 - d4 - (normal.z * 0.5 + wave * 3.0));
+            float3 l4 = float3(cos(Time * 0.45), sin(Time * 0.55), 1.0);
+            float d4 = dot(normal, l4) * 0.65;
+            float2 uv4 = float2(d4 + normal.y * 0.5 + flow4, 1.0 - d4 - (normal.z * 0.5 + flow4 * 2.0));
             rgb += tex2D(Chrome02Sampler, uv4).rgb * light;          // RENDER_CHROME4
             if (lowChromeMode < 1.5)
             {
-                float2 uv2 = float2((normal.z + normal.x) * 0.8 + wave2 * 2.0, (normal.y + normal.x) + wave2 * 3.0);
+                float2 uv2 = float2((normal.z + normal.x) * 0.8 + flow2, (normal.y + normal.x) + flow2 * 2.0);
                 rgb += tex2D(Chrome02Sampler, uv2).rgb * light * 2.25; // RENDER_CHROME2, Bright 1.5^2
             }
             else
@@ -538,15 +540,20 @@ float4 ShadeItemCore(float4 diffuse, float3 worldPos, float3 normal, float itemO
         float3 bodyLight = light * (level < 9.0 ? 0.88 : (level < 11.0 ? 0.94 : 1.0));
         rgb = diffuse.rgb * bodyLight;
 
+        float breathRate = level >= 15.0 ? 1.25 : (level >= 13.0 ? 1.15 : (level >= 11.0 ? 1.05 : 0.90));
+        float breathAmp = level >= 15.0 ? 0.24 : (level >= 13.0 ? 0.20 : (level >= 11.0 ? 0.18 : 0.14));
+        float breathBase = level >= 15.0 ? 0.82 : (level >= 13.0 ? 0.80 : (level >= 11.0 ? 0.82 : 0.86));
+        float shimmer = level >= 9.0 ? (breathBase + breathAmp * sin(Time * breathRate)) : 1.0;
+
         // RENDER_CHROME (Chrome01, GL_REPEAT)
         float2 chromeUv = float2(normal.z * 0.5 + wave, normal.y * 0.5 + wave * 2.0);
-        rgb += tex2D(Chrome01Sampler, chromeUv).rgb * chromeColor * (level >= 13.0 ? 1.0 : 0.92);
+        rgb += tex2D(Chrome01Sampler, chromeUv).rgb * chromeColor * (level >= 13.0 ? 1.0 : 0.92) * shimmer;
 
         // RENDER_METAL (Shiny01, GL_REPEAT) from +9
         if (level >= 9.0)
         {
-            float2 metalUv = float2(normal.z * 0.5 + 0.2, normal.y * 0.5 + 0.5);
-            rgb += tex2D(Shiny01Sampler, metalUv).rgb * chromeColor * (level >= 13.0 ? 1.05 : 0.92);
+            float2 metalUv = float2(normal.z * 0.5 + 0.2 + metalFlow, normal.y * 0.5 + 0.5 + metalFlow);
+            rgb += tex2D(Shiny01Sampler, metalUv).rgb * chromeColor * (level >= 13.0 ? 1.05 : 0.92) * shimmer;
         }
 
         // RENDER_CHROME2 (+11/+12) and RENDER_CHROME4 (+13..+15), both Chrome02
@@ -555,29 +562,29 @@ float4 ShadeItemCore(float4 diffuse, float3 worldPos, float3 normal, float itemO
             float2 uv2;
             if (level >= 13.0)
             {
-                float3 l = float3(cos(Time), sin(Time * 2.0), 1.0);
-                float d = dot(normal, l);
-                uv2 = float2(d + normal.y * 0.5 + l.y * 3.0,
-                             1.0 - d - (normal.z * 0.5 + wave * 3.0));
+                float3 l = float3(cos(Time * 0.45), sin(Time * 0.55), 1.0);
+                float d = dot(normal, l) * 0.65;
+                uv2 = float2(d + normal.y * 0.5 + flow4,
+                             1.0 - d - (normal.z * 0.5 + flow4 * 2.0));
             }
             else
             {
-                uv2 = float2((normal.z + normal.x) * 0.8 + wave2 * 2.0,
-                             (normal.y + normal.x) * 1.0 + wave2 * 3.0);
+                uv2 = float2((normal.z + normal.x) * 0.8 + flow2,
+                             (normal.y + normal.x) * 1.0 + flow2 * 2.0);
             }
             float3 chrome2Color = chrome2Tint.w > 0.5 ? chrome2Tint.xyz : bodyLight * chrome2Tint.xyz;
-            rgb += tex2D(Chrome02Sampler, uv2).rgb * chrome2Color * (level >= 13.0 ? 1.20 : 1.0);
+            rgb += tex2D(Chrome02Sampler, uv2).rgb * chrome2Color * (level >= 13.0 ? 1.15 : 1.0) * shimmer;
         }
     }
 
     if (isExcellent)
     {
-        float e = sin(Time * 2.0) * 0.5 + 0.5;
+        float e = sin(Time * 0.85) * 0.5 + 0.5;
         rgb += diffuse.rgb * float3(e, e * 0.3, 1.0 - e);
     }
     else if (isAncient)
     {
-        float a = max(0.0, sin(Time) * 0.5 + 0.4);
+        float a = max(0.0, sin(Time * 0.75) * 0.45 + 0.45);
         float d = dot(normal, LegacyLightVector);
         rgb += tex2D(Chrome02Sampler, float2(d, 1.0 - d)).rgb * ancientColor * a;
     }

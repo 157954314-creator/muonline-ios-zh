@@ -1218,28 +1218,25 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return maxDurability > 0 && item.Durability < maxDurability;
         }
 
-        private List<(byte Slot, InventoryItem Item, int MaxDur, int Cost, bool IsEquipped)> CollectDamagedRepairableItems(bool npcDiscount)
+        private List<(byte Slot, InventoryItem Item, int MaxDur, int Cost, bool IsEquipped)> CollectDamagedRepairableItems(
+            bool npcDiscount,
+            IReadOnlyCollection<byte> onlyEquippedSlots = null)
         {
             var result = new List<(byte Slot, InventoryItem Item, int MaxDur, int Cost, bool IsEquipped)>();
+            HashSet<byte> slotFilter = onlyEquippedSlots != null ? new HashSet<byte>(onlyEquippedSlots) : null;
+
+            // Bulk repair only targets equipped non-pet slots (0..11, excluding pet slot 8),
+            // matching server ItemRepairAction.RepairAllItemsAsync and avoiding unintended repair of looted bag items.
             foreach (var kv in _equippedItems.OrderBy(k => k.Key))
             {
-                // Skip pet slot (8) for bulk repair, matching server ItemRepairAction.RepairAllItemsAsync
                 if (kv.Key == 8)
+                    continue;
+                if (slotFilter != null && !slotFilter.Contains(kv.Key))
                     continue;
                 if (IsItemDamagedAndRepairable(kv.Value, kv.Key, npcDiscount, out int maxDur))
                 {
                     int cost = Core.Utilities.ItemPriceCalculator.CalculateRepairPrice(kv.Value, npcDiscount);
                     result.Add((kv.Key, kv.Value, maxDur, Math.Max(0, cost), true));
-                }
-            }
-
-            foreach (var item in _items)
-            {
-                byte slot = BagGridToServerSlot(item.GridPosition);
-                if (IsItemDamagedAndRepairable(item, slot, npcDiscount, out int maxDur))
-                {
-                    int cost = Core.Utilities.ItemPriceCalculator.CalculateRepairPrice(item, npcDiscount);
-                    result.Add((slot, item, maxDur, Math.Max(0, cost), false));
                 }
             }
 
@@ -1341,9 +1338,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
             ShowInventoryNotice($"已修理【{name}】（花费约 {cost:N0} 金币）");
         }
 
-        internal void PromptRepairAllDamagedItems(bool npcDiscount)
+        internal void PromptRepairAllDamagedItems(bool npcDiscount, IReadOnlyCollection<byte> onlyEquippedSlots = null)
         {
-            var targets = CollectDamagedRepairableItems(npcDiscount);
+            var targets = CollectDamagedRepairableItems(npcDiscount, onlyEquippedSlots);
             if (targets.Count == 0)
             {
                 ShowInventoryNotice("当前所有装备耐久已满，无需修理。");
@@ -1356,7 +1353,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
 
             if (ZenAmount < totalCost)
             {
-                string shortMsg = $"金币不足，无法全部修理！\n共 {targets.Count} 件受损装备，需要 {totalCost:N0} 金币，当前持有 {ZenAmount:N0} 金币。";
+                string tip = !npcDiscount ? "\n（提示：回城找铁匠/武器店 NPC 修理可省 60% 费用）" : string.Empty;
+                string shortMsg = $"金币不足，无法修理！\n共 {targets.Count} 件受损装备，需要 {totalCost:N0} 金币，当前持有 {ZenAmount:N0} 金币。{tip}";
                 RequestDialog.ShowInfo(shortMsg);
                 return;
             }
@@ -1364,8 +1362,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
             var lines = new List<string>
             {
                 npcDiscount
-                    ? $"确认使用 NPC 优惠价修理以下 {targets.Count} 件装备？"
-                    : $"确认随身修理以下 {targets.Count} 件装备？（随身修理费为 NPC 的 2.5 倍）"
+                    ? $"确认使用 NPC 优惠价修理以下 {targets.Count} 件穿戴装备？"
+                    : $"确认随身修理以下 {targets.Count} 件穿戴装备？（随身修理费为 NPC 的 2.5 倍）"
             };
 
             int previewCount = Math.Min(targets.Count, 4);
@@ -1373,7 +1371,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             {
                 var t = targets[i];
                 string n = t.Item.Definition?.Name ?? "装备";
-                lines.Add($"· {n}（耐久 {t.Item.Durability}/{t.MaxDur}）");
+                lines.Add($"· {n}（耐久 {t.Item.Durability}/{t.MaxDur}，约 {t.Cost:N0} 金币）");
             }
             if (targets.Count > previewCount)
             {
@@ -1381,9 +1379,10 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
             lines.Add($"预计总费用：{totalCost:N0} 金币");
 
+            bool useRepairAllPacket = npcDiscount && onlyEquippedSlots == null;
             RequestDialog.Show(
                 string.Join("\n", lines),
-                onAccept: () => _ = ExecuteRepairAllAsync(targets, npcDiscount, totalCost),
+                onAccept: () => _ = ExecuteRepairAllAsync(targets, npcDiscount, totalCost, useRepairAllPacket),
                 acceptText: "一键修理",
                 rejectText: "取消");
         }
@@ -1391,14 +1390,15 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private async Task ExecuteRepairAllAsync(
             List<(byte Slot, InventoryItem Item, int MaxDur, int Cost, bool IsEquipped)> targets,
             bool npcDiscount,
-            long totalCost)
+            long totalCost,
+            bool useRepairAllPacket)
         {
             var svc = _networkManager?.GetCharacterService();
             if (svc == null || targets.Count == 0)
                 return;
 
             bool hasEquipped = targets.Any(t => t.IsEquipped);
-            if (npcDiscount && hasEquipped)
+            if (useRepairAllPacket && hasEquipped)
             {
                 // 0xFF repairs all equipped non-pet items at NPC discount in one packet
                 await svc.SendRepairItemRequestAsync(0xFF, false);
@@ -1410,7 +1410,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
             }
             else
             {
-                // Self-repair (or bag-only NPC repair): send per-slot requests cleanly without triggering server 0xFF warning
+                // Self-repair or targeted HUD subset repair: send per-slot requests cleanly
                 for (int i = 0; i < targets.Count; i++)
                 {
                     if (i > 0)

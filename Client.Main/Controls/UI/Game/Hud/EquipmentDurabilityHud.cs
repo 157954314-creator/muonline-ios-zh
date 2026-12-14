@@ -398,7 +398,14 @@ namespace Client.Main.Controls.UI.Game.Hud
             bool npcRepairOpen = NpcShopControl.IsOpen && NpcShopControl.Instance?.IsRepairShop == true;
             if (npcRepairOpen || _characterState.Level >= SelfRepairEnableLevel)
             {
-                InventoryControl.Instance?.PromptRepairAllDamagedItems(npcDiscount: npcRepairOpen);
+                // Repair ONLY the exact low-durability equipped slots currently shown on this HUD bar
+                // so the count in the confirmation/warning dialog matches what the player sees.
+                var warnedSlots = new byte[_entries.Count];
+                for (int i = 0; i < _entries.Count; i++)
+                {
+                    warnedSlots[i] = _entries[i].Slot;
+                }
+                InventoryControl.Instance?.PromptRepairAllDamagedItems(npcDiscount: npcRepairOpen, onlyEquippedSlots: warnedSlots);
                 return;
             }
 

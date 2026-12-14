@@ -200,20 +200,22 @@ float4 MainPS(VertexShaderOutput input) : COLOR0
     bool lowChrome = level < 3.0 && lowChromeMode > 0.5;
     bool lowChromeDouble = lowChrome && lowChromeMode < 1.5;
 
-    float wave = frac(Time * 0.1);              // (WorldTime % 10000) * 0.0001
-    float wave2 = frac(Time * 0.2) * 1.2 - 0.4; // (WorldTime % 5000) * 0.00024 - 0.4
-    float3 movingLight = float3(cos(Time), sin(Time * 2.0), 1.0);
-    float moving = dot(normal, movingLight);
+    float wave = frac(Time * 0.055);
+    float metalFlow = frac(Time * 0.035);
+    float flow2 = frac(Time * 0.065);
+    float flow4 = frac(Time * 0.075);
+    float3 movingLight = float3(cos(Time * 0.45), sin(Time * 0.55), 1.0);
+    float moving = dot(normal, movingLight) * 0.65;
     float legacy = dot(normal, LegacyLightVector);
 
     float2 chromeUv = float2(normal.z * 0.5 + wave, normal.y * 0.5 + wave * 2.0);                  // RENDER_CHROME
-    float2 metalUv = float2(normal.z * 0.5 + 0.2, normal.y * 0.5 + 0.5);                           // RENDER_METAL
-    float2 chrome2Uv = float2((normal.z + normal.x) * 0.8 + wave2 * 2.0,
-                              (normal.y + normal.x) + wave2 * 3.0);                                // RENDER_CHROME2
-    float2 chrome4Uv = float2(moving + normal.y * 0.5 + movingLight.y * 3.0,
-                              1.0 - moving - (normal.z * 0.5 + wave * 3.0));                       // RENDER_CHROME4
-    float2 chrome5Uv = float2(moving + normal.y * 3.0 + movingLight.y * 5.0,
-                              1.0 - moving - (normal.z * 2.5 + wave));                             // RENDER_CHROME5
+    float2 metalUv = float2(normal.z * 0.5 + 0.2 + metalFlow, normal.y * 0.5 + 0.5 + metalFlow);   // RENDER_METAL
+    float2 chrome2Uv = float2((normal.z + normal.x) * 0.8 + flow2,
+                              (normal.y + normal.x) + flow2 * 2.0);                                // RENDER_CHROME2
+    float2 chrome4Uv = float2(moving + normal.y * 0.5 + flow4,
+                              1.0 - moving - (normal.z * 0.5 + flow4 * 2.0));                      // RENDER_CHROME4
+    float2 chrome5Uv = float2(moving + normal.y * 2.0 + flow4,
+                              1.0 - moving - (normal.z * 2.0 + flow4));                            // RENDER_CHROME5
 
     // First Chrome02 fetch: the overlay pass, or the CHROME2 / CHROME4 pass of the item.
     float2 chrome02Uv = (level >= 13.0 || lowChrome) ? chrome4Uv : chrome2Uv;
@@ -275,21 +277,26 @@ float4 MainPS(VertexShaderOutput input) : COLOR0
         else
             rgb += diffuse.rgb * light * 0.25;      // RENDER_TEXTURE | RENDER_BRIGHT
     }
+    float breathRate = level >= 15.0 ? 1.25 : (level >= 13.0 ? 1.15 : (level >= 11.0 ? 1.05 : 0.90));
+    float breathAmp = level >= 15.0 ? 0.24 : (level >= 13.0 ? 0.20 : (level >= 11.0 ? 0.18 : 0.14));
+    float breathBase = level >= 15.0 ? 0.82 : (level >= 13.0 ? 0.80 : (level >= 11.0 ? 0.82 : 0.86));
+    float shimmer = level >= 9.0 ? (breathBase + breathAmp * sin(Time * breathRate)) : 1.0;
+
     if (level >= 7.0)
-        rgb += chrome01 * ItemChromeColor * (level >= 13.0 ? 1.0 : 0.92);
+        rgb += chrome01 * ItemChromeColor * (level >= 13.0 ? 1.0 : 0.92) * shimmer;
     if (level >= 9.0)
-        rgb += shiny01 * ItemChromeColor * (level >= 13.0 ? 1.05 : 0.92);
+        rgb += shiny01 * ItemChromeColor * (level >= 13.0 ? 1.05 : 0.92) * shimmer;
     if (level >= 11.0)
-        rgb += chrome02 * (ItemChrome2Tint.w > 0.5 ? ItemChrome2Tint.xyz : bodyLight * ItemChrome2Tint.xyz) * (level >= 13.0 ? 1.20 : 1.0);
+        rgb += chrome02 * (ItemChrome2Tint.w > 0.5 ? ItemChrome2Tint.xyz : bodyLight * ItemChrome2Tint.xyz) * (level >= 13.0 ? 1.15 : 1.0) * shimmer;
 
     if (IsExcellent == true)
     {
-        float e = sin(Time * 2.0) * 0.5 + 0.5;
+        float e = sin(Time * 0.85) * 0.5 + 0.5;
         rgb += diffuse.rgb * float3(e, e * 0.3, 1.0 - e);
     }
     else if (IsAncient == true && !lowChromeDouble)
     {
-        rgb += chrome02Extra * ItemAncientColor * max(0.0, sin(Time) * 0.5 + 0.4);
+        rgb += chrome02Extra * ItemAncientColor * max(0.0, sin(Time * 0.75) * 0.45 + 0.45);
     }
 
     float4 item = float4(lerp(rgb, FogColor, fog), diffuse.a * Alpha);
