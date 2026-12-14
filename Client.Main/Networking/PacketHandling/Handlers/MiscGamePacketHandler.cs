@@ -94,14 +94,16 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 }
 
                 byte[] wireData = packet.Span.Slice(4, 257).ToArray();
+                string ownerName = _characterState.Name ?? string.Empty;
                 _characterState.PendingMuHelperWireData = wireData;
-                _logger.LogInformation("Received MU Helper configuration from server (257 bytes).");
+                _characterState.PendingMuHelperWireOwner = ownerName;
+                _logger.LogInformation("Received MU Helper configuration from server (257 bytes) for '{Owner}'.", ownerName);
 
                 MuGame.ScheduleOnMainThread(() =>
                 {
                     if (MuGame.Instance?.ActiveScene is GameScene gs && gs.MuHelper != null)
                     {
-                        gs.MuHelper.ApplyServerWireData(wireData);
+                        gs.MuHelper.ApplyServerWireData(wireData, ownerName);
                     }
                 });
             }

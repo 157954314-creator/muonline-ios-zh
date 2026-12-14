@@ -215,10 +215,13 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         public void Show()
         {
+            _controller.EnsureConfigMatchesCurrentCharacter();
             _ = S6ClassicFrame.EnsureLoadedAsync();
             Title = "奇迹助手";
             _subPanel = SubPanel.None;
             _editingSkillSlot = -1;
+            _selectedExtraIndex = -1;
+            _extraItemField.Value = string.Empty;
             Visible = true;
             UpdateFieldVisibility();
             BringToFront();

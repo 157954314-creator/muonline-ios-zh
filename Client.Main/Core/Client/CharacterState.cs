@@ -279,6 +279,15 @@ namespace Client.Main.Core.Client
         // Pending 257-byte MU Helper server configuration received on login (0xAE)
         public byte[] PendingMuHelperWireData { get; set; }
 
+        // Character name owning PendingMuHelperWireData so stale settings never bleed across account/character switches
+        public string PendingMuHelperWireOwner { get; set; }
+
+        public void ClearPendingMuHelperData()
+        {
+            PendingMuHelperWireData = null;
+            PendingMuHelperWireOwner = null;
+        }
+
         // Legacy quest state (A0/A1/A2/A3/A4) - used for class change quests (Sebina/Marlon/Devin)
         private readonly object _legacyQuestStateLock = new();
         private readonly byte[] _legacyQuestStateBytes = new byte[2];
@@ -740,6 +749,7 @@ namespace Client.Main.Core.Client
             _deadMarkedTickMs = 0;
             ClearLastInteractedNpc();
             ClearActiveBuffs();
+            ClearPendingMuHelperData();
             _logger.LogDebug("Transient session state reset after disconnect.");
         }
 

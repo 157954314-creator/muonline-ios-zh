@@ -78,27 +78,58 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private static readonly int[] HpPotionPriority = { 3, 2, 1, 0 }; // 大红 > 中红 > 小红 > 苹果
         private static readonly int[] MpPotionPriority = { 6, 5, 4 };    // 大蓝 > 中蓝 > 小蓝
 
+        private string _loadedCharacterName = string.Empty;
+
         public event EventHandler? StateChanged;
 
         public MuHelperController(GameScene scene, CharacterState state)
         {
             _scene = scene;
             _state = state;
-            Config = MuHelperConfig.Load(_state.Name);
+            Config = new MuHelperConfig();
+            LoadConfigForCurrentCharacter();
+        }
+
+        private void LoadConfigForCurrentCharacter()
+        {
+            string currentName = _state.Name ?? string.Empty;
+            _loadedCharacterName = currentName;
+            Config = MuHelperConfig.Load(currentName);
+
             if (_state.PendingMuHelperWireData is { Length: >= 257 } wire)
             {
-                Config.ApplyFromWireBytes(wire);
+                string wireOwner = _state.PendingMuHelperWireOwner ?? string.Empty;
+                bool ownerMatches = string.IsNullOrEmpty(wireOwner) ||
+                                    string.Equals(wireOwner, currentName, StringComparison.OrdinalIgnoreCase);
+                if (ownerMatches)
+                {
+                    Config.ApplyFromWireBytes(wire);
+                }
             }
+        }
+
+        public void EnsureConfigMatchesCurrentCharacter()
+        {
+            string currentName = _state.Name ?? string.Empty;
+            if (string.Equals(_loadedCharacterName, currentName, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            if (IsRunning || _startPending)
+                Stop();
+
+            LoadConfigForCurrentCharacter();
+            StateChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public void ReloadConfig()
         {
-            Config = MuHelperConfig.Load(_state.Name);
+            LoadConfigForCurrentCharacter();
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
 
         public void SaveConfig(bool syncToServer = true)
         {
+            EnsureConfigMatchesCurrentCharacter();
             Config.Save(_state.Name);
             if (syncToServer)
             {
@@ -111,11 +142,21 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
         }
 
-        public void ApplyServerWireData(ReadOnlySpan<byte> wireData)
+        public void ApplyServerWireData(ReadOnlySpan<byte> wireData, string? wireOwner = null)
         {
+            EnsureConfigMatchesCurrentCharacter();
+
+            string currentName = _state.Name ?? string.Empty;
+            if (!string.IsNullOrEmpty(wireOwner) &&
+                !string.IsNullOrEmpty(currentName) &&
+                !string.Equals(wireOwner, currentName, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
             if (Config.ApplyFromWireBytes(wireData))
             {
-                Config.Save(_state.Name);
+                Config.Save(currentName);
                 StateChanged?.Invoke(this, EventArgs.Empty);
             }
         }
@@ -128,6 +169,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         public void Start()
         {
+            EnsureConfigMatchesCurrentCharacter();
             var net = MuGame.Network;
             if (!Client.Main.Diagnostics.StressHarness.Enabled &&
                 (net == null || !net.IsConnected || net.CurrentState != Core.Client.ClientConnectionState.InGame))

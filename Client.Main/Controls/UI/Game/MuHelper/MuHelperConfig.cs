@@ -141,6 +141,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         public static MuHelperConfig Load(string? characterName)
         {
+            if (string.IsNullOrWhiteSpace(characterName))
+                return new MuHelperConfig();
+
             try
             {
                 string path = GetConfigPath(characterName);
@@ -163,6 +166,9 @@ namespace Client.Main.Controls.UI.Game.MuHelper
 
         public void Save(string? characterName)
         {
+            if (string.IsNullOrWhiteSpace(characterName))
+                return;
+
             try
             {
                 Clamp();

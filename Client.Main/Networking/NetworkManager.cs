@@ -480,6 +480,10 @@ namespace Client.Main.Networking
             {
                 _lastSelectedCharacterName = characterName;
             }
+            // Drop any previous character's MU Helper wire config and skill list before entering the new character
+            // so stale skills or helper settings from another account/character can never leak over.
+            _characterState.ClearPendingMuHelperData();
+            _characterState.ClearSkillList();
             // The Season 6 CharacterInformation packet carries no level; take it from the character list.
             var listed = _lastCharacterList?.FirstOrDefault(c => c.Name == characterName);
             if (listed is { Level: > 0 } entry)
@@ -1030,6 +1034,8 @@ namespace Client.Main.Networking
         {
             _logger.LogInformation(">>> ProcessLogoutResponse: Received logout response type {Type}", type);
             _characterState.IsInGame = false;
+            _characterState.ClearPendingMuHelperData();
+            _characterState.ClearSkillList();
             _guildManager.Reset();
             _friendManager.Reset();
 
