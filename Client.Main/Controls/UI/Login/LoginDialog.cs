@@ -48,6 +48,11 @@ namespace Client.Main.Controls.UI.Login
         private const int BookmarkTabWidth = 76;
         private const int BookmarkAreaWidth = 80;
         private int _selectedAccountSlot = -1;
+        private bool _isSubmitting;
+        private string _busyMessage = string.Empty;
+        private double _busyAnimTime;
+
+        public bool IsSubmitting => _isSubmitting;
 
         private static readonly Color SavedSlotBg = new(24, 30, 44, 232);
         private static readonly Color SavedSlotActiveBg = new(44, 58, 84, 242);
@@ -607,6 +612,143 @@ namespace Client.Main.Controls.UI.Login
             _savedAccountsHeader.Visible = hasSaved && !useDragonFrame;
             _line1.Visible = false;
             _line2.Visible = false;
+
+            ApplyBusyStateToControls();
+        }
+
+        public void SetBusyState(bool busy, string message = null)
+        {
+            _isSubmitting = busy;
+            _busyMessage = busy
+                ? (string.IsNullOrWhiteSpace(message)
+                    ? (Localization.Loc.IsChinese ? "正在验证账号..." : "Logging in...")
+                    : message)
+                : string.Empty;
+            if (!busy)
+                _busyAnimTime = 0;
+
+            ApplyBusyStateToControls();
+        }
+
+        private string GetIdleOkButtonText()
+        {
+            if (!LoginUiTheme.UseModernLayout)
+                return Localization.Loc.IsChinese ? "登录" : "OK";
+
+            return _dragonFrameTexture != null
+                ? (Localization.Loc.IsChinese ? "登  录" : "OK")
+                : (Localization.Loc.IsChinese ? "登  录" : "Login");
+        }
+
+        private string GetBusyOkButtonText()
+        {
+            int dots = ((int)(_busyAnimTime * 2.8) % 3) + 1;
+            string suffix = new string('.', dots);
+            return Localization.Loc.IsChinese ? $"登录中{suffix}" : $"Wait{suffix}";
+        }
+
+        private void ApplyBusyStateToControls()
+        {
+            bool enabled = !_isSubmitting;
+            bool classic = !LoginUiTheme.UseModernLayout;
+            bool useDragonFrame = !classic && _dragonFrameTexture != null;
+
+            _userInput.Interactive = enabled;
+            _passwordInput.Interactive = enabled;
+            _classicOkButton.Interactive = enabled;
+            _switchAccountButton.Interactive = enabled;
+            _classicCancelButton.Interactive = classic && enabled;
+
+            if (_isSubmitting)
+            {
+                _classicOkButton.Text = GetBusyOkButtonText();
+                _classicOkButton.TextColor = new Color(255, 224, 134);
+                _switchAccountButton.TextColor = new Color(148, 154, 166);
+            }
+            else
+            {
+                _classicOkButton.Text = GetIdleOkButtonText();
+                if (classic)
+                {
+                    _classicOkButton.TextColor = ModernHudTheme.TextWhite;
+                    _switchAccountButton.TextColor = ModernHudTheme.TextWhite;
+                }
+                else if (useDragonFrame)
+                {
+                    _classicOkButton.TextColor = new Color(248, 210, 102);
+                    _switchAccountButton.TextColor = new Color(236, 238, 242);
+                }
+                else
+                {
+                    _classicOkButton.TextColor = new Color(255, 250, 236);
+                    _switchAccountButton.TextColor = new Color(224, 230, 242);
+                }
+            }
+
+            for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
+            {
+                _savedAccountButtons[i].Interactive = _savedAccountButtons[i].Visible && enabled;
+                _savedAccountDeleteButtons[i].Interactive = _savedAccountDeleteButtons[i].Visible && enabled;
+            }
+        }
+
+        private void DrawBusyStatusBanner(SpriteBatch sprite, Rectangle dialogRect, bool useDragonFrame)
+        {
+            if (!_isSubmitting)
+                return;
+
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (pixel == null)
+                return;
+
+            Rectangle banner;
+            if (useDragonFrame)
+            {
+                // Aligned cleanly under the two stone buttons (clears bottom-left dragon head)
+                banner = new Rectangle(dialogRect.X + 136, dialogRect.Y + 256, 240, 28);
+            }
+            else if (LoginUiTheme.UseModernLayout)
+            {
+                banner = new Rectangle(dialogRect.X + 28, dialogRect.Y + 238, dialogRect.Width - 56, 26);
+            }
+            else
+            {
+                banner = new Rectangle(dialogRect.X + 18, dialogRect.Y + LoginLayout.OkY + LoginLayout.OkHeight + 48, dialogRect.Width - 36, 24);
+            }
+
+            // Dark obsidian capsule + subtle gold rim
+            sprite.Draw(pixel, banner, new Color(8, 12, 22, 228));
+            UiDrawHelper.DrawBorder(sprite, banner, new Color(214, 174, 86, 185), thickness: 1);
+
+            // Animated shimmering gold progress sweep along the bottom edge
+            int barTrackW = Math.Max(1, banner.Width - 4);
+            int barW = Math.Max(28, barTrackW / 3);
+            float phase = (float)((_busyAnimTime * 1.15) % 1.0);
+            int sweepX = banner.X + 2 + (int)((barTrackW - barW) * phase);
+            sprite.Draw(pixel, new Rectangle(banner.X + 2, banner.Bottom - 3, barTrackW, 2), new Color(68, 56, 30, 140));
+            sprite.Draw(pixel, new Rectangle(sweepX, banner.Bottom - 3, barW, 2), new Color(248, 208, 102, 235));
+
+            // 3 pulsing gold indicator dots on the left
+            int dotY = banner.Y + (banner.Height - 4) / 2 - 1;
+            int activeDot = (int)(_busyAnimTime * 4.5) % 3;
+            for (int d = 0; d < 3; d++)
+            {
+                bool lit = d == activeDot;
+                Color dotCol = lit ? new Color(255, 222, 118, 255) : new Color(138, 114, 62, 165);
+                int dotSize = lit ? 5 : 4;
+                sprite.Draw(pixel, new Rectangle(banner.X + 10 + d * 8, dotY + (lit ? 0 : 1), dotSize, dotSize), dotCol);
+            }
+
+            string text = string.IsNullOrWhiteSpace(_busyMessage)
+                ? (Localization.Loc.IsChinese ? "正在验证账号..." : "Logging in...")
+                : _busyMessage;
+            const float fontSize = 12.5f;
+            Vector2 sz = OrnateDraw.Measure(text, fontSize);
+            int textAreaLeft = banner.X + 36;
+            int textAreaW = Math.Max(20, banner.Right - 8 - textAreaLeft);
+            float tx = textAreaLeft + Math.Max(0f, (textAreaW - sz.X) * 0.5f);
+            float ty = banner.Y + (banner.Height - 2 - sz.Y) * 0.5f;
+            OrnateDraw.Text(sprite, text, new Vector2(tx, ty), fontSize, new Color(252, 232, 166));
         }
 
         private int FindSavedAccountIndex(string username)
@@ -740,7 +882,7 @@ namespace Client.Main.Controls.UI.Login
             }
         }
 
-        private static void DrawStoneButton(SpriteBatch sprite, Texture2D tex, int artWidth, int frameHeight, ButtonControl button, Color tint)
+        private static void DrawStoneButton(SpriteBatch sprite, Texture2D tex, int artWidth, int frameHeight, ButtonControl button, Color tint, bool forcePressed = false)
         {
             if (tex == null)
                 return;
@@ -748,7 +890,7 @@ namespace Client.Main.Controls.UI.Login
             // Use exact unpadded art dimensions (108x29 or 64x29 per state) because OZTReader POT-pads GPU textures.
             int srcW = Math.Min(artWidth, tex.Width);
             int srcH = Math.Min(frameHeight, tex.Height);
-            int frameIdx = button.IsMousePressed ? 2 : (button.IsMouseOver ? 1 : 0);
+            int frameIdx = (forcePressed || button.IsMousePressed) ? 2 : (button.IsMouseOver ? 1 : 0);
             int srcY = Math.Min(frameIdx * srcH, Math.Max(0, tex.Height - srcH));
             Rectangle src = new(0, srcY, srcW, srcH);
             sprite.Draw(tex, button.DisplayRectangle, src, tint);
@@ -847,8 +989,21 @@ namespace Client.Main.Controls.UI.Login
                     // Authentic S6 silver-beveled stone buttons
                     if (_stoneBtnTexture != null)
                     {
-                        DrawStoneButton(sprite, _stoneBtnTexture, StoneBtnSrcW, StoneBtnFrameH, _classicOkButton, Color.White);
-                        DrawStoneButton(sprite, _stoneBtnTexture, StoneBtnSrcW, StoneBtnFrameH, _switchAccountButton, Color.White);
+                        DrawStoneButton(
+                            sprite,
+                            _stoneBtnTexture,
+                            StoneBtnSrcW,
+                            StoneBtnFrameH,
+                            _classicOkButton,
+                            _isSubmitting ? new Color(224, 206, 162, 240) : Color.White,
+                            forcePressed: _isSubmitting);
+                        DrawStoneButton(
+                            sprite,
+                            _stoneBtnTexture,
+                            StoneBtnSrcW,
+                            StoneBtnFrameH,
+                            _switchAccountButton,
+                            _isSubmitting ? new Color(156, 160, 168, 185) : Color.White);
                     }
                     else
                     {
@@ -863,6 +1018,7 @@ namespace Client.Main.Controls.UI.Login
                     _passwordInput.Draw(gameTime);
                     _classicOkButton.Draw(gameTime);
                     _switchAccountButton.Draw(gameTime);
+                    DrawBusyStatusBanner(sprite, rect, useDragonFrame: true);
                     for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
                     {
                         if (_savedAccountButtons[i].Visible)
@@ -968,6 +1124,7 @@ namespace Client.Main.Controls.UI.Login
                 _passwordInput.Draw(gameTime);
                 _classicOkButton.Draw(gameTime);
                 _switchAccountButton.Draw(gameTime);
+                DrawBusyStatusBanner(sprite, rect, useDragonFrame: false);
                 if (_savedAccountsHeader.Visible)
                     _savedAccountsHeader.Draw(gameTime);
                 for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
@@ -1000,6 +1157,7 @@ namespace Client.Main.Controls.UI.Login
             _classicOkButton.Draw(gameTime);
             _classicCancelButton.Draw(gameTime);
             _switchAccountButton.Draw(gameTime);
+            DrawBusyStatusBanner(sprite, rect, useDragonFrame: false);
             if (_savedAccountsHeader.Visible)
                 _savedAccountsHeader.Draw(gameTime);
             for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
@@ -1093,6 +1251,8 @@ namespace Client.Main.Controls.UI.Login
 
         private void SelectSavedAccount(int index)
         {
+            if (_isSubmitting)
+                return;
             if (index < 0 || index >= MuGame.MaxSavedAccounts)
                 return;
 
@@ -1127,6 +1287,8 @@ namespace Client.Main.Controls.UI.Login
 
         private void DeleteSavedAccount(int index)
         {
+            if (_isSubmitting)
+                return;
             if (index < 0 || index >= _savedAccounts.Count)
                 return;
 
@@ -1180,6 +1342,16 @@ namespace Client.Main.Controls.UI.Login
 
         public override void Update(GameTime gameTime)
         {
+            if (_isSubmitting)
+            {
+                _busyAnimTime += gameTime.ElapsedGameTime.TotalSeconds;
+                string busyText = GetBusyOkButtonText();
+                if (!string.Equals(_classicOkButton.Text, busyText, StringComparison.Ordinal))
+                    _classicOkButton.Text = busyText;
+                base.Update(gameTime);
+                return;
+            }
+
             // Handle Tab key when neither input box is currently focused (focused boxes handle Tab via TabKeyPressed)
             if (!_userInput.IsFocused && !_passwordInput.IsFocused &&
                 MuGame.Instance.Keyboard.IsKeyDown(Keys.Tab) && MuGame.Instance.PrevKeyboard.IsKeyUp(Keys.Tab))
@@ -1243,6 +1415,8 @@ namespace Client.Main.Controls.UI.Login
 
         private void SwitchAccountButton_Click(object sender, EventArgs e)
         {
+            if (_isSubmitting)
+                return;
             if (LoginUiTheme.UseModernLayout && _dragonFrameTexture != null)
             {
                 int savedIdx = FindSavedAccountIndex(_userInput?.Value);
@@ -1272,6 +1446,11 @@ namespace Client.Main.Controls.UI.Login
         // Invokes the LoginAttempt event
         private void AttemptLogin()
         {
+            if (_isSubmitting)
+                return;
+
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+
             // Blur fields to hide soft keyboard (especially on mobile) after submitting.
             _userInput.OnBlur();
             _passwordInput.OnBlur();

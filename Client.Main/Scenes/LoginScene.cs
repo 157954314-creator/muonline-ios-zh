@@ -35,6 +35,10 @@ namespace Client.Main.Scenes
         private ILogger<LoginScene> _logger;
         private bool _uiInitialized = false; // Flag for one-time UI initialization
         private bool _loginSubmitted = false;
+        private bool _hasPendingLogin = false;
+        private string _pendingLoginUser = string.Empty;
+        private string _pendingLoginPass = string.Empty;
+        private double _loginBusyElapsedSeconds = 0;
         private int _manualRetryCount = 0;
         private string _lastAttemptUser = string.Empty;
         private string _lastAttemptPass = string.Empty;
@@ -292,19 +296,36 @@ namespace Client.Main.Scenes
                     case ClientConnectionState.ConnectedToGameServer:
                         showLoginDialog = true;
                         _logger.LogDebug("HandleConnectionStateChange: Setting showLoginDialog = true (ConnectedToGameServer).");
+                        if (_hasPendingLogin && !_loginSubmitted)
+                        {
+                            string u = _pendingLoginUser;
+                            string p = _pendingLoginPass;
+                            _hasPendingLogin = false;
+                            _pendingLoginUser = string.Empty;
+                            _pendingLoginPass = string.Empty;
+                            SubmitLoginRequest(u, p);
+                        }
                         break;
                     case ClientConnectionState.Authenticating:
                         showLoginDialog = true;
+                        _loginDialog?.SetBusyState(true, Localization.Loc.IsChinese ? "正在验证账号..." : "Authenticating...");
                         _logger.LogDebug("HandleConnectionStateChange: Setting showLoginDialog = true (Authenticating)");
                         break;
                     case ClientConnectionState.SelectingCharacter:
+                        showLoginDialog = _loginDialog?.Visible == true;
+                        if (showLoginDialog)
+                            _loginDialog?.SetBusyState(true, Localization.Loc.IsChinese ? "登录成功，正在读取角色..." : "Loading characters...");
+                        else
+                            hideAll = true;
+                        _logger.LogDebug("HandleConnectionStateChange: Keeping login dialog busy while loading characters (SelectingCharacter)");
+                        break;
                     case ClientConnectionState.InGame:
                         hideAll = true;
-                        _logger.LogDebug("HandleConnectionStateChange: Setting hideAll = true (Post-Login/SelectingCharacter)");
+                        _logger.LogDebug("HandleConnectionStateChange: Setting hideAll = true (InGame)");
                         break;
                     case ClientConnectionState.Disconnected:
                     case ClientConnectionState.Initial:
-                        _loginSubmitted = false;
+                        ClearLoginSubmissionState();
                         ResetServerSelectionUI();
                         hideAll = true;
                         if (newState == ClientConnectionState.Disconnected && !_isReconnecting)
@@ -471,6 +492,27 @@ namespace Client.Main.Scenes
             {
                 _disconnectedIdleSeconds = 0;
             }
+
+            // Safety watchdog so a dropped packet never leaves the login button permanently locked.
+            if ((_loginSubmitted || _hasPendingLogin) &&
+                _manualRetryCount == 0 &&
+                _networkManager.CurrentState != ClientConnectionState.SelectingCharacter &&
+                _networkManager.CurrentState != ClientConnectionState.InGame)
+            {
+                _loginBusyElapsedSeconds += gameTime.ElapsedGameTime.TotalSeconds;
+                if (_loginBusyElapsedSeconds >= 15.0)
+                {
+                    _logger.LogWarning("Login attempt timed out after 15s in state {State}. Unlocking dialog.", _networkManager.CurrentState);
+                    ClearLoginSubmissionState();
+                    if (_statusLabel != null)
+                        _statusLabel.Text = Localization.Loc.IsChinese ? "状态：登录超时，请重试" : "Status: Login timed out.";
+                    MessageWindow.Show(Localization.Loc.IsChinese ? "服务器响应超时，请重新点击登录。" : "Login timed out. Please try again.");
+                }
+            }
+            else
+            {
+                _loginBusyElapsedSeconds = 0;
+            }
         }
 
         private void UpdateUIVisibility(bool showServerSelectionUi, bool showLoginDialog, bool hideAll)
@@ -519,45 +561,82 @@ namespace Client.Main.Scenes
             }
         }
 
+        private void ClearLoginSubmissionState()
+        {
+            _manualRetryCts?.Cancel();
+            _loginSubmitted = false;
+            _hasPendingLogin = false;
+            _pendingLoginUser = string.Empty;
+            _pendingLoginPass = string.Empty;
+            _loginBusyElapsedSeconds = 0;
+            _manualRetryCount = 0;
+            _loginDialog?.SetBusyState(false);
+        }
+
+        private void SubmitLoginRequest(string username, string password)
+        {
+            _manualRetryCts?.Cancel();
+            _manualRetryCts?.Dispose();
+            _manualRetryCts = new CancellationTokenSource();
+            _manualRetryCount = 0;
+            _lastAttemptUser = username;
+            _lastAttemptPass = password;
+            _loginSubmitted = true;
+            _loginBusyElapsedSeconds = 0;
+            _loginDialog?.SetBusyState(true, Localization.Loc.IsChinese ? "正在验证账号..." : "Authenticating...");
+            if (_statusLabel != null)
+                _statusLabel.Text = Localization.Loc.IsChinese ? "状态：正在验证账号..." : "Status: Authenticating...";
+            _logger.LogInformation("Login attempt from dialog for user: {Username}", username);
+            _ = _networkManager.SendLoginRequestAsync(username, password);
+        }
+
         private void LoginDialog_LoginAttempt(object sender, EventArgs e)
         {
-            if (_loginSubmitted || _networkManager.CurrentState == ClientConnectionState.Authenticating)
+            if (_loginSubmitted || _hasPendingLogin || _networkManager.CurrentState == ClientConnectionState.Authenticating)
             {
                 _logger.LogDebug("Ignoring duplicate login attempt while authentication is already in progress.");
                 return;
             }
 
-            if (_networkManager.CurrentState == ClientConnectionState.ConnectedToGameServer)
+            string username = (_loginDialog.Username ?? string.Empty).Trim();
+            string password = _loginDialog.Password ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
             {
-                string username = (_loginDialog.Username ?? string.Empty).Trim();
-                string password = _loginDialog.Password ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
-                {
-                    MessageWindow.Show(Localization.Loc.IsChinese ? "请输入账号和密码。" : "Please enter Username and Password.");
-                    return;
-                }
-                _manualRetryCts?.Cancel();
-                _manualRetryCts?.Dispose();
-                _manualRetryCts = new CancellationTokenSource();
-                _manualRetryCount = 0;
-                _lastAttemptUser = username;
-                _lastAttemptPass = password;
-                _loginSubmitted = true;
-                _logger.LogInformation("Login attempt from dialog for user: {Username}", username);
-                _ = _networkManager.SendLoginRequestAsync(username, password);
+                _loginDialog?.SetBusyState(false);
+                MessageWindow.Show(Localization.Loc.IsChinese ? "请输入账号和密码。" : "Please enter Username and Password.");
+                return;
+            }
+
+            var state = _networkManager.CurrentState;
+            if (state == ClientConnectionState.ConnectedToGameServer)
+            {
+                SubmitLoginRequest(username, password);
+            }
+            else if (state == ClientConnectionState.RequestingConnectionInfo ||
+                     state == ClientConnectionState.ReceivedConnectionInfo ||
+                     state == ClientConnectionState.ConnectingToGameServer)
+            {
+                // Queue login smoothly and auto-submit as soon as GameServer TCP handshake completes.
+                _hasPendingLogin = true;
+                _pendingLoginUser = username;
+                _pendingLoginPass = password;
+                _loginBusyElapsedSeconds = 0;
+                _loginDialog?.SetBusyState(true, Localization.Loc.IsChinese ? "正在连接游戏服..." : "Connecting...");
+                if (_statusLabel != null)
+                    _statusLabel.Text = Localization.Loc.IsChinese ? "状态：正在连接游戏服，连接后自动登录..." : "Status: Connecting to Game Server...";
+                _logger.LogInformation("Queued login attempt while in state {State} for user: {Username}", state, username);
             }
             else
             {
-                _logger.LogWarning("Login attempt ignored, invalid state: {State}", _networkManager.CurrentState);
-                MessageWindow.Show(Localization.Loc.IsChinese ? "正在连接服务器，请稍后再试。" : $"Cannot login in state: {_networkManager.CurrentState}");
+                _logger.LogWarning("Login attempt ignored, invalid state: {State}", state);
+                _loginDialog?.SetBusyState(false);
+                MessageWindow.Show(Localization.Loc.IsChinese ? "正在连接服务器，请稍后再试。" : $"Cannot login in state: {state}");
             }
         }
 
         private void LoginDialog_CancelAttempt(object sender, EventArgs e)
         {
-            _manualRetryCts?.Cancel();
-            _loginSubmitted = false;
-            _manualRetryCount = 0;
+            ClearLoginSubmissionState();
             if (_loginDialog != null)
                 _loginDialog.Visible = false;
 
@@ -639,6 +718,7 @@ namespace Client.Main.Scenes
                     catch (Exception ex)
                     {
                         _logger.LogError(ex, "!!! Exception DURING scene creation or ChangeScene call.");
+                        ClearLoginSubmissionState();
                         MessageWindow.Show("Error preparing character selection scene.");
                         _networkManager?.UpdateState(ClientConnectionState.ConnectedToGameServer);
                     }
@@ -646,6 +726,7 @@ namespace Client.Main.Scenes
                 else
                 {
                     _logger.LogError("<<< Received null character list reference.");
+                    ClearLoginSubmissionState();
                     MessageWindow.Show("Error receiving character list data.");
                     _networkManager?.UpdateState(ClientConnectionState.ConnectedToGameServer);
                 }
@@ -663,6 +744,7 @@ namespace Client.Main.Scenes
                     MuGame.SaveLoginAccount(_lastAttemptUser, _lastAttemptPass);
                 }
                 if (_statusLabel != null) _statusLabel.Text = Localization.Loc.IsChinese ? "状态：登录成功，正在读取角色..." : "Status: Logged In - Requesting Characters...";
+                _loginDialog?.SetBusyState(true, Localization.Loc.IsChinese ? "登录成功，正在读取角色..." : "Loading characters...");
             });
         }
 
@@ -690,6 +772,12 @@ namespace Client.Main.Scenes
                             ? $"状态：旧连接释放中，正在自动重试登录... ({attempt}/15)"
                             : $"Status: Waiting for previous session release... ({attempt}/15)";
                     }
+                    _loginBusyElapsedSeconds = 0;
+                    _loginDialog?.SetBusyState(
+                        true,
+                        Localization.Loc.IsChinese
+                            ? $"旧连接释放中，重试中 ({attempt}/15)..."
+                            : $"Retrying login ({attempt}/15)...");
 
                     var token = _manualRetryCts?.Token ?? CancellationToken.None;
                     string user = _lastAttemptUser;
@@ -716,8 +804,7 @@ namespace Client.Main.Scenes
                     return;
                 }
 
-                _loginSubmitted = false;
-                _manualRetryCount = 0;
+                ClearLoginSubmissionState();
                 _logger.LogWarning("UI received LoginFailed. Reason: {Reason} (Value: {ReasonByte})", reason, (byte)reason);
                 if (_statusLabel != null) _statusLabel.Text = Localization.Loc.IsChinese ? "状态：登录失败！" : "Status: Login Failed!";
 
@@ -733,7 +820,7 @@ namespace Client.Main.Scenes
         {
             MuGame.ScheduleOnMainThread(() =>
             {
-                _loginSubmitted = false;
+                ClearLoginSubmissionState();
                 _logger.LogError("UI received NetworkError: {Error}", errorMessage);
                 UpdateStatusLabel(ClientConnectionState.Disconnected);
                 ShowReconnectOrExitDialog(errorMessage);
@@ -755,6 +842,7 @@ namespace Client.Main.Scenes
             // leaving the server list visible and drawn above the dialog.
             if (_loginDialog != null)
             {
+                ClearLoginSubmissionState();
                 _loginDialog.Visible = true;
                 _loginDialog.BringToFront();
                 _loginDialog.FocusUsername();
