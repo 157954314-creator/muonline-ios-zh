@@ -182,6 +182,11 @@ namespace Client.Main.Objects.Player
             if (!Visible || Hidden || string.IsNullOrEmpty(Name))
                 return;
 
+            // SelectCharacterScene already renders its own centered "Lv.X Name" label above the character.
+            // Suppress the in-game overhead [显名]/hover plate here so the name never duplicates or overlaps.
+            if (World is Client.Main.Worlds.SelectWorld or Client.Main.Worlds.SelectCharacterWorld || MuGame.Instance?.ActiveScene is Scenes.SelectCharacterScene)
+                return;
+
             bool autoShow = OverheadNameplateRenderer.ShowPlayerOverheadNames;
             bool hoverShow = Constants.SHOW_NAMES_ON_HOVER && IsMouseHover;
             if (!autoShow && !hoverShow)
