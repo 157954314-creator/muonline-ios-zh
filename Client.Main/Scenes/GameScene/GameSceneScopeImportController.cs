@@ -91,6 +91,7 @@ namespace Client.Main.Scenes
                     CharacterClass = scopeObject.Class,
                     Location = new Vector2(scopeObject.PositionX, scopeObject.PositionY),
                     World = world,
+                    TransformationSkin = scopeObject.TransformationSkin,
                     Hidden = true
                 };
 

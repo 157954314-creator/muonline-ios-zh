@@ -1394,7 +1394,7 @@ namespace Client.Main.Scenes
 
         internal void StartOrExecuteBasicAttack(MonsterObject target)
         {
-            if (Hero == null || Hero.IsDead || target == null || target.IsDead || target.IsSummoned)
+            if (Hero == null || Hero.IsDead || target == null || target.IsDead || target.IsSummoned || target.IsTransformedPlayer)
                 return;
 
             MonsterObject.NoteCombatTarget(target.NetworkId, primary: true);

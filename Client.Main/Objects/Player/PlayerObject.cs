@@ -104,6 +104,9 @@ namespace Client.Main.Objects.Player
         private float _lastWingAnimationSpeed = -1f;
         private float _extendStateTime;
 
+        /// <summary>Monster skin number when spawned via AddTransformedCharactersToScope (e.g. 548 = Skeleton Ring).</summary>
+        public ushort TransformationSkin { get; set; }
+
         /// <summary>Complete ancient set flag received with the last equipment change.</summary>
         public bool AncientSetCompleteFromEquipment { get; private set; }
 
@@ -1188,7 +1191,22 @@ namespace Client.Main.Objects.Player
                 Weapon2.TexturePath = null;
             }
             await EnsureHelmHeadVisibleAsync();
+            if (TransformationSkin != 0)
+            {
+                await UpdateTransformationSkinAsync(TransformationSkin);
+            }
             await UpdateWarBannerAsync(Appearance.HasWarBanner);
+        }
+
+        /// <summary>
+        /// Applies a remote player's transformation skin (e.g. 548 = Skeleton Transformation Ring)
+        /// directly onto PlayerObject so pets, war banner, weapons, wings, nameplates, and social
+        /// interactions remain intact.
+        /// </summary>
+        public async Task UpdateTransformationSkinAsync(ushort skin)
+        {
+            TransformationSkin = skin;
+            await ApplySkeletonTransformationAsync(skin == 548);
         }
         public async Task UpdateEquipmentAppearanceFromConfig(AppearanceConfig appearanceConfig)
         {
@@ -5361,7 +5379,11 @@ namespace Client.Main.Objects.Player
         {
             bool hasSkeletonRing = IsSkeletonTransformationRing(inventory, InventoryConstants.RingLeftSlot) ||
                                    IsSkeletonTransformationRing(inventory, InventoryConstants.RingRightSlot);
+            await ApplySkeletonTransformationAsync(hasSkeletonRing);
+        }
 
+        private async Task ApplySkeletonTransformationAsync(bool hasSkeletonRing)
+        {
             // Mobile Plan B: transform into an upgraded spectral Skeleton Warrior (brightened
             // +13 sheen bone body + ghostly cyan/violet soul-flame aura), while keeping weapons & wings.
             if (hasSkeletonRing)

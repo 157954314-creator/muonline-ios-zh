@@ -1024,7 +1024,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             {
                 if (objects[i] is not MonsterObject mob)
                     continue;
-                if (!mob.Interactive || mob.IsDead || mob.Hidden || mob.IsSummoned)
+                if (!mob.Interactive || mob.IsDead || mob.Hidden || mob.IsSummoned || mob.IsTransformedPlayer)
                     continue;
                 if (_unreachableUntil.TryGetValue(mob.NetworkId, out double skipUntil) && now < skipUntil)
                     continue;

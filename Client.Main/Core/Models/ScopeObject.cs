@@ -104,6 +104,7 @@ namespace Client.Main.Core.Models
         public string Name { get; set; }
         public CharacterClassNumber Class { get; set; } // Player's character class.
         public ReadOnlyMemory<byte> AppearanceData { get; set; }
+        public ushort TransformationSkin { get; set; }
 
         public override ScopeObjectType ObjectType => ScopeObjectType.Player;
 
@@ -111,16 +112,19 @@ namespace Client.Main.Core.Models
         public PlayerScopeObject(ushort maskedId, ushort rawId,
                                  byte x, byte y, string name,
                                  CharacterClassNumber cls = CharacterClassNumber.DarkWizard,
-                                 ReadOnlyMemory<byte> appearanceData = default)
+                                 ReadOnlyMemory<byte> appearanceData = default,
+                                 ushort transformationSkin = 0)
             : base(maskedId, rawId, x, y)
         {
             Name = name;
             Class = cls;
             AppearanceData = appearanceData;
+            TransformationSkin = transformationSkin;
         }
 
         public void Reset(ushort maskedId, ushort rawId, byte x, byte y, string name,
-                          CharacterClassNumber cls, ReadOnlyMemory<byte> appearanceData)
+                          CharacterClassNumber cls, ReadOnlyMemory<byte> appearanceData,
+                          ushort transformationSkin = 0)
         {
             Id = maskedId;
             RawId = rawId;
@@ -129,6 +133,7 @@ namespace Client.Main.Core.Models
             Name = name;
             Class = cls;
             AppearanceData = appearanceData;
+            TransformationSkin = transformationSkin;
             LastUpdate = DateTime.UtcNow;
         }
 

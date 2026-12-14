@@ -644,7 +644,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             byte y,
             string name,
             CharacterClassNumber cls,
-            ReadOnlySpan<byte> appearance)
+            ReadOnlySpan<byte> appearance,
+            ushort transformationSkin = 0)
         {
             ushort maskedId = (ushort)(rawId & 0x7FFF);
 
@@ -663,7 +664,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 && w.Status == GameControlStatus.Ready
                 && w.MapId == _characterState.MapId)
             {
-                SpawnRemotePlayerIntoWorld(w, maskedId, rawId, x, y, name, cls, appearanceBytes);
+                SpawnRemotePlayerIntoWorld(w, maskedId, rawId, x, y, name, cls, appearanceBytes, transformationSkin);
                 return;
             }
 
@@ -671,7 +672,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             {
                 if (_pendingPlayerIds.Add(maskedId))
                 {
-                    _pendingPlayers.Add(new PlayerScopeObject(maskedId, rawId, x, y, name, cls, appearanceBytes));
+                    _pendingPlayers.Add(new PlayerScopeObject(maskedId, rawId, x, y, name, cls, appearanceBytes, transformationSkin));
                 }
             }
         }
@@ -766,7 +767,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             }
 
             byte flags = appearanceAndEffects[1];
-            if ((flags & 0xC0) != 0)
+            // Bit 0x40 is used for WarBannerRing back flag; only bit 0x80 is reserved/invalid.
+            if ((flags & 0x80) != 0)
             {
                 return false;
             }
@@ -802,10 +804,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 byte y,
                 string name,
                 CharacterClassNumber cls,
-                ReadOnlyMemory<byte> appearanceData)
+                ReadOnlyMemory<byte> appearanceData,
+                ushort transformationSkin = 0)
         {
             _logger.LogDebug("[Spawn] Received request for {Name} ({MaskedId:X4}).", name, maskedId);
-            _playerSpawnQueue.Enqueue(new PlayerSpawnRequest(world, maskedId, rawId, x, y, name, cls, appearanceData));
+            _playerSpawnQueue.Enqueue(new PlayerSpawnRequest(world, maskedId, rawId, x, y, name, cls, appearanceData, transformationSkin));
             TryStartPlayerSpawnWorker();
         }
 
@@ -833,7 +836,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             request.Y,
                             request.Name,
                             request.Class,
-                            request.AppearanceData);
+                            request.AppearanceData,
+                            request.TransformationSkin);
                     }
                     catch (Exception ex)
                     {
@@ -857,7 +861,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 byte y,
                 string name,
                 CharacterClassNumber cls,
-                ReadOnlyMemory<byte> appearanceData)
+                ReadOnlyMemory<byte> appearanceData,
+                ushort transformationSkin = 0)
         {
             _logger.LogDebug("[Spawn] Starting creation for {Name} ({MaskedId:X4}).", name, maskedId);
 
@@ -873,7 +878,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 CharacterClass = cls,
                 Name = name,
                 Location = new Vector2(x, y),
-                World = world
+                World = world,
+                TransformationSkin = transformationSkin
             };
             _logger.LogDebug("[Spawn] PlayerObject created for {Name}.", name);
 
@@ -1024,8 +1030,23 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 if (maskedId == _characterState.Id)
                     continue; // the hero keeps its own player model
 
+                ReadOnlySpan<byte> appearance = entry.Slice(19, 18);
+                CharacterClassNumber cls = ClassFromStandardAppearance(appearance);
+
+                // Skeleton Transformation Ring (548): spawn as a full PlayerObject with the spectral
+                // skeleton body so pets, war banner, weapons, wings, nameplates, social interaction ("交互"),
+                // and player PvP/safezone rules all work identically to untransformed players.
+                if (skin == 548)
+                {
+                    UpsertAndSpawnRemotePlayer(rawId, x, y, name, cls, appearance, transformationSkin: skin);
+                    _logger.LogDebug("Transformed Skeleton player {Name} ({Id:X4}) spawned as PlayerObject.", name, maskedId);
+                    continue;
+                }
+
+                // Other transformation rings: still register in scope as a Player so "交互" / Party find them,
+                // while rendering the monster skin with IsTransformedPlayer=true (excluded from monster attacks).
                 _monsterNameOverrides[maskedId] = (name, true);
-                _scopeManager.AddOrUpdateNpcInScope(maskedId, rawId, x, y, skin, name);
+                _scopeManager.AddOrUpdatePlayerInScope(maskedId, rawId, x, y, name);
                 QueueNpcSpawn(maskedId, rawId, x, y, direction, skin, name, mapId);
                 _logger.LogDebug("Transformed player {Name} ({Id:X4}) shown as monster {Skin}.", name, maskedId, skin);
             }
@@ -1599,7 +1620,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 byte y,
                 string name,
                 CharacterClassNumber @class,
-                ReadOnlyMemory<byte> appearanceData)
+                ReadOnlyMemory<byte> appearanceData,
+                ushort transformationSkin = 0)
             {
                 World = world;
                 MaskedId = maskedId;
@@ -1609,6 +1631,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 Name = name;
                 Class = @class;
                 AppearanceData = appearanceData;
+                TransformationSkin = transformationSkin;
             }
 
             public WalkableWorldControl World { get; }
@@ -1619,6 +1642,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             public string Name { get; }
             public CharacterClassNumber Class { get; }
             public ReadOnlyMemory<byte> AppearanceData { get; }
+            public ushort TransformationSkin { get; }
         }
 
         [PacketHandler(0x25, PacketRouter.NoSubCode)]
