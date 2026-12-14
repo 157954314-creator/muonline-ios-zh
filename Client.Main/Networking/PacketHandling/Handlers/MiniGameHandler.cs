@@ -33,13 +33,13 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
         private static string GetMiniGameName(byte type) => type switch
         {
-            1 => "Devil Square",
-            2 => "Blood Castle",
-            3 => "Cursed Temple",
-            4 => "Chaos Castle",
-            5 => "Illusion Temple",
-            6 => "Doppelganger",
-            _ => "The event",
+            1 => Localization.Loc.IsChinese ? "恶魔广场" : "Devil Square",
+            2 => Localization.Loc.IsChinese ? "血色城堡" : "Blood Castle",
+            3 => Localization.Loc.IsChinese ? "诅咒神庙" : "Cursed Temple",
+            4 => Localization.Loc.IsChinese ? "赤色要塞" : "Chaos Castle",
+            5 => Localization.Loc.IsChinese ? "幻影寺院" : "Illusion Temple",
+            6 => Localization.Loc.IsChinese ? "生魂广场" : "Doppelganger",
+            _ => Localization.Loc.IsChinese ? "活动副本" : "The event",
         };
 
         /// <summary>
@@ -72,9 +72,11 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     return;
                 }
 
+                bool zh = Localization.Loc.IsChinese;
+
                 if (minutes == 0xFFFF || (type != 4 && minutes == 0xFF))
                 {
-                    RequestDialog.ShowInfo($"{name} is not scheduled on this server.");
+                    RequestDialog.ShowInfo(zh ? $"{name}当前未开启排期。" : $"{name} is not scheduled on this server.");
                     return;
                 }
 
@@ -83,26 +85,50 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 // server answers "not open" when it is too early.
                 if (type == 4 && ticket is { Type: 4 } cc)
                 {
-                    string prompt = minutes > 0
-                        ? (minutes >= 60
-                            ? $"{name} opens in {minutes / 60} hour(s) {minutes % 60} minute(s)."
-                            : $"{name} opens in {minutes} minute(s).") + " Try to enter anyway?"
-                        : $"Chaos Castle is open ({users}/100 participants). Do you want to enter?";
+                    string prompt;
+                    if (zh)
+                    {
+                        prompt = minutes > 0
+                            ? (minutes >= 60
+                                ? $"{name}将在 {minutes / 60} 小时 {minutes % 60} 分钟后开放入场。\n是否仍尝试进入？"
+                                : $"{name}将在 {minutes} 分钟后开放入场。\n是否仍尝试进入？")
+                            : $"{name}入口已开启（当前 {users}/70 人）。\n确定消耗卫兵铠甲进入吗？";
+                    }
+                    else
+                    {
+                        prompt = minutes > 0
+                            ? (minutes >= 60
+                                ? $"{name} opens in {minutes / 60} hour(s) {minutes % 60} minute(s)."
+                                : $"{name} opens in {minutes} minute(s).") + " Try to enter anyway?"
+                            : $"Chaos Castle is open ({users}/100 participants). Do you want to enter?";
+                    }
+
                     RequestDialog.Show(
                         prompt,
-                        onAccept: () => _ = _characterService.SendChaosCastleEnterRequestAsync(cc.Level, cc.Slot));
+                        onAccept: () =>
+                        {
+                            if (MuGame.Instance?.ActiveScene is GameScene gs && gs.InventoryControl?.Visible == true)
+                                gs.InventoryControl.Hide();
+                            _ = _characterService.SendChaosCastleEnterRequestAsync(cc.Level, cc.Slot);
+                        },
+                        acceptText: zh ? "进入" : null,
+                        rejectText: zh ? "取消" : null);
                     return;
                 }
 
                 if (minutes > 0)
                 {
-                    RequestDialog.ShowInfo(minutes >= 60
-                        ? $"{name} opens in {minutes / 60} hour(s) {minutes % 60} minute(s)."
-                        : $"{name} opens in {minutes} minute(s).");
+                    RequestDialog.ShowInfo(zh
+                        ? (minutes >= 60
+                            ? $"{name}将在 {minutes / 60} 小时 {minutes % 60} 分钟后开放入场。"
+                            : $"{name}将在 {minutes} 分钟后开放入场。")
+                        : (minutes >= 60
+                            ? $"{name} opens in {minutes / 60} hour(s) {minutes % 60} minute(s)."
+                            : $"{name} opens in {minutes} minute(s)."));
                     return;
                 }
 
-                RequestDialog.ShowInfo($"{name} is open now.");
+                RequestDialog.ShowInfo(zh ? $"{name}当前已开放入场。" : $"{name} is open now.");
             });
             return Task.CompletedTask;
         }
@@ -114,15 +140,26 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             if (packet.Length < 5) return Task.CompletedTask;
             byte result = packet.Span[4];
             if (result == 0) return Task.CompletedTask; // the server warps the player
-            string text = result switch
-            {
-                1 => "You can't enter Chaos Castle: check the ticket and your level.",
-                2 => "Chaos Castle is not open.",
-                5 => "Chaos Castle is full.",
-                7 => "You don't have enough Zen for the entrance fee.",
-                8 => "Player killers can't enter Chaos Castle.",
-                _ => $"Entering Chaos Castle failed ({result}).",
-            };
+            bool zh = Localization.Loc.IsChinese;
+            string text = zh
+                ? result switch
+                {
+                    1 => "无法进入赤色要塞：请检查门票、等级，且不可佩戴变身戒指或坐骑（彩云兽/炎狼兽/独角兽）。",
+                    2 => "赤色要塞当前未开放入场（每小时整点开放 5 分钟）。",
+                    5 => "赤色要塞人数已满。",
+                    7 => "金币不足，无法支付赤色要塞入场费。",
+                    8 => "红名（魔头）状态无法进入赤色要塞。",
+                    _ => $"进入赤色要塞失败（错误码 {result}）。",
+                }
+                : result switch
+                {
+                    1 => "You can't enter Chaos Castle: check the ticket and your level.",
+                    2 => "Chaos Castle is not open.",
+                    5 => "Chaos Castle is full.",
+                    7 => "You don't have enough Zen for the entrance fee.",
+                    8 => "Player killers can't enter Chaos Castle.",
+                    _ => $"Entering Chaos Castle failed ({result}).",
+                };
             MuGame.ScheduleOnMainThread(() => RequestDialog.ShowInfo(text));
             return Task.CompletedTask;
         }

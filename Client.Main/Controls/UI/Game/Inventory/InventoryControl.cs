@@ -3793,6 +3793,9 @@ namespace Client.Main.Controls.UI.Game.Inventory
             return true;
         }
 
+        private static bool IsChaosCastleEntryTicket(InventoryItem item) =>
+            item?.Definition is { Group: 13, Id: 29 or 121 };
+
         private static bool CanMobileConsumeItem(InventoryItem item)
         {
             if (item?.Definition == null)
@@ -3801,10 +3804,13 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 return false;
             if (item.Definition.IsConsumable())
                 return true;
-            // Blood Castle / Devil Square / Illusion Temple tickets & Offline Hang Scroll (14/210)
+            // Event entry / opening-state tickets & Offline Hang Scroll (14/210):
+            // 13:29 Armor of Guardsman (Chaos Castle), 13:121 Chaos Castle Free Ticket,
+            // 13:46/47/61 DS/BC/IT Free Tickets, 13:18/51 & 14:19 event tickets.
             int g = item.Definition.Group;
             int id = item.Definition.Id;
-            return (g == 13 && (id == 18 || id == 51)) || (g == 14 && (id == 19 || id == 210));
+            return (g == 13 && (id == 18 || id == 29 || id == 46 || id == 47 || id == 51 || id == 61 || id == 121))
+                || (g == 14 && (id == 19 || id == 210));
         }
 
         private bool TryValidateDropRewardBoxRequirement(InventoryItem item)
@@ -4173,6 +4179,8 @@ namespace Client.Main.Controls.UI.Game.Inventory
                     showUse = true;
                     if (_mobilePreviewItem.Definition?.IsSkillLearningConsumable() == true)
                         useLabel = IsSkillBookAlreadyLearned(_mobilePreviewItem, out _) ? "已学习" : "学习技能";
+                    else if (IsChaosCastleEntryTicket(_mobilePreviewItem))
+                        useLabel = "进入";
                 }
                 else if (IsDropRewardBox(_mobilePreviewItem))
                 {
@@ -6306,7 +6314,14 @@ namespace Client.Main.Controls.UI.Game.Inventory
         private static bool IsHeroInSafeZone(Core.Client.CharacterState state)
         {
             if (MuGame.Instance?.ActiveScene?.World is not WorldControl world || world.Terrain == null) return true;
-            return world.Terrain.RequestTerrainFlag(state.PositionX, state.PositionY).HasFlag(Client.Data.ATT.TWFlags.SafeZone);
+            byte tileX = state.PositionX;
+            byte tileY = state.PositionY;
+            if (world is WalkableWorldControl walkable && walkable.Walker != null)
+            {
+                tileX = (byte)Math.Clamp((int)walkable.Walker.Location.X, 0, Constants.TERRAIN_SIZE - 1);
+                tileY = (byte)Math.Clamp((int)walkable.Walker.Location.Y, 0, Constants.TERRAIN_SIZE - 1);
+            }
+            return world.Terrain.RequestTerrainFlag(tileX, tileY).HasFlag(Client.Data.ATT.TWFlags.SafeZone);
         }
 
         /// <summary>
@@ -6397,6 +6412,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 bool isJewelUpgrade = _hoveredEquipSlot < 0 && _hoveredItem.Definition?.IsUpgradeJewel() == true;
                 bool isCraftingJewel = _hoveredEquipSlot < 0 && _hoveredItem.Definition?.IsCraftingJewel() == true;
                 bool canUse = _hoveredEquipSlot < 0 && CanMobileConsumeItem(_hoveredItem);
+                bool isChaosCastleTicket = _hoveredEquipSlot < 0 && IsChaosCastleEntryTicket(_hoveredItem);
                 bool isDropBox = _hoveredEquipSlot < 0 && IsDropRewardBox(_hoveredItem);
                 bool isPassiveCharm = _hoveredEquipSlot < 0 && IsPassiveInventoryCharm(_hoveredItem);
                 byte eqTarget = 0;
@@ -6419,7 +6435,7 @@ namespace Client.Main.Controls.UI.Game.Inventory
                                         : (NpcShopControl.IsOpen && _hoveredEquipSlot < 0)
                                             ? "点下方「出售」或长按拖动"
                                             : canUse
-                                                ? "点下方「使用」或双击使用"
+                                                ? (isChaosCastleTicket ? "点下方「进入」或双击进入赤色要塞" : "点下方「使用」或双击使用")
                                                 : isDropBox
                                                     ? "点下方「扔出」或双击扔到地面开启"
                                                     : canEquip
