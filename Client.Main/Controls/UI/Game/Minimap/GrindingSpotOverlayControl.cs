@@ -14,8 +14,8 @@ using Microsoft.Xna.Framework.Input;
 namespace Client.Main.Controls.UI.Game
 {
     /// <summary>
-    /// Compact ornate top-center floating status pill displayed while AutoWalkController is active,
-    /// showing target spot, coordinates, live remaining tiles, and a 1-tap [取消] button.
+    /// Borderless floating animated "寻路中" indicator (Plan 2: Winged Marching Boots + Flowing Calligraphy)
+    /// displayed in the mid-upper screen while AutoWalkController is active, with live distance and a round × cancel button.
     /// </summary>
     public sealed class GrindingSpotOverlayControl : UIControl
     {
@@ -23,15 +23,31 @@ namespace Client.Main.Controls.UI.Game
 
         private readonly AutoWalkController _autoWalk;
 
-        private const float IconRadius = 24f;
-        private static readonly string[] AnimatedDots = { "寻路中.", "寻路中..", "寻路中..." };
-        private static readonly string[] ComputingDots = { "规划中.", "规划中..", "规划中..." };
+        private const string AtlasPath = "Hud/Dark/pathing_calligraphy";
+        private const string BootsPath = "Glyphs/boots";
+        private const string WingsPath = "Glyphs/wings";
+        private const string GemGreenPath = "Glyphs/gem_green";
+
+        private const int AtlasCell = 128;
+        private static readonly Rectangle CellXun = new(0, 0, AtlasCell, AtlasCell);
+        private static readonly Rectangle CellLu = new(AtlasCell, 0, AtlasCell, AtlasCell);
+        private static readonly Rectangle CellZhong = new(AtlasCell * 2, 0, AtlasCell, AtlasCell);
+        private static readonly Rectangle CellGui = new(AtlasCell * 3, 0, AtlasCell, AtlasCell);
+        private static readonly Rectangle CellHua = new(AtlasCell * 4, 0, AtlasCell, AtlasCell);
+
+        private static readonly Rectangle CellGlowOrb = new(0, AtlasCell, AtlasCell, AtlasCell);
+        private static readonly Rectangle CellSparkle = new(AtlasCell, AtlasCell, AtlasCell, AtlasCell);
+        private static readonly Rectangle CellRippleRing = new(AtlasCell * 2, AtlasCell, AtlasCell, AtlasCell);
+        private static readonly Rectangle CellRibbonDot = new(AtlasCell * 3, AtlasCell, AtlasCell, AtlasCell);
 
         private bool _bannerVisible;
-        private Rectangle _bannerRect;
-        private Rectangle _bannerCancelRect;
+        private Vector2 _anchorCenter;
+        private Rectangle _cancelDrawRect;
+        private Rectangle _cancelHitRect;
         private bool _hoveredCancel;
-        private bool _pressedInBanner;
+        private bool _pressedCancel;
+        private string _cachedSubText = string.Empty;
+        private float _cachedSubFontSize = 13f;
 
         public GrindingSpotOverlayControl(AutoWalkController autoWalk)
         {
@@ -48,7 +64,8 @@ namespace Client.Main.Controls.UI.Game
 
         public override bool ContainsScreenPoint(Point point)
         {
-            return Visible && Status == GameControlStatus.Ready && _bannerVisible && _bannerRect.Contains(point);
+            // Borderless floating indicator: only intercept touch/clicks on the sleek × cancel medallion.
+            return Visible && Status == GameControlStatus.Ready && _bannerVisible && _cancelHitRect.Contains(point);
         }
 
         public override void Update(GameTime gameTime)
@@ -60,30 +77,51 @@ namespace Client.Main.Controls.UI.Game
             _bannerVisible = _autoWalk.IsActive;
             if (!_bannerVisible)
             {
-                _bannerRect = Rectangle.Empty;
-                _bannerCancelRect = Rectangle.Empty;
+                _cancelDrawRect = Rectangle.Empty;
+                _cancelHitRect = Rectangle.Empty;
                 _hoveredCancel = false;
-                _pressedInBanner = false;
+                _pressedCancel = false;
                 return;
             }
 
-            Point vs = UiScaler.VirtualSize;
-            int bannerW = IsMobile ? 268 : 260;
-            int bannerH = IsMobile ? 64 : 58;
-            int minX = UiScaler.SafeInsetLeft + 8;
-            int maxX = Math.Max(minX, vs.X - UiScaler.SafeInsetRight - bannerW - 8);
-            int bannerX = Math.Clamp((vs.X - bannerW) / 2, minX, maxX);
-            // Centered in the mid-upper screen area (well below top-left HUD icons, cleanly above hero center)
-            int bannerY = Math.Clamp((int)(vs.Y * 0.27f) - bannerH / 2, 104, Math.Max(104, vs.Y / 2 - bannerH - 46));
+            // Warm up all textures lazily on first active frame
+            _ = OrnateAssets.Get(AtlasPath);
+            _ = OrnateAssets.Get(BootsPath);
+            _ = OrnateAssets.Get(WingsPath);
+            _ = OrnateAssets.Get(GemGreenPath);
+            _ = OrnateAssets.Close;
 
-            _bannerRect = new Rectangle(bannerX, bannerY, bannerW, bannerH);
-            int cancelW = IsMobile ? 56 : 52;
-            int cancelH = IsMobile ? 32 : 28;
-            _bannerCancelRect = new Rectangle(
-                _bannerRect.Right - cancelW - 10,
-                _bannerRect.Y + (bannerH - cancelH) / 2,
-                cancelW,
-                cancelH);
+            Point vs = UiScaler.VirtualSize;
+            float centerX = vs.X * 0.5f;
+            float minY = 104f;
+            float maxY = Math.Max(minY, vs.Y * 0.5f - 96f);
+            float centerY = Math.Clamp(vs.Y * 0.25f, minY, maxY);
+            _anchorCenter = new Vector2(centerX, centerY);
+
+            _cachedSubText = _autoWalk.IsComputingPath
+                ? _autoWalk.TargetLabel
+                : $"{_autoWalk.TargetLabel} · {_autoWalk.RemainingTiles}格";
+            float maxSubWidth = IsMobile ? 250f : 240f;
+            _cachedSubFontSize = OrnateDraw.FitSize(_cachedSubText, IsMobile ? 13.5f : 12.8f, maxSubWidth, 10f);
+            Vector2 subMeasured = OrnateDraw.Measure(_cachedSubText, _cachedSubFontSize);
+
+            int closeSize = IsMobile ? 24 : 21;
+            float subY = _anchorCenter.Y + (IsMobile ? 35f : 32f);
+            float subCenterX = _anchorCenter.X - (closeSize * 0.5f + 4f);
+            float closeCenterX = subCenterX + subMeasured.X * 0.5f + closeSize * 0.5f + 9f;
+
+            _cancelDrawRect = new Rectangle(
+                (int)MathF.Round(closeCenterX - closeSize * 0.5f),
+                (int)MathF.Round(subY - closeSize * 0.5f),
+                closeSize,
+                closeSize);
+
+            int hitPad = IsMobile ? 10 : 6;
+            _cancelHitRect = new Rectangle(
+                _cancelDrawRect.X - hitPad,
+                _cancelDrawRect.Y - hitPad,
+                _cancelDrawRect.Width + hitPad * 2,
+                _cancelDrawRect.Height + hitPad * 2);
 
             var mouse = MuGame.Instance.UiMouseState;
             var prev = MuGame.Instance.PrevUiMouseState;
@@ -92,20 +130,20 @@ namespace Client.Main.Controls.UI.Game
             bool prevDown = prev.LeftButton == ButtonState.Pressed;
             bool isTopmost = Scene == null || ReferenceEquals(Scene.MouseControl, this) || ReferenceEquals(Scene.MouseHoverControl, this);
 
-            _hoveredCancel = isTopmost && _bannerCancelRect.Contains(pos);
+            _hoveredCancel = isTopmost && _cancelHitRect.Contains(pos);
 
-            if (isTopmost && down && !prevDown && _bannerRect.Contains(pos))
+            if (isTopmost && down && !prevDown && _cancelHitRect.Contains(pos))
             {
-                _pressedInBanner = true;
+                _pressedCancel = true;
                 Scene?.SetMouseInputConsumed();
             }
-            else if (_pressedInBanner)
+            else if (_pressedCancel)
             {
                 Scene?.SetMouseInputConsumed();
                 if (!down)
                 {
-                    _pressedInBanner = false;
-                    if (_bannerCancelRect.Contains(pos))
+                    _pressedCancel = false;
+                    if (_cancelHitRect.Contains(pos))
                     {
                         SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
                         _autoWalk.Cancel("已手动取消自动寻路。", toast: false);
@@ -120,8 +158,7 @@ namespace Client.Main.Controls.UI.Game
                 return;
 
             var sb = GraphicsManager.Instance?.Sprite;
-            var pixel = GraphicsManager.Instance?.Pixel;
-            if (sb == null || pixel == null)
+            if (sb == null)
                 return;
 
             SpriteBatchScope? scope = null;
@@ -139,58 +176,250 @@ namespace Client.Main.Controls.UI.Game
             {
                 float alpha = Alpha;
                 float t = (float)gameTime.TotalGameTime.TotalSeconds;
-                float pulse = 0.5f + 0.5f * MathF.Sin(t * 4.5f);
-                float bobY = MathF.Sin(t * 4.2f) * 2.2f;
+                // Seamless 1.54s walking rhythm (~2 steps per cycle, matching preview GIF)
+                float phase = (t / 1.54f) % 1f;
+                float ang = phase * MathF.Tau;
+                float uiScale = IsMobile ? 1.06f : 1.0f;
 
-                // Soft shadow & dark ornate translucent badge
-                sb.Draw(pixel, new Rectangle(_bannerRect.X + 3, _bannerRect.Y + 4, _bannerRect.Width, _bannerRect.Height), Color.Black * (0.48f * alpha));
-                UiDrawHelper.DrawVerticalGradient(sb, _bannerRect, new Color(26, 22, 18, 228) * alpha, new Color(11, 10, 9, 238) * alpha, 10);
-                UiDrawHelper.DrawBorder(sb, _bannerRect, OrnateStyle.Gold * ((0.55f + 0.40f * pulse) * alpha), 1);
+                Texture2D? atlas = OrnateAssets.Get(AtlasPath);
+                Texture2D? boots = OrnateAssets.Get(BootsPath);
+                Texture2D? wings = OrnateAssets.Get(WingsPath);
+                Texture2D? gemGreen = OrnateAssets.Get(GemGreenPath);
+                Texture2D? closeTex = OrnateAssets.Close;
 
-                // Subtle top gold highlight line
-                sb.Draw(pixel, new Rectangle(_bannerRect.X + 10, _bannerRect.Y + 1, _bannerRect.Width - 20, 1), new Color(255, 226, 148) * ((0.35f + 0.35f * pulse) * alpha));
+                Vector2 center = _anchorCenter;
 
-                // Left animated compass/sigil icon
-                var iconCenter = new Vector2(_bannerRect.X + 34f, _bannerRect.Center.Y);
-                DrawAnimatedPathingIcon(sb, pixel, iconCenter, t, pulse, bobY, alpha);
-
-                // Center animated "寻路中..." title + compact destination & remaining distance
-                int textLeft = _bannerRect.X + 66;
-                int textWidth = Math.Max(76, _bannerCancelRect.Left - textLeft - 8);
-                int dotIdx = (int)(t / 0.45f) % 3;
-                string titleText = _autoWalk.IsComputingPath ? ComputingDots[dotIdx] : AnimatedDots[dotIdx];
-
-                var titleRect = new Rectangle(textLeft, _bannerRect.Y + 7, textWidth, _bannerRect.Height / 2 - 4);
-                OrnateDraw.TextLeft(sb, titleText, titleRect, IsMobile ? 16.5f : 15.5f, new Color(255, 226, 138), alpha, bold: true);
-
-                // Flowing emerald chevrons next to "寻路中..."
-                int chevronX = textLeft + (IsMobile ? 74 : 68);
-                int chevronY = titleRect.Center.Y;
-                if (chevronX + 28 < _bannerCancelRect.Left - 4)
+                // 1. Soft borderless dark ambient shadow feather behind floating emblem+text (NO box, NO border)
+                if (atlas != null)
                 {
-                    for (int i = 0; i < 3; i++)
+                    DrawAtlasCentered(
+                        sb, atlas, CellGlowOrb,
+                        new Vector2(center.X, center.Y + 6f * uiScale),
+                        scaleX: 2.85f * uiScale, scaleY: 1.08f * uiScale,
+                        rotation: 0f,
+                        color: new Color(8, 6, 4) * (0.56f * alpha));
+                }
+
+                // Anchor positions relative to center (scaled faithfully from Plan 2 composition)
+                var iconPos = new Vector2(center.X - 96f * uiScale, center.Y - 4f * uiScale);
+                float auraPulse = 0.72f + 0.28f * MathF.Sin(ang * 2f);
+
+                // 2. Warm golden aura behind the marching winged boots
+                if (atlas != null)
+                {
+                    DrawAtlasCentered(
+                        sb, atlas, CellGlowOrb,
+                        iconPos,
+                        scaleX: 0.92f * uiScale, scaleY: 0.72f * uiScale,
+                        rotation: 0f,
+                        color: new Color(255, 206, 84) * (0.34f * auraPulse * alpha));
+                }
+
+                // 3. Flapping golden wings behind the boots (left & right wing split)
+                float flap = MathF.Sin(ang * 2f);
+                if (wings != null)
+                {
+                    int halfW = wings.Width / 2;
+                    var leftWingSrc = new Rectangle(0, 0, halfW + 2, wings.Height);
+                    var rightWingSrc = new Rectangle(Math.Max(0, halfW - 2), 0, wings.Width - Math.Max(0, halfW - 2), wings.Height);
+                    float wScale = (40f * uiScale) / Math.Max(1, wings.Height);
+                    float wingRot = (10f + flap * 15f) * (MathF.PI / 180f);
+                    float wingScaleY = wScale * (0.94f + 0.08f * flap);
+
+                    DrawTexPartCentered(
+                        sb, wings, leftWingSrc,
+                        new Vector2(iconPos.X - 15f * uiScale, iconPos.Y - 7f * uiScale + flap * 1.8f * uiScale),
+                        wScale, wingScaleY, -wingRot,
+                        new Color(255, 242, 214) * (0.96f * alpha));
+
+                    DrawTexPartCentered(
+                        sb, wings, rightWingSrc,
+                        new Vector2(iconPos.X + 15f * uiScale, iconPos.Y - 7f * uiScale + flap * 1.8f * uiScale),
+                        wScale, wingScaleY, wingRot,
+                        new Color(255, 242, 214) * (0.96f * alpha));
+                }
+
+                // 4. Marching boots: left & right boots alternate stepping up & tilting with soft landing ripples
+                float stepL = MathF.Max(0f, MathF.Sin(ang * 2f));
+                float stepR = MathF.Max(0f, MathF.Sin(ang * 2f + MathF.PI));
+                float bootOffsetX = 9.2f * uiScale;
+
+                if (atlas != null)
+                {
+                    DrawFootstepRipple(sb, atlas, new Vector2(iconPos.X - bootOffsetX, iconPos.Y + 18f * uiScale), stepL, uiScale, alpha);
+                    DrawFootstepRipple(sb, atlas, new Vector2(iconPos.X + bootOffsetX, iconPos.Y + 18f * uiScale), stepR, uiScale, alpha);
+                }
+
+                if (boots != null)
+                {
+                    int halfB = boots.Width / 2;
+                    var leftBootSrc = new Rectangle(0, 0, halfB, boots.Height);
+                    var rightBootSrc = new Rectangle(halfB, 0, boots.Width - halfB, boots.Height);
+                    float bScale = (36f * uiScale) / Math.Max(1, boots.Height);
+
+                    float leftRot = -(stepL * 18f - 4f) * (MathF.PI / 180f);
+                    float rightRot = (stepR * 18f - 4f) * (MathF.PI / 180f);
+
+                    DrawTexPartCentered(
+                        sb, boots, leftBootSrc,
+                        new Vector2(iconPos.X - bootOffsetX, iconPos.Y + (1.5f - stepL * 8.2f) * uiScale),
+                        bScale, bScale, leftRot,
+                        Color.White * alpha);
+
+                    DrawTexPartCentered(
+                        sb, boots, rightBootSrc,
+                        new Vector2(iconPos.X + bootOffsetX, iconPos.Y + (1.5f - stepR * 8.2f) * uiScale),
+                        bScale, bScale, rightRot,
+                        Color.White * alpha);
+                }
+
+                // 5. Flowing golden wind-trail ribbon sweeping smoothly from boots underneath "寻 路 中"
+                if (atlas != null)
+                {
+                    const int ribbonSteps = 26;
+                    for (int k = 0; k < ribbonSteps; k++)
                     {
-                        float phase = ((t * 3.0f) - i * 0.35f) % 1.2f;
-                        if (phase < 0f) phase += 1.2f;
-                        float glow = phase < 0.6f ? (phase / 0.6f) : Math.Max(0f, 1f - (phase - 0.6f) / 0.6f);
-                        Color chevronColor = Color.Lerp(new Color(110, 210, 145), new Color(255, 236, 160), glow) * ((0.28f + 0.72f * glow) * alpha);
-                        DrawChevron(sb, pixel, chevronX + i * 8, chevronY, chevronColor);
+                        float u = k / (float)(ribbonSteps - 1);
+                        float fade = MathF.Sin(u * MathF.PI);
+                        float rx = iconPos.X + (12f + u * 194f) * uiScale;
+                        float ry = center.Y + (11f + MathF.Sin(u * MathF.Tau * 1.4f - ang * 2f) * 5.6f - u * 4.2f) * uiScale;
+                        float rScale = (0.045f + 0.075f * fade) * uiScale;
+                        DrawAtlasCentered(
+                            sb, atlas, CellRibbonDot,
+                            new Vector2(rx, ry),
+                            rScale, rScale * 0.72f, 0f,
+                            new Color(255, 222, 122) * (0.48f * fade * alpha));
                     }
                 }
 
-                string subText = _autoWalk.IsComputingPath
-                    ? _autoWalk.TargetLabel
-                    : $"{_autoWalk.TargetLabel} · {_autoWalk.RemainingTiles}格";
-                var subRect = new Rectangle(textLeft, _bannerRect.Y + _bannerRect.Height / 2 - 1, textWidth, _bannerRect.Height / 2 - 5);
-                float subFontSize = OrnateDraw.FitSize(subText, IsMobile ? 12.2f : 11.5f, subRect.Width, 9.5f);
-                OrnateDraw.TextLeft(sb, subText, subRect, subFontSize, new Color(206, 218, 206), alpha * 0.92f, bold: false);
+                // 6. Flowing ZhiMangXing gold calligraphy "寻 路 中" (or "规 划 中" while computing path)
+                if (atlas != null)
+                {
+                    Rectangle g0 = _autoWalk.IsComputingPath ? CellGui : CellXun;
+                    Rectangle g1 = _autoWalk.IsComputingPath ? CellHua : CellLu;
+                    Rectangle g2 = CellZhong;
+                    ReadOnlySpan<Rectangle> glyphs = stackalloc Rectangle[] { g0, g1, g2 };
+                    ReadOnlySpan<float> gxOffsets = stackalloc float[] { -36f, 10f, 54f };
+                    ReadOnlySpan<float> gyOffsets = stackalloc float[] { -6f, -10f, -4f };
+                    ReadOnlySpan<float> baseRotsDeg = stackalloc float[] { 6.0f, -3.0f, -5.0f };
+                    ReadOnlySpan<float> baseScales = stackalloc float[] { 0.45f, 0.42f, 0.40f };
 
-                // Compact crimson [取消] button
-                Color btnTop = _hoveredCancel ? new Color(168, 52, 52, 245) : new Color(122, 38, 38, 232);
-                Color btnBot = new Color(68, 18, 18, 242);
-                UiDrawHelper.DrawVerticalGradient(sb, _bannerCancelRect, btnTop * alpha, btnBot * alpha, 6);
-                UiDrawHelper.DrawBorder(sb, _bannerCancelRect, new Color(236, 118, 118) * (0.92f * alpha), 1);
-                OrnateDraw.TextCentered(sb, "取消", _bannerCancelRect, IsMobile ? 13f : 12f, Color.White, alpha, bold: true);
+                    float shimmerCursor = phase * 2.2f - 0.3f;
+                    for (int ci = 0; ci < 3; ci++)
+                    {
+                        float wt = ang * 2f - ci * 1.15f;
+                        float s = MathF.Sin(wt);
+                        float hop = MathF.Pow(MathF.Max(0f, s), 1.25f);
+                        float rotRad = (baseRotsDeg[ci] - s * 7.0f) * (MathF.PI / 180f);
+                        float scX = baseScales[ci] * (1.0f - 0.04f * hop) * uiScale;
+                        float scY = baseScales[ci] * (1.0f + 0.06f * hop) * uiScale;
+
+                        float distGleam = MathF.Abs((shimmerCursor - ci * 0.42f) - 0.5f);
+                        float gleam = distGleam < 0.35f ? (1f - distGleam / 0.35f) : 0f;
+                        Color tint = Color.Lerp(Color.White, new Color(255, 252, 232), gleam * 0.65f) * alpha;
+
+                        var pos = new Vector2(
+                            center.X + gxOffsets[ci] * uiScale,
+                            center.Y + (gyOffsets[ci] - hop * 8.2f) * uiScale);
+
+                        // Subtle warm additive-like glow pulse behind each hopping character
+                        if (gleam > 0.05f)
+                        {
+                            DrawAtlasCentered(
+                                sb, atlas, CellGlowOrb, pos,
+                                0.44f * uiScale, 0.44f * uiScale, 0f,
+                                new Color(255, 234, 150) * (0.28f * gleam * alpha));
+                        }
+
+                        DrawAtlasCentered(sb, atlas, glyphs[ci], pos, scX, scY, rotRad, tint);
+                    }
+                }
+                else
+                {
+                    // Graceful fallback on very first frame before embedded atlas finishes loading
+                    string fallback = _autoWalk.IsComputingPath ? "规划中..." : "寻路中...";
+                    DrawOutlinedCenteredText(sb, fallback, new Vector2(center.X + 8f * uiScale, center.Y - 6f * uiScale), 20f * uiScale, new Color(255, 228, 138), alpha, bold: true);
+                }
+
+                // 7. Three luminous bouncing emerald jewel trail dots after "中"
+                if (gemGreen != null)
+                {
+                    float baseGemX = center.X + 90f * uiScale;
+                    float baseGemY = center.Y + 2f * uiScale;
+                    float gemBaseScale = (16f * uiScale) / Math.Max(1, Math.Max(gemGreen.Width, gemGreen.Height));
+
+                    for (int di = 0; di < 3; di++)
+                    {
+                        float dt = ang * 2f - (3.0f + di * 0.6f);
+                        float dhop = MathF.Pow(MathF.Max(0f, MathF.Sin(dt)), 1.4f);
+                        var gpos = new Vector2(baseGemX + di * 13.5f * uiScale, baseGemY - dhop * 7.5f * uiScale);
+
+                        if (atlas != null)
+                        {
+                            DrawAtlasCentered(
+                                sb, atlas, CellGlowOrb, gpos,
+                                (0.20f + 0.08f * dhop) * uiScale,
+                                (0.20f + 0.08f * dhop) * uiScale,
+                                0f,
+                                new Color(110, 255, 175) * ((0.28f + 0.48f * dhop) * alpha));
+                        }
+
+                        float gsc = gemBaseScale * (0.85f + 0.36f * dhop);
+                        DrawTexPartCentered(
+                            sb, gemGreen, new Rectangle(0, 0, gemGreen.Width, gemGreen.Height),
+                            gpos, gsc, gsc, 0f,
+                            Color.White * ((0.70f + 0.30f * dhop) * alpha));
+                    }
+                }
+
+                // 8. Drifting 4-point star sparkles along the trail
+                if (atlas != null)
+                {
+                    for (int si = 0; si < 5; si++)
+                    {
+                        float sp = (phase + si * 0.2f) % 1f;
+                        float sa = MathF.Sin(sp * MathF.PI);
+                        float sx = iconPos.X + (14f + sp * 176f) * uiScale;
+                        float sy = center.Y + (8f + MathF.Sin(sp * MathF.Tau * 2f + si) * 8.5f - sp * 8.5f) * uiScale;
+                        float sScale = (0.075f + 0.085f * sa) * uiScale;
+                        Color sCol = (si % 2 == 0)
+                            ? new Color(255, 240, 158) * (0.88f * sa * alpha)
+                            : new Color(132, 252, 186) * (0.84f * sa * alpha);
+                        DrawAtlasCentered(sb, atlas, CellSparkle, new Vector2(sx, sy), sScale, sScale, sp * 1.4f, sCol);
+                    }
+                }
+
+                // 9. Borderless floating subtitle + sleek round ornate close medallion × (NO red rectangle!)
+                int closeSize = _cancelDrawRect.Width;
+                float subCenterX = center.X - (closeSize * 0.5f + 4f);
+                float subY = _cancelDrawRect.Center.Y;
+                DrawOutlinedCenteredText(
+                    sb,
+                    _cachedSubText,
+                    new Vector2(subCenterX, subY),
+                    _cachedSubFontSize,
+                    new Color(234, 242, 228),
+                    alpha * 0.96f,
+                    bold: false);
+
+                if (closeTex != null)
+                {
+                    float btnScaleMul = _pressedCancel ? 0.90f : (_hoveredCancel ? 1.12f : 1.0f);
+                    float cScale = (closeSize * btnScaleMul) / Math.Max(1, Math.Max(closeTex.Width, closeTex.Height));
+                    Color cTint = _hoveredCancel ? Color.White : new Color(242, 232, 224);
+                    DrawTexPartCentered(
+                        sb, closeTex, new Rectangle(0, 0, closeTex.Width, closeTex.Height),
+                        new Vector2(_cancelDrawRect.Center.X, _cancelDrawRect.Center.Y),
+                        cScale, cScale, 0f,
+                        cTint * (0.95f * alpha));
+                }
+                else
+                {
+                    DrawOutlinedCenteredText(
+                        sb, "×",
+                        new Vector2(_cancelDrawRect.Center.X, _cancelDrawRect.Center.Y),
+                        15f, _hoveredCancel ? new Color(255, 130, 130) : new Color(255, 210, 160), alpha, bold: true);
+                }
             }
             finally
             {
@@ -198,102 +427,77 @@ namespace Client.Main.Controls.UI.Game
             }
         }
 
-        private static void DrawAnimatedPathingIcon(SpriteBatch sb, Texture2D pixel, Vector2 center, float t, float pulse, float bobY, float alpha)
+        private static void DrawFootstepRipple(SpriteBatch sb, Texture2D atlas, Vector2 footPos, float stepVal, float uiScale, float alpha)
         {
-            // Expanding radar ripple ring (every 1.4s)
-            float rippleT = (t % 1.4f) / 1.4f;
-            float rippleRadius = 14f + rippleT * 13f;
-            float rippleAlpha = (1f - rippleT) * 0.55f * alpha;
-            DrawCircleOutline(sb, pixel, center, rippleRadius, new Color(110, 236, 152) * rippleAlpha);
+            if (stepVal >= 0.40f)
+                return;
 
-            // Rotating ornate golden sigil halo
-            Texture2D? sigil = OrnateAssets.LoadingSigil;
-            if (sigil != null)
-            {
-                float scale = (IconRadius * 2.15f) / Math.Max(sigil.Width, sigil.Height);
-                sb.Draw(
-                    sigil,
-                    center,
-                    null,
-                    new Color(255, 224, 136) * ((0.68f + 0.32f * pulse) * alpha),
-                    t * 1.35f,
-                    new Vector2(sigil.Width * 0.5f, sigil.Height * 0.5f),
-                    scale,
-                    SpriteEffects.None,
-                    0f);
-            }
-            else
-            {
-                DrawCircleOutline(sb, pixel, center, 19f, OrnateStyle.Gold * ((0.55f + 0.35f * pulse) * alpha));
-            }
-
-            // Center bobbing map/compass emblem inside gold orb ring
-            var emblemCenter = new Vector2(center.X, center.Y + bobY);
-            Texture2D? mapEmblem = OrnateAssets.Emblem("hud_map");
-            if (mapEmblem != null)
-            {
-                float emblemScale = 28f / Math.Max(mapEmblem.Width, mapEmblem.Height);
-                sb.Draw(
-                    mapEmblem,
-                    emblemCenter,
-                    null,
-                    Color.White * (0.96f * alpha),
-                    MathF.Sin(t * 2.4f) * 0.12f,
-                    new Vector2(mapEmblem.Width * 0.5f, mapEmblem.Height * 0.5f),
-                    emblemScale,
-                    SpriteEffects.None,
-                    0f);
-            }
-            else
-            {
-                DrawDiamond(sb, pixel, new Point((int)emblemCenter.X, (int)emblemCenter.Y), 7, new Color(110, 236, 152) * ((0.80f + 0.20f * pulse) * alpha));
-            }
-
-            Texture2D? orbRing = OrnateAssets.Get("Hud/orb_ring");
-            if (orbRing != null)
-            {
-                float ringScale = 34f / Math.Max(orbRing.Width, orbRing.Height);
-                sb.Draw(
-                    orbRing,
-                    emblemCenter,
-                    null,
-                    new Color(255, 230, 165) * ((0.82f + 0.18f * pulse) * alpha),
-                    0f,
-                    new Vector2(orbRing.Width * 0.5f, orbRing.Height * 0.5f),
-                    ringScale,
-                    SpriteEffects.None,
-                    0f);
-            }
+            float rip = 1f - (stepVal / 0.40f);
+            float rScaleX = (0.18f + (1f - rip) * 0.18f) * uiScale;
+            float rScaleY = (0.14f + (1f - rip) * 0.10f) * uiScale;
+            DrawAtlasCentered(
+                sb, atlas, CellRippleRing,
+                footPos,
+                rScaleX, rScaleY, 0f,
+                new Color(255, 226, 130) * (0.58f * rip * alpha));
         }
 
-        private static void DrawCircleOutline(SpriteBatch sb, Texture2D pixel, Vector2 center, float radius, Color color)
+        private static void DrawAtlasCentered(
+            SpriteBatch sb, Texture2D atlas, Rectangle src, Vector2 center,
+            float scaleX, float scaleY, float rotation, Color color)
         {
-            const int segments = 24;
-            for (int i = 0; i < segments; i++)
-            {
-                float a = (MathF.Tau * i) / segments;
-                int px = (int)MathF.Round(center.X + MathF.Cos(a) * radius);
-                int py = (int)MathF.Round(center.Y + MathF.Sin(a) * radius);
-                sb.Draw(pixel, new Rectangle(px, py, 2, 2), color);
-            }
+            sb.Draw(
+                atlas,
+                center,
+                src,
+                color,
+                rotation,
+                new Vector2(src.Width * 0.5f, src.Height * 0.5f),
+                new Vector2(scaleX, scaleY),
+                SpriteEffects.None,
+                0f);
         }
 
-        private static void DrawChevron(SpriteBatch sb, Texture2D pixel, int x, int centerY, Color color)
+        private static void DrawTexPartCentered(
+            SpriteBatch sb, Texture2D tex, Rectangle src, Vector2 center,
+            float scaleX, float scaleY, float rotation, Color color)
         {
-            sb.Draw(pixel, new Rectangle(x, centerY - 4, 2, 2), color);
-            sb.Draw(pixel, new Rectangle(x + 2, centerY - 2, 2, 2), color);
-            sb.Draw(pixel, new Rectangle(x + 4, centerY, 2, 2), color);
-            sb.Draw(pixel, new Rectangle(x + 2, centerY + 2, 2, 2), color);
-            sb.Draw(pixel, new Rectangle(x, centerY + 4, 2, 2), color);
+            sb.Draw(
+                tex,
+                center,
+                src,
+                color,
+                rotation,
+                new Vector2(src.Width * 0.5f, src.Height * 0.5f),
+                new Vector2(scaleX, scaleY),
+                SpriteEffects.None,
+                0f);
         }
 
-        private static void DrawDiamond(SpriteBatch sb, Texture2D pixel, Point center, int radius, Color color)
+        private static void DrawOutlinedCenteredText(
+            SpriteBatch sb, string text, Vector2 center, float size, Color color, float alpha, bool bold)
         {
-            for (int y = -radius; y <= radius; y++)
-            {
-                int half = radius - Math.Abs(y);
-                sb.Draw(pixel, new Rectangle(center.X - half, center.Y + y, half * 2 + 1, 1), color);
-            }
+            if (string.IsNullOrEmpty(text))
+                return;
+
+            SpriteFont font = GraphicsManager.GetUiFont(size, out float scale);
+            if (font == null)
+                return;
+
+            Vector2 measured = font.MeasureString(text) * scale;
+            Vector2 pos = UiScaler.SnapToPixel(new Vector2(center.X - measured.X * 0.5f, center.Y - measured.Y * 0.5f));
+            float p = UiScaler.InverseScale;
+            Color stroke = new Color(10, 8, 6) * (0.90f * alpha);
+
+            sb.DrawString(font, text, pos + new Vector2(p, p * 2f), Color.Black * (0.78f * alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(font, text, pos + new Vector2(-p, 0f), stroke, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(font, text, pos + new Vector2(p, 0f), stroke, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(font, text, pos + new Vector2(0f, -p), stroke, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            sb.DrawString(font, text, pos + new Vector2(0f, p), stroke, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+
+            sb.DrawString(font, text, pos, color * alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
+            if (bold)
+                sb.DrawString(font, text, pos + new Vector2(p, 0f), color * (0.85f * alpha), 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
         }
     }
 }
