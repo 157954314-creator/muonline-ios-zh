@@ -202,9 +202,15 @@ namespace Client.Main.Objects
 
             if (actionChanged)
             {
+                bool isCombatTransition = this is WalkerObject w && w.IsAttackOrSkillAnimationPlaying();
                 _blendFromAction = _priorActionIndex;
                 _blendFromTime = _animTime;
                 _blendElapsed = 0f;
+                // Combat attacks/skills must transition crisply (~55ms) from a frozen exit pose (matching
+                // SourceMain5.2 PriorAnimationFrame) so the 250ms locomotion cross-fade never swallows the
+                // raised-sword wind-up (frames 0..2) of chained 2nd/3rd swings or spells.
+                _blendDuration = isCombatTransition ? 0.055f : 0.22f;
+                _freezeBlendSource = isCombatTransition;
                 _isBlending = true;
                 _animTime = 0.0;
                 _animationFramePos = 0.0;
@@ -264,9 +270,17 @@ namespace Client.Main.Objects
                 if (_blendFromAction >= 0 && _blendFromBones != null)
                 {
                     var prevAction = Model.Actions[_blendFromAction];
-                    _blendFromTime += delta * (prevAction.PlaySpeed == 0 ? 1.0f : prevAction.PlaySpeed) * AnimationSpeed;
                     int prevTotal = Math.Max(prevAction.NumAnimationKeys, 1);
-                    double pf = _blendFromTime % prevTotal;
+                    double pf;
+                    if (_freezeBlendSource)
+                    {
+                        pf = Math.Clamp(_blendFromTime, 0.0, Math.Max(0.0, prevTotal - 0.0001));
+                    }
+                    else
+                    {
+                        _blendFromTime += delta * (prevAction.PlaySpeed == 0 ? 1.0f : prevAction.PlaySpeed) * AnimationSpeed;
+                        pf = _blendFromTime % prevTotal;
+                    }
                     int pf0 = (int)pf;
                     int pf1 = (pf0 + 1) % prevTotal;
                     float pt = (float)(pf - pf0);
@@ -732,7 +746,13 @@ namespace Client.Main.Objects
         protected void ResetAnimationPlaybackToStart(bool resetTime)
         {
             if (resetTime)
+            {
                 _animTime = 0.0;
+                _isBlending = false;
+                _freezeBlendSource = false;
+                _blendFromAction = -1;
+                _blendElapsed = 0f;
+            }
             _animationFramePos = 0.0;
             CurrentFrame = 0;
         }

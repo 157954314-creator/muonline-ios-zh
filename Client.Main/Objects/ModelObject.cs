@@ -142,6 +142,7 @@ namespace Client.Main.Objects
         private double _blendFromTime = 0.0;
         private Matrix[] _blendFromBones = null;
         private bool _isBlending = false;
+        private bool _freezeBlendSource = false;
         private float _blendElapsed = 0f;
         private float _blendDuration = 0.25f;
 
