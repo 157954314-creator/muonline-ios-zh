@@ -450,12 +450,9 @@ namespace Client.Main.Controls.UI.Game.Character
                     _logger.LogInformation("S6 CharacterInfo Pet button clicked.");
                     break;
                 case 3:
-                    if (Scene is GameScene gs && gs.MasteryTree != null)
+                    if (Scene is GameScene gs && gs.ClassicMasteryTree != null)
                     {
-                        gs.MasteryTree.Visible = !gs.MasteryTree.Visible;
-                        gs.MasteryTree.Interactive = gs.MasteryTree.Visible;
-                        if (gs.MasteryTree.Visible)
-                            gs.MasteryTree.BringToFront();
+                        gs.ClassicMasteryTree.Toggle();
                     }
                     break;
             }

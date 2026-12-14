@@ -586,6 +586,15 @@ namespace Client.Main.Networking.Services
                 return length;
             });
 
+        /// <summary>Spends 1 master skill point to learn or upgrade a master skill (0xF3/0x52).</summary>
+        public Task<bool> SendAddMasterSkillPointRequestAsync(ushort skillId)
+            => SendSimplePacketAsync($"add master skill point ({skillId})", () =>
+            {
+                var packet = new AddMasterSkillPoint(GetClearedPacketMemory(AddMasterSkillPoint.Length));
+                packet.SkillId = skillId;
+                return AddMasterSkillPoint.Length;
+            });
+
         /// <summary>Requests name and mark of a guild that is not cached yet (0x66).</summary>
         public Task<bool> SendGuildInfoRequestAsync(uint guildId)
             => SendSimplePacketAsync($"guild info request ({guildId})", () =>

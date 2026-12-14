@@ -190,6 +190,7 @@ namespace Client.Main.Scenes
             hotkeys.OnKeyPressed(Keys.I, ToggleInventory, when: WhenNotUiInput);
             hotkeys.OnKeyPressed(Keys.V, ToggleInventory, when: WhenNotUiInput);
             hotkeys.OnKeyPressed(Keys.C, ToggleCharacterInfo, when: WhenCharacterInfoToggle);
+            hotkeys.OnKeyPressed(Keys.A, ToggleMasteryTree, when: WhenNotUiInput);
             hotkeys.OnKeyPressed(Keys.M, ToggleMoveCommand, when: WhenMoveCommandToggle);
             hotkeys.OnKeyPressed(Keys.G, ToggleGuildWindow, when: WhenNotUiInput);
             hotkeys.OnKeyPressed(Keys.F, ToggleFriendWindow, when: WhenNotUiInput);
@@ -292,6 +293,11 @@ namespace Client.Main.Scenes
             {
                 SoundController.Instance.PlayBuffer("Sound/iCreateWindow.wav");
             }
+        }
+
+        private void ToggleMasteryTree(HotkeyContext context)
+        {
+            _scene.ClassicMasteryTree?.Toggle();
         }
 
         private void ToggleCharacterInfo(HotkeyContext context)

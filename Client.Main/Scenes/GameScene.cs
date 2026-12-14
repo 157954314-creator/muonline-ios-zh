@@ -1923,26 +1923,12 @@ namespace Client.Main.Scenes
             }
             if (_masteryTree != null)
             {
-                if (classic)
-                {
-                    _masteryTree.Visible = false;
-                    _masteryTree.Interactive = false;
-                }
-                else
-                {
-                    bool restoreModernState = enteringTheme && _uiThemeVisibilityInitialized;
-                    _masteryTree.Visible = restoreModernState
-                        ? _modernMasteryWasVisible
-                        : _masteryTree.Visible;
-                    _masteryTree.Interactive = restoreModernState
-                        ? _modernMasteryWasInteractive
-                        : _masteryTree.Visible;
-                }
+                _masteryTree.Visible = false;
+                _masteryTree.Interactive = false;
             }
-            if (_classicMasteryTree != null && !classic)
+            if (_classicMasteryTree != null)
             {
-                _classicMasteryTree.Visible = false;
-                _classicMasteryTree.Interactive = false;
+                _classicMasteryTree.Interactive = _classicMasteryTree.Visible;
             }
 
             if (_classicBottomBar != null)
@@ -2473,7 +2459,7 @@ namespace Client.Main.Scenes
 
             if (_classicMasteryTree?.Visible == true)
             {
-                _classicMasteryTree.Visible = false;
+                _classicMasteryTree.Close();
                 closedAny = true;
             }
 
