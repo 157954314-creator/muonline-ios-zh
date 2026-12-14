@@ -476,7 +476,7 @@ namespace Client.Main.Helpers
             Vector2 nameSize = font.MeasureString(entry.PlayerName) * fontScale;
             Vector2 guildSize = hasGuild ? font.MeasureString(entry.GuildLine) * fontScale : Vector2.Zero;
 
-            int padX = Math.Max(5, (int)MathF.Round(6f * uiScale));
+            int padX = Math.Max(10, (int)MathF.Round(13f * uiScale));
             int padY = Math.Max(2, (int)MathF.Round(2.5f * uiScale));
             int lineGap = hasGuild ? Math.Max(1, (int)MathF.Round(1.5f * uiScale)) : 0;
             int lineHeight = (int)MathF.Ceiling(MathF.Max(nameSize.Y, guildSize.Y));
@@ -495,12 +495,39 @@ namespace Client.Main.Helpers
             if (box.Right < 0 || box.Left > viewport.Width || box.Bottom < 0 || box.Top > viewport.Height)
                 return;
 
-            sb.Draw(pixel, new Rectangle(box.X + 1, box.Y + 1, box.Width, box.Height), Color.Black * 0.45f);
-            sb.Draw(pixel, box, entry.Background);
-            DrawBorder(sb, pixel, box, entry.Border, 0f);
+            // Plan B: Classic borderless horizontally feathered dark-smoke backdrop (no rigid box/green rim).
+            float maxAlpha = entry.IsHovered ? 0.58f : 0.48f;
+            int fadeW = Math.Clamp((int)MathF.Round(16f * uiScale), 8, Math.Max(8, box.Width / 4));
+            const int fadeSteps = 8;
+            Color mistColor = new(6, 9, 14);
+            int centerX = box.X + fadeW;
+            int centerW = Math.Max(0, box.Width - fadeW * 2);
+            if (centerW > 0)
+            {
+                sb.Draw(pixel, new Rectangle(centerX, box.Y, centerW, box.Height), mistColor * maxAlpha);
+            }
+
+            for (int step = 0; step < fadeSteps; step++)
+            {
+                int lx0 = box.X + (fadeW * step) / fadeSteps;
+                int lx1 = box.X + (fadeW * (step + 1)) / fadeSteps;
+                int sw = lx1 - lx0;
+                if (sw <= 0)
+                    continue;
+
+                float t = (step + 0.5f) / fadeSteps;
+                float a = maxAlpha * (t * t);
+                Color sliceColor = mistColor * a;
+                sb.Draw(pixel, new Rectangle(lx0, box.Y, sw, box.Height), sliceColor);
+
+                int rx0 = box.Right - (lx1 - box.X);
+                sb.Draw(pixel, new Rectangle(rx0, box.Y, sw, box.Height), sliceColor);
+            }
 
             float opticalY = Localization.Loc.IsChinese ? -lineHeight * 0.08f : 0f;
             int nameRowY = hasGuild ? (box.Y + padY + lineHeight + lineGap) : (box.Y + padY);
+            Color stroke = Color.Black * 0.84f;
+            Color shadow = Color.Black * 0.78f;
 
             if (hasGuild)
             {
@@ -517,14 +544,22 @@ namespace Client.Main.Helpers
                 }
 
                 Vector2 guildPos = new(guildStartX, MathF.Round(guildRowY + opticalY));
-                sb.DrawString(font, entry.GuildLine, guildPos + Vector2.One, Color.Black * 0.85f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, entry.GuildLine, guildPos + new Vector2(1f, 2f), shadow, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, entry.GuildLine, guildPos + new Vector2(-1f, 0f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, entry.GuildLine, guildPos + new Vector2(1f, 0f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, entry.GuildLine, guildPos + new Vector2(0f, -1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+                sb.DrawString(font, entry.GuildLine, guildPos + new Vector2(0f, 1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
                 sb.DrawString(font, entry.GuildLine, guildPos, entry.GuildText, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
             }
 
             Vector2 namePos = new(
                 MathF.Round(box.X + (box.Width - nameSize.X) * 0.5f),
                 MathF.Round(nameRowY + opticalY));
-            sb.DrawString(font, entry.PlayerName, namePos + Vector2.One, Color.Black * 0.85f, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.PlayerName, namePos + new Vector2(1f, 2f), shadow, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.PlayerName, namePos + new Vector2(-1f, 0f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.PlayerName, namePos + new Vector2(1f, 0f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.PlayerName, namePos + new Vector2(0f, -1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
+            sb.DrawString(font, entry.PlayerName, namePos + new Vector2(0f, 1f), stroke, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
             sb.DrawString(font, entry.PlayerName, namePos, entry.NameText, 0f, Vector2.Zero, fontScale, SpriteEffects.None, 0f);
         }
 

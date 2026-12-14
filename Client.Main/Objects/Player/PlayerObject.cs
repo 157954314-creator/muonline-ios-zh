@@ -238,32 +238,38 @@ namespace Client.Main.Objects.Player
             bool sameGuild = guild != null && guilds is { HasGuild: true } && guild.Id == guilds.OwnGuildId;
             bool sameParty = !isHero && party?.IsMember(id, Name) == true;
 
-            Color background = isHero
-                ? new Color(40, 68, 12) * 0.78f
-                : sameParty
-                    ? new Color(18, 52, 92) * 0.78f
-                    : sameGuild
-                        ? new Color(16, 54, 48) * 0.78f
-                        : new Color(14, 28, 46) * 0.78f;
-            Color border = isHero
-                ? new Color(162, 212, 72) * 0.75f
-                : sameParty
-                    ? new Color(104, 188, 245) * 0.75f
-                    : sameGuild
-                        ? new Color(110, 216, 178) * 0.75f
-                        : new Color(88, 126, 162) * 0.65f;
-            Color guildText = isHero || sameGuild
-                ? new Color(210, 255, 110)
-                : sameParty
-                    ? new Color(168, 232, 255)
-                    : new Color(242, 224, 168);
-            Color nameText = isHero
-                ? new Color(235, 255, 150)
-                : sameParty
-                    ? new Color(146, 222, 255)
-                    : sameGuild
-                        ? new Color(176, 244, 216)
-                        : new Color(196, 232, 244);
+            // Classic refined MU overhead text colors (rendered on Plan B borderless feathered smoke strip)
+            Color background = Color.Transparent;
+            Color border = Color.Transparent;
+            Color guildText = sameParty
+                ? new Color(172, 232, 255)
+                : new Color(244, 218, 138);
+
+            Color nameText;
+            if (isHero)
+            {
+                nameText = (charState?.HeroState) switch
+                {
+                    MUnique.OpenMU.Network.Packets.CharacterHeroState.Hero => new Color(116, 198, 255),
+                    MUnique.OpenMU.Network.Packets.CharacterHeroState.LightHero => new Color(164, 218, 255),
+                    MUnique.OpenMU.Network.Packets.CharacterHeroState.PlayerKillWarning => new Color(255, 196, 108),
+                    MUnique.OpenMU.Network.Packets.CharacterHeroState.PlayerKiller1stStage => new Color(255, 138, 86),
+                    MUnique.OpenMU.Network.Packets.CharacterHeroState.PlayerKiller2ndStage => new Color(255, 92, 84),
+                    _ => new Color(248, 244, 224)
+                };
+            }
+            else if (sameParty)
+            {
+                nameText = new Color(142, 222, 255);
+            }
+            else if (sameGuild)
+            {
+                nameText = new Color(172, 244, 210);
+            }
+            else
+            {
+                nameText = new Color(232, 240, 248);
+            }
 
             OverheadNameplateRenderer.EnqueuePlayerOverheadPlate(
                 screen,
