@@ -177,7 +177,7 @@ namespace Client.Main.Scenes
                                 _activePlayerIds.Add(scopeObject.Id);
                                 if ((scopeObject.RawId & 0x8000) != 0)
                                     CharacterSpawnEffect.Start(remote);
-                                ElfBuffEffectManager.Instance?.EnsureBuffsForPlayer(scopeObject.Id);
+                                _scene.BuffEffects?.EnsurePlayerBuffs(_scene, scopeObject.Id);
                             }
                             else
                             {

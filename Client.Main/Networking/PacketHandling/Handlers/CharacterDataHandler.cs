@@ -29,7 +29,6 @@ namespace Client.Main.Networking.PacketHandling.Handlers
         private readonly CharacterState _characterState;
         private readonly NetworkManager _networkManager;
         private readonly TargetProtocolVersion _targetVersion;
-        private readonly ElfBuffEffectManager _elfBuffEffectManager;
         private readonly Core.Client.BuffManager _buffManager;
 
         // ───────────────────────── Constructors ─────────────────────────
@@ -44,7 +43,6 @@ namespace Client.Main.Networking.PacketHandling.Handlers
             _characterState = characterState;
             _networkManager = networkManager;
             _targetVersion = targetVersion;
-            _elfBuffEffectManager = new ElfBuffEffectManager();
             _buffManager = buffManager;
         }
 
@@ -94,8 +92,6 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     _buffManager.ProcessMagicEffectStatus(playerId, effectId, false);
                 }
 
-                HandleElfBuffVisual(effectId, playerId, isActive);
-
                 return Task.CompletedTask;
             }
             catch (Exception ex)
@@ -126,7 +122,6 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 };
                 _characterState.DeactivateBuff(effectId, targetId);
                 _buffManager.ProcessMagicEffectStatus(targetId, effectId, false);
-                HandleElfBuffVisual(effectId, targetId, false);
 
                 return Task.CompletedTask;
             }
@@ -1949,8 +1944,5 @@ namespace Client.Main.Networking.PacketHandling.Handlers
 
         private static bool IsDragonLowerHit(ushort skillId, ushort rawTargetId) =>
             skillId == 264 && (rawTargetId & 0x7FFF) != 0;
-
-        private void HandleElfBuffVisual(byte effectId, ushort playerId, bool isActive) =>
-            _elfBuffEffectManager.HandleBuff(effectId, playerId, isActive);
     }
 }

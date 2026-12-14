@@ -21,6 +21,7 @@ namespace Client.Main.Effects
 
         /// <summary>Attached buff visual effects per entity ((playerId, effectId) → visuals).</summary>
         private readonly Dictionary<(ushort PlayerId, BuffEffectId EffectId), List<WorldObject>> _buffVisuals = new();
+        private readonly List<BuffEffectId> _ensureScratch = new(8);
 
         public BuffEffectController(BuffManager buffManager, ILoggerFactory loggerFactory)
         {
@@ -89,6 +90,7 @@ namespace Client.Main.Effects
 
                 case BuffEffectId.GreaterDamage:
                 case BuffEffectId.GreaterDefense:
+                case BuffEffectId.ElfSoldier:
                 case BuffEffectId.Invisible:
                     RefreshElfBuffVisuals(scene, maskedId);
                     break;
@@ -123,13 +125,14 @@ namespace Client.Main.Effects
                 return;
             }
 
-            if (scene.World is not Controls.WalkableWorldControl walkableWorld) return;
-            if (!walkableWorld.WalkerObjectsById.TryGetValue(playerId, out var walker)) return;
+            if (scene.World is not Controls.WalkableWorldControl walkableWorld ||
+                walkableWorld.Status != Models.GameControlStatus.Ready) return;
+            if (!TryResolveWalker(scene, walkableWorld, playerId, out var walker)) return;
 
             if (_buffVisuals.TryGetValue(key, out var existing))
             {
-                if (existing.Count > 0 && existing[0].Status != Models.GameControlStatus.Disposed)
-                    return; // already attached
+                if (existing.Count > 0 && existing[0].Status != Models.GameControlStatus.Disposed && existing[0].World == walkableWorld)
+                    return; // already attached in current world
                 _buffVisuals.Remove(key);
             }
 
@@ -215,7 +218,7 @@ namespace Client.Main.Effects
                 active.Remove(effectId);
 
             if (scene.World is not Controls.WalkableWorldControl walkableWorld ||
-                !walkableWorld.WalkerObjectsById.TryGetValue(playerId, out var walker))
+                !TryResolveWalker(scene, walkableWorld, playerId, out var walker))
                 return;
 
             bool poison = active.Contains(BuffEffectId.Poison);
@@ -235,17 +238,41 @@ namespace Client.Main.Effects
                 ApplyTintRecursive(obj.Children[i], tint);
         }
 
-        // Cloaking suppresses the attack sparks and the shared attack/defense orbit;
-        // the server statuses persist, so the visuals return when cloaking ends.
+        // Cloaking suppresses the Elf/Elf-Soldier aura layers while active;
+        // server statuses persist, so the visuals return cleanly when cloaking ends.
         private void RefreshElfBuffVisuals(Scenes.GameScene scene, ushort playerId)
         {
             bool visible = !_buffManager.HasBuff(playerId, BuffEffectId.Invisible);
+            bool elfSoldier = _buffManager.HasBuff(playerId, BuffEffectId.ElfSoldier);
             bool attack = _buffManager.HasBuff(playerId, BuffEffectId.GreaterDamage);
             bool defense = _buffManager.HasBuff(playerId, BuffEffectId.GreaterDefense);
+
+            ApplyAttachedVisual(scene, playerId, BuffEffectId.ElfSoldier, visible && elfSoldier,
+                walker => new ElfSoldierBuffEffect(walker), worldRoot: true);
             ApplyAttachedVisual(scene, playerId, BuffEffectId.GreaterDamage, visible && attack,
                 walker => new Objects.Effects.AttackBuffSparkEffect(walker), worldRoot: true);
-            ApplyAttachedVisual(scene, playerId, BuffEffectId.GreaterDefense, visible && (attack || defense),
-                walker => new Objects.Effects.SpearSkillOrbitEffect(walker, 20f, new Vector3(0.4f, 0.8f, 0.2f)), worldRoot: true);
+            ApplyAttachedVisual(scene, playerId, BuffEffectId.GreaterDefense, visible && defense,
+                walker => new ElfDefenseBuffEffect(walker), worldRoot: true);
+        }
+
+        private static bool TryResolveWalker(
+            Scenes.GameScene scene,
+            Controls.WalkableWorldControl walkableWorld,
+            ushort playerId,
+            out WalkerObject walker)
+        {
+            if (walkableWorld.WalkerObjectsById.TryGetValue(playerId, out walker!))
+                return walker != null && walker.Status == Models.GameControlStatus.Ready;
+
+            if (scene.Hero != null && (scene.Hero.NetworkId & 0x7FFF) == playerId &&
+                scene.Hero.Status == Models.GameControlStatus.Ready)
+            {
+                walker = scene.Hero;
+                return true;
+            }
+
+            walker = null!;
+            return false;
         }
 
         private void ApplyAttachedVisual(
@@ -257,6 +284,9 @@ namespace Client.Main.Effects
             var key = (playerId, effectId);
             if (isActive)
             {
+                if (walkableWorld.Status != Models.GameControlStatus.Ready)
+                    return;
+
                 if (_buffVisuals.TryGetValue(key, out var existing))
                 {
                     if (existing.Count > 0 && existing[0].Status != Models.GameControlStatus.Disposed && existing[0].World == walkableWorld)
@@ -264,12 +294,8 @@ namespace Client.Main.Effects
                     _buffVisuals.Remove(key);
                 }
 
-                if (!walkableWorld.WalkerObjectsById.TryGetValue(playerId, out var walker))
-                {
-                    if (scene.Hero == null || (scene.Hero.NetworkId & 0x7FFF) != playerId)
-                        return;
-                    walker = scene.Hero;
-                }
+                if (!TryResolveWalker(scene, walkableWorld, playerId, out var walker))
+                    return;
 
                 var visual = factory(walker);
                 if (worldRoot)
@@ -317,16 +343,30 @@ namespace Client.Main.Effects
                 orbit.Restart(20f);
         }
 
-        /// <summary>Restores the local shield if its status arrived before the actor or world was ready.</summary>
-        public void EnsureLocalManaShield(Scenes.GameScene scene, ushort playerId)
+        /// <summary>
+        /// Ensures all active buff visuals (Elf Soldier, Greater Damage/Defense, Soul Barrier, Swell Life, etc.)
+        /// are attached in the current world for the given player. Restores visuals seamlessly after login,
+        /// map transitions, or deferred remote player spawns.
+        /// </summary>
+        public void EnsurePlayerBuffs(Scenes.GameScene scene, ushort playerId)
         {
             if (_disposed || playerId == 0)
                 return;
-            playerId = (ushort)(playerId & 0x7FFF);
-            if (_buffManager.HasBuff(playerId, BuffEffectId.ManaShield))
-                ApplyAttachedVisual(scene, playerId, BuffEffectId.ManaShield, true,
-                    walker => new Objects.Effects.SpearSkillOrbitEffect(walker, 50f, Vector3.One), worldRoot: true);
+            if (scene.World is not Controls.WalkableWorldControl walkableWorld ||
+                walkableWorld.Status != Models.GameControlStatus.Ready)
+                return;
+
+            ushort maskedId = (ushort)(playerId & 0x7FFF);
+            _buffManager.CopyActiveBuffs(maskedId, _ensureScratch);
+            for (int i = 0; i < _ensureScratch.Count; i++)
+            {
+                ApplyBuffVisual(scene, maskedId, _ensureScratch[i], isActive: true);
+            }
         }
+
+        /// <summary>Restores the local shield (and all active hero buffs) if status arrived before world/actor ready.</summary>
+        public void EnsureLocalManaShield(Scenes.GameScene scene, ushort playerId)
+            => EnsurePlayerBuffs(scene, playerId);
 
         /// <summary>
         /// Applies a colored aura glow effect to the entity.

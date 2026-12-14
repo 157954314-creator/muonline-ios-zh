@@ -572,13 +572,18 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     var c = scope[i];
                     ushort raw = c.Id;
 
+                    ushort maskedId = (ushort)(raw & 0x7FFF);
+                    var buffManager = _networkManager.GetBuffManager();
+                    if (maskedId != (_characterState.Id & 0x7FFF))
+                        buffManager?.ClearPlayerBuffs(maskedId);
+
                     if (c.EffectCount > 0)
                     {
                         for (int e = 0; e < c.EffectCount; e++)
                         {
                             byte effectId = c[e].Id;
                             _characterState.ActivateBuff(effectId, raw);
-                            ElfBuffEffectManager.Instance?.HandleBuff(effectId, raw, true);
+                            buffManager?.ProcessMagicEffectStatus(raw, effectId, true);
                         }
                     }
 
@@ -621,11 +626,16 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 bool isOfflineLeveling = (extendedFlags & 0x80) != 0;
                 var appearance = appearanceAndEffects.Slice(2, 25);
 
+                ushort maskedId = (ushort)(raw & 0x7FFF);
+                var buffManager = _networkManager.GetBuffManager();
+                if (maskedId != (_characterState.Id & 0x7FFF))
+                    buffManager?.ClearPlayerBuffs(maskedId);
+
                 for (int i = 0; i < effectCount; i++)
                 {
                     byte effectId = appearanceAndEffects[28 + i];
                     _characterState.ActivateBuff(effectId, raw);
-                    ElfBuffEffectManager.Instance?.HandleBuff(effectId, raw, true);
+                    buffManager?.ProcessMagicEffectStatus(raw, effectId, true);
                 }
 
                 UpsertAndSpawnRemotePlayer(
@@ -943,7 +953,8 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 world.Objects.Add(p);
                 _logger.LogDebug("[Spawn] Added {Name} to world.Objects.", name);
 
-                ElfBuffEffectManager.Instance?.EnsureBuffsForPlayer(maskedId);
+                if (MuGame.Instance?.ActiveScene is GameScene activeGameScene)
+                    activeGameScene.BuffEffects?.EnsurePlayerBuffs(activeGameScene, maskedId);
 
                 // Set final position
                 if (p.World != null && p.World.Terrain != null)
@@ -2437,6 +2448,7 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                 objectsToRemove.Add((masked, outOfScopeGen));
                 _monsterNameOverrides.TryRemove(masked, out _);
                 _scopeManager.RemoveObjectFromScope(masked);
+                _networkManager.GetBuffManager()?.ClearPlayerBuffs(masked);
             }
 
             // Remove objects on main thread in one batched action (High priority so it cannot run

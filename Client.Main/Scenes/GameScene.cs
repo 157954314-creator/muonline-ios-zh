@@ -125,7 +125,18 @@ namespace Client.Main.Scenes
         private PartyWindow _partyWindow;
         private CommandWindow _commandWindow;
         private Client.Main.Effects.BuffEffectController _buffEffectController;
-        internal Client.Main.Effects.BuffEffectController BuffEffects => _buffEffectController;
+        internal Client.Main.Effects.BuffEffectController BuffEffects
+        {
+            get
+            {
+                if (_buffEffectController == null && MuGame.Network != null)
+                {
+                    _buffEffectController = new Client.Main.Effects.BuffEffectController(
+                        MuGame.Network.GetBuffManager(), MuGame.AppLoggerFactory ?? NullLoggerFactory.Instance);
+                }
+                return _buffEffectController;
+            }
+        }
         private Texture2D _backgroundTexture;
         private LoadingScreenView _loadingView;
         private GameSceneSkillController _skillController;
@@ -1243,7 +1254,7 @@ namespace Client.Main.Scenes
                 _buffEffectController = new Client.Main.Effects.BuffEffectController(
                     MuGame.Network.GetBuffManager(), MuGame.AppLoggerFactory ?? NullLoggerFactory.Instance);
             MuGame.Network?.UpdateBuffs();
-            _buffEffectController?.EnsureLocalManaShield(this, _hero.NetworkId);
+            _buffEffectController?.EnsurePlayerBuffs(this, _hero.NetworkId);
             MuGame.Network?.GetCharacterState()?.ExpireActiveBuffs();
             _hotkeys?.HandleGlobal(currentKeyboardState, previousKeyboardState);
             if (!IsTextInputActive &&

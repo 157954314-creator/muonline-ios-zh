@@ -79,6 +79,12 @@ namespace Client.Main.Objects.Effects
                 {
                     if (objects[i] is SpearSkillOrbitEffect { IsElfSupportOrbit: true } orbit && orbit.IsOwnedBy(_owner))
                         orbit.Stop();
+                    else if (objects[i] is Client.Main.Effects.ElfDefenseBuffEffect elfDef && elfDef.IsOwnedBy(_owner))
+                        elfDef.Stop();
+                    else if (objects[i] is Client.Main.Effects.ElfSoldierBuffEffect elfSoldier && elfSoldier.IsOwnedBy(_owner))
+                        elfSoldier.Stop();
+                    else if (objects[i] is AttackBuffSparkEffect atkBuff && atkBuff.IsOwnedBy(_owner))
+                        atkBuff.Stop();
                 }
             }
             var children = _owner.Children;

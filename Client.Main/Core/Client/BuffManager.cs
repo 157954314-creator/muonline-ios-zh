@@ -92,6 +92,7 @@ namespace Client.Main.Core.Client
     public class BuffManager
     {
         private readonly ILogger<BuffManager> _logger;
+        private readonly object _sync = new();
         private readonly Dictionary<(ushort PlayerId, BuffEffectId EffectId), ActiveBuffState> _states = new();
         private readonly List<(ushort PlayerId, BuffEffectId EffectId)> _expiredScratch = new(8);
         private long _nextExpirationUtcTicks = long.MaxValue;
@@ -111,38 +112,53 @@ namespace Client.Main.Core.Client
 
             if (isActive)
             {
-                bool wasActive = _states.TryGetValue(key, out var state) && state.IsActive;
-                var definition = BuffDefinitionRegistry.Get(typedEffectId);
-                var activatedAt = DateTime.UtcNow;
-
-                // MagicEffectStatus has no time and the duration depends on the caster's energy: never end the
-                // visual effect on a guess, the server sends the deactivation.
-                DateTime? expiresAt = null;
-                _states[key] = new ActiveBuffState
+                bool shouldRaise;
+                lock (_sync)
                 {
-                    IsActive = true,
-                    ActivatedAt = activatedAt,
-                    RawEffectId = effectId,
-                    Definition = definition,
-                    ExpiresAt = expiresAt,
-                };
+                    bool wasActive = _states.TryGetValue(key, out var state) && state.IsActive;
+                    var definition = BuffDefinitionRegistry.Get(typedEffectId);
+                    var activatedAt = DateTime.UtcNow;
 
-                if (expiresAt.HasValue && expiresAt.Value.Ticks < _nextExpirationUtcTicks)
-                    _nextExpirationUtcTicks = expiresAt.Value.Ticks;
+                    // MagicEffectStatus has no time and the duration depends on the caster's energy: never end the
+                    // visual effect on a guess, the server sends the deactivation.
+                    DateTime? expiresAt = null;
+                    _states[key] = new ActiveBuffState
+                    {
+                        IsActive = true,
+                        ActivatedAt = activatedAt,
+                        RawEffectId = effectId,
+                        Definition = definition,
+                        ExpiresAt = expiresAt,
+                    };
+
+                    if (expiresAt.HasValue && expiresAt.Value.Ticks < _nextExpirationUtcTicks)
+                        _nextExpirationUtcTicks = expiresAt.Value.Ticks;
+
+                    shouldRaise = !wasActive;
+                }
 
                 _logger.LogDebug("Buff activated: Player={PlayerId}, Effect={EffectId}", playerId & 0x7FFF, effectId);
 
-                if (!wasActive)
+                if (shouldRaise)
                     RaiseBuffChanged(playerId, typedEffectId, isActive: true);
 
                 return;
             }
 
-            if (_states.TryGetValue(key, out var existing) && existing.IsActive)
+            bool deactivated = false;
+            lock (_sync)
             {
-                existing.IsActive = false;
-                if (existing.ExpiresAt.HasValue && existing.ExpiresAt.Value.Ticks <= _nextExpirationUtcTicks)
-                    _nextExpirationUtcTicks = 0L;
+                if (_states.TryGetValue(key, out var existing) && existing.IsActive)
+                {
+                    existing.IsActive = false;
+                    if (existing.ExpiresAt.HasValue && existing.ExpiresAt.Value.Ticks <= _nextExpirationUtcTicks)
+                        _nextExpirationUtcTicks = 0L;
+                    deactivated = true;
+                }
+            }
+
+            if (deactivated)
+            {
                 _logger.LogDebug("Buff deactivated: Player={PlayerId}, Effect={EffectId}", playerId & 0x7FFF, effectId);
                 RaiseBuffChanged(playerId, typedEffectId, isActive: false);
             }
@@ -150,7 +166,7 @@ namespace Client.Main.Core.Client
 
         public void Update()
         {
-            long nextExpiration = _nextExpirationUtcTicks;
+            long nextExpiration = System.Threading.Volatile.Read(ref _nextExpirationUtcTicks);
             if (nextExpiration == long.MaxValue)
                 return;
 
@@ -158,92 +174,145 @@ namespace Client.Main.Core.Client
             if (nextExpiration > nowTicks)
                 return;
 
-            _expiredScratch.Clear();
-            long followingExpiration = long.MaxValue;
-
-            foreach (var kv in _states)
+            List<(ushort PlayerId, BuffEffectId EffectId)>? expired = null;
+            lock (_sync)
             {
-                var state = kv.Value;
-                if (!state.IsActive || !state.ExpiresAt.HasValue)
-                    continue;
+                _expiredScratch.Clear();
+                long followingExpiration = long.MaxValue;
 
-                long expiresAtTicks = state.ExpiresAt.Value.Ticks;
-                if (expiresAtTicks <= nowTicks)
+                foreach (var kv in _states)
                 {
-                    _expiredScratch.Add(kv.Key);
+                    var state = kv.Value;
+                    if (!state.IsActive || !state.ExpiresAt.HasValue)
+                        continue;
+
+                    long expiresAtTicks = state.ExpiresAt.Value.Ticks;
+                    if (expiresAtTicks <= nowTicks)
+                    {
+                        _expiredScratch.Add(kv.Key);
+                    }
+                    else if (expiresAtTicks < followingExpiration)
+                    {
+                        followingExpiration = expiresAtTicks;
+                    }
                 }
-                else if (expiresAtTicks < followingExpiration)
+
+                _nextExpirationUtcTicks = followingExpiration;
+                if (_expiredScratch.Count > 0)
                 {
-                    followingExpiration = expiresAtTicks;
+                    expired = new List<(ushort PlayerId, BuffEffectId EffectId)>(_expiredScratch.Count);
+                    for (int i = 0; i < _expiredScratch.Count; i++)
+                    {
+                        var key = _expiredScratch[i];
+                        if (!_states.TryGetValue(key, out var state) || !state.IsActive)
+                            continue;
+
+                        state.IsActive = false;
+                        expired.Add(key);
+                    }
                 }
             }
 
-            _nextExpirationUtcTicks = followingExpiration;
-            for (int i = 0; i < _expiredScratch.Count; i++)
+            if (expired != null)
             {
-                var key = _expiredScratch[i];
-                if (!_states.TryGetValue(key, out var state) || !state.IsActive)
-                    continue;
-
-                state.IsActive = false;
-                RaiseBuffChanged(key.PlayerId, key.EffectId, isActive: false);
+                for (int i = 0; i < expired.Count; i++)
+                    RaiseBuffChanged(expired[i].PlayerId, expired[i].EffectId, isActive: false);
             }
         }
 
-        public bool HasBuff(ushort playerId, BuffEffectId effectId) =>
-            _states.TryGetValue((playerId, effectId), out var state) && state.IsActive;
+        public bool HasBuff(ushort playerId, BuffEffectId effectId)
+        {
+            playerId = (ushort)(playerId & 0x7FFF);
+            lock (_sync)
+                return _states.TryGetValue((playerId, effectId), out var state) && state.IsActive;
+        }
 
         public BuffRuntimeState? GetBuffState(ushort playerId, BuffEffectId effectId)
         {
-            if (!_states.TryGetValue((playerId, effectId), out var state) || !state.IsActive)
-                return null;
+            playerId = (ushort)(playerId & 0x7FFF);
+            lock (_sync)
+            {
+                if (!_states.TryGetValue((playerId, effectId), out var state) || !state.IsActive)
+                    return null;
 
-            return state.ToRuntimeState(playerId, effectId);
+                return state.ToRuntimeState(playerId, effectId);
+            }
         }
 
         public TimeSpan? GetRemainingTime(ushort playerId, BuffEffectId effectId) =>
             GetBuffState(playerId, effectId)?.GetRemainingTime(DateTime.UtcNow);
 
+        public void CopyActiveBuffs(ushort playerId, List<BuffEffectId> destination)
+        {
+            destination.Clear();
+            playerId = (ushort)(playerId & 0x7FFF);
+            lock (_sync)
+            {
+                foreach (var kv in _states)
+                {
+                    if (kv.Key.PlayerId == playerId && kv.Value.IsActive)
+                        destination.Add(kv.Key.EffectId);
+                }
+            }
+        }
+
         public IEnumerable<BuffEffectId> GetActiveBuffs(ushort playerId)
         {
-            foreach (var kv in _states)
-            {
-                if (kv.Key.PlayerId == playerId && kv.Value.IsActive)
-                    yield return kv.Key.EffectId;
-            }
+            var list = new List<BuffEffectId>();
+            CopyActiveBuffs(playerId, list);
+            return list;
         }
 
         public void ClearPlayerBuffs(ushort playerId)
         {
+            playerId = (ushort)(playerId & 0x7FFF);
             List<BuffEffectId>? changed = null;
 
-            foreach (var kv in _states)
+            lock (_sync)
             {
-                if (kv.Key.PlayerId != playerId || !kv.Value.IsActive)
-                    continue;
+                foreach (var kv in _states)
+                {
+                    if (kv.Key.PlayerId != playerId || !kv.Value.IsActive)
+                        continue;
 
-                kv.Value.IsActive = false;
-                changed ??= new List<BuffEffectId>();
-                changed.Add(kv.Key.EffectId);
+                    kv.Value.IsActive = false;
+                    changed ??= new List<BuffEffectId>();
+                    changed.Add(kv.Key.EffectId);
+                }
+
+                if (changed != null)
+                    _nextExpirationUtcTicks = 0L;
             }
 
             if (changed == null)
                 return;
 
-            _nextExpirationUtcTicks = 0L;
             foreach (var effectId in changed)
                 RaiseBuffChanged(playerId, effectId, isActive: false);
         }
 
         public void Clear()
         {
-            foreach (var entry in _states)
+            List<(ushort PlayerId, BuffEffectId EffectId)>? active = null;
+            lock (_sync)
             {
-                if (entry.Value.IsActive)
-                    RaiseBuffChanged(entry.Key.PlayerId, entry.Key.EffectId, isActive: false);
+                foreach (var entry in _states)
+                {
+                    if (entry.Value.IsActive)
+                    {
+                        active ??= new List<(ushort PlayerId, BuffEffectId EffectId)>();
+                        active.Add(entry.Key);
+                    }
+                }
+                _states.Clear();
+                _nextExpirationUtcTicks = long.MaxValue;
             }
-            _states.Clear();
-            _nextExpirationUtcTicks = long.MaxValue;
+
+            if (active != null)
+            {
+                for (int i = 0; i < active.Count; i++)
+                    RaiseBuffChanged(active[i].PlayerId, active[i].EffectId, isActive: false);
+            }
         }
 
         public static string GetBuffName(BuffEffectId effectId) => BuffDefinitionRegistry.GetName(effectId);
