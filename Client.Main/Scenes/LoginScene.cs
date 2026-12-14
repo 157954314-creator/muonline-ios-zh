@@ -23,9 +23,7 @@ namespace Client.Main.Scenes
     {
         // Fields
         private LoginDialog _loginDialog;
-        private ServerGroupSelector _nonEventGroup;
-        private ServerGroupSelector _eventGroup;
-        private ServerList _serverList;
+        private ServerSelectPanel _serverSelectPanel;
         private LabelControl _statusLabel;
         private ClientConnectionState _previousStateHandled = ClientConnectionState.Initial;
 
@@ -74,9 +72,7 @@ namespace Client.Main.Scenes
             UiThemeManager.ThemeChanged += LoginScene_ThemeChanged;
 
             // Server selection UI elements are initialized later in InitializeServerSelectionUI
-            _nonEventGroup = null;
-            _eventGroup = null;
-            _serverList = null;
+            _serverSelectPanel = null;
         }
 
         private void DisableDayNightCycleForScene()
@@ -215,35 +211,13 @@ namespace Client.Main.Scenes
             if (_uiInitialized) return;
             _logger.LogInformation("Initializing Server Selection UI...");
 
-            _nonEventGroup = new ServerGroupSelector(false)
+            _serverSelectPanel = new ServerSelectPanel
             {
-                Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter,
-                Margin = new Margin { Left = -220 },
                 Visible = true // Initial visibility handled by HandleConnectionStateChange
             };
-            for (byte i = 0; i < 1; i++) _nonEventGroup.AddServer(i, Localization.Loc.IsChinese ? "公网服" : "Servers");
+            _serverSelectPanel.ServerSelected += ServerList_ServerClick;
 
-            _eventGroup = new ServerGroupSelector(true)
-            {
-                Align = ControlAlign.HorizontalCenter | ControlAlign.VerticalCenter,
-                Margin = new Margin { Right = -250 },
-                Visible = true // Initial visibility handled by HandleConnectionStateChange
-            };
-            for (byte i = 0; i < 1; i++) _eventGroup.AddServer(i, Localization.Loc.IsChinese ? "活动区" : "Events");
-
-            _serverList = new ServerList
-            {
-                Align = ControlAlign.VerticalCenter | ControlAlign.HorizontalCenter,
-                Visible = false // Initial visibility handled by HandleConnectionStateChange
-            };
-
-            _nonEventGroup.SelectedIndexChanged += NonEventGroup_SelectedIndexChanged;
-            _eventGroup.SelectedIndexChanged += EventGroup_SelectedIndexChanged;
-            _serverList.ServerClick += ServerList_ServerClick;
-
-            Controls.Add(_nonEventGroup);
-            Controls.Add(_eventGroup);
-            Controls.Add(_serverList);
+            Controls.Add(_serverSelectPanel);
 
             _uiInitialized = true;
             ApplyServerSelectionLayout();
@@ -252,17 +226,7 @@ namespace Client.Main.Scenes
 
         private void ApplyServerSelectionLayout()
         {
-            const int groupOffset = 250;
-
-            if (_nonEventGroup != null)
-            {
-                _nonEventGroup.Margin = new Margin { Left = -groupOffset };
-            }
-
-            if (_eventGroup != null)
-            {
-                _eventGroup.Margin = new Margin { Right = -groupOffset };
-            }
+            _serverSelectPanel?.RefreshLayout();
         }
 
         private void SubscribeToNetworkEvents()
@@ -492,9 +456,7 @@ namespace Client.Main.Scenes
                 Controls.OfType<MessageWindow>().Any(m => m.Visible);
             bool hasVisibleLoginUi =
                 (_loginDialog != null && _loginDialog.Visible) ||
-                (_nonEventGroup != null && _nonEventGroup.Visible) ||
-                (_eventGroup != null && _eventGroup.Visible) ||
-                (_serverList != null && _serverList.Visible);
+                (_serverSelectPanel != null && _serverSelectPanel.Visible);
 
             if (isDisconnected && !_isReconnecting && !hasVisibleDialog && !hasVisibleLoginUi)
             {
@@ -516,8 +478,7 @@ namespace Client.Main.Scenes
             bool showSelection = showServerSelectionUi && !hideAll;
             bool showLogin = showLoginDialog && !hideAll;
 
-            if (_nonEventGroup != null) _nonEventGroup.Visible = showSelection && !showLogin;
-            if (_eventGroup != null) _eventGroup.Visible = showSelection && !showLogin;
+            if (_serverSelectPanel != null) _serverSelectPanel.Visible = showSelection && !showLogin;
             if (_loginDialog != null)
             {
                 bool wasVisible = _loginDialog.Visible;
@@ -540,25 +501,19 @@ namespace Client.Main.Scenes
                 if (modal.Visible)
                     modal.BringToFront();
             }
-
-            if (_serverList != null)
-            {
-                bool groupSelected = (_nonEventGroup?.ActiveIndex != -1) || (_eventGroup?.ActiveIndex != -1);
-                _serverList.Visible = showSelection && !showLogin && groupSelected &&
-                                      _serverList.Controls.Count > 0 && !hideAll;
-            }
         }
 
         private void ResetServerSelectionUI()
         {
             if (_uiInitialized)
             {
-                if (_nonEventGroup != null) Controls.Remove(_nonEventGroup);
-                if (_eventGroup != null) Controls.Remove(_eventGroup);
-                if (_serverList != null) Controls.Remove(_serverList);
-                _nonEventGroup = null;
-                _eventGroup = null;
-                _serverList = null;
+                if (_serverSelectPanel != null)
+                {
+                    _serverSelectPanel.ServerSelected -= ServerList_ServerClick;
+                    Controls.Remove(_serverSelectPanel);
+                    _serverSelectPanel.Dispose();
+                }
+                _serverSelectPanel = null;
                 _uiInitialized = false;
                 _logger.LogDebug("HandleConnectionStateChange: Resetting Server Selection UI.");
             }
@@ -606,13 +561,8 @@ namespace Client.Main.Scenes
             if (_loginDialog != null)
                 _loginDialog.Visible = false;
 
-            bool hasServers = _serverList != null && _serverList.Controls.Count > 0;
-            if (_nonEventGroup != null)
-                _nonEventGroup.Visible = true;
-            if (_eventGroup != null)
-                _eventGroup.Visible = true;
-            if (_serverList != null)
-                _serverList.Visible = hasServers;
+            if (_serverSelectPanel != null)
+                _serverSelectPanel.Visible = true;
         }
 
         private void HandleServerListReceived(object sender, List<ServerInfo> servers)
@@ -652,12 +602,7 @@ namespace Client.Main.Scenes
 
         private void PopulateServerList(List<ServerInfo> servers)
         {
-            if (_serverList == null)
-            {
-                return;
-            }
-
-            _serverList.SetServers(servers);
+            _serverSelectPanel?.SetServers(servers);
         }
 
         private void HandleCharacterListReceived(object sender,
@@ -796,72 +741,6 @@ namespace Client.Main.Scenes
         }
 
         // --- UI Event Handlers ---
-        private void NonEventGroup_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            MuGame.ScheduleOnMainThread(() =>
-            {
-                if (_nonEventGroup == null || _serverList == null || _eventGroup == null)
-                {
-                    _logger.LogWarning("NonEventGroup_SelectedIndexChanged: UI controls are null.");
-                    return;
-                }
-
-                if (_nonEventGroup.ActiveIndex != -1)
-                {
-                    _logger.LogInformation("Non-Event Group selected: {Index}", _nonEventGroup.ActiveIndex);
-                    _eventGroup.UnselectServer();
-
-                    var currentServerList = _networkManager.GetCachedServerList();
-                    _serverList.Clear();
-                    foreach (var server in currentServerList)
-                    {
-                        // The current server list is shared by the regular group.
-                        _serverList.AddServer((byte)server.ServerId, Localization.Loc.IsChinese ? $"线路 {server.ServerId + 1}" : $"Server {server.ServerId}", server.LoadPercentage);
-                    }
-                    _serverList.Visible = true;
-                    if (_loginDialog != null) _loginDialog.Visible = false;
-                }
-                else
-                {
-                    _serverList.Clear();
-                    _serverList.Visible = false;
-                }
-            });
-        }
-
-        private void EventGroup_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            MuGame.ScheduleOnMainThread(() =>
-            {
-                if (_eventGroup == null || _serverList == null || _nonEventGroup == null)
-                {
-                    _logger.LogWarning("EventGroup_SelectedIndexChanged: UI controls are null.");
-                    return;
-                }
-
-                if (_eventGroup.ActiveIndex != -1)
-                {
-                    _logger.LogInformation("Event Group selected: {Index}", _eventGroup.ActiveIndex);
-                    _nonEventGroup.UnselectServer();
-
-                    var currentServerList = _networkManager.GetCachedServerList();
-                    _serverList.Clear();
-                    foreach (var server in currentServerList)
-                    {
-                        // The current server list is shared by the event group.
-                        _serverList.AddServer((byte)server.ServerId, Localization.Loc.IsChinese ? $"活动线 {server.ServerId + 1}" : $"Event Srv {server.ServerId}", server.LoadPercentage);
-                    }
-                    _serverList.Visible = true;
-                    if (_loginDialog != null) _loginDialog.Visible = false;
-                }
-                else
-                {
-                    _serverList.Clear();
-                    _serverList.Visible = false;
-                }
-            });
-        }
-
         private void ServerList_ServerClick(object sender, ServerSelectEventArgs e)
         {
             _logger.LogInformation("Server selected: ID={ServerId}, Name={ServerName}. Requesting connection info...",
@@ -883,9 +762,7 @@ namespace Client.Main.Scenes
 
             // Proactively hide server selection UI right away to avoid overlap if the
             // connection state change is delayed (observed on Android builds).
-            if (_serverList != null) _serverList.Visible = false;
-            if (_nonEventGroup != null) _nonEventGroup.Visible = false;
-            if (_eventGroup != null) _eventGroup.Visible = false;
+            if (_serverSelectPanel != null) _serverSelectPanel.Visible = false;
         }
 
         // --- Helper Methods ---
