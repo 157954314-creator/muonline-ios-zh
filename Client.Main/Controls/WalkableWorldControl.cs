@@ -101,11 +101,11 @@ namespace Client.Main.Controls
             HeroTile = World.Terrain.GetHeroTile(Walker.Position.X, Walker.Position.Y);
 
             // some UI overlay has the mouse, skip click-to-move this frame.
-            if (Scene != null && Scene.MouseHoverControl != null && Scene.MouseHoverControl != Scene.World)
+            if ((Scene != null && Scene.MouseHoverControl != null && Scene.MouseHoverControl != Scene.World) ||
+                Client.Main.Controls.UI.Game.Hud.VirtualJoystickControl.ShouldBlockWorldPointer())
             {
-                // a UI element has focus or mouse over, and it's not the world itself,
-                // then the game world shouldn't process its specific click or scroll.
-                // The IsMouseInputConsumedThisFrame flag further reinforces this for other inputs.
+                // a UI element or the virtual joystick owns the pointer,
+                // so the game world shouldn't process ground clicks or scroll.
                 base.Update(time);
                 return;
             }

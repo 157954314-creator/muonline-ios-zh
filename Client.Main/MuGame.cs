@@ -1874,11 +1874,18 @@ namespace Client.Main
                 _lastValidMouseInBackBuffer = touchBackBufferPos;
 
                 // Touch as left mouse button.
+                // Never synthesize a left-mouse press from the virtual joystick's own steering finger;
+                // the joystick tracks its dedicated Touch.Id directly, so suppressing LeftButton here
+                // prevents ground click-to-move / phantom world taps while steering or when the right thumb lifts.
+                int joystickTouchId = Controls.UI.Game.Hud.VirtualJoystickControl.ActiveTouchId;
+                bool isOwnedByJoystick = joystickTouchId >= 0 && touch.Id == joystickTouchId;
+
                 // If a very fast tap pressed AND released inside the same frame without ever
                 // emitting a Pressed frame in PrevTouchState, synthesize one Pressed frame now
                 // so single-tap UI buttons (e.g. Inventory "学习技能") respond on the first tap.
-                bool activeTouch = touch.State == TouchLocationState.Pressed || touch.State == TouchLocationState.Moved;
-                bool subFrameQuickTap = !activeTouch
+                bool activeTouch = !isOwnedByJoystick && (touch.State == TouchLocationState.Pressed || touch.State == TouchLocationState.Moved);
+                bool subFrameQuickTap = !isOwnedByJoystick
+                    && !activeTouch
                     && touch.State == TouchLocationState.Released
                     && PrevUiMouseState.LeftButton == Microsoft.Xna.Framework.Input.ButtonState.Released
                     && !WasTouchActiveInCollection(PrevTouchState, touch.Id);

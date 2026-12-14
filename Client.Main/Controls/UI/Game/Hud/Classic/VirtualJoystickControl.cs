@@ -4,6 +4,7 @@ using Client.Main.Content;
 using Client.Main.Controllers;
 using Client.Main.Controls;
 using Client.Main.Controls.UI;
+using Client.Main.Models;
 using Client.Main.Objects.Player;
 using Client.Main.Scenes;
 using Microsoft.Xna.Framework;
@@ -47,6 +48,8 @@ namespace Client.Main.Controls.UI.Game.Hud
         private bool _isFloatingOrigin;
         private int _activeTouchId = -1; // Dedicated multi-touch finger ID on mobile (-1 = mouse fallback)
         private static int _globalActiveTouchId = -1;
+        private static VirtualJoystickControl _primaryInstance;
+        private static double _lastReleaseMs = -10000d;
         private Vector2 _center;        // Active base center in virtual UI coordinates.
         private Vector2 _floatingCenter;
         private Vector2 _knob;          // Current knob position in virtual UI coordinates.
@@ -59,7 +62,68 @@ namespace Client.Main.Controls.UI.Game.Hud
         {
             Interactive = true;
             AutoViewSize = false;
+            _primaryInstance = this;
             ApplyPosition();
+        }
+
+        public override bool ContainsScreenPoint(Point point)
+        {
+            if (!Visible || Status != GameControlStatus.Ready || ShouldSuppressForOpenUi())
+                return false;
+
+            // Keep owning the pointer while steering even if the thumb drags outside the visible ring,
+            // without blocking a second right-hand touch (multi-touch attack/skill).
+            if (_active && IsCurrentPrimaryPointerOwnedByThis())
+                return true;
+
+            var p = new Vector2(point.X, point.Y);
+            if (Vector2.Distance(p, Center) > BaseRadius * 1.45f)
+                return false;
+
+            return !IsTouchBlockedByOtherUi(p);
+        }
+
+        /// <summary>
+        /// True when the pointer currently driving <see cref="MuGame.Mouse"/> / <see cref="MuGame.UiMouseState"/>
+        /// belongs to the virtual joystick (either actively steering, landing inside the joystick's 1.45x catch halo
+        /// on frame 1 before <see cref="Update"/> runs, or within a brief post-release grace window inside the catch zone).
+        /// Prevents <see cref="WalkableWorldControl"/> from ever firing click-to-move on joystick touches.
+        /// </summary>
+        internal static bool ShouldBlockWorldPointer()
+        {
+            var inst = _primaryInstance;
+            if (inst == null || !inst.Visible || inst.Status != GameControlStatus.Ready || inst.ShouldSuppressForOpenUi())
+                return false;
+
+            if (inst._active && inst.IsCurrentPrimaryPointerOwnedByThis())
+                return true;
+
+            Point uiPos = MuGame.Instance.UiMouseState.Position;
+            var p = new Vector2(uiPos.X, uiPos.Y);
+            float catchRadius = inst.BaseRadius * 1.45f;
+            if (Vector2.Distance(p, inst.Center) <= catchRadius && !inst.IsTouchBlockedByOtherUi(p))
+            {
+                if (MuGame.Instance.UiMouseState.LeftButton == ButtonState.Pressed)
+                    return true;
+
+                double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+                if (nowMs - _lastReleaseMs <= 140d)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private bool IsCurrentPrimaryPointerOwnedByThis()
+        {
+            if (!_active)
+                return false;
+
+            var touches = MuGame.Instance.Touch;
+            if (_activeTouchId >= 0)
+                return touches.Count > 0 && MuGame.Instance.PrimaryTouch.Id == _activeTouchId;
+
+            return touches.Count == 0;
         }
 
         private void ApplyPosition()
@@ -185,6 +249,7 @@ namespace Client.Main.Controls.UI.Game.Hud
             _isFloatingOrigin = false;
             _activeTouchId = -1;
             _globalActiveTouchId = -1;
+            _lastReleaseMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
             _knob = Vector2.Zero;
             CurrentWorldDirection = Vector2.Zero;
             _lastDx = _lastDy = 0;
@@ -192,6 +257,15 @@ namespace Client.Main.Controls.UI.Game.Hud
             // Finish the current tile cleanly instead of freezing mid-tile so client and
             // OpenMU server stay on the exact same tile (prevents rubber-band / teleport).
             hero?.ClearQueuedSteps();
+        }
+
+        public override void Dispose()
+        {
+            if (_activeTouchId >= 0 && _globalActiveTouchId == _activeTouchId)
+                _globalActiveTouchId = -1;
+            if (ReferenceEquals(_primaryInstance, this))
+                _primaryInstance = null;
+            base.Dispose();
         }
 
         private bool ShouldSuppressForOpenUi()
