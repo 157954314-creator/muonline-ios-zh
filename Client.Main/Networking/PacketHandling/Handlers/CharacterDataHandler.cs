@@ -595,48 +595,62 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     return Task.CompletedTask;
                 }
 
-                // Apply updates
                 // Calculate new experience requirement for next level (Season 6 formula incl. level >= 256 term)
                 ulong nextExp = CharacterState.CalculateExperienceForLevel(newLevel + 1);
-                _characterState.UpdateLevelAndExperience(newLevel, _characterState.Experience, nextExp, newPoints);
-                _characterState.UpdateMaximumHealthShield(maxHp, maxSd);
-                _characterState.UpdateMaximumManaAbility(maxMana, maxAbility);
+
+                void CommitLevelState()
+                {
+                    _characterState.UpdateLevelAndExperience(newLevel, _characterState.Experience, nextExp, newPoints);
+                    _characterState.UpdateMaximumHealthShield(maxHp, maxSd);
+                    _characterState.UpdateMaximumManaAbility(maxMana, maxAbility);
+                }
 
                 // Announce level-up
                 if (newLevel > oldLevel)
                 {
                     _logger.LogInformation("🎉 LEVEL UP! You are now level {Level} with {Points} points.", newLevel, newPoints);
                     Console.WriteLine($"*** LEVEL UP! You are now level {newLevel}! ***");
-                    SoundController.Instance.PlayBuffer("Sound/pLevelUp.wav");
-                    MuGame.ScheduleOnMainThread(async () =>
+
+                    MuGame.ScheduleOnMainThread(() =>
                     {
-                        if (MuGame.Instance?.ActiveScene is not GameScene gameScene || gameScene.World == null || gameScene.Hero == null)
+                        double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+                        double killDelayMs = CombatImpactSync.GetLatestPendingKillDelayMs(nowMs);
+                        double levelDelayMs = killDelayMs > 0d ? killDelayMs + 12d : 0d;
+
+                        CombatImpactSync.ScheduleOrRun(levelDelayMs, nowMs, () =>
                         {
-                            _logger.LogWarning("Cannot spawn LevelUpEffect: GameScene, World, or Hero is null.");
-                            return;
-                        }
+                            CommitLevelState();
+                            SoundController.Instance.PlayBuffer("Sound/pLevelUp.wav");
 
-                        var heroPosition = gameScene.Hero.Position;
-                        bool isMasterClass = gameScene.Hero.CharacterClass is
-                            CharacterClassNumber.GrandMaster or
-                            CharacterClassNumber.BladeMaster or
-                            CharacterClassNumber.HighElf or
-                            CharacterClassNumber.LordEmperor or
-                            CharacterClassNumber.DuelMaster or
-                            CharacterClassNumber.DimensionMaster or
-                            CharacterClassNumber.FistMaster;
-                        var levelUpEffect = new LevelUpEffect(
-                            heroPosition,
-                            masterLevel: isMasterClass,
-                            angle: gameScene.Hero.Angle);
-                        gameScene.World.Objects.Add(levelUpEffect);
-                        await levelUpEffect.Load(); // Asynchronously load the effect and its children
+                            if (MuGame.Instance?.ActiveScene is not GameScene gameScene || gameScene.World == null || gameScene.Hero == null)
+                            {
+                                _logger.LogWarning("Cannot spawn LevelUpEffect: GameScene, World, or Hero is null.");
+                                return;
+                            }
 
-                        gameScene.ChatLog?.AddMessage("System", $"You have reached Level {newLevel}! You have {newPoints} stat points remaining.", Models.MessageType.System);
+                            var heroPosition = gameScene.Hero.Position;
+                            bool isMasterClass = gameScene.Hero.CharacterClass is
+                                CharacterClassNumber.GrandMaster or
+                                CharacterClassNumber.BladeMaster or
+                                CharacterClassNumber.HighElf or
+                                CharacterClassNumber.LordEmperor or
+                                CharacterClassNumber.DuelMaster or
+                                CharacterClassNumber.DimensionMaster or
+                                CharacterClassNumber.FistMaster;
+                            var levelUpEffect = new LevelUpEffect(
+                                heroPosition,
+                                masterLevel: isMasterClass,
+                                angle: gameScene.Hero.Angle);
+                            gameScene.World.Objects.Add(levelUpEffect);
+                            _ = levelUpEffect.Load();
+
+                            gameScene.ChatLog?.AddMessage("System", $"You have reached Level {newLevel}! You have {newPoints} stat points remaining.", Models.MessageType.System);
+                        }, onClearCommit: CommitLevelState);
                     });
                 }
                 else
                 {
+                    CommitLevelState();
                     _logger.LogInformation("📊 Level/points updated: Lvl={Lvl}, Pts={Pts}", newLevel, newPoints);
                 }
             }
@@ -877,13 +891,39 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     return Task.CompletedTask;
                 }
 
-                _characterState.AddExperience(addedExperience);
-
                 MuGame.ScheduleOnMainThread(() =>
                 {
-                    var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
-                    if (gameScene != null)
+                    double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+                    var initialScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
+                    WorldControl initialWorld = initialScene?.World as WorldControl;
+
+                    Vector2? monsterTile = null;
+                    Vector3? cachedOrigin = null;
+                    if (killedObjectId != 0 &&
+                        initialWorld != null &&
+                        initialWorld.TryGetWalkerById(killedObjectId, out var initialWalker) &&
+                        initialWalker is MonsterObject initialMonster)
                     {
+                        monsterTile = initialMonster.Location;
+                        cachedOrigin = initialMonster.WorldPosition.Translation + new Vector3(0f, 0f, 25f);
+                    }
+
+                    double killDelayMs = CombatImpactSync.GetKillVisualDelayMs(killedObjectId, monsterTile, nowMs);
+                    double expDelayMs = killDelayMs > 0d ? killDelayMs + 8d : 0d;
+
+                    void CommitExperienceState()
+                    {
+                        _characterState.AddExperience(addedExperience);
+                    }
+
+                    CombatImpactSync.ScheduleOrRun(expDelayMs, nowMs, () =>
+                    {
+                        CommitExperienceState();
+
+                        var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
+                        if (gameScene == null)
+                            return;
+
                         if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
                         {
                             if (addedExperience > 0)
@@ -898,27 +938,38 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                             killedObjectId != 0 &&
                             gameScene.World is WorldControl world &&
                             world.Status == GameControlStatus.Ready &&
-                            world.TryGetWalkerById(killedObjectId, out var walker) &&
-                            walker is MonsterObject monster &&
                             gameScene.Hero != null)
                         {
-                            var hero = gameScene.Hero;
-                            Vector3 origin = monster.WorldPosition.Translation + new Vector3(0f, 0f, 25f);
-
-                            Func<Vector3> targetProvider = () =>
+                            Vector3? origin = null;
+                            if (world.TryGetWalkerById(killedObjectId, out var walker) && walker is MonsterObject monster)
                             {
-                                if (hero == null || hero.Status == GameControlStatus.Disposed)
-                                    return origin;
+                                origin = monster.WorldPosition.Translation + new Vector3(0f, 0f, 25f);
+                            }
+                            else if (ReferenceEquals(world, initialWorld) && cachedOrigin.HasValue)
+                            {
+                                origin = cachedOrigin.Value;
+                            }
 
-                                var anchor = hero.WorldPosition.Translation;
-                                anchor.Z += 110f;
-                                return anchor;
-                            };
+                            if (origin.HasValue)
+                            {
+                                var hero = gameScene.Hero;
+                                Vector3 orbOrigin = origin.Value;
 
-                            int orbCount = Math.Clamp((int)Math.Round(Math.Log10(addedExperience + 1) + 3), 4, 8);
-                            ExperienceOrbEffect.SpawnBurst(world, origin, targetProvider, orbCount);
+                                Func<Vector3> targetProvider = () =>
+                                {
+                                    if (hero == null || hero.Status == GameControlStatus.Disposed)
+                                        return orbOrigin;
+
+                                    var anchor = hero.WorldPosition.Translation;
+                                    anchor.Z += 110f;
+                                    return anchor;
+                                };
+
+                                int orbCount = Math.Clamp((int)Math.Round(Math.Log10(addedExperience + 1) + 3), 4, 8);
+                                ExperienceOrbEffect.SpawnBurst(world, orbOrigin, targetProvider, orbCount);
+                            }
                         }
-                    }
+                    }, onClearCommit: CommitExperienceState);
                 });
             }
             catch (Exception ex)
@@ -1239,32 +1290,45 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                     return Task.CompletedTask;
                 }
 
-                _characterState.UpdateMasterLevelAndExperience(mlvl, mexp, nextMexp, mpts);
-                _characterState.UpdateMaximumHealthShield(maxHp, maxSd);
-                _characterState.UpdateMaximumManaAbility(maxMana, maxAbility);
+                void CommitMasterState()
+                {
+                    _characterState.UpdateMasterLevelAndExperience(mlvl, mexp, nextMexp, mpts);
+                    _characterState.UpdateMaximumHealthShield(maxHp, maxSd);
+                    _characterState.UpdateMaximumManaAbility(maxMana, maxAbility);
+                }
 
                 if (mlvl > oldMasterLevel)
                 {
                     _logger.LogInformation("Ⓜ️ MASTER LEVEL UP! Level {Lvl}, Points {Pts}", mlvl, mpts);
                     Console.WriteLine($"*** MASTER LEVEL UP! You are now master level {mlvl}! ***");
                     // SourceMain5.2 plays the level-up sound on the display-effect packet (0x48).
-                    MuGame.ScheduleOnMainThread(async () =>
+                    MuGame.ScheduleOnMainThread(() =>
                     {
-                        var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
-                        if (gameScene?.World != null && gameScene.Hero != null)
+                        double nowMs = MuGame.Instance?.GameTime?.TotalGameTime.TotalMilliseconds ?? Environment.TickCount64;
+                        double killDelayMs = CombatImpactSync.GetLatestPendingKillDelayMs(nowMs);
+                        double levelDelayMs = killDelayMs > 0d ? killDelayMs + 12d : 0d;
+
+                        CombatImpactSync.ScheduleOrRun(levelDelayMs, nowMs, () =>
                         {
-                            var levelUpEffect = new LevelUpEffect(
-                                gameScene.Hero.Position,
-                                masterLevel: true,
-                                angle: gameScene.Hero.Angle);
-                            gameScene.World.Objects.Add(levelUpEffect);
-                            await levelUpEffect.Load();
-                            gameScene.ChatLog?.AddMessage("System", $"You have reached Master Level {mlvl}! You have {mpts} master points remaining.", Client.Main.Models.MessageType.System);
-                        }
+                            CommitMasterState();
+
+                            var gameScene = MuGame.Instance?.ActiveScene as Client.Main.Scenes.GameScene;
+                            if (gameScene?.World != null && gameScene.Hero != null)
+                            {
+                                var levelUpEffect = new LevelUpEffect(
+                                    gameScene.Hero.Position,
+                                    masterLevel: true,
+                                    angle: gameScene.Hero.Angle);
+                                gameScene.World.Objects.Add(levelUpEffect);
+                                _ = levelUpEffect.Load();
+                                gameScene.ChatLog?.AddMessage("System", $"You have reached Master Level {mlvl}! You have {mpts} master points remaining.", Client.Main.Models.MessageType.System);
+                            }
+                        }, onClearCommit: CommitMasterState);
                     });
                 }
                 else
                 {
+                    CommitMasterState();
                     _logger.LogInformation("Ⓜ️ Master stats updated: MLvl={Lvl}, MPts={Pts}", mlvl, mpts);
                 }
             }

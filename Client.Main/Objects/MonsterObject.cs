@@ -44,10 +44,11 @@ namespace Client.Main.Objects
             if (!primary && s_activeCombatTargetId != 0 && s_activeCombatTargetId != masked &&
                 s_activeCombatTargetIsPrimary && now < s_activeCombatTargetUntilTickMs)
             {
-                // Keep primary single-target lock if it is still active; otherwise AoE hit claims the banner.
+                // Keep primary single-target lock while the monster is still visually alive
+                // (including during pending-death windup before impact); otherwise AoE hit claims the banner.
                 if (MuGame.Instance?.ActiveScene?.World is WorldControl w &&
                     w.TryGetWalkerById(s_activeCombatTargetId, out var existing) &&
-                    existing is MonsterObject { IsDead: false, Visible: true })
+                    existing is MonsterObject { _isFading: false, Visible: true })
                 {
                     return;
                 }
@@ -480,7 +481,9 @@ namespace Client.Main.Objects
 
         private void DrawNameplate()
         {
-            if (IsDead || !Visible)
+            // Keep the overhead HP bar visible during _pendingDeath while the killing blow is still
+            // swinging/flying; only hide it once _isFading starts at the exact visual impact frame.
+            if (_isFading || !Visible)
                 return;
 
             string name = DisplayName;

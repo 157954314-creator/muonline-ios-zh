@@ -2796,7 +2796,9 @@ namespace Client.Main.Networking.PacketHandling.Handlers
                                 // Immediately exclude from targeting/auto-hunt, but wait for the killing
                                 // projectile/swing to reach the monster before playing its death collapse!
                                 monster.MarkPendingDeath();
-                                CombatImpactSync.ScheduleOrRun(deathDelayMs + 8d, nowMs, () =>
+                                double killDelayMs = deathDelayMs + 8d;
+                                CombatImpactSync.RecordPendingKill(killed, nowMs + killDelayMs);
+                                CombatImpactSync.ScheduleOrRun(killDelayMs, nowMs, () =>
                                 {
                                     if (monster.Status == GameControlStatus.Disposed ||
                                         MuGame.Instance.ActiveScene?.World is not WorldControl currentWorld ||

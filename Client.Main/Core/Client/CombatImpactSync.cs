@@ -17,6 +17,7 @@ namespace Client.Main.Core.Client
             public double ExecuteAtMs { get; init; }
             public long Sequence { get; init; }
             public Action Callback { get; init; }
+            public Action? OnClearCommit { get; init; }
         }
 
         private readonly struct TargetImpactEntry
@@ -43,22 +44,59 @@ namespace Client.Main.Core.Client
         private static ushort _pendingWindupTargetId;
         private static double _appliedCastWindupMs;
         private static readonly Dictionary<ushort, TargetImpactEntry> _targetImpacts = new(32);
+        private static readonly Dictionary<ushort, double> _pendingKills = new(32);
         private static readonly List<PendingVisualEvent> _pendingEvents = new(64);
+        private static readonly List<PendingVisualEvent> _dueEvents = new(32);
         private static readonly List<ushort> _staleTargetIds = new(16);
+        private static readonly List<ushort> _staleKillIds = new(16);
         private static AreaCastEntry _lastAreaCast;
         private static bool _hasLastAreaCast;
+        private static double _latestPendingKillAtMs = -10000d;
         private static long _sequenceCounter;
         private static double _lastLocalDispatchMs = -10000d;
 
         /// <summary>
         /// Clears all tracked attacks and queued visual callbacks (e.g. on map change or disconnect).
+        /// Any pending state commits (such as deferred EXP / level updates) are flushed first in FIFO order.
         /// </summary>
         public static void Clear()
         {
+            if (_pendingEvents.Count > 0)
+            {
+                _dueEvents.Clear();
+                for (int i = 0; i < _pendingEvents.Count; i++)
+                {
+                    if (_pendingEvents[i].OnClearCommit != null)
+                        _dueEvents.Add(_pendingEvents[i]);
+                }
+
+                _pendingEvents.Clear();
+
+                if (_dueEvents.Count > 1)
+                {
+                    _dueEvents.Sort(static (a, b) => a.Sequence.CompareTo(b.Sequence));
+                }
+
+                for (int i = 0; i < _dueEvents.Count; i++)
+                {
+                    try
+                    {
+                        _dueEvents[i].OnClearCommit?.Invoke();
+                    }
+                    catch
+                    {
+                        // Keep state cleanup resilient across map transitions.
+                    }
+                }
+                _dueEvents.Clear();
+            }
+
             _targetImpacts.Clear();
-            _pendingEvents.Clear();
+            _pendingKills.Clear();
             _staleTargetIds.Clear();
+            _staleKillIds.Clear();
             _hasLastAreaCast = false;
+            _latestPendingKillAtMs = -10000d;
             _lastLocalDispatchMs = -10000d;
         }
 
@@ -96,7 +134,8 @@ namespace Client.Main.Core.Client
             _lastLocalDispatchMs = nowMs;
             _castWindupPending = false;
             _appliedCastWindupMs = 0d;
-            if (targetId == 0)
+            ushort maskedId = (ushort)(targetId & 0x7FFF);
+            if (maskedId == 0)
                 return;
 
             float dist = Vector2.Distance(heroTile, targetTile);
@@ -105,7 +144,7 @@ namespace Client.Main.Core.Client
                 ? contactMs + Math.Clamp(40d + dist * 22d, 60d, 200d)
                 : contactMs; // melee weapon contact frame
 
-            _targetImpacts[targetId] = new TargetImpactEntry
+            _targetImpacts[maskedId] = new TargetImpactEntry
             {
                 ImpactAtMs = nowMs + travelMs,
                 ExpiresAtMs = nowMs + travelMs + 450d,
@@ -168,16 +207,17 @@ namespace Client.Main.Core.Client
             bool isAreaSkill,
             double nowMs)
         {
+            ushort maskedTargetId = (ushort)(targetId & 0x7FFF);
             _lastLocalDispatchMs = nowMs;
             bool ranged = IsRangedProjectileSkill(skillId);
             _castWindupPending = true;
-            _pendingWindupTargetId = targetId;
+            _pendingWindupTargetId = maskedTargetId;
             _appliedCastWindupMs = 0d;
 
-            if (targetId != 0)
+            if (maskedTargetId != 0)
             {
                 double travelMs = ComputeSkillTravelMs(skillId, Vector2.Distance(heroTile, targetTile));
-                _targetImpacts[targetId] = new TargetImpactEntry
+                _targetImpacts[maskedTargetId] = new TargetImpactEntry
                 {
                     ImpactAtMs = nowMs + travelMs,
                     ExpiresAtMs = nowMs + travelMs + 450d,
@@ -186,7 +226,7 @@ namespace Client.Main.Core.Client
                 };
             }
 
-            if (isAreaSkill || targetId == 0)
+            if (isAreaSkill || maskedTargetId == 0)
             {
                 _lastAreaCast = new AreaCastEntry
                 {
@@ -212,7 +252,8 @@ namespace Client.Main.Core.Client
             out bool isLocalAttack,
             out bool isRanged)
         {
-            if (_targetImpacts.TryGetValue(targetId, out var entry))
+            ushort maskedId = (ushort)(targetId & 0x7FFF);
+            if (_targetImpacts.TryGetValue(maskedId, out var entry))
             {
                 if (nowMs <= entry.ExpiresAtMs)
                 {
@@ -221,7 +262,7 @@ namespace Client.Main.Core.Client
                     double remaining = entry.ImpactAtMs - nowMs;
                     return remaining > 8d ? Math.Min(remaining, MaxVisualDelayMs) : 0d;
                 }
-                _targetImpacts.Remove(targetId);
+                _targetImpacts.Remove(maskedId);
             }
 
             if (_hasLastAreaCast)
@@ -251,10 +292,70 @@ namespace Client.Main.Core.Client
         }
 
         /// <summary>
+        /// Records the exact timestamp when a locally killed monster's death visuals will play,
+        /// so EXP popups, EXP orbs, and level-up effects align with the killing blow impact.
+        /// </summary>
+        public static void RecordPendingKill(ushort monsterId, double killAtMs)
+        {
+            ushort maskedId = (ushort)(monsterId & 0x7FFF);
+            if (maskedId == 0)
+                return;
+
+            _pendingKills[maskedId] = killAtMs;
+            if (killAtMs > _latestPendingKillAtMs)
+                _latestPendingKillAtMs = killAtMs;
+        }
+
+        /// <summary>
+        /// Returns remaining milliseconds until the killing blow for <paramref name="monsterId"/> lands.
+        /// Returns 0 for remote/party kills or kills already at impact time.
+        /// </summary>
+        public static double GetKillVisualDelayMs(ushort monsterId, Vector2? monsterTile, double nowMs)
+        {
+            ushort maskedId = (ushort)(monsterId & 0x7FFF);
+            if (maskedId != 0 && _pendingKills.TryGetValue(maskedId, out double killAtMs))
+            {
+                double remaining = killAtMs - nowMs;
+                if (remaining > 8d)
+                    return Math.Min(remaining, MaxVisualDelayMs);
+                return 0d;
+            }
+
+            // Fallback in case ExperienceGained (0x16) arrives on the main thread just before ObjectGotKilled (0x17).
+            if (maskedId != 0)
+            {
+                if (monsterTile.HasValue)
+                {
+                    double impactDelay = GetImpactVisualDelayMs(maskedId, monsterTile.Value, nowMs, out bool isLocal, out _);
+                    if (isLocal && impactDelay > 0d)
+                        return Math.Min(impactDelay + 8d, MaxVisualDelayMs);
+                }
+                else if (_targetImpacts.TryGetValue(maskedId, out var entry) && nowMs <= entry.ExpiresAtMs)
+                {
+                    double remaining = (entry.ImpactAtMs - nowMs) + 8d;
+                    if (remaining > 8d)
+                        return Math.Min(remaining, MaxVisualDelayMs);
+                }
+            }
+
+            return 0d;
+        }
+
+        /// <summary>
+        /// Returns remaining milliseconds until the latest locally triggered monster kill lands.
+        /// Used to align level-up VFX/sound with the killing blow that caused the level-up.
+        /// </summary>
+        public static double GetLatestPendingKillDelayMs(double nowMs)
+        {
+            double remaining = _latestPendingKillAtMs - nowMs;
+            return remaining > 8d ? Math.Min(remaining, MaxVisualDelayMs) : 0d;
+        }
+
+        /// <summary>
         /// Runs <paramref name="callback"/> immediately if <paramref name="delayMs"/> is &lt;= 0,
         /// otherwise queues it on the main thread for the exact target timestamp.
         /// </summary>
-        public static void ScheduleOrRun(double delayMs, double nowMs, Action callback)
+        public static void ScheduleOrRun(double delayMs, double nowMs, Action callback, Action? onClearCommit = null)
         {
             if (callback == null)
                 return;
@@ -269,7 +370,8 @@ namespace Client.Main.Core.Client
             {
                 ExecuteAtMs = nowMs + delayMs,
                 Sequence = ++_sequenceCounter,
-                Callback = callback
+                Callback = callback,
+                OnClearCommit = onClearCommit
             });
         }
 
@@ -280,24 +382,40 @@ namespace Client.Main.Core.Client
         {
             if (_pendingEvents.Count > 0)
             {
-                // Drain in chronological + FIFO packet order so ObjectHit always precedes ObjectGotKilled.
+                _dueEvents.Clear();
                 for (int i = 0; i < _pendingEvents.Count; i++)
                 {
                     if (_pendingEvents[i].ExecuteAtMs > nowMs)
                         continue;
 
-                    var cb = _pendingEvents[i].Callback;
+                    _dueEvents.Add(_pendingEvents[i]);
                     _pendingEvents.RemoveAt(i);
                     i--;
+                }
+
+                if (_dueEvents.Count > 1)
+                {
+                    // Drain in strict chronological + FIFO packet order:
+                    // ObjectHit -> ObjectGotKilled -> ExperienceGained -> LevelUp.
+                    _dueEvents.Sort(static (a, b) =>
+                    {
+                        int cmp = a.ExecuteAtMs.CompareTo(b.ExecuteAtMs);
+                        return cmp != 0 ? cmp : a.Sequence.CompareTo(b.Sequence);
+                    });
+                }
+
+                for (int i = 0; i < _dueEvents.Count; i++)
+                {
                     try
                     {
-                        cb();
+                        _dueEvents[i].Callback();
                     }
                     catch
                     {
                         // Never let a single VFX callback stall the frame loop.
                     }
                 }
+                _dueEvents.Clear();
             }
 
             if (_targetImpacts.Count > 0)
@@ -310,6 +428,18 @@ namespace Client.Main.Core.Client
                 }
                 for (int i = 0; i < _staleTargetIds.Count; i++)
                     _targetImpacts.Remove(_staleTargetIds[i]);
+            }
+
+            if (_pendingKills.Count > 0)
+            {
+                _staleKillIds.Clear();
+                foreach (var kv in _pendingKills)
+                {
+                    if (nowMs > kv.Value + 450d)
+                        _staleKillIds.Add(kv.Key);
+                }
+                for (int i = 0; i < _staleKillIds.Count; i++)
+                    _pendingKills.Remove(_staleKillIds[i]);
             }
         }
 
