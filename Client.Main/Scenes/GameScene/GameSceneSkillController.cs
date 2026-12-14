@@ -1063,7 +1063,9 @@ namespace Client.Main.Scenes
             return bestMonster;
         }
 
-        internal bool CastSkillFromHotbar(Core.Client.SkillEntryState skill, MonsterObject target)
+        private int _manualPartySupportRoundRobin;
+
+        internal bool CastSkillFromHotbar(Core.Client.SkillEntryState skill, MonsterObject target, bool selfOnly = false)
         {
             var hero = _scene.Hero;
             if (skill == null || hero == null || hero.IsDead)
@@ -1071,6 +1073,13 @@ namespace Client.Main.Scenes
 
             if ((skill.SkillId == 76 || RequiresAreaTarget(skill.SkillId)) && target == null)
                 return false;
+
+            if (!selfOnly && (IsElfSupportSkill(skill.SkillId) || skill.SkillId == SoulBarrierSkillId))
+            {
+                var partyTarget = FindManualPartySupportTarget(skill.SkillId, hero);
+                if (partyTarget != null)
+                    return UseSkillOnPlayerTarget(skill, partyTarget);
+            }
 
             if (SkillDatabase.IsSelfSkill(skill.SkillId) || skill.SkillId == SoulBarrierSkillId ||
                 IsElfSupportSkill(skill.SkillId))
@@ -1084,6 +1093,91 @@ namespace Client.Main.Scenes
             }
 
             return target != null && UseSkillOnTarget(skill, target);
+        }
+
+        internal bool CastSupportSkillOnPlayer(Core.Client.SkillEntryState skill, ushort targetId, Vector2 targetLocation)
+        {
+            var hero = _scene.Hero;
+            if (skill == null || hero == null || hero.IsDead || targetId == 0)
+                return false;
+
+            if (_scene.World is WalkableWorldControl walkable &&
+                walkable.FindPlayerById(targetId) is PlayerObject liveTarget &&
+                liveTarget != hero && !liveTarget.IsDead)
+            {
+                return UseSkillOnPlayerTarget(skill, liveTarget);
+            }
+
+            if (!TryBeginSkillCast(skill, hero))
+                return false;
+
+            hero.StopMovement();
+            Core.Client.CombatImpactSync.NoteLocalDispatch(GetNowMs());
+            _ = MuGame.Network.GetCharacterService().SendSkillRequestAsync(skill.SkillId, targetId);
+            StartLocalCastAnimation(skill.SkillId, hero);
+            var worldPos = new Vector3(
+                (targetLocation.X + 0.5f) * Constants.TERRAIN_SCALE,
+                (targetLocation.Y + 0.5f) * Constants.TERRAIN_SCALE,
+                hero.WorldPosition.Translation.Z);
+            SpawnLocalSkillVisual(skill.SkillId, hero, targetId, worldPos);
+            return true;
+        }
+
+        private PlayerObject FindManualPartySupportTarget(ushort skillId, PlayerObject hero)
+        {
+            var partyMgr = MuGame.Network?.GetPartyManager();
+            var world = _scene.World;
+            if (partyMgr == null || !partyMgr.IsPartyActive() || world == null)
+                return null;
+
+            var candidates = new List<PlayerObject>(4);
+            var objs = world.Objects;
+            for (int i = 0; i < objs.Count; i++)
+            {
+                if (objs[i] is not PlayerObject po || po.IsMainWalker || po.IsDead || po.Hidden)
+                    continue;
+                if (!partyMgr.IsMember(po.NetworkId, po.Name))
+                    continue;
+                if (Vector2.Distance(hero.Location, po.Location) > 7.5f)
+                    continue;
+                candidates.Add(po);
+            }
+
+            if (candidates.Count == 0)
+                return null;
+
+            // Heal (#26): if a nearby teammate is injured (< 90% HP) and lower than hero, heal them first.
+            if (skillId == 26)
+            {
+                var charState = MuGame.Network?.GetCharacterState();
+                float heroPct = charState is { MaximumHealth: > 0 }
+                    ? (float)charState.CurrentHealth / charState.MaximumHealth
+                    : 1f;
+                PlayerObject lowest = null;
+                float lowestPct = MathF.Min(0.90f, heroPct);
+                foreach (var po in candidates)
+                {
+                    foreach (var m in partyMgr.GetPartyMembers())
+                    {
+                        if (m == null || m.MaximumHealth == 0) continue;
+                        bool match = (m.Id != 0 && (ushort)(m.Id & 0x7FFF) == (ushort)(po.NetworkId & 0x7FFF)) ||
+                                     (!string.IsNullOrEmpty(m.Name) && string.Equals(m.Name, po.Name, StringComparison.OrdinalIgnoreCase));
+                        if (!match) continue;
+                        if (m.HealthPercentage < lowestPct)
+                        {
+                            lowestPct = m.HealthPercentage;
+                            lowest = po;
+                        }
+                        break;
+                    }
+                }
+                return lowest;
+            }
+
+            // Buffs (#27 Defense / #28 Damage / #16 Soul Barrier): cycle self -> teammate1 -> teammate2 ...
+            // (0 = self, 1..N = teammates) so repeated taps on mobile buff both self and every nearby teammate.
+            int slot = _manualPartySupportRoundRobin++ % (candidates.Count + 1);
+            return slot == 0 ? null : candidates[slot - 1];
         }
 
         private static bool IsElfSummonSkill(ushort skillId) =>
@@ -1174,7 +1268,7 @@ namespace Client.Main.Scenes
         }
 
         private static bool IsPartyMember(PlayerObject target) =>
-            MuGame.Network?.GetPartyManager()?.IsMember(target.NetworkId) == true;
+            MuGame.Network?.GetPartyManager()?.IsMember(target.NetworkId, target.Name) == true;
 
         // AT_SKILL_HEALING / DEFENSE / ATTACK / RECOVER.
         private static bool IsElfSupportSkill(ushort skillId) => skillId is 26 or 27 or 28 or 234;

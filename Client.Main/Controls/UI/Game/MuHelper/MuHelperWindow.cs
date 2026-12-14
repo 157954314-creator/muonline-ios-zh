@@ -834,7 +834,15 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 case HitTerIntervalDec: cfg.TertiarySkillIntervalSec = Math.Max(0, cfg.TertiarySkillIntervalSec - 1); break;
                 case HitTerIntervalInc: cfg.TertiarySkillIntervalSec = Math.Min(60, cfg.TertiarySkillIntervalSec + 1); break;
                 case HitUseCombo: cfg.UseCombo = !cfg.UseCombo; break;
-                case HitPartyCheck: cfg.PartySupportEnabled = !cfg.PartySupportEnabled; break;
+                case HitPartyCheck:
+                    cfg.PartySupportEnabled = !cfg.PartySupportEnabled;
+                    if (cfg.PartySupportEnabled && !cfg.PartyBuffEnabled && !cfg.PartyAutoHealEnabled)
+                    {
+                        cfg.PartyBuffEnabled = true;
+                        if (_controller.ClassFamily == MuHelperClassFamily.FairyElf)
+                            cfg.PartyAutoHealEnabled = true;
+                    }
+                    break;
                 case HitPartyConfigBtn: _subPanel = SubPanel.PartyConfig; return;
                 case HitUseDarkRaven: cfg.UseDarkRaven = !cfg.UseDarkRaven; break;
                 case HitDrCease: cfg.DarkRavenMode = 0; break;

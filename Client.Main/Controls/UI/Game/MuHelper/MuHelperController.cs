@@ -68,6 +68,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         private readonly HashSet<ushort> _livePickupIds = new();
         private readonly List<ushort> _stalePickupIds = new();
         private readonly Dictionary<ushort, double> _unreachableUntil = new();
+        private readonly Dictionary<(string MemberName, ushort SkillId), double> _partyBuffLastCast = new();
         private ushort _chaseTargetId;
         private float _chaseBestDist = float.MaxValue;
         private double _chaseProgressTime;
@@ -94,6 +95,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
         {
             string currentName = _state.Name ?? string.Empty;
             _loadedCharacterName = currentName;
+            _partyBuffLastCast.Clear();
             Config = MuHelperConfig.Load(currentName);
 
             if (_state.PendingMuHelperWireData is { Length: >= 257 } wire)
@@ -236,6 +238,7 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             if (!IsRunning && !_startPending) return;
             _startPending = false;
             IsRunning = false;
+            _partyBuffLastCast.Clear();
             StatusSummary = "未开启";
             SyncServerHelperStopFireAndForget();
             if (!string.IsNullOrEmpty(reason))
@@ -681,34 +684,43 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 }
             }
 
-            // 2. Party heal: lowest-HP party member on same map within 7 tiles
+            // 2. Party heal: lowest-HP party member on same map within 7.5 tiles
+            // Resolve teammate live NetworkId & Location from World/Scope by Name as well as Id so
+            // teammates whose 0x42 PartyList arrived with Id=0 or stale coords still receive heals.
             if (checkParty)
             {
                 var partyMgr = MuGame.Network?.GetPartyManager();
                 if (partyMgr != null)
                 {
                     PartyMemberInfo? injured = null;
+                    ushort injuredTargetId = 0;
+                    Vector2 injuredPos = Vector2.Zero;
                     float lowestPct = Config.PartyHealPercent;
                     foreach (var m in partyMgr.GetPartyMembers())
                     {
-                        if (m == null || m.Id == 0 || m.Id == _state.Id || m.MapId != _state.MapId)
+                        if (m == null || IsSelfPartyMember(m) || m.MapId != _state.MapId)
                             continue;
                         if (m.MaximumHealth == 0 || m.CurrentHealth == 0)
                             continue;
                         float pct = m.HealthPercentage * 100f;
                         if (pct > lowestPct)
                             continue;
-                        float dist = Vector2.Distance(hero.Location, new Vector2(m.PositionX, m.PositionY));
+                        if (!TryResolveLivePartyTarget(m, out ushort targetId, out Vector2 pos))
+                            continue;
+                        float dist = Vector2.Distance(hero.Location, pos);
                         if (dist > 7.5f)
                             continue;
                         lowestPct = pct;
                         injured = m;
+                        injuredTargetId = targetId;
+                        injuredPos = pos;
                     }
 
-                    if (injured != null)
+                    if (injured != null && injuredTargetId != 0)
                     {
                         _lastHealSkillTime = now;
-                        _ = svc.SendSkillRequestAsync(healSkill.SkillId, injured.Id);
+                        if (_scene.SkillController?.CastSupportSkillOnPlayer(healSkill, injuredTargetId, injuredPos) != true)
+                            _ = svc.SendSkillRequestAsync(healSkill.SkillId, injuredTargetId);
                         StatusSummary = $"治疗队友：{injured.Name}";
                         return true;
                     }
@@ -748,6 +760,21 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 return false;
             }
 
+            // Fairy Elf automatically supports nearby teammates with slotted party buffs whenever in a party
+            // (so support Elves work out of the box without needing hidden nested sub-panel checkboxes).
+            // Dark Wizard buffs teammates when PartySupport + PartyBuff are enabled.
+            bool canPartyBuff =
+                (ClassFamily == MuHelperClassFamily.FairyElf && Config.AutoBuffEnabled)
+                || ((ClassFamily == MuHelperClassFamily.FairyElf || ClassFamily == MuHelperClassFamily.DarkWizard)
+                    && Config.PartySupportEnabled && Config.PartyBuffEnabled);
+            var partyMembers = canPartyBuff ? MuGame.Network?.GetPartyManager()?.GetPartyMembers() : null;
+            bool hasTeammates = partyMembers != null && partyMembers.Count > 1;
+
+            // Cast due party buffs one target per cast animation (smooth, animated, faces teammate)
+            // even between self-buff cycles so newly joined or newly approached teammates get buffed immediately.
+            if (canPartyBuff && hasTeammates && TryCastPendingPartyBuff(now, hero, orderedBuffs, partyMembers!))
+                return true;
+
             // If Infinity Arrow (77/441) is configured and currently NOT active, cast it immediately
             // without waiting for BuffIntervalSec so the Elf never stalls on missing arrows.
             if (_buffCycleIndex == 0 && now - _lastBuffCycleTime < Config.BuffIntervalSec)
@@ -764,11 +791,6 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 }
                 return false;
             }
-
-            bool canPartyBuff = (ClassFamily == MuHelperClassFamily.FairyElf || ClassFamily == MuHelperClassFamily.DarkWizard)
-                                && Config.PartySupportEnabled && Config.PartyBuffEnabled;
-            var partyMembers = canPartyBuff ? MuGame.Network?.GetPartyManager()?.GetPartyMembers() : null;
-            var svc = canPartyBuff ? MuGame.Network?.GetCharacterService() : null;
 
             bool castedThisStep = false;
             while (_buffCycleIndex < orderedBuffs.Count)
@@ -792,27 +814,12 @@ namespace Client.Main.Controls.UI.Game.MuHelper
                 if (def != null && (_state.CurrentMana < def.ManaCost || _state.CurrentAbility < def.AbilityGaugeCost))
                     continue;
 
-                if (_scene.SkillController.CastSkillFromHotbar(skill, target: null))
+                if (_scene.SkillController.CastSkillFromHotbar(skill, target: null, selfOnly: true))
                 {
                     castedThisStep = true;
                     if (IsInfinityArrowSkill(skill.SkillId))
                         _lastInfinityArrowCastTime = now;
                     StatusSummary = $"施放增益：{SkillDatabase.GetSkillName(skill.SkillId)}";
-                }
-
-                // Party buff cast on nearby same-map teammates (only targeted party-capable buffs;
-                // never send self-only skills such as Infinity Arrow 77/441 to teammates).
-                if (canPartyBuff && CanCastBuffOnPartyMember(skill.SkillId) && partyMembers != null && svc != null && hero != null)
-                {
-                    foreach (var m in partyMembers)
-                    {
-                        if (m == null || m.Id == 0 || m.Id == _state.Id || m.MapId != _state.MapId)
-                            continue;
-                        if (Vector2.Distance(hero.Location, new Vector2(m.PositionX, m.PositionY)) > 7.5f)
-                            continue;
-                        _ = svc.SendSkillRequestAsync(skill.SkillId, m.Id);
-                        castedThisStep = true;
-                    }
                 }
 
                 if (castedThisStep)
@@ -826,6 +833,132 @@ namespace Client.Main.Controls.UI.Game.MuHelper
             }
 
             return castedThisStep;
+        }
+
+        private bool IsSelfPartyMember(PartyMemberInfo m)
+        {
+            if (m == null) return true;
+            if (m.Id != 0 && (ushort)(m.Id & 0x7FFF) == (ushort)(_state.Id & 0x7FFF))
+                return true;
+            if (!string.IsNullOrEmpty(m.Name) && !string.IsNullOrEmpty(_state.Name) &&
+                string.Equals(m.Name, _state.Name, StringComparison.OrdinalIgnoreCase))
+                return true;
+            return false;
+        }
+
+        private bool TryResolveLivePartyTarget(PartyMemberInfo m, out ushort targetId, out Vector2 position)
+        {
+            targetId = 0;
+            position = new Vector2(m.PositionX, m.PositionY);
+            ushort memberMaskedId = (ushort)(m.Id & 0x7FFF);
+
+            // 1. Prefer live PlayerObject in the active 3D world (works for offline, transformed, and moving teammates)
+            if (_scene.World != null)
+            {
+                var objs = _scene.World.Objects;
+                for (int i = 0; i < objs.Count; i++)
+                {
+                    if (objs[i] is not Objects.Player.PlayerObject po || po.IsMainWalker || po.IsDead)
+                        continue;
+
+                    ushort pid = (ushort)(po.NetworkId & 0x7FFF);
+                    if (pid == 0)
+                        continue;
+
+                    bool idMatch = memberMaskedId != 0 && pid == memberMaskedId;
+                    bool nameMatch = !string.IsNullOrEmpty(m.Name) && !string.IsNullOrEmpty(po.Name) &&
+                                     string.Equals(po.Name, m.Name, StringComparison.OrdinalIgnoreCase);
+                    if (idMatch || nameMatch)
+                    {
+                        targetId = pid;
+                        position = po.Location;
+                        return true;
+                    }
+                }
+            }
+
+            // 2. Fallback to ScopeManager (by Id or Name)
+            var scope = MuGame.Network?.GetScopeManager();
+            if (scope != null)
+            {
+                foreach (var obj in scope.GetScopeItems(ScopeObjectType.Player))
+                {
+                    if (obj is not PlayerScopeObject p)
+                        continue;
+
+                    ushort pid = (ushort)(p.Id & 0x7FFF);
+                    if (pid == 0 || pid == (ushort)(_state.Id & 0x7FFF))
+                        continue;
+
+                    bool idMatch = memberMaskedId != 0 && pid == memberMaskedId;
+                    bool nameMatch = !string.IsNullOrEmpty(m.Name) && !string.IsNullOrEmpty(p.Name) &&
+                                     string.Equals(p.Name, m.Name, StringComparison.OrdinalIgnoreCase);
+                    if (idMatch || nameMatch)
+                    {
+                        targetId = pid;
+                        position = new Vector2(p.PositionX, p.PositionY);
+                        return true;
+                    }
+                }
+            }
+
+            // 3. Final fallback to PartyMemberInfo snapshot if ID is known
+            if (memberMaskedId != 0 && memberMaskedId != (ushort)(_state.Id & 0x7FFF))
+            {
+                targetId = memberMaskedId;
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TryCastPendingPartyBuff(
+            double now,
+            Objects.Player.PlayerObject hero,
+            List<ushort> orderedBuffs,
+            IReadOnlyCollection<PartyMemberInfo> partyMembers)
+        {
+            double refreshInterval = Math.Max(5.0, Config.BuffIntervalSec);
+
+            foreach (ushort skillId in orderedBuffs)
+            {
+                if (!CanCastBuffOnPartyMember(skillId) || skillId == 26) // Heal (#26) is handled by HP-threshold TryAutoHeal
+                    continue;
+
+                var skill = FindLearnedSkill(skillId);
+                if (skill == null || !SkillManager.MeetsDemandConditions(skill.SkillId))
+                    continue;
+
+                var def = SkillDatabase.GetSkillDefinition(skill.SkillId);
+                if (def != null && (_state.CurrentMana < def.ManaCost || _state.CurrentAbility < def.AbilityGaugeCost))
+                    continue;
+
+                foreach (var m in partyMembers)
+                {
+                    if (m == null || IsSelfPartyMember(m) || m.MapId != _state.MapId)
+                        continue;
+
+                    if (!TryResolveLivePartyTarget(m, out ushort targetId, out Vector2 pos))
+                        continue;
+
+                    if (Vector2.Distance(hero.Location, pos) > 7.5f)
+                        continue;
+
+                    string keyName = string.IsNullOrEmpty(m.Name) ? targetId.ToString() : m.Name;
+                    var key = (keyName, skill.SkillId);
+                    if (_partyBuffLastCast.TryGetValue(key, out double lastCast) && now - lastCast < refreshInterval)
+                        continue;
+
+                    if (_scene.SkillController?.CastSupportSkillOnPlayer(skill, targetId, pos) == true)
+                    {
+                        _partyBuffLastCast[key] = now;
+                        StatusSummary = $"队友增益：{SkillDatabase.GetSkillName(skill.SkillId)} → {m.Name}";
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private bool TryAutoPickup(double now, Objects.Player.PlayerObject hero)
