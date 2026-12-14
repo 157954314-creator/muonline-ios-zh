@@ -1975,9 +1975,18 @@ namespace Client.Main.Controls.UI.Game.Inventory
                         return Matrix.CreateRotationX(-MathHelper.PiOver2) *
                                Matrix.CreateRotationY(MathHelper.ToRadians(-35f));
                     }
+
+                    // Most MU weapon BMDs (all Axes Axe01..09, flat Swords, Halberds, War Hammers) have
+                    // their broad blade profile along Z and thin edge along X (ratio Z/X = 3.5..17x).
+                    // Yawing -74° shows ~96% of the broadside blade face with subtle 3D depth instead of edge-on (-35°).
+                    if (size.Z > size.X * 1.5f)
+                    {
+                        return Matrix.CreateRotationY(MathHelper.ToRadians(-74f)) *
+                               Matrix.CreateRotationZ(MathHelper.Pi);
+                    }
                 }
 
-                // Standard MU weapon BMDs have blade tip along -Y and hilt along +Y:
+                // Standard MU weapon BMDs whose broad profile already lies along X (staffs, round maces):
                 // rotate around Y first for 3/4 depth, then Z+180° flips tip straight UP with zero X tilt.
                 return Matrix.CreateRotationY(MathHelper.ToRadians(-35f)) *
                        Matrix.CreateRotationZ(MathHelper.Pi);

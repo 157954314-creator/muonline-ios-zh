@@ -113,7 +113,10 @@ namespace Client.Main.Controls.UI.Game
         private void BuildOrnateLayout()
         {
             if (IsMobilePagedShop)
+            {
+                EnsureMobilePageLayout();
                 _mobilePage = Math.Clamp(_mobilePage, 0, MobilePageCount - 1);
+            }
 
             _shopSquareSize = ComputeOrnateSquareSize(out _ornateCompactVert);
 
@@ -248,19 +251,11 @@ namespace Client.Main.Controls.UI.Game
             var pixel = GraphicsManager.Instance.Pixel;
             _jewelEntries.Clear();
 
-            int rowStart = MobileRowStart;
-            int rowEnd = MobileRowEnd;
+            Point gridOrigin = new(grid.X, grid.Y);
             foreach (var item in _items)
             {
-                if (item.GridPosition.Y < rowStart || item.GridPosition.Y >= rowEnd)
+                if (!TryGetVisibleItemRect(item, gridOrigin, out var rect))
                     continue;
-
-                int visualY = item.GridPosition.Y - rowStart;
-                var rect = new Rectangle(
-                    grid.X + item.GridPosition.X * SHOP_SQUARE_WIDTH,
-                    grid.Y + visualY * SHOP_SQUARE_HEIGHT,
-                    item.Definition.Width * SHOP_SQUARE_WIDTH,
-                    item.Definition.Height * SHOP_SQUARE_HEIGHT);
 
                 bool isSelected = item == _selectedShopItem;
                 bool hovered = item == _hoveredItem || isSelected;

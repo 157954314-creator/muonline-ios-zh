@@ -44,7 +44,10 @@ namespace Client.Main.Controls.UI.Game
         private static bool IsMobileLargeShop => IsMobilePagedShop && Constants.MOBILE_PANEL_SCALE > 1.45f;
         private static int SHOP_ROWS => IsSeason6 ? NpcShopLayout.GridRows : 15;
         private static int VisibleShopRows => IsMobileLargeShop ? 4 : (IsMobilePagedShop ? 8 : SHOP_ROWS);
-        private static int MobilePageCount => IsMobileLargeShop ? 4 : 2;
+        private int _mobilePageCount = 1;
+        private int _mobileLayoutBuiltForRows = -1;
+        private readonly Dictionary<InventoryItem, (int Page, Point VisualPos)> _mobilePagedLayout = new();
+        private int MobilePageCount => IsMobilePagedShop ? Math.Max(1, _mobilePageCount) : 1;
         private int _shopSquareSize = 38;
         private int SHOP_SQUARE_WIDTH => IsSeason6 ? 32 : _shopSquareSize;
         private int SHOP_SQUARE_HEIGHT => IsSeason6 ? 32 : _shopSquareSize;
@@ -124,6 +127,173 @@ namespace Client.Main.Controls.UI.Game
 
         private int MobileRowStart => IsMobilePagedShop ? _mobilePage * VisibleShopRows : 0;
         private int MobileRowEnd => MobileRowStart + VisibleShopRows;
+
+        private void EnsureMobilePageLayout()
+        {
+            if (!IsMobilePagedShop)
+                return;
+
+            if (_mobileLayoutBuiltForRows != VisibleShopRows || _mobilePagedLayout.Count != _items.Count)
+                RebuildMobilePageLayout();
+        }
+
+        /// <summary>
+        /// Assigns each shop item a non-overflowing (Page, VisualPos) within the mobile 8xVisibleShopRows grid
+        /// while preserving item.GridPosition for server buy/sell slot addressing. Items that fit in their
+        /// natural server row stay put; tall items crossing a page boundary move cleanly to the next page so
+        /// they never spill over the Repair / Quick-Buy footer buttons.
+        /// </summary>
+        private void RebuildMobilePageLayout()
+        {
+            _mobilePagedLayout.Clear();
+            int rows = VisibleShopRows;
+            _mobileLayoutBuiltForRows = rows;
+
+            if (!IsMobilePagedShop || _items.Count == 0 || rows <= 0)
+            {
+                _mobilePageCount = 1;
+                _mobilePage = 0;
+                return;
+            }
+
+            var ordered = new List<InventoryItem>(_items);
+            ordered.Sort(static (a, b) =>
+            {
+                int cmp = a.GridPosition.Y.CompareTo(b.GridPosition.Y);
+                return cmp != 0 ? cmp : a.GridPosition.X.CompareTo(b.GridPosition.X);
+            });
+
+            var pages = new List<bool[,]>();
+
+            static bool CanPlace(bool[,] occ, int x, int y, int w, int h, int maxRows)
+            {
+                if (x < 0 || y < 0 || x + w > SHOP_COLUMNS || y + h > maxRows)
+                    return false;
+                for (int dy = 0; dy < h; dy++)
+                {
+                    for (int dx = 0; dx < w; dx++)
+                    {
+                        if (occ[x + dx, y + dy])
+                            return false;
+                    }
+                }
+                return true;
+            }
+
+            static void Mark(bool[,] occ, int x, int y, int w, int h)
+            {
+                for (int dy = 0; dy < h; dy++)
+                {
+                    for (int dx = 0; dx < w; dx++)
+                    {
+                        occ[x + dx, y + dy] = true;
+                    }
+                }
+            }
+
+            void EnsurePage(int pageIdx)
+            {
+                while (pages.Count <= pageIdx)
+                    pages.Add(new bool[SHOP_COLUMNS, rows]);
+            }
+
+            int maxUsedPage = 0;
+            foreach (var item in ordered)
+            {
+                int w = Math.Clamp(item.Definition?.Width ?? 1, 1, SHOP_COLUMNS);
+                int h = Math.Clamp(item.Definition?.Height ?? 1, 1, rows);
+                int prefPage = Math.Max(0, item.GridPosition.Y / rows);
+                int prefY = Math.Max(0, item.GridPosition.Y % rows);
+                int prefX = Math.Clamp(item.GridPosition.X, 0, SHOP_COLUMNS - w);
+
+                EnsurePage(prefPage);
+                if (CanPlace(pages[prefPage], prefX, prefY, w, h, rows))
+                {
+                    Mark(pages[prefPage], prefX, prefY, w, h);
+                    _mobilePagedLayout[item] = (prefPage, new Point(prefX, prefY));
+                    if (prefPage > maxUsedPage)
+                        maxUsedPage = prefPage;
+                    continue;
+                }
+
+                // Item overflows bottom of preferred page (or collides with a spilled item):
+                // place cleanly on the next available page, preferring the same column first.
+                bool placed = false;
+                for (int p = prefPage + 1; !placed; p++)
+                {
+                    EnsurePage(p);
+                    var occ = pages[p];
+
+                    for (int y = 0; y <= rows - h && !placed; y++)
+                    {
+                        if (CanPlace(occ, prefX, y, w, h, rows))
+                        {
+                            Mark(occ, prefX, y, w, h);
+                            _mobilePagedLayout[item] = (p, new Point(prefX, y));
+                            if (p > maxUsedPage)
+                                maxUsedPage = p;
+                            placed = true;
+                        }
+                    }
+
+                    for (int y = 0; y <= rows - h && !placed; y++)
+                    {
+                        for (int x = 0; x <= SHOP_COLUMNS - w && !placed; x++)
+                        {
+                            if (CanPlace(occ, x, y, w, h, rows))
+                            {
+                                Mark(occ, x, y, w, h);
+                                _mobilePagedLayout[item] = (p, new Point(x, y));
+                                if (p > maxUsedPage)
+                                    maxUsedPage = p;
+                                placed = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            _mobilePageCount = Math.Max(1, maxUsedPage + 1);
+            _mobilePage = Math.Clamp(_mobilePage, 0, _mobilePageCount - 1);
+        }
+
+        private bool TryGetVisibleItemRect(InventoryItem item, Point gridOrigin, out Rectangle rect)
+        {
+            if (IsMobilePagedShop)
+            {
+                EnsureMobilePageLayout();
+                if (!_mobilePagedLayout.TryGetValue(item, out var entry) || entry.Page != _mobilePage)
+                {
+                    rect = Rectangle.Empty;
+                    return false;
+                }
+
+                int w = Math.Clamp(item.Definition.Width, 1, SHOP_COLUMNS);
+                int h = Math.Clamp(item.Definition.Height, 1, VisibleShopRows);
+                rect = new Rectangle(
+                    gridOrigin.X + entry.VisualPos.X * SHOP_SQUARE_WIDTH,
+                    gridOrigin.Y + entry.VisualPos.Y * SHOP_SQUARE_HEIGHT,
+                    w * SHOP_SQUARE_WIDTH,
+                    h * SHOP_SQUARE_HEIGHT);
+                return true;
+            }
+
+            int rowStart = MobileRowStart;
+            int rowEnd = MobileRowEnd;
+            if (item.GridPosition.Y < rowStart || item.GridPosition.Y >= rowEnd)
+            {
+                rect = Rectangle.Empty;
+                return false;
+            }
+
+            int visualY = item.GridPosition.Y - rowStart;
+            rect = new Rectangle(
+                gridOrigin.X + item.GridPosition.X * SHOP_SQUARE_WIDTH,
+                gridOrigin.Y + visualY * SHOP_SQUARE_HEIGHT,
+                item.Definition.Width * SHOP_SQUARE_WIDTH,
+                item.Definition.Height * SHOP_SQUARE_HEIGHT);
+            return true;
+        }
 
         private void SetMobilePage(int page)
         {
@@ -263,6 +433,7 @@ namespace Client.Main.Controls.UI.Game
                 return;
 
             _appliedPanelScale = Constants.MOBILE_PANEL_SCALE;
+            RebuildMobilePageLayout();
             _mobilePage = Math.Clamp(_mobilePage, 0, MobilePageCount - 1);
             UpdateLayoutForCurrentViewport(realignIfVisible: Visible);
         }
@@ -867,19 +1038,10 @@ namespace Client.Main.Controls.UI.Game
             var pixel = GraphicsManager.Instance.Pixel;
             _jewelEntries.Clear();
 
-            int rowStart = MobileRowStart;
-            int rowEnd = MobileRowEnd;
             foreach (var item in _items)
             {
-                if (item.GridPosition.Y < rowStart || item.GridPosition.Y >= rowEnd)
+                if (!TryGetVisibleItemRect(item, gridOrigin, out var rect))
                     continue;
-
-                int visualY = item.GridPosition.Y - rowStart;
-                var rect = new Rectangle(
-                    gridOrigin.X + item.GridPosition.X * SHOP_SQUARE_WIDTH,
-                    gridOrigin.Y + visualY * SHOP_SQUARE_HEIGHT,
-                    item.Definition.Width * SHOP_SQUARE_WIDTH,
-                    item.Definition.Height * SHOP_SQUARE_HEIGHT);
 
                 bool isSelected = item == _selectedShopItem;
                 bool isHovered = item == _hoveredItem || isSelected;
@@ -970,11 +1132,15 @@ namespace Client.Main.Controls.UI.Game
             int tooltipHeight = totalHeight + paddingY * 2;
 
             Point mouse = MuGame.Instance.UiMouseState.Position;
-            var itemRect = new Rectangle(
-                DisplayRectangle.X + _gridRect.X + _hoveredItem.GridPosition.X * SHOP_SQUARE_WIDTH,
-                DisplayRectangle.Y + _gridRect.Y + _hoveredItem.GridPosition.Y * SHOP_SQUARE_HEIGHT,
-                _hoveredItem.Definition.Width * SHOP_SQUARE_WIDTH,
-                _hoveredItem.Definition.Height * SHOP_SQUARE_HEIGHT);
+            Point gridOrigin = new(DisplayRectangle.X + _gridRect.X, DisplayRectangle.Y + _gridRect.Y);
+            if (!TryGetVisibleItemRect(_hoveredItem, gridOrigin, out var itemRect))
+            {
+                itemRect = new Rectangle(
+                    gridOrigin.X + _hoveredItem.GridPosition.X * SHOP_SQUARE_WIDTH,
+                    gridOrigin.Y + Math.Max(0, _hoveredItem.GridPosition.Y - MobileRowStart) * SHOP_SQUARE_HEIGHT,
+                    _hoveredItem.Definition.Width * SHOP_SQUARE_WIDTH,
+                    _hoveredItem.Definition.Height * SHOP_SQUARE_HEIGHT);
+            }
 
             Rectangle tooltipRect = IsMobileTouch
                 ? new(DisplayRectangle.Right + 10, itemRect.Y, tooltipWidth, tooltipHeight)
@@ -1552,19 +1718,10 @@ namespace Client.Main.Controls.UI.Game
 
             Point gridOrigin = new(DisplayRectangle.X + _gridRect.X, DisplayRectangle.Y + _gridRect.Y);
 
-            int rowStart = MobileRowStart;
-            int rowEnd = MobileRowEnd;
             foreach (var item in _items)
             {
-                if (item.GridPosition.Y < rowStart || item.GridPosition.Y >= rowEnd)
+                if (!TryGetVisibleItemRect(item, gridOrigin, out var rect))
                     continue;
-
-                int visualY = item.GridPosition.Y - rowStart;
-                var rect = new Rectangle(
-                    gridOrigin.X + item.GridPosition.X * SHOP_SQUARE_WIDTH,
-                    gridOrigin.Y + visualY * SHOP_SQUARE_HEIGHT,
-                    item.Definition.Width * SHOP_SQUARE_WIDTH,
-                    item.Definition.Height * SHOP_SQUARE_HEIGHT);
 
                 if (rect.Contains(mousePos)) return item;
             }
@@ -1578,6 +1735,9 @@ namespace Client.Main.Controls.UI.Game
             SendCloseNpcRequest();
             _characterState?.ClearShopItems();
             _items.Clear();
+            _mobilePagedLayout.Clear();
+            _mobilePageCount = 1;
+            _mobileLayoutBuiltForRows = -1;
             _selectedShopItem = null;
             _quickBuyStatusText = string.Empty;
             _itemTextureCache.Clear();
@@ -1656,6 +1816,8 @@ namespace Client.Main.Controls.UI.Game
             CancelBatchBuy();
             _mobilePage = 0;
             _items.Clear();
+            _mobilePagedLayout.Clear();
+            _mobileLayoutBuiltForRows = -1;
             _selectedShopItem = null;
             _quickBuyStatusText = string.Empty;
             _itemTextureCache.Clear();
@@ -1681,6 +1843,8 @@ namespace Client.Main.Controls.UI.Game
 
                 _items.Add(item);
             }
+
+            RebuildMobilePageLayout();
 
             foreach (var item in _items)
             {

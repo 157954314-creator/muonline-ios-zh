@@ -5773,11 +5773,21 @@ namespace Client.Main.Controls.UI.Game.Inventory
                 var item = kv.Value;
                 Rectangle itemRect = Translate(slot.Rect);
 
-                Texture2D itemTexture = ResolveItemTexture(item, itemRect.Width, itemRect.Height);
+                // Keep equipped item previews neatly inside the metallic slot bezel so tall weapons
+                // never touch or poke across the bottom/top border frame.
+                int insetX = Math.Max(3, (int)MathF.Round(itemRect.Width * 0.08f));
+                int insetY = Math.Max(3, (int)MathF.Round(itemRect.Height * 0.07f));
+                Rectangle previewRect = new(
+                    itemRect.X + insetX,
+                    itemRect.Y + insetY,
+                    Math.Max(1, itemRect.Width - insetX * 2),
+                    Math.Max(1, itemRect.Height - insetY * 2));
+
+                Texture2D itemTexture = ResolveItemTexture(item, previewRect.Width, previewRect.Height);
 
                 if (itemTexture != null)
                 {
-                    spriteBatch.Draw(itemTexture, itemRect, Color.White);
+                    spriteBatch.Draw(itemTexture, previewRect, Color.White);
                 }
                 else if (pixel != null && S6ClassicFrame.GetEquipSlotTexture(kv.Key) == null)
                 {
