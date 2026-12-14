@@ -1,5 +1,6 @@
 using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Core.Client;
 using Client.Main.Graphics;
 using Client.Main.Objects;
@@ -573,70 +574,55 @@ namespace Client.Main.Helpers
             }
         }
 
+        private const string OfflineMoonEmblemPath = "Hud/Dark/offline_moon_emblem";
+
         private static void DrawOfflineLevelingBadge(SpriteBatch sb, Texture2D pixel, Rectangle nameBox, float uiScale)
         {
-            var badgeFont = GetCrispFont(10.5f * uiScale, out float badgeScale);
-            if (badgeFont == null)
-                return;
-
-            string label = Localization.Loc.IsChinese ? "离线挂机" : "OFFLINE";
-            Vector2 textSize = badgeFont.MeasureString(label) * badgeScale;
-            int iconSize = Math.Max(9, (int)MathF.Round(10f * uiScale));
-            int iconGap = Math.Max(3, (int)MathF.Round(4f * uiScale));
-            int padX = Math.Max(6, (int)MathF.Round(7f * uiScale));
-            int padY = Math.Max(2, (int)MathF.Round(2f * uiScale));
-
-            int badgeW = padX * 2 + iconSize + iconGap + (int)MathF.Ceiling(textSize.X);
-            int badgeH = Math.Max(iconSize, (int)MathF.Ceiling(textSize.Y)) + padY * 2;
-            int badgeX = nameBox.X + (nameBox.Width - badgeW) / 2;
-            int badgeY = nameBox.Y - badgeH - Math.Max(3, (int)MathF.Round(4f * uiScale));
-            var badge = new Rectangle(badgeX, badgeY, badgeW, badgeH);
-
             double t = MuGame.Instance?.GameTime?.TotalGameTime.TotalSeconds ?? 0.0;
-            float pulse = 0.84f + 0.16f * MathF.Sin((float)(t * 2.6));
+            float bobY = MathF.Sin((float)(t * 2.2)) * 2.2f * uiScale;
+            float pulse = 0.90f + 0.10f * MathF.Sin((float)(t * 2.8));
 
-            // Deep midnight-indigo capsule + crisp icy-cyan border + subtle top sheen
-            sb.Draw(pixel, new Rectangle(badge.X + 1, badge.Y + 1, badge.Width, badge.Height), Color.Black * 0.45f);
-            sb.Draw(pixel, badge, new Color(10, 22, 36, 214));
-            Color rim = new Color(96, 224, 248) * (0.78f * pulse);
-            DrawBorder(sb, pixel, badge, rim, 0f);
-            sb.Draw(pixel, new Rectangle(badge.X + 2, badge.Y + 1, Math.Max(1, badge.Width - 4), 1), new Color(180, 246, 255) * (0.35f * pulse));
+            int iconSize = Math.Max(26, (int)MathF.Round(34f * uiScale));
+            int gap = Math.Max(1, (int)MathF.Round(2f * uiScale));
+            int centerX = nameBox.X + nameBox.Width / 2;
+            int centerY = (int)MathF.Round(nameBox.Y - gap - iconSize * 0.5f + bobY);
 
-            // Stylized glowing crescent moon emblem (pixel-crisp at any DPI)
-            int cx = badge.X + padX + iconSize / 2;
-            int cy = badge.Y + badge.Height / 2;
-            float r = iconSize * 0.44f;
-            float cutDx = r * 0.48f;
+            Texture2D moonTex = OrnateAssets.Get(OfflineMoonEmblemPath);
+            if (moonTex != null && !moonTex.IsDisposed)
+            {
+                var dest = new Rectangle(
+                    centerX - iconSize / 2,
+                    centerY - iconSize / 2,
+                    iconSize,
+                    iconSize);
+                sb.Draw(moonTex, dest, Color.White * pulse);
+                return;
+            }
+
+            // Graceful pure-graphic vector fallback (no text, no capsule) if bundled WebP is still loading
+            float r = iconSize * 0.34f;
+            float cutDx = r * 0.46f;
             float cutDy = -r * 0.18f;
             float cutR = r * 0.84f;
-            Color moonCol = new Color(128, 242, 255) * pulse;
-            int minDx = (int)MathF.Floor(-r);
-            int maxDx = (int)MathF.Ceiling(r);
-            for (int dy = minDx; dy <= maxDx; dy++)
+            Color moonCol = new Color(132, 244, 255) * pulse;
+            int minD = (int)MathF.Floor(-r);
+            int maxD = (int)MathF.Ceiling(r);
+            for (int dy = minD; dy <= maxD; dy++)
             {
-                for (int dx = minDx; dx <= maxDx; dx++)
+                for (int dx = minD; dx <= maxD; dx++)
                 {
-                    float d2 = dx * dx + dy * dy;
-                    if (d2 > r * r)
+                    if (dx * dx + dy * dy > r * r)
                         continue;
                     float cdx = dx - cutDx;
                     float cdy = dy - cutDy;
                     if (cdx * cdx + cdy * cdy < cutR * cutR)
                         continue;
-                    sb.Draw(pixel, new Rectangle(cx + dx, cy + dy, 1, 1), moonCol);
+                    sb.Draw(pixel, new Rectangle(centerX + dx, centerY + dy, 1, 1), moonCol);
                 }
             }
 
-            // Tiny twinkling star dot beside the crescent
-            int starSize = Math.Max(1, (int)MathF.Round(uiScale));
-            sb.Draw(pixel, new Rectangle(cx + (int)MathF.Round(r * 0.45f), cy - (int)MathF.Round(r * 0.55f), starSize, starSize), new Color(255, 240, 175) * pulse);
-
-            float opticalY = Localization.Loc.IsChinese ? -textSize.Y * 0.08f : 0f;
-            Vector2 textPos = new(
-                MathF.Round(badge.X + padX + iconSize + iconGap),
-                MathF.Round(badge.Y + (badge.Height - textSize.Y) * 0.5f + opticalY));
-            sb.DrawString(badgeFont, label, textPos + new Vector2(1f, 1f), Color.Black * 0.85f, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
-            sb.DrawString(badgeFont, label, textPos, new Color(214, 248, 255) * pulse, 0f, Vector2.Zero, badgeScale, SpriteEffects.None, 0f);
+            int starSize = Math.Max(2, (int)MathF.Round(2f * uiScale));
+            sb.Draw(pixel, new Rectangle(centerX + (int)MathF.Round(r * 0.46f), centerY - (int)MathF.Round(r * 0.52f), starSize, starSize), new Color(255, 236, 168) * pulse);
         }
 
         private static void DrawDroppedItemLabel(SpriteBatch sb, Vector3 screen, in DroppedItemLabelEntry entry)

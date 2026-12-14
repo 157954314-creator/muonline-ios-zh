@@ -1,238 +1,339 @@
+using System;
+using Client.Main.Controllers;
 using Client.Main.Controls.UI.Common;
 using Client.Main.Controls.UI.Game.Common;
+using Client.Main.Controls.UI.Ornate;
 using Client.Main.Core.Client;
 using Client.Main.Core.Utilities;
+using Client.Main.Models;
+using Client.Main.Scenes;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 
 namespace Client.Main.Controls.UI.Game.Party
 {
+    /// <summary>
+    /// Plan P1 dark-obsidian & brushed-gold tactical party member row card.
+    /// Shows role accent bar (Gold=Leader, Jade=Self, SkyBlue=Teammate), leader crown,
+    /// offline crescent emblem, 5-segment ruby/amber/crimson HP bar + %, map/coords,
+    /// leader kick button, and tap-to-walk on same map.
+    /// </summary>
     public class PartyMemberControl : UIControl
     {
-        private readonly LabelControl _nameLabel;
-        private readonly LabelControl _infoLabel;
-        
-        private readonly LabelControl _healthPercentLabel;
-        private readonly ButtonControl _leaveButton;
+        public const int RowHeight = 46;
+        private const string OfflineMoonEmblemPath = "Hud/Dark/offline_moon_emblem";
 
-        private readonly ColorBarControl[] _healthSegments;
-
-        private bool IsSeason6 => UiThemeManager.CurrentId == UiThemeId.Season6;
+        private static readonly Color CardBgNormal = new(16, 22, 34);
+        private static readonly Color CardBgSelf = new(14, 30, 26);
+        private static readonly Color CardBgHover = new(24, 33, 50);
+        private static readonly Color CardBorderNormal = new(62, 74, 98);
+        private static readonly Color CardBorderSelf = new(86, 178, 144);
+        private static readonly Color AccentLeader = new(242, 198, 92);
+        private static readonly Color AccentSelf = new(92, 212, 146);
+        private static readonly Color AccentTeammate = new(96, 174, 236);
+        private static readonly Color TextSub = new(156, 168, 190);
+        private static readonly Color OfflineCyan = new(124, 236, 255);
 
         public PartyMemberInfo MemberInfo { get; private set; }
         public bool IsCurrentPlayer { get; private set; }
+        public bool IsLeader => MemberInfo != null && MemberInfo.Index == 0;
+        public bool IsOfflineLeveling { get; private set; }
+        public bool CanKick { get; private set; }
 
-        public PartyMemberControl()
+        private Rectangle _kickRect;
+        private bool _hoverRow;
+        private bool _hoverKick;
+        private bool _pressedRow;
+        private bool _pressedKick;
+
+        public PartyMemberControl(int width = 230)
         {
             AutoViewSize = false;
-            ViewSize = IsSeason6 ? new Point(216, 40) : new Point(176, 40);
-            BackgroundColor = IsSeason6 ? ModernHudTheme.BgDark * 0.94f : new Color(15, 15, 25) * 0.9f;
-            BorderColor = IsSeason6 ? ModernHudTheme.BorderInner : new Color(100, 150, 200) * 0.8f;
-            BorderThickness = 1;
-
-            _nameLabel = new LabelControl
-            {
-                X = 6,
-                Y = 3,
-                FontSize = 10f,
-                TextColor = IsSeason6 ? ModernHudTheme.TextWhite : Color.White,
-                IsBold = true,
-                HasShadow = true,
-                ShadowColor = Color.Black,
-                ShadowOffset = new Vector2(1, 1),
-                ShadowOpacity = 0.8f
-            };
-
-            _healthSegments = new ColorBarControl[4];
-            int segmentWidth = IsSeason6 ? 38 : 31;
-            int segmentSpacing = 2;
-
-            for (int i = 0; i < 4; i++)
-            {
-                _healthSegments[i] = new ColorBarControl
-                {
-                    X = 6 + i * (segmentWidth + segmentSpacing),
-                    Y = 17,
-                    ViewSize = new Point(segmentWidth, 6),
-                    BackgroundColor = IsSeason6 ? ModernHudTheme.SlotBg : new Color(60, 20, 20) * 0.8f,
-                    FillColor = GetHealthSegmentColor(i),
-                    BorderColor = IsSeason6 ? ModernHudTheme.BorderOuter : Color.Black * 0.8f,
-                    BorderThickness = 1
-                };
-                Controls.Add(_healthSegments[i]);
-            }
-
-            _healthPercentLabel = new LabelControl
-            {
-                X = ViewSize.X - 34,
-                Y = 15,
-                FontSize = 8f,
-                TextColor = IsSeason6 ? ModernHudTheme.Warning : Color.Yellow,
-                IsBold = true,
-                HasShadow = true,
-                ShadowColor = Color.Black,
-                ShadowOffset = new Vector2(1, 1),
-                ShadowOpacity = 0.8f
-            };
-
-            _infoLabel = new LabelControl
-            {
-                X = 6,
-                Y = 26,
-                FontSize = 8f,
-                TextColor = IsSeason6 ? ModernHudTheme.TextGray : Color.LightBlue,
-                HasShadow = true,
-                ShadowColor = Color.Black,
-                ShadowOffset = new Vector2(1, 1),
-                ShadowOpacity = 0.7f
-            };
-
-            _leaveButton = new ButtonControl
-            {
-                X = ViewSize.X - 19,
-                Y = 3,
-                ViewSize = new Point(16, 16),
-                Text = "×",
-                FontSize = 12f,
-                TextColor = Color.White,
-                BackgroundColor = IsSeason6 ? ModernHudTheme.Danger * 0.75f : new Color(150, 50, 50) * 0.8f,
-                BorderColor = IsSeason6 ? ModernHudTheme.Danger : new Color(200, 100, 100),
-                BorderThickness = 1,
-                Visible = false,
-            };
-            _leaveButton.Click += OnLeaveButtonClick;
-
-            Controls.Add(_nameLabel);
-            Controls.Add(_infoLabel);
-            Controls.Add(_healthPercentLabel);
-            Controls.Add(_leaveButton);
+            Interactive = true;
+            ViewSize = new Point(width, RowHeight);
+            ControlSize = ViewSize;
+            BackgroundColor = Color.Transparent;
+            BorderColor = Color.Transparent;
+            BorderThickness = 0;
         }
 
-        protected override void OnThemeChanged(UiThemeChangedEventArgs e)
+        public void SetRowWidth(int width)
         {
-            base.OnThemeChanged(e);
-            bool season6 = UiThemeManager.CurrentId == UiThemeId.Season6;
-            int segmentWidth = season6 ? 38 : 31;
-            int segmentSpacing = 2;
-            ViewSize = season6 ? new Point(216, 40) : new Point(176, 40);
-            BackgroundColor = season6 ? ModernHudTheme.BgDark * 0.94f : new Color(15, 15, 25) * 0.9f;
-            BorderColor = season6 ? ModernHudTheme.BorderInner : new Color(100, 150, 200) * 0.8f;
-            _nameLabel.Y = 3;
-            _nameLabel.FontSize = 10f;
-            _nameLabel.TextColor = season6 ? ModernHudTheme.TextWhite : Color.White;
-            for (int i = 0; i < _healthSegments.Length; i++)
+            if (ViewSize.X != width || ViewSize.Y != RowHeight)
             {
-                _healthSegments[i].X = 6 + i * (segmentWidth + segmentSpacing);
-                _healthSegments[i].Y = 17;
-                _healthSegments[i].ViewSize = new Point(segmentWidth, 6);
-                _healthSegments[i].BackgroundColor = season6 ? ModernHudTheme.SlotBg : new Color(60, 20, 20) * 0.8f;
-                _healthSegments[i].BorderColor = season6 ? ModernHudTheme.BorderOuter : Color.Black * 0.8f;
-            }
-            _healthPercentLabel.X = ViewSize.X - 34;
-            _healthPercentLabel.Y = 15;
-            _healthPercentLabel.TextColor = season6 ? ModernHudTheme.Warning : Color.Yellow;
-            _infoLabel.Y = 26;
-            _infoLabel.FontSize = 8f;
-            _infoLabel.TextColor = season6 ? ModernHudTheme.TextGray : Color.LightBlue;
-            _leaveButton.X = ViewSize.X - 19;
-            _leaveButton.ViewSize = new Point(16, 16);
-            _leaveButton.BackgroundColor = season6 ? ModernHudTheme.Danger * 0.75f : new Color(150, 50, 50) * 0.8f;
-            _leaveButton.BorderColor = season6 ? ModernHudTheme.Danger : new Color(200, 100, 100);
-        }
-
-        private Color GetHealthSegmentColor(int segmentIndex)
-        {
-            switch (segmentIndex)
-            {
-                case 0: return new Color(220, 20, 20);
-                case 1: return new Color(220, 20, 20);
-                case 2: return new Color(220, 20, 20);
-                case 3: return new Color(220, 20, 20);
-                default: return Color.Red;
+                ViewSize = new Point(width, RowHeight);
+                ControlSize = ViewSize;
             }
         }
 
-        public void UpdateData(PartyMemberInfo memberInfo, bool isCurrentPlayer = false)
+        public void UpdateData(PartyMemberInfo memberInfo, bool isCurrentPlayer, bool isOfflineLeveling, bool canKick)
         {
             MemberInfo = memberInfo;
             IsCurrentPlayer = isCurrentPlayer;
+            IsOfflineLeveling = isOfflineLeveling;
+            CanKick = canKick && !isCurrentPlayer;
+        }
 
-            _nameLabel.Text = memberInfo.Name;
+        public void UpdateOfflineState(bool isOfflineLeveling)
+        {
+            IsOfflineLeveling = isOfflineLeveling;
+        }
 
-            _healthPercentLabel.Text = $"{(int)(memberInfo.HealthPercentage * 100)}%";
+        public override void Update(GameTime gameTime)
+        {
+            base.Update(gameTime);
 
-            if (memberInfo.HealthPercentage <= 0.25f)
-                _healthPercentLabel.TextColor = Color.Red;
-            else if (memberInfo.HealthPercentage <= 0.5f)
-                _healthPercentLabel.TextColor = Color.Orange;
-            else
-                _healthPercentLabel.TextColor = Color.LimeGreen;
-
-            if (memberInfo.HealthPercentage <= 0.25f)
-                _nameLabel.TextColor = Color.Red;
-            else if (memberInfo.HealthPercentage <= 0.5f)
-                _nameLabel.TextColor = Color.Orange;
-            else
-                _nameLabel.TextColor = Color.White;
-
-            UpdateHealthSegments(memberInfo.HealthPercentage);
-
-            string mapName = MapDatabase.GetMapName(memberInfo.MapId);
-            _infoLabel.Text = $"{mapName} ({memberInfo.PositionX}, {memberInfo.PositionY})";
-
-            _leaveButton.Visible = isCurrentPlayer;
-
-            if (isCurrentPlayer)
+            if (!Visible || Status != GameControlStatus.Ready || MemberInfo == null)
             {
-                BorderColor = IsSeason6 ? ModernHudTheme.Success : new Color(150, 200, 100) * 0.9f; // Zielona ramka
-                BackgroundColor = IsSeason6 ? ModernHudTheme.Success * 0.16f : new Color(15, 25, 15) * 0.9f; // Lekko zielone tło
+                _hoverRow = _hoverKick = _pressedRow = _pressedKick = false;
+                return;
             }
-            else
+
+            Rectangle rect = DisplayRectangle;
+            _kickRect = CanKick
+                ? new Rectangle(rect.Right - 22, rect.Y + 4, 18, 18)
+                : Rectangle.Empty;
+
+            var mouse = MuGame.Instance.UiMouseState;
+            var prev = MuGame.Instance.PrevUiMouseState;
+            Point pos = mouse.Position;
+            bool down = mouse.LeftButton == ButtonState.Pressed;
+            bool prevDown = prev.LeftButton == ButtonState.Pressed;
+
+            bool inside = rect.Contains(pos);
+            bool inKick = CanKick && _kickRect.Contains(pos);
+
+            _hoverRow = inside && !inKick;
+            _hoverKick = inKick;
+
+            if (down && !prevDown)
             {
-                BorderColor = IsSeason6 ? ModernHudTheme.BorderInner : new Color(100, 150, 200) * 0.8f; // Standardowa ramka
-                BackgroundColor = IsSeason6 ? ModernHudTheme.BgDark * 0.94f : new Color(15, 15, 25) * 0.9f; // Standardowe tło
+                _pressedKick = inKick;
+                _pressedRow = inside && !inKick;
+            }
+            else if (!down && prevDown)
+            {
+                if (_pressedKick && inKick)
+                {
+                    SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+                    var cs = MuGame.Network?.GetCharacterService();
+                    _ = cs?.SendPartyKickRequestAsync(MemberInfo.Index);
+                }
+                else if (_pressedRow && inside && !inKick && !IsCurrentPlayer)
+                {
+                    TryWalkToTeammate();
+                }
+
+                _pressedKick = false;
+                _pressedRow = false;
+            }
+            else if (!down)
+            {
+                _pressedKick = false;
+                _pressedRow = false;
             }
         }
 
-        private void UpdateHealthSegments(float healthPercentage)
+        private void TryWalkToTeammate()
         {
-            float segmentSize = 0.25f;
+            if (MemberInfo == null || Scene is not GameScene gs || gs.World == null)
+                return;
 
-            for (int i = 0; i < 4; i++)
+            if (gs.World.MapId != MemberInfo.MapId)
             {
-                float segmentStart = i * segmentSize;
-                float segmentEnd = (i + 1) * segmentSize;
+                string mapName = MapDatabase.GetMapName(MemberInfo.MapId);
+                gs.ChatLog?.AddMessage("队伍", $"队友 {MemberInfo.Name} 当前在 {mapName} ({MemberInfo.PositionX}, {MemberInfo.PositionY})。", MessageType.System);
+                return;
+            }
 
-                if (healthPercentage <= segmentStart)
-                {
-                    _healthSegments[i].Percentage = 0f;
-                }
-                else if (healthPercentage >= segmentEnd)
-                {
-                    _healthSegments[i].Percentage = 1f;
-                }
-                else
-                {
-                    float segmentFill = (healthPercentage - segmentStart) / segmentSize;
-                    _healthSegments[i].Percentage = segmentFill;
-                }
+            SoundController.Instance?.PlayBuffer("Sound/iButtonClick.wav");
+            gs.AutoWalk?.StartToTile($"队友·{MemberInfo.Name}", new Vector2(MemberInfo.PositionX, MemberInfo.PositionY));
+        }
 
-                if (healthPercentage <= 0.25f && i == 0)
+        public override void Draw(GameTime gameTime)
+        {
+            if (!Visible || Status != GameControlStatus.Ready || MemberInfo == null)
+                return;
+
+            var sb = GraphicsManager.Instance.Sprite;
+            var pixel = GraphicsManager.Instance.Pixel;
+            if (sb == null || pixel == null)
+                return;
+
+            Rectangle rect = DisplayRectangle;
+            float hp = Math.Clamp(MemberInfo.HealthPercentage, 0f, 1f);
+            double t = gameTime?.TotalGameTime.TotalSeconds ?? 0.0;
+
+            // 1. Card backdrop & border
+            Color bg = IsCurrentPlayer
+                ? (_hoverRow ? Color.Lerp(CardBgSelf, Color.White, 0.06f) : CardBgSelf)
+                : (_hoverRow ? CardBgHover : CardBgNormal);
+            Color border = IsCurrentPlayer ? CardBorderSelf : (_hoverRow ? new Color(142, 126, 84) : CardBorderNormal);
+
+            sb.Draw(pixel, rect, bg * (0.90f * Alpha));
+            UiDrawHelper.DrawBorder(sb, rect, border * (0.82f * Alpha), 1);
+
+            // Subtle top inner sheen
+            sb.Draw(pixel, new Rectangle(rect.X + 4, rect.Y + 1, Math.Max(1, rect.Width - 6), 1), Color.White * (0.06f * Alpha));
+
+            // 2. Left 3px role accent bar (Gold = Leader, Jade = Self, SkyBlue = Teammate)
+            Color accent = IsLeader ? AccentLeader : (IsCurrentPlayer ? AccentSelf : AccentTeammate);
+            sb.Draw(pixel, new Rectangle(rect.X + 1, rect.Y + 1, 3, Math.Max(1, rect.Height - 2)), accent * (0.95f * Alpha));
+
+            // 3. Top row: Leader crown + Name + Offline mini crescent moon + optional Leader kick ×
+            int contentLeft = rect.X + 9;
+            int contentRight = rect.Right - 6;
+            int nameX = contentLeft;
+
+            if (IsLeader)
+            {
+                DrawMiniCrown(sb, pixel, nameX, rect.Y + 6, AccentLeader * Alpha);
+                nameX += 14;
+            }
+
+            int rightReserved = CanKick ? 22 : 4;
+            int offlineIconSlot = IsOfflineLeveling ? 17 : 0;
+            int maxNameWidth = Math.Max(40, contentRight - rightReserved - offlineIconSlot - nameX);
+
+            string displayName = MemberInfo.Name ?? string.Empty;
+            float nameFontSize = OrnateDraw.FitSize(displayName, 12.2f, maxNameWidth, 9.5f);
+            Color nameColor = hp <= 0.28f
+                ? new Color(255, 118, 118)
+                : (IsLeader ? new Color(255, 236, 174) : Color.White);
+
+            Rectangle nameArea = new(nameX, rect.Y + 2, maxNameWidth, 18);
+            OrnateDraw.TextLeft(sb, displayName, nameArea, nameFontSize, nameColor, Alpha, bold: true);
+
+            if (IsOfflineLeveling)
+            {
+                float measuredW = MathF.Min(maxNameWidth, OrnateDraw.Measure(displayName, nameFontSize).X);
+                int moonX = nameX + (int)MathF.Ceiling(measuredW) + 4;
+                int moonY = rect.Y + 4;
+                DrawMiniOfflineMoon(sb, pixel, moonX, moonY, 13, t, Alpha);
+            }
+
+            if (CanKick && !_kickRect.IsEmpty)
+            {
+                Color kickBg = _pressedKick
+                    ? new Color(118, 28, 34)
+                    : (_hoverKick ? new Color(96, 26, 32) : new Color(46, 20, 26));
+                Color kickBorder = _hoverKick ? new Color(230, 102, 102) : new Color(152, 68, 72);
+                sb.Draw(pixel, _kickRect, kickBg * (0.92f * Alpha));
+                UiDrawHelper.DrawBorder(sb, _kickRect, kickBorder * (0.85f * Alpha), 1);
+                OrnateDraw.TextCentered(sb, "×", _kickRect, 11.5f, new Color(248, 212, 212), Alpha, bold: true);
+            }
+
+            // 4. Middle row: 5-segment ruby/amber/crimson HP bar + right-aligned %
+            int barX = contentLeft;
+            int barY = rect.Y + 23;
+            int barH = 6;
+            int pctAreaW = 36;
+            int barTotalW = Math.Max(60, contentRight - barX - pctAreaW - 4);
+            const int segments = 5;
+            const int segGap = 2;
+            int segW = Math.Max(4, (barTotalW - segGap * (segments - 1)) / segments);
+
+            float lowPulse = hp <= 0.28f ? (0.68f + 0.32f * MathF.Sin((float)(t * 7.5))) : 1f;
+            Color fillCol = hp <= 0.28f
+                ? new Color(246, 48, 58) * lowPulse
+                : (hp <= 0.55f ? new Color(236, 152, 42) : new Color(224, 52, 58));
+            Color glossCol = hp <= 0.28f
+                ? new Color(255, 148, 152) * (0.55f * lowPulse)
+                : (hp <= 0.55f ? new Color(255, 216, 128) * 0.50f : new Color(255, 138, 142) * 0.48f);
+
+            for (int i = 0; i < segments; i++)
+            {
+                int sx = barX + i * (segW + segGap);
+                var segRect = new Rectangle(sx, barY, segW, barH);
+                sb.Draw(pixel, segRect, new Color(8, 10, 16) * (0.92f * Alpha));
+                UiDrawHelper.DrawBorder(sb, segRect, new Color(46, 52, 68) * (0.70f * Alpha), 1);
+
+                float segStart = i / (float)segments;
+                float segEnd = (i + 1) / (float)segments;
+                float segFill = Math.Clamp((hp - segStart) / (segEnd - segStart), 0f, 1f);
+                if (segFill > 0.001f)
                 {
-                    _healthSegments[i].Alpha = 0.5f + (float)(System.Math.Sin(System.DateTime.Now.Millisecond * 0.01) * 0.3);
+                    int innerW = Math.Max(1, (int)MathF.Round((segW - 2) * segFill));
+                    int innerH = Math.Max(1, barH - 2);
+                    sb.Draw(pixel, new Rectangle(sx + 1, barY + 1, innerW, innerH), fillCol * Alpha);
+                    sb.Draw(pixel, new Rectangle(sx + 1, barY + 1, innerW, 1), glossCol * Alpha);
                 }
-                else
-                {
-                    _healthSegments[i].Alpha = 1f;
-                }
+            }
+
+            int hpPct = (int)MathF.Round(hp * 100f);
+            Color pctCol = hp <= 0.28f
+                ? new Color(255, 104, 104)
+                : (hp <= 0.55f ? new Color(248, 194, 88) : new Color(220, 238, 228));
+            Rectangle pctRect = new(contentRight - pctAreaW, barY - 4, pctAreaW, 14);
+            OrnateDraw.TextRight(sb, $"{hpPct}%", pctRect, 10.5f, pctCol, Alpha, bold: true);
+
+            // 5. Bottom row: Map name + (X, Y) + right micro tag ("离线" / "自己")
+            string mapName = MapDatabase.GetMapName(MemberInfo.MapId);
+            string locText = $"{mapName} ({MemberInfo.PositionX},{MemberInfo.PositionY})";
+            string tagText = IsOfflineLeveling
+                ? (Localization.Loc.IsChinese ? "离线" : "OFF")
+                : (IsCurrentPlayer ? (Localization.Loc.IsChinese ? "自己" : "ME") : string.Empty);
+
+            int tagWidth = string.IsNullOrEmpty(tagText) ? 0 : 28;
+            int maxLocW = Math.Max(48, contentRight - contentLeft - tagWidth - 4);
+            float locFont = OrnateDraw.FitSize(locText, 10f, maxLocW, 8.5f);
+            Rectangle locRect = new(contentLeft, rect.Y + 31, maxLocW, 14);
+            OrnateDraw.TextLeft(sb, locText, locRect, locFont, TextSub, Alpha);
+
+            if (!string.IsNullOrEmpty(tagText))
+            {
+                Color tagCol = IsOfflineLeveling ? OfflineCyan : AccentSelf;
+                Rectangle tagRect = new(contentRight - tagWidth, rect.Y + 31, tagWidth, 14);
+                OrnateDraw.TextRight(sb, tagText, tagRect, 9.8f, tagCol, Alpha, bold: true);
             }
         }
 
-        private void OnLeaveButtonClick(object sender, System.EventArgs e)
+        private static void DrawMiniCrown(SpriteBatch sb, Texture2D pixel, int x, int y, Color gold)
         {
-            if (IsCurrentPlayer && MemberInfo != null)
+            // Crisp 11x8 pixel royal crown silhouette with bright top jewels
+            sb.Draw(pixel, new Rectangle(x, y + 6, 11, 2), gold);
+            sb.Draw(pixel, new Rectangle(x + 1, y + 4, 9, 2), gold);
+            sb.Draw(pixel, new Rectangle(x + 1, y + 2, 2, 2), gold);
+            sb.Draw(pixel, new Rectangle(x + 4, y + 1, 3, 3), gold);
+            sb.Draw(pixel, new Rectangle(x + 8, y + 2, 2, 2), gold);
+            Color glint = new Color(255, 250, 224);
+            sb.Draw(pixel, new Rectangle(x + 1, y + 1, 1, 1), glint);
+            sb.Draw(pixel, new Rectangle(x + 5, y, 1, 1), glint);
+            sb.Draw(pixel, new Rectangle(x + 9, y + 1, 1, 1), glint);
+        }
+
+        private static void DrawMiniOfflineMoon(SpriteBatch sb, Texture2D pixel, int x, int y, int size, double t, float alpha)
+        {
+            float pulse = 0.85f + 0.15f * MathF.Sin((float)(t * 2.8));
+            Texture2D moonTex = OrnateAssets.Get(OfflineMoonEmblemPath);
+            if (moonTex != null && !moonTex.IsDisposed)
             {
-                var characterService = MuGame.Network?.GetCharacterService();
-                _ = characterService?.SendPartyKickRequestAsync(MemberInfo.Index);
+                sb.Draw(moonTex, new Rectangle(x, y, size, size), Color.White * (pulse * alpha));
+                return;
+            }
+
+            // Crisp vector crescent fallback
+            int cx = x + size / 2;
+            int cy = y + size / 2;
+            float r = size * 0.42f;
+            float cutDx = r * 0.48f;
+            float cutDy = -r * 0.16f;
+            float cutR = r * 0.82f;
+            Color col = OfflineCyan * (pulse * alpha);
+            int lim = (int)MathF.Ceiling(r);
+            for (int dy = -lim; dy <= lim; dy++)
+            {
+                for (int dx = -lim; dx <= lim; dx++)
+                {
+                    if (dx * dx + dy * dy > r * r)
+                        continue;
+                    float cdx = dx - cutDx;
+                    float cdy = dy - cutDy;
+                    if (cdx * cdx + cdy * cdy < cutR * cutR)
+                        continue;
+                    sb.Draw(pixel, new Rectangle(cx + dx, cy + dy, 1, 1), col);
+                }
             }
         }
     }

@@ -640,13 +640,6 @@ namespace Client.Main.Controls.UI.Login
                 : (Localization.Loc.IsChinese ? "登  录" : "Login");
         }
 
-        private string GetBusyOkButtonText()
-        {
-            int dots = ((int)(_busyAnimTime * 2.8) % 3) + 1;
-            string suffix = new string('.', dots);
-            return Localization.Loc.IsChinese ? $"登录中{suffix}" : $"Wait{suffix}";
-        }
-
         private void ApplyBusyStateToControls()
         {
             bool enabled = !_isSubmitting;
@@ -659,30 +652,26 @@ namespace Client.Main.Controls.UI.Login
             _switchAccountButton.Interactive = enabled;
             _classicCancelButton.Interactive = classic && enabled;
 
+            _classicOkButton.Text = GetIdleOkButtonText();
             if (_isSubmitting)
             {
-                _classicOkButton.Text = GetBusyOkButtonText();
-                _classicOkButton.TextColor = new Color(255, 224, 134);
+                _classicOkButton.TextColor = new Color(188, 174, 134);
                 _switchAccountButton.TextColor = new Color(148, 154, 166);
+            }
+            else if (classic)
+            {
+                _classicOkButton.TextColor = ModernHudTheme.TextWhite;
+                _switchAccountButton.TextColor = ModernHudTheme.TextWhite;
+            }
+            else if (useDragonFrame)
+            {
+                _classicOkButton.TextColor = new Color(248, 210, 102);
+                _switchAccountButton.TextColor = new Color(236, 238, 242);
             }
             else
             {
-                _classicOkButton.Text = GetIdleOkButtonText();
-                if (classic)
-                {
-                    _classicOkButton.TextColor = ModernHudTheme.TextWhite;
-                    _switchAccountButton.TextColor = ModernHudTheme.TextWhite;
-                }
-                else if (useDragonFrame)
-                {
-                    _classicOkButton.TextColor = new Color(248, 210, 102);
-                    _switchAccountButton.TextColor = new Color(236, 238, 242);
-                }
-                else
-                {
-                    _classicOkButton.TextColor = new Color(255, 250, 236);
-                    _switchAccountButton.TextColor = new Color(224, 230, 242);
-                }
+                _classicOkButton.TextColor = new Color(255, 250, 236);
+                _switchAccountButton.TextColor = new Color(224, 230, 242);
             }
 
             for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
@@ -701,54 +690,150 @@ namespace Client.Main.Controls.UI.Login
             if (pixel == null)
                 return;
 
-            Rectangle banner;
+            Rectangle veilRect;
             if (useDragonFrame)
             {
-                // Aligned cleanly under the two stone buttons (clears bottom-left dragon head)
-                banner = new Rectangle(dialogRect.X + 136, dialogRect.Y + 256, 240, 28);
+                // Covers the inner stone cavity cleanly while keeping the carved outer dragon frame & right bookmark tabs crisp
+                veilRect = new Rectangle(dialogRect.X + 34, dialogRect.Y + 68, 368, 224);
             }
             else if (LoginUiTheme.UseModernLayout)
             {
-                banner = new Rectangle(dialogRect.X + 28, dialogRect.Y + 238, dialogRect.Width - 56, 26);
+                veilRect = new Rectangle(dialogRect.X + 6, dialogRect.Y + 50, Math.Max(40, dialogRect.Width - 12), Math.Max(140, dialogRect.Height - 56));
             }
             else
             {
-                banner = new Rectangle(dialogRect.X + 18, dialogRect.Y + LoginLayout.OkY + LoginLayout.OkHeight + 48, dialogRect.Width - 36, 24);
+                veilRect = new Rectangle(dialogRect.X + 8, dialogRect.Y + 42, Math.Max(40, dialogRect.Width - 16), Math.Max(120, dialogRect.Height - 50));
             }
 
-            // Dark obsidian capsule + subtle gold rim
-            sprite.Draw(pixel, banner, new Color(8, 12, 22, 228));
-            UiDrawHelper.DrawBorder(sprite, banner, new Color(214, 174, 86, 185), thickness: 1);
+            float t = (float)_busyAnimTime;
+            float fadeIn = Math.Clamp(t * 7.5f, 0f, 1f);
 
-            // Animated shimmering gold progress sweep along the bottom edge
-            int barTrackW = Math.Max(1, banner.Width - 4);
-            int barW = Math.Max(28, barTrackW / 3);
-            float phase = (float)((_busyAnimTime * 1.15) % 1.0);
-            int sweepX = banner.X + 2 + (int)((barTrackW - barW) * phase);
-            sprite.Draw(pixel, new Rectangle(banner.X + 2, banner.Bottom - 3, barTrackW, 2), new Color(68, 56, 30, 140));
-            sprite.Draw(pixel, new Rectangle(sweepX, banner.Bottom - 3, barW, 2), new Color(248, 208, 102, 235));
-
-            // 3 pulsing gold indicator dots on the left
-            int dotY = banner.Y + (banner.Height - 4) / 2 - 1;
-            int activeDot = (int)(_busyAnimTime * 4.5) % 3;
-            for (int d = 0; d < 3; d++)
+            // 1. Translucent obsidian veil + soft top/bottom vignette + subtle gold inner hairline
+            sprite.Draw(pixel, veilRect, new Color(5, 8, 15) * (0.86f * fadeIn));
+            const int vignetteH = 14;
+            for (int i = 0; i < vignetteH; i++)
             {
-                bool lit = d == activeDot;
-                Color dotCol = lit ? new Color(255, 222, 118, 255) : new Color(138, 114, 62, 165);
-                int dotSize = lit ? 5 : 4;
-                sprite.Draw(pixel, new Rectangle(banner.X + 10 + d * 8, dotY + (lit ? 0 : 1), dotSize, dotSize), dotCol);
+                float vt = 1f - (i / (float)vignetteH);
+                Color vCol = Color.Black * (0.28f * vt * vt * fadeIn);
+                sprite.Draw(pixel, new Rectangle(veilRect.X, veilRect.Y + i, veilRect.Width, 1), vCol);
+                sprite.Draw(pixel, new Rectangle(veilRect.X, veilRect.Bottom - 1 - i, veilRect.Width, 1), vCol);
+            }
+            UiDrawHelper.DrawBorder(sprite, veilRect, new Color(214, 174, 86) * (0.32f * fadeIn), thickness: 1);
+
+            // 2. Centered rotating golden MU arcane rune circle
+            Vector2 center = new(veilRect.X + veilRect.Width * 0.5f, veilRect.Y + veilRect.Height * 0.40f);
+            const float outerR = 30f;
+            const float innerR = 20.5f;
+
+            // Outer faint golden track ring
+            DrawArcRing(sprite, pixel, center, outerR, 0f, MathF.Tau, 36, 1.5f, new Color(214, 174, 86) * (0.28f * fadeIn));
+
+            // Counter-rotating 8-point arcane rune star (two interleaved rotated squares)
+            float starRot = -t * 0.78f;
+            Color starColor = new Color(218, 178, 90) * (0.42f * fadeIn);
+            DrawPolygonRing(sprite, pixel, center, 19f, 4, starRot, 1.25f, starColor);
+            DrawPolygonRing(sprite, pixel, center, 19f, 4, starRot + MathF.PI * 0.25f, 1.25f, starColor);
+
+            // Counter-rotating inner dotted rune notches
+            const int tickCount = 12;
+            float tickBaseAngle = -t * 1.15f;
+            for (int i = 0; i < tickCount; i++)
+            {
+                float a = tickBaseAngle + i * (MathF.Tau / tickCount);
+                Vector2 p0 = center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (innerR - 2f);
+                Vector2 p1 = center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (innerR + 2f);
+                DrawLineSegment(sprite, pixel, p0, p1, 1.3f, new Color(238, 202, 118) * (0.45f * fadeIn));
             }
 
-            string text = string.IsNullOrWhiteSpace(_busyMessage)
+            // Bright clockwise sweeping comet arc along outer ring
+            float headAngle = t * 3.0f - MathF.PI * 0.5f;
+            const int tailSteps = 16;
+            const float tailSpan = MathF.PI * 1.28f;
+            for (int s = 0; s < tailSteps; s++)
+            {
+                float f0 = s / (float)tailSteps;
+                float f1 = (s + 1) / (float)tailSteps;
+                float a0 = headAngle - tailSpan * (1f - f0);
+                float a1 = headAngle - tailSpan * (1f - f1);
+                Vector2 p0 = center + new Vector2(MathF.Cos(a0), MathF.Sin(a0)) * outerR;
+                Vector2 p1 = center + new Vector2(MathF.Cos(a1), MathF.Sin(a1)) * outerR;
+                float segAlpha = (0.10f + 0.90f * (f1 * f1)) * fadeIn;
+                Color segCol = Color.Lerp(new Color(214, 162, 62), new Color(255, 234, 152), f1) * segAlpha;
+                DrawLineSegment(sprite, pixel, p0, p1, 1.6f + 1.5f * f1, segCol);
+            }
+
+            // Luminous leading spark at comet head
+            Vector2 headPos = center + new Vector2(MathF.Cos(headAngle), MathF.Sin(headAngle)) * outerR;
+            DrawRotatedDiamond(sprite, pixel, headPos, 7.5f, headAngle, new Color(255, 214, 108) * (0.45f * fadeIn));
+            DrawRotatedDiamond(sprite, pixel, headPos, 4.2f, headAngle, new Color(255, 250, 224) * fadeIn);
+
+            // Pulsing central golden crystal diamond
+            float pulse = 0.85f + 0.15f * MathF.Sin(t * 4.2f);
+            DrawRotatedDiamond(sprite, pixel, center, 8.8f * pulse, MathF.PI * 0.25f, new Color(246, 198, 92) * (0.34f * fadeIn));
+            DrawRotatedDiamond(sprite, pixel, center, 5.2f * pulse, MathF.PI * 0.25f, new Color(255, 228, 146) * (0.95f * fadeIn));
+            DrawRotatedDiamond(sprite, pixel, center, 2.5f * pulse, MathF.PI * 0.25f, new Color(255, 252, 236) * fadeIn);
+
+            // 3. Crisp glowing stage text & subtle helper hint below the rune circle
+            string stageText = string.IsNullOrWhiteSpace(_busyMessage)
                 ? (Localization.Loc.IsChinese ? "正在验证账号..." : "Logging in...")
                 : _busyMessage;
-            const float fontSize = 12.5f;
-            Vector2 sz = OrnateDraw.Measure(text, fontSize);
-            int textAreaLeft = banner.X + 36;
-            int textAreaW = Math.Max(20, banner.Right - 8 - textAreaLeft);
-            float tx = textAreaLeft + Math.Max(0f, (textAreaW - sz.X) * 0.5f);
-            float ty = banner.Y + (banner.Height - 2 - sz.Y) * 0.5f;
-            OrnateDraw.Text(sprite, text, new Vector2(tx, ty), fontSize, new Color(252, 232, 166));
+            const float titleSize = 15f;
+            Vector2 sz = OrnateDraw.Measure(stageText, titleSize);
+            Vector2 titlePos = new(
+                MathF.Round(center.X - sz.X * 0.5f),
+                MathF.Round(center.Y + outerR + 18f));
+            OrnateDraw.Text(sprite, stageText, titlePos + new Vector2(1f, 1.5f), titleSize, Color.Black * (0.85f * fadeIn));
+            OrnateDraw.Text(sprite, stageText, titlePos, titleSize, new Color(255, 232, 164) * fadeIn);
+
+            string subHint = Localization.Loc.IsChinese ? "请稍候，即将进入游戏" : "Please wait...";
+            const float subSize = 11.5f;
+            Vector2 subSz = OrnateDraw.Measure(subHint, subSize);
+            Vector2 subPos = new(
+                MathF.Round(center.X - subSz.X * 0.5f),
+                MathF.Round(titlePos.Y + sz.Y + 6f));
+            OrnateDraw.Text(sprite, subHint, subPos + new Vector2(1f, 1f), subSize, Color.Black * (0.72f * fadeIn));
+            OrnateDraw.Text(sprite, subHint, subPos, subSize, new Color(176, 186, 206) * (0.86f * fadeIn));
+        }
+
+        private static void DrawLineSegment(SpriteBatch sprite, Texture2D pixel, Vector2 a, Vector2 b, float thickness, Color color)
+        {
+            Vector2 delta = b - a;
+            float len = delta.Length();
+            if (len < 0.05f)
+                return;
+            float angle = MathF.Atan2(delta.Y, delta.X);
+            sprite.Draw(pixel, a, null, color, angle, new Vector2(0f, 0.5f), new Vector2(len, thickness), SpriteEffects.None, 0f);
+        }
+
+        private static void DrawArcRing(SpriteBatch sprite, Texture2D pixel, Vector2 center, float radius, float startAngle, float sweep, int segments, float thickness, Color color)
+        {
+            if (segments < 3)
+                return;
+            Vector2 prev = center + new Vector2(MathF.Cos(startAngle), MathF.Sin(startAngle)) * radius;
+            for (int i = 1; i <= segments; i++)
+            {
+                float a = startAngle + sweep * (i / (float)segments);
+                Vector2 next = center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * radius;
+                DrawLineSegment(sprite, pixel, prev, next, thickness, color);
+                prev = next;
+            }
+        }
+
+        private static void DrawPolygonRing(SpriteBatch sprite, Texture2D pixel, Vector2 center, float radius, int sides, float rotation, float thickness, Color color)
+        {
+            Vector2 prev = center + new Vector2(MathF.Cos(rotation), MathF.Sin(rotation)) * radius;
+            for (int i = 1; i <= sides; i++)
+            {
+                float a = rotation + i * (MathF.Tau / sides);
+                Vector2 next = center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * radius;
+                DrawLineSegment(sprite, pixel, prev, next, thickness, color);
+                prev = next;
+            }
+        }
+
+        private static void DrawRotatedDiamond(SpriteBatch sprite, Texture2D pixel, Vector2 center, float size, float rotation, Color color)
+        {
+            sprite.Draw(pixel, center, null, color, rotation, new Vector2(0.5f, 0.5f), new Vector2(size, size), SpriteEffects.None, 0f);
         }
 
         private int FindSavedAccountIndex(string username)
@@ -1124,7 +1209,6 @@ namespace Client.Main.Controls.UI.Login
                 _passwordInput.Draw(gameTime);
                 _classicOkButton.Draw(gameTime);
                 _switchAccountButton.Draw(gameTime);
-                DrawBusyStatusBanner(sprite, rect, useDragonFrame: false);
                 if (_savedAccountsHeader.Visible)
                     _savedAccountsHeader.Draw(gameTime);
                 for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
@@ -1134,6 +1218,7 @@ namespace Client.Main.Controls.UI.Login
                     if (_savedAccountDeleteButtons[i].Visible)
                         _savedAccountDeleteButtons[i].Draw(gameTime);
                 }
+                DrawBusyStatusBanner(sprite, rect, useDragonFrame: false);
 
                 return;
             }
@@ -1157,7 +1242,6 @@ namespace Client.Main.Controls.UI.Login
             _classicOkButton.Draw(gameTime);
             _classicCancelButton.Draw(gameTime);
             _switchAccountButton.Draw(gameTime);
-            DrawBusyStatusBanner(sprite, rect, useDragonFrame: false);
             if (_savedAccountsHeader.Visible)
                 _savedAccountsHeader.Draw(gameTime);
             for (int i = 0; i < MuGame.MaxSavedAccounts; i++)
@@ -1167,6 +1251,7 @@ namespace Client.Main.Controls.UI.Login
                 if (_savedAccountDeleteButtons[i].Visible)
                     _savedAccountDeleteButtons[i].Draw(gameTime);
             }
+            DrawBusyStatusBanner(sprite, rect, useDragonFrame: false);
         }
 
         public void RefreshSavedAccounts()
@@ -1345,9 +1430,6 @@ namespace Client.Main.Controls.UI.Login
             if (_isSubmitting)
             {
                 _busyAnimTime += gameTime.ElapsedGameTime.TotalSeconds;
-                string busyText = GetBusyOkButtonText();
-                if (!string.Equals(_classicOkButton.Text, busyText, StringComparison.Ordinal))
-                    _classicOkButton.Text = busyText;
                 base.Update(gameTime);
                 return;
             }
