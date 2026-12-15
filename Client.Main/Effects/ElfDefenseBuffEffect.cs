@@ -11,23 +11,21 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Client.Main.Effects
 {
     /// <summary>
-    /// High-visibility 3D aura for Elf Greater Defense (BuffEffectId.GreaterDefense = 2):
-    /// two full 360-degree closed, intersecting emerald-jade energy rings orbiting the torso
-    /// at +/-35 degrees, with flowing-water UV scroll and four gliding mint-jade light nodes.
-    /// Rendered with crossed dual-plane quads using pure-white seamless JointThunder01 + flare02
-    /// so the barrier looks luminous, dimensional, and unmistakable from every camera angle.
+    /// Refined, non-occluding 3D aura for Elf Greater Defense (BuffEffectId.GreaterDefense = 2):
+    /// two sleek, 360-degree closed translucent emerald-jade silk rings intersecting cleanly
+    /// outside the torso (radius 76, slender width 11, single-pass), with one delicate gliding
+    /// mint glint per ring so the character's armor stays completely sharp and visible.
     /// </summary>
     internal sealed class ElfDefenseBuffEffect : SourceSkillEffectBase
     {
-        private const string RibbonTexturePath = "Effect/JointThunder01.jpg"; // 256x32 pure white seamless horizontal beam
-        private const string NodeGlowTexturePath = "Effect/flare02.jpg";      // 64x64 bright neutral glow
-        private const string NodeStarTexturePath = "Effect/Shiny02.jpg";      // 32x64 crisp sparkle core
+        private const string RibbonTexturePath = "Effect/JointThunder01.jpg";
+        private const string NodeGlowTexturePath = "Effect/flare02.jpg";
+        private const string NodeStarTexturePath = "Effect/Shiny02.jpg";
 
         private const int RingSegments = 32;
 
-        private static readonly Vector3 EmeraldOuter = new(0.16f, 1.0f, 0.56f);
-        private static readonly Vector3 MintCore = new(0.62f, 1.0f, 0.86f);
-        private static readonly Vector3 NodeGlow = new(0.45f, 1.0f, 0.78f);
+        private static readonly Vector3 EmeraldJade = new(0.14f, 0.86f, 0.50f);
+        private static readonly Vector3 MintGlint = new(0.58f, 1.0f, 0.84f);
 
         private Texture2D? _ribbonTexture;
         private Texture2D? _nodeGlowTexture;
@@ -37,7 +35,7 @@ namespace Client.Main.Effects
         private bool _fenrir;
 
         public ElfDefenseBuffEffect(WalkerObject owner)
-            : base(owner, 0f, 0f, RingSegments * 8 + 16)
+            : base(owner, 0f, 0f, RingSegments * 4 + 8)
         {
         }
 
@@ -71,12 +69,12 @@ namespace Client.Main.Effects
             bool ownerVisible = !Caster.Hidden && Caster is not PlayerObject { IsDead: true };
             if (ownerVisible)
             {
-                float breath = 0.86f + 0.14f * MathF.Sin(_elapsed * 1.9f);
-                Lights.Set(0, Position + Vector3.UnitZ * 95f, EmeraldOuter, 210f, 0.42f * breath);
+                float breath = 0.88f + 0.12f * MathF.Sin(_elapsed * 1.7f);
+                Lights.Set(0, Position + Vector3.UnitZ * 90f, EmeraldJade, 170f, 0.24f * breath);
             }
             else
             {
-                Lights.Set(0, Position, EmeraldOuter, 0f, 0f);
+                Lights.Set(0, Position, EmeraldJade, 0f, 0f);
             }
         }
 
@@ -97,55 +95,44 @@ namespace Client.Main.Effects
 
             Vector3 origin = CasterPosition;
             float ownerScale = MathHelper.Clamp(Caster.TotalScale, 0.75f, 1.35f);
-            float centerZ = (_fenrir ? 136f : 96f) * ownerScale;
-            float radiusA = (76f + MathF.Sin(_elapsed * 1.5f) * 3.5f) * ownerScale;
-            float radiusB = (74f + MathF.Cos(_elapsed * 1.35f) * 3.5f) * ownerScale;
-            float breath = 0.88f + 0.12f * MathF.Sin(_elapsed * 1.8f);
+            float centerZ = (_fenrir ? 132f : 92f) * ownerScale;
+            float radiusA = (76f + MathF.Sin(_elapsed * 1.4f) * 2.5f) * ownerScale;
+            float radiusB = (74f + MathF.Cos(_elapsed * 1.25f) * 2.5f) * ownerScale;
+            float breath = 0.88f + 0.12f * MathF.Sin(_elapsed * 1.6f);
 
-            float tiltA = MathHelper.ToRadians(35f);
-            float yawA = MathHelper.ToRadians(22f) + _elapsed * 0.28f;
-            float tiltB = MathHelper.ToRadians(-35f);
-            float yawB = MathHelper.ToRadians(112f) - _elapsed * 0.24f;
+            float tiltA = MathHelper.ToRadians(34f);
+            float yawA = MathHelper.ToRadians(22f) + _elapsed * 0.24f;
+            float tiltB = MathHelper.ToRadians(-34f);
+            float yawB = MathHelper.ToRadians(112f) - _elapsed * 0.21f;
 
-            // 1. Two full 360-degree intersecting emerald-jade rings (outer jade aura + bright mint core)
+            // 1. Two sleek, translucent 360-degree closed emerald-jade silk rings (single pass — never blocks armor)
             if (Batch.Begin(_ribbonTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearWrap))
             {
-                // Ring A: outer vibrant emerald + inner bright mint silk core
-                DrawClosedRing(origin, centerZ, radiusA, width: 26f * ownerScale, tiltA, yawA, uScroll: -_elapsed * 0.55f, EmeraldOuter * breath);
-                DrawClosedRing(origin, centerZ, radiusA, width: 12f * ownerScale, tiltA, yawA, uScroll: -_elapsed * 0.85f + 0.35f, MintCore * (0.85f * breath));
-
-                // Ring B: orthogonal intersecting counter-flowing jade ring
-                DrawClosedRing(origin, centerZ, radiusB, width: 26f * ownerScale, tiltB, yawB, uScroll: _elapsed * 0.50f + 0.5f, EmeraldOuter * breath);
-                DrawClosedRing(origin, centerZ, radiusB, width: 12f * ownerScale, tiltB, yawB, uScroll: _elapsed * 0.78f + 0.15f, MintCore * (0.85f * breath));
-
+                Vector3 ringCol = EmeraldJade * (0.72f * breath);
+                DrawClosedRing(origin, centerZ, radiusA, width: 11f * ownerScale, tiltA, yawA, uScroll: -_elapsed * 0.45f, ringCol);
+                DrawClosedRing(origin, centerZ, radiusB, width: 11f * ownerScale, tiltB, yawB, uScroll: _elapsed * 0.40f + 0.5f, ringCol);
                 Batch.End();
             }
 
-            // 2. Four luminous emerald-mint energy nodes gliding smoothly along the two rings
-            Vector3 n0 = ComputeRingPoint(origin, centerZ, radiusA, tiltA, yawA, _elapsed * 1.85f);
-            Vector3 n1 = ComputeRingPoint(origin, centerZ, radiusA, tiltA, yawA, _elapsed * 1.85f + MathF.PI);
-            Vector3 n2 = ComputeRingPoint(origin, centerZ, radiusB, tiltB, yawB, -_elapsed * 1.65f + 0.8f);
-            Vector3 n3 = ComputeRingPoint(origin, centerZ, radiusB, tiltB, yawB, -_elapsed * 1.65f + 0.8f + MathF.PI);
+            // 2. Two delicate gliding jade glints (one per ring)
+            Vector3 n0 = ComputeRingPoint(origin, centerZ, radiusA, tiltA, yawA, _elapsed * 1.55f);
+            Vector3 n1 = ComputeRingPoint(origin, centerZ, radiusB, tiltB, yawB, -_elapsed * 1.40f + 2.1f);
 
             if (Batch.Begin(_nodeGlowTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearClamp))
             {
-                float s = 1.05f * ownerScale * breath;
-                Vector3 c = NodeGlow * (0.95f * breath);
-                Batch.AddSprite(n0, s, c, _elapsed * 40f);
-                Batch.AddSprite(n1, s, c, _elapsed * 40f + 90f);
-                Batch.AddSprite(n2, s, c, -_elapsed * 40f);
-                Batch.AddSprite(n3, s, c, -_elapsed * 40f + 90f);
+                float s = 0.42f * ownerScale;
+                Vector3 c = MintGlint * (0.68f * breath);
+                Batch.AddSprite(n0, s, c, _elapsed * 35f);
+                Batch.AddSprite(n1, s, c, -_elapsed * 35f);
                 Batch.End();
             }
 
             if (Batch.Begin(_nodeStarTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearClamp))
             {
-                float s = 0.95f * ownerScale;
-                Vector3 c = MintCore * breath;
-                Batch.AddSprite(n0, s, c, -_elapsed * 55f);
-                Batch.AddSprite(n1, s, c, -_elapsed * 55f + 45f);
-                Batch.AddSprite(n2, s, c, _elapsed * 55f);
-                Batch.AddSprite(n3, s, c, _elapsed * 55f + 45f);
+                float s = 0.48f * ownerScale;
+                Vector3 c = MintGlint * (0.80f * breath);
+                Batch.AddSprite(n0, s, c, -_elapsed * 45f);
+                Batch.AddSprite(n1, s, c, _elapsed * 45f);
                 Batch.End();
             }
         }
@@ -172,9 +159,8 @@ namespace Client.Main.Effects
                 float a0 = i * step;
                 float a1 = (i + 1) * step;
 
-                // Subtle flowing wave brightness modulation along the ring so it feels alive like silk water
-                float wave0 = 0.72f + 0.28f * MathF.Sin(a0 * 2f + uScroll * MathHelper.TwoPi);
-                float wave1 = 0.72f + 0.28f * MathF.Sin(a1 * 2f + uScroll * MathHelper.TwoPi);
+                float wave0 = 0.65f + 0.35f * MathF.Sin(a0 * 2f + uScroll * MathHelper.TwoPi);
+                float wave1 = 0.65f + 0.35f * MathF.Sin(a1 * 2f + uScroll * MathHelper.TwoPi);
                 Color col0 = SourceQuadBatch.ToColor(colorVec * wave0);
                 Color col1 = SourceQuadBatch.ToColor(colorVec * wave1);
 
@@ -187,7 +173,6 @@ namespace Client.Main.Effects
                 float u0 = (i / (float)RingSegments) * 2f + uScroll;
                 float u1 = ((i + 1) / (float)RingSegments) * 2f + uScroll;
 
-                // Face 1: along plane normal
                 Batch.AddQuad(
                     p0 - normal, new Vector2(u0, 0.02f),
                     p0 + normal, new Vector2(u0, 0.98f),
@@ -195,9 +180,8 @@ namespace Client.Main.Effects
                     p1 - normal, new Vector2(u1, 0.02f),
                     col0, col1);
 
-                // Face 2: along radial outward axis (crossed volumetric ribbon visible from top & side)
-                Vector3 rad0 = d0 * halfW;
-                Vector3 rad1 = d1 * halfW;
+                Vector3 rad0 = d0 * (halfW * 0.85f);
+                Vector3 rad1 = d1 * (halfW * 0.85f);
                 Batch.AddQuad(
                     p0 - rad0, new Vector2(u0, 0.02f),
                     p0 + rad0, new Vector2(u0, 0.98f),
