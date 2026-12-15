@@ -29,7 +29,7 @@ namespace Client.Main.Objects.Effects
         private static readonly Vector3 GoldCore = new(1.0f, 0.90f, 0.50f);
         private static readonly Vector3 EmberDeep = new(0.88f, 0.34f, 0.08f);
 
-        private const int MaxEmbers = 10;
+        private const int MaxEmbers = 14;
         private const int WispSegments = 16;
 
         private struct Ember
@@ -95,10 +95,10 @@ namespace Client.Main.Objects.Effects
 
             float ownerScale = MathHelper.Clamp(player.TotalScale, 0.75f, 1.35f);
             float breath = 0.88f + 0.12f * MathF.Sin(_elapsed * 2.1f);
-            Lights.Set(0, Position + Vector3.UnitZ * 95f, FieryAmber, 165f, 0.24f * breath);
+            Lights.Set(0, Position + Vector3.UnitZ * 95f, FieryAmber, 180f, 0.30f * breath);
 
-            // Spawn delicate rising golden sparks (~7/sec total across both hands)
-            _emberSpawnAccum += dt * 7f;
+            // Spawn delicate rising golden sparks (~10/sec total across both hands)
+            _emberSpawnAccum += dt * 10f;
             while (_emberSpawnAccum >= 1f)
             {
                 _emberSpawnAccum -= 1f;
@@ -147,7 +147,7 @@ namespace Client.Main.Objects.Effects
                     MathHelper.Lerp(28f, 48f, (float)MuGame.Random.NextDouble()));
                 e.Age = 0f;
                 e.Lifetime = MathHelper.Lerp(0.75f, 1.20f, (float)MuGame.Random.NextDouble());
-                e.Scale = MathHelper.Lerp(0.28f, 0.42f, (float)MuGame.Random.NextDouble()) * ownerScale;
+                e.Scale = MathHelper.Lerp(0.34f, 0.48f, (float)MuGame.Random.NextDouble()) * ownerScale;
                 e.Spin = MathHelper.Lerp(-90f, 90f, (float)MuGame.Random.NextDouble());
                 return;
             }
@@ -195,14 +195,14 @@ namespace Client.Main.Objects.Effects
                         Vector3 handPos = handMat.Translation;
                         Vector3 bladeDir = GetWeaponDir(handMat);
 
-                        Batch.AddSprite(handPos, 0.58f * ownerScale * breath, BlazingGold * (0.64f * breath), _elapsed * 28f);
-                        Batch.AddSprite(handPos + bladeDir * (26f * ownerScale), 0.44f * ownerScale, FieryAmber * (0.52f * breath), -_elapsed * 34f);
+                        Batch.AddSprite(handPos, 0.78f * ownerScale * breath, BlazingGold * (0.78f * breath), _elapsed * 28f);
+                        Batch.AddSprite(handPos + bladeDir * (26f * ownerScale), 0.58f * ownerScale, FieryAmber * (0.66f * breath), -_elapsed * 34f);
                     }
                 }
                 Batch.End();
             }
 
-            // 2. Small crisp golden hand core + dainty rising ember halos
+            // 2. Crisp golden hand core + dainty rising ember halos
             if (Batch.Begin(_coreTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearClamp))
             {
                 for (int h = 0; h < 2; h++)
@@ -210,7 +210,7 @@ namespace Client.Main.Objects.Effects
                     float breath = 0.86f + 0.14f * MathF.Sin(_elapsed * 2.2f + h * 1.5f);
                     if (player.TryGetBoneWorldMatrix(HandBones[h], out Matrix handMat))
                     {
-                        Batch.AddSprite(handMat.Translation, 0.36f * ownerScale * breath, GoldCore * (0.56f * breath), -_elapsed * 32f);
+                        Batch.AddSprite(handMat.Translation, 0.50f * ownerScale * breath, GoldCore * (0.72f * breath), -_elapsed * 32f);
                     }
                 }
 
@@ -222,7 +222,7 @@ namespace Client.Main.Objects.Effects
 
                     float p = e.Age / e.Lifetime;
                     float fade = MathF.Sin(p * MathF.PI);
-                    Vector3 color = Vector3.Lerp(GoldCore, EmberDeep, p) * (fade * 0.78f);
+                    Vector3 color = Vector3.Lerp(GoldCore, EmberDeep, p) * (fade * 0.85f);
                     float scale = e.Scale * (1f - 0.30f * p);
                     Batch.AddSprite(e.Position, scale, color, e.Age * e.Spin);
                 }
@@ -240,12 +240,12 @@ namespace Client.Main.Objects.Effects
                     float dir = h == 0 ? 1f : -1f;
                     DrawHandFlameRing(
                         handMat.Translation,
-                        radius: 18f * ownerScale,
-                        width: 6.5f * ownerScale,
+                        radius: 20f * ownerScale,
+                        width: 9.0f * ownerScale,
                         tiltRad: MathHelper.ToRadians(h == 0 ? 35f : -35f),
                         yawRad: _elapsed * 1.3f * dir + h * 1.7f,
                         uScroll: -_elapsed * 0.9f * dir,
-                        colorVec: BlazingGold * 0.58f);
+                        colorVec: BlazingGold * 0.74f);
                 }
                 Batch.End();
             }
