@@ -11,43 +11,33 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Client.Main.Effects
 {
     /// <summary>
-    /// Redesigned 3D aura for Elf Greater Defense (BuffEffectId.GreaterDefense = 2):
-    /// two graceful, tilted intersecting emerald-jade silk ribbons smoothly orbiting the torso.
-    /// Occupies the mid-body orbital layer so it never clashes with Elf Soldier (ground)
-    /// or Greater Damage (hands/weapon).
+    /// High-visibility 3D aura for Elf Greater Defense (BuffEffectId.GreaterDefense = 2):
+    /// two full 360-degree closed, intersecting emerald-jade energy rings orbiting the torso
+    /// at +/-35 degrees, with flowing-water UV scroll and four gliding mint-jade light nodes.
+    /// Rendered with crossed dual-plane quads using pure-white seamless JointThunder01 + flare02
+    /// so the barrier looks luminous, dimensional, and unmistakable from every camera angle.
     /// </summary>
     internal sealed class ElfDefenseBuffEffect : SourceSkillEffectBase
     {
-        private const string RibbonTexturePath = "Effect/flareBlue.jpg";
-        private const string HeadGlowTexturePath = "Effect/Shiny05.jpg";
-        private const int RibbonCount = 2;
-        private const int BaseTailLength = 26;
+        private const string RibbonTexturePath = "Effect/JointThunder01.jpg"; // 256x32 pure white seamless horizontal beam
+        private const string NodeGlowTexturePath = "Effect/flare02.jpg";      // 64x64 bright neutral glow
+        private const string NodeStarTexturePath = "Effect/Shiny02.jpg";      // 32x64 crisp sparkle core
 
-        private static readonly Vector3 JadeHeadColor = new(0.32f, 0.96f, 0.68f);
-        private static readonly Vector3 JadeTailColor = new(0.10f, 0.54f, 0.38f);
-        private static readonly Vector3 MintSparkColor = new(0.68f, 1f, 0.86f);
+        private const int RingSegments = 32;
 
-        private struct OrbitRibbon
-        {
-            public float TiltRad;
-            public float YawRad;
-            public float SpeedRad;
-            public float Phase;
-            public float Angle;
-            public Vector3 HeadPos;
-            public SourceTrail Trail;
-        }
+        private static readonly Vector3 EmeraldOuter = new(0.16f, 1.0f, 0.56f);
+        private static readonly Vector3 MintCore = new(0.62f, 1.0f, 0.86f);
+        private static readonly Vector3 NodeGlow = new(0.45f, 1.0f, 0.78f);
 
-        private readonly OrbitRibbon[] _ribbons = new OrbitRibbon[RibbonCount];
         private Texture2D? _ribbonTexture;
-        private Texture2D? _headGlowTexture;
-        private Vector3 _lastOrigin;
+        private Texture2D? _nodeGlowTexture;
+        private Texture2D? _nodeStarTexture;
         private float _elapsed;
         private bool _stopped;
         private bool _fenrir;
 
         public ElfDefenseBuffEffect(WalkerObject owner)
-            : base(owner, 0f, 0f, RibbonCount * 2 * 96 + 8)
+            : base(owner, 0f, 0f, RingSegments * 8 + 16)
         {
         }
 
@@ -62,127 +52,32 @@ namespace Client.Main.Effects
         protected override async Task LoadEffectContent()
         {
             _ribbonTexture = await LoadTexture(RibbonTexturePath);
-            _headGlowTexture = await LoadTexture(HeadGlowTexturePath);
+            _nodeGlowTexture = await LoadTexture(NodeGlowTexturePath);
+            _nodeStarTexture = await LoadTexture(NodeStarTexturePath);
         }
 
         protected override void OnStart()
         {
-            _lastOrigin = CasterPosition;
-            Position = _lastOrigin;
-
-            int maxTails = SourceJointMath.ScaledMaxTails(BaseTailLength);
-
-            // Two orthogonal 34-degree tilted rings flowing smoothly in opposite directions
-            _ribbons[0] = new OrbitRibbon
-            {
-                TiltRad = MathHelper.ToRadians(34f),
-                YawRad = MathHelper.ToRadians(20f),
-                SpeedRad = 1.95f,
-                Phase = 0f,
-                Angle = 0f,
-                Trail = new SourceTrail(maxTails),
-            };
-            _ribbons[1] = new OrbitRibbon
-            {
-                TiltRad = MathHelper.ToRadians(-34f),
-                YawRad = MathHelper.ToRadians(110f),
-                SpeedRad = -1.75f,
-                Phase = MathF.PI,
-                Angle = MathF.PI,
-                Trail = new SourceTrail(maxTails),
-            };
-
-            // Pre-seed the ribbons along their orbital arc so they appear graceful immediately
-            float ownerScale = MathHelper.Clamp(Caster.TotalScale, 0.7f, 1.35f);
-            float centerZ = (_fenrir ? 132f : 92f) * ownerScale;
-            float radius = 64f * ownerScale;
-            float width = 14f * ownerScale;
-
-            for (int i = 0; i < RibbonCount; i++)
-            {
-                ref OrbitRibbon r = ref _ribbons[i];
-                float stepAngle = -r.SpeedRad * 0.04f;
-                for (int s = maxTails - 1; s >= 0; s--)
-                {
-                    float a = r.Angle + stepAngle * s;
-                    ComputeOrbitPoint(in r, a, _lastOrigin, centerZ, radius, out Vector3 pos, out Vector3 radial, out Vector3 normal);
-                    r.Trail.Push(pos, radial, normal, width);
-                    if (s == 0)
-                        r.HeadPos = pos;
-                }
-            }
+            Position = CasterPosition;
         }
 
         protected override void OnTick(float factor)
         {
             float dt = factor * 0.04f;
             _elapsed += dt;
-
             _fenrir = Caster is PlayerObject { IsRidingFenrir: true } rider && !IsInSafeZone(rider);
+            Position = CasterPosition;
 
-            Vector3 origin = CasterPosition;
-            Vector3 delta = origin - _lastOrigin;
-            _lastOrigin = origin;
-            Position = origin;
-
-            float ownerScale = MathHelper.Clamp(Caster.TotalScale, 0.7f, 1.35f);
-            float centerZ = (_fenrir ? 132f : 92f) * ownerScale;
-            float baseRadius = 64f * ownerScale;
-            float width = 14f * ownerScale;
-
-            for (int i = 0; i < RibbonCount; i++)
+            bool ownerVisible = !Caster.Hidden && Caster is not PlayerObject { IsDead: true };
+            if (ownerVisible)
             {
-                ref OrbitRibbon r = ref _ribbons[i];
-                r.Trail.Translate(delta);
-                r.Angle += r.SpeedRad * dt;
-
-                float radius = baseRadius + MathF.Sin(_elapsed * 1.45f + r.Phase) * (3.5f * ownerScale);
-                ComputeOrbitPoint(in r, r.Angle, origin, centerZ, radius, out Vector3 pos, out Vector3 radial, out Vector3 normal);
-                r.HeadPos = pos;
-                r.Trail.Push(pos, radial, normal, width);
+                float breath = 0.86f + 0.14f * MathF.Sin(_elapsed * 1.9f);
+                Lights.Set(0, Position + Vector3.UnitZ * 95f, EmeraldOuter, 210f, 0.42f * breath);
             }
-        }
-
-        private static void ComputeOrbitPoint(
-            in OrbitRibbon ribbon,
-            float angle,
-            Vector3 origin,
-            float centerZ,
-            float radius,
-            out Vector3 position,
-            out Vector3 radialOut,
-            out Vector3 planeNormal)
-        {
-            // Point on unit circle in XY plane
-            float ca = MathF.Cos(angle);
-            float sa = MathF.Sin(angle);
-
-            // Tilt around X axis by TiltRad
-            float ct = MathF.Cos(ribbon.TiltRad);
-            float st = MathF.Sin(ribbon.TiltRad);
-            float tx = ca;
-            float ty = sa * ct;
-            float tz = sa * st;
-
-            // Rotate around Z axis by YawRad
-            float cy = MathF.Cos(ribbon.YawRad);
-            float sy = MathF.Sin(ribbon.YawRad);
-            float rx = tx * cy - ty * sy;
-            float ry = tx * sy + ty * cy;
-            float rz = tz;
-
-            radialOut = new Vector3(rx, ry, rz);
-
-            // Plane normal: (0, -st, ct) rotated by YawRad around Z
-            float nx = -(-st) * sy; // st * sy
-            float ny = (-st) * cy;
-            float nz = ct;
-            planeNormal = new Vector3(nx, ny, nz);
-
-            position = new Vector3(
-                origin.X + rx * radius,
-                origin.Y + ry * radius,
-                origin.Z + centerZ + rz * radius);
+            else
+            {
+                Lights.Set(0, Position, EmeraldOuter, 0f, 0f);
+            }
         }
 
         private bool IsInSafeZone(PlayerObject player)
@@ -200,64 +95,135 @@ namespace Client.Main.Effects
             if (Caster.Hidden || Caster is PlayerObject { IsDead: true })
                 return;
 
+            Vector3 origin = CasterPosition;
+            float ownerScale = MathHelper.Clamp(Caster.TotalScale, 0.75f, 1.35f);
+            float centerZ = (_fenrir ? 136f : 96f) * ownerScale;
+            float radiusA = (76f + MathF.Sin(_elapsed * 1.5f) * 3.5f) * ownerScale;
+            float radiusB = (74f + MathF.Cos(_elapsed * 1.35f) * 3.5f) * ownerScale;
             float breath = 0.88f + 0.12f * MathF.Sin(_elapsed * 1.8f);
-            float ownerScale = MathHelper.Clamp(Caster.TotalScale, 0.7f, 1.35f);
 
-            // 1. Two intersecting emerald-jade flowing ribbons
-            if (Batch.Begin(_ribbonTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearClamp))
+            float tiltA = MathHelper.ToRadians(35f);
+            float yawA = MathHelper.ToRadians(22f) + _elapsed * 0.28f;
+            float tiltB = MathHelper.ToRadians(-35f);
+            float yawB = MathHelper.ToRadians(112f) - _elapsed * 0.24f;
+
+            // 1. Two full 360-degree intersecting emerald-jade rings (outer jade aura + bright mint core)
+            if (Batch.Begin(_ribbonTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearWrap))
             {
-                for (int i = 0; i < RibbonCount; i++)
-                {
-                    SourceTrail trail = _ribbons[i].Trail;
-                    int segments = trail.SegmentCount;
-                    if (segments <= 0)
-                        continue;
+                // Ring A: outer vibrant emerald + inner bright mint silk core
+                DrawClosedRing(origin, centerZ, radiusA, width: 26f * ownerScale, tiltA, yawA, uScroll: -_elapsed * 0.55f, EmeraldOuter * breath);
+                DrawClosedRing(origin, centerZ, radiusA, width: 12f * ownerScale, tiltA, yawA, uScroll: -_elapsed * 0.85f + 0.35f, MintCore * (0.85f * breath));
 
-                    float denom = MathF.Max(segments, 1);
-                    for (int s = 0; s < segments; s++)
-                    {
-                        float t0 = 1f - s / denom;
-                        float t1 = 1f - (s + 1) / denom;
+                // Ring B: orthogonal intersecting counter-flowing jade ring
+                DrawClosedRing(origin, centerZ, radiusB, width: 26f * ownerScale, tiltB, yawB, uScroll: _elapsed * 0.50f + 0.5f, EmeraldOuter * breath);
+                DrawClosedRing(origin, centerZ, radiusB, width: 12f * ownerScale, tiltB, yawB, uScroll: _elapsed * 0.78f + 0.15f, MintCore * (0.85f * breath));
 
-                        // Smooth bell fade at leading edge + soft tapered tail
-                        float fade0 = t0 * t0 * (s == 0 ? 0.75f : 1f);
-                        float fade1 = t1 * t1;
-
-                        Vector3 c0 = Vector3.Lerp(JadeTailColor, JadeHeadColor, t0) * (fade0 * 0.85f * breath);
-                        Vector3 c1 = Vector3.Lerp(JadeTailColor, JadeHeadColor, t1) * (fade1 * 0.85f * breath);
-                        Color col0 = SourceQuadBatch.ToColor(c0);
-                        Color col1 = SourceQuadBatch.ToColor(c1);
-
-                        float u0 = t0;
-                        float u1 = t1;
-
-                        Batch.AddQuad(
-                            trail.Get(s, 2), new Vector2(u0, 1f),
-                            trail.Get(s, 3), new Vector2(u0, 0f),
-                            trail.Get(s + 1, 3), new Vector2(u1, 0f),
-                            trail.Get(s + 1, 2), new Vector2(u1, 1f),
-                            col0, col1);
-
-                        Batch.AddQuad(
-                            trail.Get(s, 0), new Vector2(u0, 0f),
-                            trail.Get(s, 1), new Vector2(u0, 1f),
-                            trail.Get(s + 1, 1), new Vector2(u1, 1f),
-                            trail.Get(s + 1, 0), new Vector2(u1, 0f),
-                            col0, col1);
-                    }
-                }
                 Batch.End();
             }
 
-            // 2. Soft leading mint-jade glow at each ribbon's front
-            if (Batch.Begin(_headGlowTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearClamp))
+            // 2. Four luminous emerald-mint energy nodes gliding smoothly along the two rings
+            Vector3 n0 = ComputeRingPoint(origin, centerZ, radiusA, tiltA, yawA, _elapsed * 1.85f);
+            Vector3 n1 = ComputeRingPoint(origin, centerZ, radiusA, tiltA, yawA, _elapsed * 1.85f + MathF.PI);
+            Vector3 n2 = ComputeRingPoint(origin, centerZ, radiusB, tiltB, yawB, -_elapsed * 1.65f + 0.8f);
+            Vector3 n3 = ComputeRingPoint(origin, centerZ, radiusB, tiltB, yawB, -_elapsed * 1.65f + 0.8f + MathF.PI);
+
+            if (Batch.Begin(_nodeGlowTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearClamp))
             {
-                for (int i = 0; i < RibbonCount; i++)
-                {
-                    Batch.AddSprite(_ribbons[i].HeadPos, 0.44f * ownerScale, MintSparkColor * (0.68f * breath), _elapsed * 45f * (i == 0 ? 1f : -1f));
-                }
+                float s = 1.05f * ownerScale * breath;
+                Vector3 c = NodeGlow * (0.95f * breath);
+                Batch.AddSprite(n0, s, c, _elapsed * 40f);
+                Batch.AddSprite(n1, s, c, _elapsed * 40f + 90f);
+                Batch.AddSprite(n2, s, c, -_elapsed * 40f);
+                Batch.AddSprite(n3, s, c, -_elapsed * 40f + 90f);
                 Batch.End();
             }
+
+            if (Batch.Begin(_nodeStarTexture, Blendings.OneOneAdditive, DepthStencilState.DepthRead, SamplerState.LinearClamp))
+            {
+                float s = 0.95f * ownerScale;
+                Vector3 c = MintCore * breath;
+                Batch.AddSprite(n0, s, c, -_elapsed * 55f);
+                Batch.AddSprite(n1, s, c, -_elapsed * 55f + 45f);
+                Batch.AddSprite(n2, s, c, _elapsed * 55f);
+                Batch.AddSprite(n3, s, c, _elapsed * 55f + 45f);
+                Batch.End();
+            }
+        }
+
+        private void DrawClosedRing(
+            Vector3 origin,
+            float centerZ,
+            float radius,
+            float width,
+            float tiltRad,
+            float yawRad,
+            float uScroll,
+            Vector3 colorVec)
+        {
+            float halfW = width * 0.5f;
+            float ct = MathF.Cos(tiltRad), st = MathF.Sin(tiltRad);
+            float cy = MathF.Cos(yawRad), sy = MathF.Sin(yawRad);
+
+            Vector3 normal = new Vector3(st * sy, -st * cy, ct) * halfW;
+            float step = MathHelper.TwoPi / RingSegments;
+
+            for (int i = 0; i < RingSegments; i++)
+            {
+                float a0 = i * step;
+                float a1 = (i + 1) * step;
+
+                // Subtle flowing wave brightness modulation along the ring so it feels alive like silk water
+                float wave0 = 0.72f + 0.28f * MathF.Sin(a0 * 2f + uScroll * MathHelper.TwoPi);
+                float wave1 = 0.72f + 0.28f * MathF.Sin(a1 * 2f + uScroll * MathHelper.TwoPi);
+                Color col0 = SourceQuadBatch.ToColor(colorVec * wave0);
+                Color col1 = SourceQuadBatch.ToColor(colorVec * wave1);
+
+                Vector3 d0 = RingDir(a0, ct, st, cy, sy);
+                Vector3 d1 = RingDir(a1, ct, st, cy, sy);
+
+                Vector3 p0 = new(origin.X + d0.X * radius, origin.Y + d0.Y * radius, origin.Z + centerZ + d0.Z * radius);
+                Vector3 p1 = new(origin.X + d1.X * radius, origin.Y + d1.Y * radius, origin.Z + centerZ + d1.Z * radius);
+
+                float u0 = (i / (float)RingSegments) * 2f + uScroll;
+                float u1 = ((i + 1) / (float)RingSegments) * 2f + uScroll;
+
+                // Face 1: along plane normal
+                Batch.AddQuad(
+                    p0 - normal, new Vector2(u0, 0.02f),
+                    p0 + normal, new Vector2(u0, 0.98f),
+                    p1 + normal, new Vector2(u1, 0.98f),
+                    p1 - normal, new Vector2(u1, 0.02f),
+                    col0, col1);
+
+                // Face 2: along radial outward axis (crossed volumetric ribbon visible from top & side)
+                Vector3 rad0 = d0 * halfW;
+                Vector3 rad1 = d1 * halfW;
+                Batch.AddQuad(
+                    p0 - rad0, new Vector2(u0, 0.02f),
+                    p0 + rad0, new Vector2(u0, 0.98f),
+                    p1 + rad1, new Vector2(u1, 0.98f),
+                    p1 - rad1, new Vector2(u1, 0.02f),
+                    col0, col1);
+            }
+        }
+
+        private static Vector3 ComputeRingPoint(Vector3 origin, float centerZ, float radius, float tiltRad, float yawRad, float angle)
+        {
+            Vector3 d = RingDir(angle, MathF.Cos(tiltRad), MathF.Sin(tiltRad), MathF.Cos(yawRad), MathF.Sin(yawRad));
+            return new Vector3(
+                origin.X + d.X * radius,
+                origin.Y + d.Y * radius,
+                origin.Z + centerZ + d.Z * radius);
+        }
+
+        private static Vector3 RingDir(float angle, float ct, float st, float cy, float sy)
+        {
+            float ca = MathF.Cos(angle);
+            float sa = MathF.Sin(angle);
+            float tx = ca;
+            float ty = sa * ct;
+            float tz = sa * st;
+            return new Vector3(tx * cy - ty * sy, tx * sy + ty * cy, tz);
         }
     }
 }
